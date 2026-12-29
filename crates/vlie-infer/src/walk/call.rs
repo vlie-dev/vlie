@@ -1577,7 +1577,9 @@ fn java_get_class_result<'db>(
 /// (JLS 4.3.2), as javac's `Attr.adjustMethodReturnType` gives both a call
 /// and a method reference. A type variable, a capture and an intersection
 /// erase to their leftmost bound (JLS 4.6), so `t.getClass()` for `<T
-/// extends EventListener>` is a `Class<? extends EventListener>`. Any other
+/// extends EventListener>` is a `Class<? extends EventListener>`, and an
+/// array to the array of its element's erasure, so `a.getClass()` for a
+/// `T[]` is a `Class<? extends EventListener[]>`. Any other
 /// site, or a declared type that isn't `java.lang.Class`, keeps `declared`.
 pub(super) fn get_class_at<'db>(
     ctx: &InferenceContext<'db>,
@@ -1595,10 +1597,10 @@ pub(super) fn get_class_at<'db>(
         TypeKind::Applied { base, .. } => {
             crate::supertypes::erased_class_type(ctx.db, ctx.view, *base, Nullability::NotNull)
         }
-        TypeKind::Array(_) => site,
-        TypeKind::TypeParam { .. } | TypeKind::Captured { .. } | TypeKind::Intersection(_) => {
-            super::overload::erasure(ctx, site)
-        }
+        TypeKind::Array(_)
+        | TypeKind::TypeParam { .. }
+        | TypeKind::Captured { .. }
+        | TypeKind::Intersection(_) => super::overload::erasure(ctx, site),
         _ => return declared,
     };
     if !matches!(
@@ -3074,11 +3076,19 @@ fn infer_call<'db>(
     // A receiver whose own type is unknown cannot establish that the method is
     // missing either, so that case resolves to `Error` *silently* — reporting
     // J06005 would trade one invented fact for another, and the receiver
-    // already carries the root-cause diagnostic. A receiver that resolved and
-    // genuinely lacks the member falls through to the ordinary report below.
+    // already carries the root-cause diagnostic. The declaration of a type
+    // variable that is its own bound carries it for the variable and its
+    // captures. A receiver that resolved and genuinely lacks the member falls
+    // through to the ordinary report below.
     if java_explicit_receiver
         && let Some(InferTy::Resolved(recv_t)) = &receiver_ty
-        && matches!(recv_t.kind(ctx.db), TypeKind::Error)
+        && match recv_t.capture_upper_bound(ctx.db).kind(ctx.db) {
+            TypeKind::Error => true,
+            TypeKind::TypeParam { owner, index } => {
+                crate::declared_bounds::bound_is_cyclic(ctx.db, ctx.view, *owner, *index)
+            }
+            _ => false,
+        }
     {
         return ctx.error_ty();
     }
@@ -3809,9 +3819,13 @@ fn infer_call<'db>(
     if let Some(diagnosis) = &diagnosis {
         diagnosis.check_typed(ctx, args, Some(&result));
     }
-    match erased_invocation_type(ctx, expr_id, &best, receiver_type, &result) {
+    let typed = match erased_invocation_type(ctx, expr_id, &best, receiver_type, &result) {
         Some(erased) => InferTy::Resolved(erased),
         None => result,
+    };
+    match &selection {
+        Some(selection) => selection.invocation_type(ctx, typed),
+        None => typed,
     }
 }
 
@@ -6132,19 +6146,7 @@ pub(crate) fn substitute_solved_infer_vars<'db>(
         TypeKind::Intersection(parts) => {
             TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
         }
-        TypeKind::Captured {
-            owner,
-            index,
-            upper,
-            lower,
-            site,
-        } => TypeKind::Captured {
-            owner: *owner,
-            index: *index,
-            upper: recur(*upper),
-            lower: lower.map(recur),
-            site: *site,
-        },
+        captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
         TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
             lower: recur(*lower),
             upper: recur(*upper),

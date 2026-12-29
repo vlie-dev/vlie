@@ -174,11 +174,12 @@ fn visit<'db>(
                 _ => None,
             }
         }
-        TypeKind::Captured { upper, lower, .. } => {
+        TypeKind::Captured { lower, .. } => {
             if !seen.insert(ty) {
                 return None;
             }
-            visit(db, view, *upper, seen).or_else(|| lower.and_then(|l| visit(db, view, l, seen)))
+            visit(db, view, ty.captured_upper(db)?, seen)
+                .or_else(|| lower.and_then(|l| visit(db, view, l, seen)))
         }
         TypeKind::Alias { expansion, .. } => visit(db, view, *expansion, seen),
         _ => None,

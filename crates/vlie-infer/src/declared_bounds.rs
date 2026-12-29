@@ -165,26 +165,55 @@ pub fn bound_is_erroneous<'db>(
     owner: TypeId<'db>,
     bounds: &[Type<'db>],
 ) -> bool {
-    let java = declaring_file(&owner.origin(db))
+    is_declared_in_java_source(db, owner)
+        && bounds
+            .iter()
+            .flat_map(|bound| match bound.kind(db) {
+                TypeKind::Intersection(parts) => parts.to_vec(),
+                _ => vec![*bound],
+            })
+            .skip(1)
+            .any(|part| match part.kind(db) {
+                TypeKind::Applied { base, .. } => matches!(
+                    vlie_def::type_decl_in(db, view, *base).kind(db),
+                    vlie_def::DeclKind::Class
+                        | vlie_def::DeclKind::ValueClass
+                        | vlie_def::DeclKind::Enum
+                        | vlie_def::DeclKind::Record
+                ),
+                _ => false,
+            })
+}
+
+/// Whether the bound of the type variable `owner`'s `index`-th leads back into
+/// itself through its siblings, as `<A extends B, B extends A>` has it. javac
+/// reports it at the declaration (`Check.checkNonCyclic`, JLS 4.4) and gives
+/// the variable an error type for its bound. A Kotlin variable's bounds
+/// stand.
+pub(crate) fn bound_is_cyclic<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> bool {
+    let mut seen = vec![index];
+    let mut current = index;
+    // In Java a bound that is a type variable is the only one (JLS 4.4).
+    while let Some(&next) = type_param_bound_siblings(db, view, owner, current).first() {
+        if seen.contains(&next) {
+            return is_declared_in_java_source(db, owner);
+        }
+        seen.push(next);
+        current = next;
+    }
+    false
+}
+
+/// Whether a Java source file declares the type variables `owner` owns.
+fn is_declared_in_java_source<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> bool {
+    declaring_file(&owner.origin(db))
         .and_then(|file| db.lookup_file(file))
-        .is_some_and(|sf| sf.language(db) == vlie_salsa::Language::Java);
-    java && bounds
-        .iter()
-        .flat_map(|bound| match bound.kind(db) {
-            TypeKind::Intersection(parts) => parts.to_vec(),
-            _ => vec![*bound],
-        })
-        .skip(1)
-        .any(|part| match part.kind(db) {
-            TypeKind::Applied { base, .. } => matches!(
-                vlie_def::type_decl_in(db, view, *base).kind(db),
-                vlie_def::DeclKind::Class
-                    | vlie_def::DeclKind::ValueClass
-                    | vlie_def::DeclKind::Enum
-                    | vlie_def::DeclKind::Record
-            ),
-            _ => false,
-        })
+        .is_some_and(|sf| sf.language(db) == vlie_salsa::Language::Java)
 }
 
 /// The declared bounds of the `index`-th type parameter of a method of a

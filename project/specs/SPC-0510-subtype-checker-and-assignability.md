@@ -2,7 +2,7 @@
 id: SPC-0510
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2050,
@@ -356,6 +356,11 @@ and `unify` return `bool` and never panic (REQ-2013).
   written, or the resolved nominal and sibling-variable bounds of a
   binary declaration. Kotlin `when` coverage walks these bounds with a
   cycle guard (`SPC-0620`).
+- A Java variable whose bound leads back into itself
+  (`<A extends B, B extends A>`) is a subtype of every type
+  (`declared_bounds::bound_is_cyclic`): its declaration carries `J13001`
+  and its bound is unknown, as javac gives it an error type. A call on
+  the variable, or on its capture, reports no missing member.
 - Mirror `T <: TypeParam`: rejects `Primitive` on the left, and in Java
   `Function` too (those require loose boxing/SAM conversion). A Kotlin
   function type is a class type, so a value of one is a `T`. If `owner`
@@ -644,7 +649,7 @@ recursion bounding keeping probe-set latency regression below 10%):
 
 Wildcard capture lives in `crates/vlie-infer/src/walk/resolve.rs`
 (`capture_java_type`, `capture_receiver`, `star_capture_bound`,
-`meet_with_declared_bound`, `upward_projection`):
+`meet_wildcard_bounds`, `upward_projection`):
 
 - `star_capture_bound` resolves every declared upper bound of a type
   parameter, substituting the receiver's arguments, including a capture
@@ -654,9 +659,10 @@ Wildcard capture lives in `crates/vlie-infer/src/walk/resolve.rs`
   (avoiding printing and equality churn); no bound yields `Object`
   (REQ-2060, REQ-2061).
 - `capture_java_type` mints `TypeKind::Captured` per `CaptureSite`,
-  meeting `? extends B` with declared bounds via
-  `meet_with_declared_bound` and using `Type::capture_self_placeholder`
-  for F-bounded parameters.
+  meeting `? extends B` with declared bounds via `meet_wildcard_bounds`.
+  It reads every declared bound with `Type::capture_self_placeholder`
+  for each wildcard argument, which `Type::capture_group` resolves to
+  the captures, for F-bounded and mutually bounded parameters too.
 - Ordinary member lookup on an intersection receiver searches each
   component in declaration order (REQ-2065). Java method calls combine
   candidates from all components, retaining distinct declarations with

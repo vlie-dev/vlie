@@ -217,10 +217,20 @@ pub(super) fn walk_type_variances<'db>(
             TypeKind::Alias { expansion, .. } => {
                 work.push((*expansion, outer));
             }
-            TypeKind::Captured { upper, lower, .. } => {
-                work.push((*upper, outer));
-                if let Some(lower) = lower {
-                    work.push((*lower, reverse_variance(outer)));
+            TypeKind::Captured {
+                upper,
+                lower,
+                siblings,
+                ..
+            } => {
+                let bounds = std::iter::once((*upper, *lower)).chain(
+                    siblings
+                        .iter()
+                        .map(|sibling| (sibling.upper, sibling.lower)),
+                );
+                for (upper, lower) in bounds {
+                    work.push((upper, outer));
+                    work.extend(lower.map(|lower| (lower, reverse_variance(outer))));
                 }
             }
             _ => {}

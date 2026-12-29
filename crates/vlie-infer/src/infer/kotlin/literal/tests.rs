@@ -504,6 +504,7 @@ fn integer_literal_reduction_covers_java_comparable_decompositions_and_rejection
             upper: any_ty,
             lower: Some(ta),
             site: vlie_types::CaptureSite::Argument(0),
+            siblings: Box::default(),
         },
         Nullability::NotNull,
     );
@@ -522,6 +523,7 @@ fn integer_literal_reduction_covers_java_comparable_decompositions_and_rejection
             upper: any_ty,
             lower: None,
             site: vlie_types::CaptureSite::Argument(1),
+            siblings: Box::default(),
         },
         Nullability::NotNull,
     );

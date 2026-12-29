@@ -101,10 +101,7 @@ fn canonicalize_in_view<'db>(
                     push(*lower);
                     push(*upper);
                 }
-                TypeKind::Captured { upper, lower, .. } => {
-                    push(*upper);
-                    lower.iter().copied().for_each(push);
-                }
+                captured @ TypeKind::Captured { .. } => captured.capture_bounds().for_each(push),
                 _ => {}
             }
             continue;
@@ -167,19 +164,7 @@ fn replace<'db>(
             lower: recur(*lower),
             upper: recur(*upper),
         },
-        TypeKind::Captured {
-            owner,
-            index,
-            upper,
-            lower,
-            site,
-        } => TypeKind::Captured {
-            owner: *owner,
-            index: *index,
-            upper: recur(*upper),
-            lower: lower.map(recur),
-            site: *site,
-        },
+        captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
         TypeKind::Alias {
             alias_id,
             expansion,

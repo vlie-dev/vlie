@@ -1,0 +1,19 @@
+## Source
+//! tests: J08005 class-of-an-unrelated-array
+//! verdict: javac 25.0.5 reject h=f34b2099e9712ed9 compiler.err.incomparable.types@5:29 compiler.err.incomparable.types@10:29
+class ArrayMismatch {
+    static boolean mismatch(String[] a) {
+        return a.getClass() == Integer[].class;
+            // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J08005 class-of-an-unrelated-array
+    }
+
+    static <T extends Number> boolean bounded(T[] a) {
+        return a.getClass() == String[].class;
+            // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J08005 class-of-an-unrelated-array
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08005    IncomparableTypes                    Incomparable types: 'Class<capture#1 of ? extends ...[]>' and 'Class<Integer[]>' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  5:16..5:47    "a.getClass() == Integer[].class"
+J08005    IncomparableTypes                    Incomparable types: 'Class<capture#1 of ? extends ...[]>' and 'Class<String[]>' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  10:16..10:46  "a.getClass() == String[].class"

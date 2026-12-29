@@ -90,10 +90,12 @@ the inference MUST report J08004 ArrayRequired.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/IncomparableTypes.java]
+  [tests/diagnostics/java/08-type-compatibility/IncomparableTypes_class_of_an_unrelated_array.java,
+  tests/diagnostics/java/08-type-compatibility/IncomparableTypes_class_of_a_generic_array_negative.java,
+  tests/diagnostics/java/08-type-compatibility/IncomparableTypes.java]
 
 When Java `==` or `!=` compares two reference operands, neither `Error`
 nor `null`, the inference MUST report J08005 IncomparableTypes if and
@@ -945,11 +947,12 @@ anonymous class's own members members of its type.
 
 - class: functional
 - status: approved
-- revised: 2026-12-05
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
   tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_exact_capture_reaches_later_parameters.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 The Java capture of a wildcard argument whose upper bound and lower
@@ -958,7 +961,8 @@ captures to `List<Object>`, which a `List<Object>` takes, and rxjava's
 `Subscriber<Object> subscriber = ref.get()` for an
 `AtomicReference<Subscriber<? super Object>>` reports no J08001, because
 javac 25's `Types.capture` replaces a capture whose bounds are the same
-type by its upper bound.
+type by its upper bound. The bound of a parameter declared later MUST
+read that type for the captured one.
 
 ## REQ-6896
 

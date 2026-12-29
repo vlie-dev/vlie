@@ -21,6 +21,16 @@
 //! | An overloaded method reference accepts an inferred boxed input by unboxing and widening and records the invocation result. | pure data structure or algorithm | REQ-9714 | `tests/java_callback_captures.rs::java_overloaded_method_reference_unboxes_and_widens` |
 //! | Upward projection of a recursive wildcard capture projects self-placeholders to `?` so covariant interface `clone()` propagates its substituted return type. | pure data structure or algorithm | REQ-9714 | `tests/java_covariant_clone.rs::covariant_clone_on_recursively_bounded_wildcard_receiver` |
 //! | Projecting an outer capture preserves an unprojected nested capture's same-key self-placeholder. | pure data structure or algorithm | REQ-9714 | `walk::tests::unprojected_nested_capture_preserves_same_key_self_placeholder` |
+//! | Projecting mutually bounded captures meets each once and leaves none of them. | pure data structure or algorithm | REQ-9714 | `walk::resolve::tests::projecting_mutually_bounded_captures_meets_each_once` |
+//! | Projecting an invocation's captures leaves an expression's captures with their whole cycle. | pure data structure or algorithm | REQ-9714 | `walk::resolve::tests::projecting_an_invocations_captures_keeps_an_expressions_whole_group` |
+//! | Closing a capture keeps a sibling the target type names. | pure data structure or algorithm | REQ-9714 | `walk::solve::tests::closing_a_capture_keeps_the_sibling_the_target_keeps` |
+//! | Closing mutually bounded captures ends and leaves none of them. | pure data structure or algorithm | REQ-9714 | `walk::solve::tests::closing_a_cycle_of_captures_leaves_none_of_them` |
+//! | Closing a capture projects a position that leads back to it to `?`, or to `Object` inside an array. | pure data structure or algorithm | REQ-9714 | `walk::solve::tests::closing_a_capture_projects_each_position_that_leads_back_to_it` |
+//! | The least containing argument of a mutually bounded capture names whole captures. | pure data structure or algorithm | REQ-2446 | `subtype_checker::tests::least_containing_argument_of_a_mutually_bounded_capture_names_whole_captures` |
+//! | A capture whose bounds are one type is that type for the parameters declared after it. | pure data structure or algorithm | REQ-6890 | `tests/java_captured_wildcard_calls.rs::an_exact_capture_is_its_bound_for_the_parameters_declared_after_it` |
+//! | A call an unresolved argument leaves open has the error type. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_open_has_the_error_type` |
+//! | A call an unresolved argument leaves decided keeps its type. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_decided_keeps_its_type` |
+//! | Resolved arguments select their overload in the phase that applies it. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_resolved_argument_selects_across_phases` |
 //! | A collection-bounded receiver selects `Iterable.intersect` with the common element type instead of an array overload. | pure data structure or algorithm | REQ-5858 | `tests::collection_bounded_receiver_intersect_selects_iterable_extension` |
 //! | Kotlin fork-point resolution commits the first consistent branch by backtracking and preserves declared-bound attribution when every branch violates a declared bound. | pure data structure or algorithm | REQ-6054, REQ-6055, REQ-8499 | `infer::forks::tests::fork_point_picks_first_consistent_branch_and_backtracks_on_contradiction` |
 //! | `KotlinCompletionMode::Full` commits fork points, fixes return-type variables, and pins uninferred variables to `Error`. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_full_mode_resolves_forks_fixes_return_vars_and_pins_uninferred_to_error` |
@@ -37,6 +47,8 @@
 //! | Nested integer-literal approximation is stack-safe on deeply nested compound types and memoizes shared-subtree DAGs. | property over generated input | REQ-9889 | `infer::kotlin::literal::tests::nested_literal_approximation_is_stack_safe_on_deep_types_and_memoizes_shared_dags` |
 
 mod abstract_members;
+#[cfg(test)]
+mod capture_fixtures;
 mod castability;
 mod context;
 pub mod counters;

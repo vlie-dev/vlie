@@ -5,7 +5,7 @@ use smol_str::SmolStr;
 use vlie_hir::{Expr, ExprId, ScopeIdx};
 use vlie_resolve::{Namespace, ResolvedName, UseSite, resolve_matching_value_in_body};
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
-use vlie_types::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{CaptureBounds, CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
 
@@ -6646,120 +6646,56 @@ pub(super) fn capture_java_type<'db>(
     // JLS 5.1.10 puts all fresh captures simultaneously into every declared
     // bound: `DatabaseProvider<?, ?, ?>` for `<G extends GlobalState<O, ?, C>,
     // O extends ..., C extends ...>` captures `G` below `GlobalState<CAP_O, ?,
-    // CAP_C>` even though `O` and `C` are declared after `G`. Pass 1 seeds
-    // every wildcard slot with a self-placeholder so forward references don't
-    // fall back to `?`; pass 2 resolves cross-parameter placeholders (`j != i`)
-    // to their finalized captures while keeping `i`'s own placeholder intact so
-    // F-bounds stay acyclic.
-    let placeholders: Vec<Option<Type<'db>>> = args
-        .iter()
-        .enumerate()
-        .map(|(i, a)| {
-            (!matches!(a, TypeArg::Invariant(_)))
-                .then(|| Type::capture_self_placeholder(ctx.db, *base, i as u16))
-        })
-        .collect();
+    // CAP_C>` even though `O` and `C` are declared after `G`. So each bound
+    // is read with a placeholder for every wildcard, which
+    // `Type::capture_group` resolves to the captures, however the parameters
+    // bound each other.
     let mut captured: Vec<TypeArg<'db>> = args
         .iter()
         .enumerate()
-        .map(|(i, a)| match placeholders[i] {
-            Some(ph) => TypeArg::Invariant(ph),
-            None => a.clone(),
+        .map(|(i, a)| match a {
+            TypeArg::Invariant(_) => a.clone(),
+            _ => TypeArg::Invariant(Type::capture_self_placeholder(ctx.db, *base, i as u16)),
         })
         .collect();
-    let wildcard_count = placeholders.iter().filter(|p| p.is_some()).count();
-    for (i, a) in args.iter().enumerate() {
-        let index = i as u16;
-        let (upper, lower) = match a {
-            TypeArg::Invariant(_) => continue,
-            TypeArg::Covariant(t) => (
-                meet_with_declared_bound(
-                    ctx,
-                    *base,
-                    *t,
-                    star_capture_bound(ctx, *base, index, &captured),
-                ),
-                None,
-            ),
-            TypeArg::Contravariant(t) => {
-                (star_capture_bound(ctx, *base, index, &captured), Some(*t))
-            }
-            TypeArg::Star => (star_capture_bound(ctx, *base, index, &captured), None),
-        };
-        // A capture whose bounds are one type is that type, as javac's
-        // `Types.capture` makes it: `List<? super Object>` captures to
-        // `List<Object>`, which a `List<Object>` takes.
-        if let Some(lower) = lower
-            && lower.with_platform_nullability(ctx.db) == upper.with_platform_nullability(ctx.db)
-        {
-            captured[i] = TypeArg::Invariant(upper);
-            continue;
-        }
-        // A Java capture's bounds are types, and a nullness annotation is no
-        // part of a Java type (JLS 4.11), so `? super @NonNull T` admits a
-        // `T` however its declaration annotates it.
-        captured[i] = TypeArg::Invariant(Type::new(
-            ctx.db,
-            TypeKind::Captured {
-                owner: *base,
-                index,
-                upper: upper.with_platform_nullability(ctx.db),
-                lower: lower.map(|l| l.with_platform_nullability(ctx.db)),
-                site,
-            },
-            Nullability::Unknown,
-        ));
-    }
-    if wildcard_count >= 2 {
-        // Pass 2 reads every capture as pass 1 left it, so it resolves one
-        // level: a capture's bound takes another's pass-1 capture, whose
-        // own bound still holds the placeholders pass 1 gave it.
-        let finalized: Vec<Option<Type<'db>>> = captured
-            .iter()
-            .zip(&placeholders)
-            .map(|(a, ph)| match (a, ph) {
-                (TypeArg::Invariant(t), Some(_)) => Some(*t),
+    // A Java capture's bounds are types, and a nullness annotation is no
+    // part of a Java type (JLS 4.11), so `? super @NonNull T` admits a
+    // `T` however its declaration annotates it.
+    let platform = |t: Type<'db>| t.with_platform_nullability(ctx.db);
+    let declared: Vec<CaptureBounds<'db>> = args
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !matches!(a, TypeArg::Invariant(_)))
+        .map(|(i, a)| CaptureBounds {
+            index: i as u16,
+            upper: platform(star_capture_bound(ctx, *base, i as u16, &captured)),
+            lower: match a {
+                TypeArg::Contravariant(t) => Some(platform(*t)),
                 _ => None,
-            })
-            .collect();
-        for (i, slot) in captured.iter_mut().enumerate() {
-            let TypeArg::Invariant(cap_ty) = *slot else {
-                continue;
-            };
-            if placeholders[i].is_none() {
-                continue;
-            }
-            let others = |j: u16| {
-                (j as usize != i)
-                    .then(|| finalized.get(j as usize).copied().flatten())
-                    .flatten()
-            };
-            let replace = |t: Type<'db>| t.replace_capture_placeholders(ctx.db, *base, &others);
-            let resolved = match cap_ty.kind(ctx.db) {
-                // The capture's own bounds: its placeholder stays, standing
-                // for the capture itself.
-                TypeKind::Captured {
-                    owner,
-                    index,
-                    upper,
-                    lower,
-                    site: cap_site,
-                } if *owner == *base => Type::new(
-                    ctx.db,
-                    TypeKind::Captured {
-                        owner: *owner,
-                        index: *index,
-                        upper: replace(*upper),
-                        lower: lower.map(replace),
-                        site: *cap_site,
-                    },
-                    cap_ty.nullability(ctx.db),
-                ),
-                // A capture whose bounds were one type became that type.
-                _ => replace(cap_ty),
-            };
-            *slot = TypeArg::Invariant(resolved);
+            },
+        })
+        .collect();
+    // A capture whose bounds are one type is that type, as javac's
+    // `Types.capture` makes it: `List<? super Object>` captures to
+    // `List<Object>`, which a `List<Object>` takes. javac decides it for one
+    // parameter after another, so it reaches the bounds of the parameters
+    // declared later, and one declared earlier is bounded by the capture.
+    let mut bounds = meet_wildcard_bounds(ctx, *base, args, site, declared);
+    let mut exact: Vec<CaptureBounds<'db>> = Vec::new();
+    for b in &mut bounds {
+        let exact_at = |i: u16| exact.iter().find(|e| e.index == i).map(|e| e.upper);
+        b.upper = b
+            .upper
+            .replace_capture_placeholders(ctx.db, *base, &exact_at);
+        if b.lower == Some(b.upper) {
+            exact.push(*b);
         }
+    }
+    let captures = Type::capture_group(ctx.db, *base, site, &bounds);
+    for (b, capture) in bounds.iter().zip(captures) {
+        let is_exact = b.lower == Some(b.upper);
+        captured[usize::from(b.index)] =
+            TypeArg::Invariant(if is_exact { b.upper } else { capture });
     }
     let captured: Box<[TypeArg<'db>]> = captured.into_boxed_slice();
     Type::new(
@@ -6773,9 +6709,92 @@ pub(super) fn capture_java_type<'db>(
     )
 }
 
+/// The declared bounds `declared` of the captures of `args`, with the bound
+/// of each `? extends` wildcard met (JLS 5.1.10). Which of the two bounds is
+/// the narrower is decided with the other captures in place of their
+/// placeholders, bounded by both.
+fn meet_wildcard_bounds<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    args: &[TypeArg<'db>],
+    site: CaptureSite,
+    declared: Vec<CaptureBounds<'db>>,
+) -> Vec<CaptureBounds<'db>> {
+    let written = |b: &CaptureBounds<'db>| match &args[usize::from(b.index)] {
+        TypeArg::Covariant(t) => Some(t.with_platform_nullability(ctx.db)),
+        _ => None,
+    };
+    if !declared.iter().any(|b| written(b).is_some()) {
+        return declared;
+    }
+    let both = |bound: Type<'db>, declared: Type<'db>| {
+        Type::new(
+            ctx.db,
+            TypeKind::Intersection(Box::new([bound, declared])),
+            Nullability::Unknown,
+        )
+    };
+    let unmet: Vec<CaptureBounds<'db>> = declared
+        .iter()
+        .map(|b| CaptureBounds {
+            upper: written(b).map_or(b.upper, |bound| both(bound, b.upper)),
+            ..*b
+        })
+        .collect();
+    let captures = Type::capture_group(ctx.db, owner, site, &unmet);
+    declared
+        .iter()
+        .map(|b| {
+            let Some(bound) = written(b) else {
+                return *b;
+            };
+            let others = |i: u16| {
+                let at = unmet.iter().position(|b| b.index == i)?;
+                (i != b.index).then(|| captures[at])
+            };
+            let known = b.upper.replace_capture_placeholders(ctx.db, owner, &others);
+            let upper = match narrower_bound(ctx, owner, bound, known) {
+                Some(Narrower::Written) => bound,
+                Some(Narrower::Declared) => b.upper,
+                None => both(bound, b.upper),
+            };
+            CaptureBounds { upper, ..*b }
+        })
+        .collect()
+}
+
 /// The greatest lower bound of a wildcard's bound and the declared bound of
 /// the parameter of `owner` it stands for (JLS 5.1.10): the narrower of the
 /// two when one is a subtype of the other, and their intersection otherwise.
+fn meet_with_declared_bound<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    bound: Type<'db>,
+    declared: Type<'db>,
+) -> Type<'db> {
+    match narrower_bound(ctx, owner, bound, declared) {
+        Some(Narrower::Written) => bound,
+        Some(Narrower::Declared) => declared,
+        None => Type::new(
+            ctx.db,
+            TypeKind::Intersection(Box::new([bound, declared])),
+            Nullability::NotNull,
+        ),
+    }
+}
+
+/// Which of a wildcard's bound and its parameter's declared bound is a
+/// subtype of the other.
+enum Narrower {
+    /// The bound the wildcard is written with.
+    Written,
+    /// The bound the parameter declares.
+    Declared,
+}
+
+/// Which of a wildcard's bound and the declared bound of the parameter of
+/// `owner` it stands for is the narrower; `None` when neither is a subtype
+/// of the other.
 ///
 /// Every type variable either bound names is one known type here: the
 /// caller's own variables are in scope, and the capture's self placeholder
@@ -6784,16 +6803,16 @@ pub(super) fn capture_java_type<'db>(
 /// bound happens to reach (`? extends B` for an unbounded `B` against `Node`
 /// is `B & Node`), and a recursive declared bound keeps its placeholder
 /// (`? extends BaseStream<T, ?>` against `BaseStream<T, CAP>` is the latter).
-fn meet_with_declared_bound<'db>(
+fn narrower_bound<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     bound: Type<'db>,
     declared: Type<'db>,
-) -> Type<'db> {
+) -> Option<Narrower> {
     if declared.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
         || matches!(bound.kind(ctx.db), TypeKind::Error)
     {
-        return bound;
+        return Some(Narrower::Written);
     }
     let owners = rigid_type_param_owners(ctx);
     let rigid = if owners.contains(&owner) {
@@ -6812,15 +6831,11 @@ fn meet_with_declared_bound<'db>(
         declared.with_platform_nullability(ctx.db),
     );
     if checker.is_subtype(platform_bound, platform_declared) {
-        bound
-    } else if checker.is_subtype(platform_declared, platform_bound) {
-        declared
+        Some(Narrower::Written)
     } else {
-        Type::new(
-            ctx.db,
-            TypeKind::Intersection(Box::new([bound, declared])),
-            Nullability::NotNull,
-        )
+        checker
+            .is_subtype(platform_declared, platform_bound)
+            .then_some(Narrower::Declared)
     }
 }
 
@@ -6848,97 +6863,60 @@ fn project_captures<'db>(
     ty: Type<'db>,
     project: &impl Fn(CaptureSite) -> bool,
 ) -> Type<'db> {
-    let mut active_self = Vec::new();
-    project_captures_inner(db, view, ty, project, &mut active_self)
+    project_captures_inner(db, view, ty, project, &mut Vec::new())
 }
 
+/// [`project_captures`] of a type in the bounds of the captures `within`. One
+/// of them met again there ends the projection (JLS 4.10.5): it is `?` as a
+/// type argument and `Object` elsewhere.
 fn project_captures_inner<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
     project: &impl Fn(CaptureSite) -> bool,
-    active_self: &mut Vec<(vlie_salsa::TypeId<'db>, u16)>,
+    within: &mut Vec<Type<'db>>,
 ) -> Type<'db> {
-    if !mentions_projected(db, ty, project, active_self) {
+    if !mentions_projected(db, ty, project) {
         return ty;
     }
     match ty.kind(db) {
-        TypeKind::TypeParam { .. } if is_active_placeholder(db, ty, active_self) => {
-            // JLS 4.10.5 / javac Types.TypeProjection.visitTypeVar: a cyclic
-            // self-reference outside a direct type-argument position (such as
-            // an array element `B[]`) projects upward to `java.lang.Object`.
+        TypeKind::Captured { site, .. } if project(*site) && within.contains(&ty) => {
+            // javac's `Types.TypeProjection.visitTypeVar`.
             super::entry::object_type(db, view)
         }
-        TypeKind::Captured {
-            owner,
-            index,
-            upper,
-            site,
-            ..
-        } if project(*site) => {
-            // An F-bounded capture encodes its self-reference inside `upper`
-            // as a `CAPTURE_SELF` placeholder (JLS 4.10.5 cycle break): track
-            // `(owner, index)` so direct argument occurrences project to `?`
-            // and non-argument occurrences project to `java.lang.Object`.
-            active_self.push((*owner, *index));
-            let projected = project_captures_inner(db, view, *upper, project, active_self);
-            active_self.pop();
+        TypeKind::Captured { upper, site, .. } if project(*site) => {
+            let upper = ty.captured_upper(db).unwrap_or(*upper);
+            within.push(ty);
+            let projected = project_captures_inner(db, view, upper, project, within);
+            within.pop();
             projected
         }
-        TypeKind::Captured {
-            owner,
-            index,
-            upper,
-            lower,
-            site,
-        } => {
-            // An unprojected capture owns its own self-placeholder, so strip
-            // any outer active entry with the same key while walking its bounds.
-            let mut inner_active: Vec<_> = active_self
-                .iter()
-                .copied()
-                .filter(|&k| k != (*owner, *index))
-                .collect();
-            let projected_upper =
-                project_captures_inner(db, view, *upper, project, &mut inner_active);
-            let projected_lower =
-                lower.filter(|t| !mentions_projected(db, *t, project, &inner_active));
-            Type::new(
-                db,
-                TypeKind::Captured {
-                    owner: *owner,
-                    index: *index,
-                    upper: projected_upper,
-                    lower: projected_lower,
-                    site: *site,
-                },
-                ty.nullability(db),
-            )
+        captured @ TypeKind::Captured { .. } => {
+            let kind = captured.replace_capture_bounds(|bound| CaptureBounds {
+                index: bound.index,
+                upper: project_captures_inner(db, view, bound.upper, project, within),
+                lower: bound.lower.filter(|t| !mentions_projected(db, *t, project)),
+            });
+            Type::new(db, kind, ty.nullability(db))
         }
         TypeKind::Applied { base, args, outer } => {
             let args: Box<[TypeArg<'db>]> = args
                 .iter()
-                .map(|a| project_argument(db, view, a, project, true, active_self))
+                .map(|a| project_argument(db, view, a, project, true, within))
                 .collect();
             Type::new(
                 db,
                 TypeKind::Applied {
                     base: *base,
                     args,
-                    outer: outer.map(|o| project_captures_inner(db, view, o, project, active_self)),
+                    outer: outer.map(|o| project_captures_inner(db, view, o, project, within)),
                 },
                 ty.nullability(db),
             )
         }
         TypeKind::Array(elem) => Type::new(
             db,
-            TypeKind::Array(project_captures_inner(
-                db,
-                view,
-                *elem,
-                project,
-                active_self,
-            )),
+            TypeKind::Array(project_captures_inner(db, view, *elem, project, within)),
             ty.nullability(db),
         ),
         TypeKind::Intersection(parts) => Type::new(
@@ -6946,7 +6924,7 @@ fn project_captures_inner<'db>(
             TypeKind::Intersection(
                 parts
                     .iter()
-                    .map(|p| project_captures_inner(db, view, *p, project, active_self))
+                    .map(|p| project_captures_inner(db, view, *p, project, within))
                     .collect(),
             ),
             ty.nullability(db),
@@ -6959,13 +6937,12 @@ fn project_captures_inner<'db>(
         } => Type::new(
             db,
             TypeKind::Function {
-                receiver: receiver
-                    .map(|r| project_captures_inner(db, view, r, project, active_self)),
+                receiver: receiver.map(|r| project_captures_inner(db, view, r, project, within)),
                 params: params
                     .iter()
-                    .map(|p| project_captures_inner(db, view, *p, project, active_self))
+                    .map(|p| project_captures_inner(db, view, *p, project, within))
                     .collect(),
-                ret: project_captures_inner(db, view, *ret, project, active_self),
+                ret: project_captures_inner(db, view, *ret, project, within),
                 suspend: *suspend,
             },
             ty.nullability(db),
@@ -6973,8 +6950,8 @@ fn project_captures_inner<'db>(
         TypeKind::Flexible { lower, upper } => Type::new(
             db,
             TypeKind::Flexible {
-                lower: project_captures_inner(db, view, *lower, project, active_self),
-                upper: project_captures_inner(db, view, *upper, project, active_self),
+                lower: project_captures_inner(db, view, *lower, project, within),
+                upper: project_captures_inner(db, view, *upper, project, within),
             },
             ty.nullability(db),
         ),
@@ -6985,7 +6962,7 @@ fn project_captures_inner<'db>(
             db,
             TypeKind::Alias {
                 alias_id: *alias_id,
-                expansion: project_captures_inner(db, view, *expansion, project, active_self),
+                expansion: project_captures_inner(db, view, *expansion, project, within),
             },
             ty.nullability(db),
         ),
@@ -7003,40 +6980,33 @@ fn project_argument<'db>(
     arg: &TypeArg<'db>,
     project: &impl Fn(CaptureSite) -> bool,
     widen_nested: bool,
-    active_self: &mut Vec<(vlie_salsa::TypeId<'db>, u16)>,
+    within: &mut Vec<Type<'db>>,
 ) -> TypeArg<'db> {
     match arg {
         TypeArg::Invariant(t) => match t.kind(db) {
+            TypeKind::Captured { site, .. } if project(*site) && within.contains(t) => {
+                TypeArg::Star
+            }
             TypeKind::Captured {
                 lower: Some(lower),
                 site,
                 ..
             } if project(*site) => {
-                if mentions_projected(db, *lower, project, active_self) {
+                if mentions_projected(db, *lower, project) {
                     TypeArg::Star
                 } else {
                     TypeArg::Contravariant(*lower)
                 }
             }
-            TypeKind::Captured {
-                owner,
-                index,
-                upper,
-                site,
-                ..
-            } if project(*site) => {
+            TypeKind::Captured { upper, site, .. } if project(*site) => {
                 if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) {
                     TypeArg::Star
                 } else {
-                    active_self.push((*owner, *index));
-                    let projected = project_captures_inner(db, view, *upper, project, active_self);
-                    active_self.pop();
-                    TypeArg::Covariant(projected)
+                    TypeArg::Covariant(project_captures_inner(db, view, *t, project, within))
                 }
             }
-            _ if is_active_placeholder(db, *t, active_self) => TypeArg::Star,
-            _ if mentions_projected(db, *t, project, active_self) => {
-                let projected = project_captures_inner(db, view, *t, project, active_self);
+            _ if mentions_projected(db, *t, project) => {
+                let projected = project_captures_inner(db, view, *t, project, within);
                 if widen_nested && !matches!(t.kind(db), TypeKind::Captured { .. }) {
                     TypeArg::Covariant(projected)
                 } else {
@@ -7045,13 +7015,11 @@ fn project_argument<'db>(
             }
             _ => arg.clone(),
         },
-        TypeArg::Covariant(t) if is_active_placeholder(db, *t, active_self) => TypeArg::Star,
+        TypeArg::Covariant(t) if within.contains(t) => TypeArg::Star,
         TypeArg::Covariant(t) => {
-            TypeArg::Covariant(project_captures_inner(db, view, *t, project, active_self))
+            TypeArg::Covariant(project_captures_inner(db, view, *t, project, within))
         }
-        TypeArg::Contravariant(t) if mentions_projected(db, *t, project, active_self) => {
-            TypeArg::Star
-        }
+        TypeArg::Contravariant(t) if mentions_projected(db, *t, project) => TypeArg::Star,
         TypeArg::Contravariant(_) | TypeArg::Star => arg.clone(),
     }
 }
@@ -7086,30 +7054,20 @@ pub(super) fn project_callback_type<'db>(
         return ty;
     }
     match ty.kind(db) {
-        TypeKind::Applied { base, args, outer } => {
-            let mut active_self = Vec::new();
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base: *base,
-                    args: args
-                        .iter()
-                        .map(|a| {
-                            project_argument(
-                                db,
-                                view,
-                                a,
-                                &invocation_capture,
-                                false,
-                                &mut active_self,
-                            )
-                        })
-                        .collect(),
-                    outer: outer.map(|o| project_callback_type(db, view, o)),
-                },
-                ty.nullability(db),
-            )
-        }
+        TypeKind::Applied { base, args, outer } => Type::new(
+            db,
+            TypeKind::Applied {
+                base: *base,
+                args: args
+                    .iter()
+                    .map(|a| {
+                        project_argument(db, view, a, &invocation_capture, false, &mut Vec::new())
+                    })
+                    .collect(),
+                outer: outer.map(|o| project_callback_type(db, view, o)),
+            },
+            ty.nullability(db),
+        ),
         TypeKind::Intersection(parts) => Type::new(
             db,
             TypeKind::Intersection(
@@ -7124,85 +7082,45 @@ pub(super) fn project_callback_type<'db>(
     }
 }
 
-fn is_active_placeholder<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    ty: Type<'db>,
-    active_self: &[(vlie_salsa::TypeId<'db>, u16)],
-) -> bool {
-    matches!(
-        ty.kind(db),
-        TypeKind::TypeParam { owner, index }
-            if Type::decode_capture_placeholder(*index)
-                .is_some_and(|param| active_self.contains(&(*owner, param)))
-    )
-}
-
-/// Whether `ty` mentions a selected capture or an active capture's
-/// self-placeholder at any depth.
+/// Whether `ty` mentions a selected capture at any depth, in the bounds of
+/// another capture too.
 fn mentions_projected<'db>(
     db: &'db dyn vlie_salsa::Db,
     ty: Type<'db>,
     project: &impl Fn(CaptureSite) -> bool,
-    active_self: &[(vlie_salsa::TypeId<'db>, u16)],
 ) -> bool {
     match ty.kind(db) {
-        TypeKind::TypeParam { owner, index } => Type::decode_capture_placeholder(*index)
-            .is_some_and(|param| active_self.contains(&(*owner, param))),
-        TypeKind::Captured {
-            owner,
-            index,
-            site,
-            upper,
-            lower,
-        } => {
-            if project(*site) {
-                return true;
-            }
-            if active_self.contains(&(*owner, *index)) {
-                let outer: Vec<_> = active_self
-                    .iter()
-                    .copied()
-                    .filter(|&k| k != (*owner, *index))
-                    .collect();
-                mentions_projected(db, *upper, project, &outer)
-                    || lower.is_some_and(|t| mentions_projected(db, t, project, &outer))
-            } else {
-                mentions_projected(db, *upper, project, active_self)
-                    || lower.is_some_and(|t| mentions_projected(db, t, project, active_self))
-            }
+        captured @ TypeKind::Captured { site, .. } => {
+            project(*site)
+                || captured
+                    .capture_bounds()
+                    .any(|bound| mentions_projected(db, bound, project))
         }
         TypeKind::Applied { args, outer, .. } => {
-            outer.is_some_and(|o| mentions_projected(db, o, project, active_self))
+            outer.is_some_and(|o| mentions_projected(db, o, project))
                 || args.iter().any(|a| match a {
                     TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                        mentions_projected(db, *t, project, active_self)
+                        mentions_projected(db, *t, project)
                     }
                     TypeArg::Star => false,
                 })
         }
-        TypeKind::Array(elem) => mentions_projected(db, *elem, project, active_self),
-        TypeKind::Intersection(parts) => parts
-            .iter()
-            .any(|p| mentions_projected(db, *p, project, active_self)),
+        TypeKind::Array(elem) => mentions_projected(db, *elem, project),
+        TypeKind::Intersection(parts) => parts.iter().any(|p| mentions_projected(db, *p, project)),
         TypeKind::Function {
             receiver,
             params,
             ret,
             ..
         } => {
-            receiver.is_some_and(|r| mentions_projected(db, r, project, active_self))
-                || params
-                    .iter()
-                    .any(|p| mentions_projected(db, *p, project, active_self))
-                || mentions_projected(db, *ret, project, active_self)
+            receiver.is_some_and(|r| mentions_projected(db, r, project))
+                || params.iter().any(|p| mentions_projected(db, *p, project))
+                || mentions_projected(db, *ret, project)
         }
         TypeKind::Flexible { lower, upper } => {
-            mentions_projected(db, *lower, project, active_self)
-                || mentions_projected(db, *upper, project, active_self)
+            mentions_projected(db, *lower, project) || mentions_projected(db, *upper, project)
         }
-        TypeKind::Alias { expansion, .. } => {
-            mentions_projected(db, *expansion, project, active_self)
-        }
+        TypeKind::Alias { expansion, .. } => mentions_projected(db, *expansion, project),
         _ => false,
     }
 }
@@ -7552,3 +7470,6 @@ fn substitute_class_type_params<'db>(
         Some(object_type(ctx.db, ctx.view)),
     )
 }
+
+#[cfg(test)]
+mod tests;

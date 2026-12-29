@@ -113,6 +113,7 @@ fn bounded_argument_retries_nullability_inside_intersection_and_capture() {
             upper: intersection,
             lower: None,
             site: vlie_types::CaptureSite::Expression(0),
+            siblings: Box::default(),
         },
         Nullability::NotNull,
     );
@@ -752,6 +753,7 @@ fn rigid_invariant_arguments_reject_concrete_types() {
                 upper: object_ty(db),
                 lower: None,
                 site: vlie_types::CaptureSite::Receiver,
+                siblings: Box::default(),
             }),
         ),
     ];
@@ -1991,8 +1993,9 @@ fn transitive_type_param_bound_is_subtype() {
     );
 }
 
-// A mutually-recursive bound `<T : U, U : T>` must terminate (cycle detection)
-// and not claim `T <: SomeUnrelated`.
+// A mutually-recursive bound `<T extends U, U extends T>` must terminate. javac
+// reports it at the declaration and gives `T` an error type for its bound, so
+// `T` converts to any class with no second error.
 #[test]
 fn mutually_recursive_bounds_terminate() {
     let mut db = new_db();
@@ -2016,8 +2019,8 @@ fn mutually_recursive_bounds_terminate() {
 
     let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
     assert!(
-        !chk.is_subtype(t_ty, other_ty),
-        "mutually-recursive bounds must not imply an unrelated supertype"
+        chk.is_subtype(t_ty, other_ty),
+        "the unknown bound of a mutually-recursive variable is no mismatch"
     );
 }
 
@@ -2517,4 +2520,32 @@ fn a_mapped_pair_compares_arguments_at_the_kotlin_class_variance() {
     assert!(!chk.is_subtype(of(mutable, "Animal"), of(list, "Cat")));
     assert!(!chk.is_subtype(of(mutable, "Cat"), of(mutable, "Animal")));
     assert!(!chk.is_subtype(of(list, "Cat"), of(mutable, "Animal")));
+}
+
+#[test]
+fn least_containing_argument_of_a_mutually_bounded_capture_names_whole_captures() {
+    use crate::capture_fixtures::{MutualCaptures, mutual_db};
+    use vlie_types::CaptureSite;
+
+    let (db, file) = mutual_db();
+    let db = db.db();
+    let one = MutualCaptures::at(db, file, CaptureSite::Expression(0));
+    let other = MutualCaptures::at(db, file, CaptureSite::Expression(1));
+    let upper = one.applied(
+        "Shape",
+        [TypeArg::Invariant(one.s), TypeArg::Invariant(one.p)],
+    );
+    let bounded = one.applied("Box", [TypeArg::Covariant(upper)]);
+    let captured = one.applied("Box", [TypeArg::Invariant(one.s)]);
+    let mut checker = SubtypeChecker::new(db, one.view);
+    assert_eq!(checker.compute_jls_lub(&[captured, bounded]), bounded);
+    // Two captures of one wildcard share no more than wildcards, and no
+    // placeholder of either is left behind.
+    let lub =
+        checker.compute_jls_lub(&[captured, one.applied("Box", [TypeArg::Invariant(other.s)])]);
+    assert!(!lub.mentions_type_param_where(db, &|_, _| true), "{lub:?}");
+    assert!(
+        matches!(lub.kind(db), TypeKind::Applied { args, .. } if matches!(args[..], [TypeArg::Covariant(_)])),
+        "{lub:?}"
+    );
 }

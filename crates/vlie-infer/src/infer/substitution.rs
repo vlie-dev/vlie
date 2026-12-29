@@ -50,12 +50,7 @@ impl<'db> InferenceSession<'db> {
                     work.push(*ret);
                 }
                 TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
-                TypeKind::Captured { upper, lower, .. } => {
-                    work.push(*upper);
-                    if let Some(lower) = lower {
-                        work.push(*lower);
-                    }
-                }
+                captured @ TypeKind::Captured { .. } => work.extend(captured.capture_bounds()),
                 TypeKind::Flexible { lower, upper } => {
                     work.push(*lower);
                     work.push(*upper);
@@ -111,12 +106,7 @@ impl<'db> InferenceSession<'db> {
                     work.push(*ret);
                 }
                 TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
-                TypeKind::Captured { upper, lower, .. } => {
-                    work.push(*upper);
-                    if let Some(lower) = lower {
-                        work.push(*lower);
-                    }
-                }
+                captured @ TypeKind::Captured { .. } => work.extend(captured.capture_bounds()),
                 TypeKind::Flexible { lower, upper } => {
                     work.push(*lower);
                     work.push(*upper);
@@ -157,9 +147,9 @@ impl<'db> InferenceSession<'db> {
                     || self.mentions(db, *ret, id)
             }
             TypeKind::Intersection(parts) => parts.iter().any(|p| self.mentions(db, *p, id)),
-            TypeKind::Captured { upper, lower, .. } => {
-                self.mentions(db, *upper, id) || lower.is_some_and(|l| self.mentions(db, l, id))
-            }
+            captured @ TypeKind::Captured { .. } => captured
+                .capture_bounds()
+                .any(|bound| self.mentions(db, bound, id)),
             TypeKind::Flexible { lower, upper } => {
                 self.mentions(db, *lower, id) || self.mentions(db, *upper, id)
             }
@@ -215,19 +205,7 @@ impl<'db> InferenceSession<'db> {
             TypeKind::Intersection(parts) => {
                 TypeKind::Intersection(parts.iter().map(|p| replace(*p)).collect())
             }
-            TypeKind::Captured {
-                owner,
-                index,
-                upper,
-                lower,
-                site,
-            } => TypeKind::Captured {
-                owner: *owner,
-                index: *index,
-                upper: replace(*upper),
-                lower: lower.map(replace),
-                site: *site,
-            },
+            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(replace),
             TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
                 lower: replace(*lower),
                 upper: replace(*upper),
@@ -302,19 +280,7 @@ impl<'db> InferenceSession<'db> {
             TypeKind::Intersection(parts) => {
                 TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
             }
-            TypeKind::Captured {
-                owner,
-                index,
-                upper,
-                lower,
-                site,
-            } => TypeKind::Captured {
-                owner: *owner,
-                index: *index,
-                upper: recur(*upper),
-                lower: lower.map(recur),
-                site: *site,
-            },
+            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
             TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
                 lower: recur(*lower),
                 upper: recur(*upper),
@@ -388,6 +354,7 @@ mod tests {
                 upper: leaf,
                 lower: None,
                 site: CaptureSite::Receiver,
+                siblings: Box::default(),
             },
             TypeKind::Captured {
                 owner,
@@ -395,6 +362,7 @@ mod tests {
                 upper: other,
                 lower: Some(leaf),
                 site: CaptureSite::Receiver,
+                siblings: Box::default(),
             },
             TypeKind::Alias {
                 alias_id: owner,
@@ -534,6 +502,7 @@ mod tests {
                 upper: self_param,
                 lower: Some(leaf),
                 site: CaptureSite::Receiver,
+                siblings: Box::default(),
             },
             Nullability::NotNull,
         );
@@ -545,6 +514,7 @@ mod tests {
                 upper: self_param,
                 lower: Some(fixed.or_null(db)),
                 site: CaptureSite::Receiver,
+                siblings: Box::default(),
             },
             Nullability::NotNull,
         );

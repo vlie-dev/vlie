@@ -277,11 +277,8 @@ fn approximate_nested_literals<'db>(
                             TypeKind::Alias { expansion, .. } => {
                                 stack.push(Step::Visit(*expansion));
                             }
-                            TypeKind::Captured { upper, lower, .. } => {
-                                stack.push(Step::Visit(*upper));
-                                if let Some(lo) = lower {
-                                    stack.push(Step::Visit(*lo));
-                                }
+                            captured @ TypeKind::Captured { .. } => {
+                                stack.extend(captured.capture_bounds().map(Step::Visit));
                             }
                             _ => {}
                         }
@@ -352,19 +349,9 @@ fn approximate_nested_literals<'db>(
                         alias_id: *alias_id,
                         expansion: map_child(*expansion),
                     },
-                    TypeKind::Captured {
-                        owner,
-                        index,
-                        upper,
-                        lower,
-                        site,
-                    } => TypeKind::Captured {
-                        owner: *owner,
-                        index: *index,
-                        upper: map_child(*upper),
-                        lower: lower.map(&mut map_child),
-                        site: *site,
-                    },
+                    captured @ TypeKind::Captured { .. } => {
+                        captured.map_capture_bounds(&mut map_child)
+                    }
                     _ => {
                         memo.insert(cur, cur);
                         continue;

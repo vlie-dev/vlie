@@ -58,7 +58,7 @@ the primary diagnostic each fixture tests.
 
 | Code     | Variant                             | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
 | -------- | ----------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
-| `J13001` | `CyclicInheritance`                 | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13001` | `CyclicInheritance`                 | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
 | `J13002` | `InheritsGenericWithDifferentArgs`  | Error   | —           | `Semantic` | `vlie-analysis` | 6        |
 | `J13003` | `RepeatedInterface`                 | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
 | `J13004` | `OverrideIncompatibleReturn`        | Error   | —           | `Semantic` | `vlie-analysis` | 15       |
@@ -187,6 +187,12 @@ A node-capped breadth-first walk from a declaration over the resolved
 `extends`/`implements` closure finds an edge back to the starting type
 (`REQ-4750`). The cycle is reported once, at its member declared first
 by file path and then by source position, matching `javac` 25.
+
+A type variable that is its own bound through the variables declared
+with it (`<A extends B, B extends A>`, JLS 4.4) reports the same code,
+once, at the first variable of the cycle. The bound is unknown to
+inference (`SPC-0500`, `SPC-0510`), so no use of the variable or of its
+capture reports a second error.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
@@ -699,6 +705,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13023` | `resolved-argument-mismatch`                     | a known type argument proves a clash beside an unknown one                                                                                                                                                                                                                |
 | `J13024` | `generic-bridge-clash`                           | two inherited generic declarations erase alike and only one is overridden                                                                                                                                                                                                 |
 | `J13001` | `self-extends`                                   | a class names itself in `extends`                                                                                                                                                                                                                                         |
+| `J13001` | `type-variables-bounded-by-each-other`           | `class Cyclic<A extends B, B extends A>` is reported at `A` alone; a member read from a capture of either has an unknown type and reports nothing                                                                                                                         |
 | `J13002` | `direct-different-arguments`                     | one class implements two parameterizations of one generic interface directly                                                                                                                                                                                              |
 | `J13003` | `class-implements-twice`                         | a class names one interface twice in a row in `implements`                                                                                                                                                                                                                |
 | `J13003` | `non-adjacent-repeat`                            | a class repeats an interface with another interface between the two entries                                                                                                                                                                                               |

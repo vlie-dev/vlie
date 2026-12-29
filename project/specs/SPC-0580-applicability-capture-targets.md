@@ -2,7 +2,7 @@
 id: SPC-0580
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2430,
@@ -415,8 +415,9 @@ bounds name, each variable read once: a `D` for
 `E extends R` for `R extends Runnable` does not.
 
 Capture conversion is implemented using
-`TypeKind::Captured { owner, index, upper, lower, site }` (`vlie-types`)
-and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
+`TypeKind::Captured { owner, index, upper, lower, site, siblings }`
+(`vlie-types`, `SPC-0500`) and `capture_java_type`
+(`crates/vlie-infer/src/walk/resolve.rs`,
 `walk/mod.rs::capture_at_expression`):
 
 - `TypeKind::Captured` values are strictly body-local inference
@@ -428,18 +429,34 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   for receivers, arguments, method reference results, and capture-bound
   resolutions, `REQ-9736`).
 - `? extends T` meets `T` with the parameter's declared bound
-  (`meet_with_declared_bound`); `? super L` takes the declared bound as
+  (`meet_wildcard_bounds`); `? super L` takes the declared bound as
   upper and `L` as lower (collapsing to `upper` when `lower == upper`,
   e.g., `? super Object` -> `Object`); `?` takes the declared bound
   (`star_capture_bound`, forming an intersection for multi-bound
-  parameters). When a declared bound names another type parameter,
-  capture conversion substitutes that parameter's capture as its bound.
-- The meet compares the two bounds with a subtype checker that holds
-  rigid every type variable in scope at the capture and the captured
-  class's own self-placeholders. The narrower bound wins, and bounds
-  related neither way form their intersection: `? extends T` for
-  `<T extends Node>` against a declared `Node` is `T`, and `? extends B`
-  for an unbounded `B` is `B & Node`.
+  parameters). All fresh captures replace the parameters in every
+  declared bound at once, whatever order the parameters are declared in
+  and however they bound each other: `Show<?, ?>` for
+  `<S extends Shape<S, P>, P extends Para<S, P, ? extends Run>>`
+  captures `S` below `Shape<CAP_S, CAP_P>` and `P` below
+  `Para<CAP_S, CAP_P, ? extends Run>`. Each bound is read with a
+  placeholder for every wildcard argument, and `Type::capture_group`
+  makes the captures from these bounds. A capture whose two bounds are
+  one type is that type. As in javac's `Types.capture`, this is decided
+  for one parameter after another:
+  `Later<? super Object, ? super Object>` for `<A, B extends A>`
+  captures to `Later<Object, Object>`, because `B` reads `Object` for
+  `A`, while for `<B extends A, A>` the capture of `B` is bounded by the
+  capture of `A` and stays a capture. A capture is one interned type
+  whichever bound it is read through, so a diamond or a generic method
+  whose parameters bound each other the same way takes these captures.
+- The meet compares the two bounds (`narrower_bound`), the other
+  captures of the conversion in place of their placeholders and bounded
+  by both of theirs, with a subtype checker that holds rigid every type
+  variable in scope at the capture and the captured class's own
+  self-placeholders. The narrower bound wins, and bounds related neither
+  way form their intersection: `? extends T` for `<T extends Node>`
+  against a declared `Node` is `T`, and `? extends B` for an unbounded
+  `B` is `B & Node`.
 - F-bounded type parameters retain a self-placeholder
   (`Type::capture_self_placeholder`) read back as the capture by
   `Type::captured_upper` so capture conversion terminates. Because the
@@ -465,13 +482,14 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
 - `upward_projection` (`walk/resolve.rs`) implements JLS §4.10.5 upward
   projection for Java `var` declarations. `project_captures` applies the
   same projection to selected capture sites, tracking each projected
-  F-bounded capture's `CAPTURE_SELF` placeholder so direct type-argument
-  self-references project to `?` (`TypeArg::Star`), so the capture of
-  `?` for `T extends Builder<T>` projects to `Builder<?>` (`REQ-5890`),
-  and non-argument self-references (such as an array element `B[]`)
-  project to `java.lang.Object` (yielding e.g. `? extends Object[]`),
-  while unprojected nested captures retain their own self-placeholders.
-  A lower bound mentioning a projected capture yields an unbounded
+  F-bounded capture so direct type-argument self-references, and those
+  met through the bound of a capture it is mutually bounded with,
+  project to `?` (`TypeArg::Star`), so the capture of `?` for
+  `T extends Builder<T>` projects to `Builder<?>` (`REQ-5890`), and
+  non-argument self-references (such as an array element `B[]`) project
+  to `java.lang.Object` (yielding e.g. `? extends Object[]`), while
+  unprojected nested captures retain their own self-placeholders. A
+  lower bound mentioning a projected capture yields an unbounded
   wildcard. Java lambda results and joined method reference returns
   retain captures throughout joint constraint solving, including
   dependent bounds and containment. `type_method_ref` and

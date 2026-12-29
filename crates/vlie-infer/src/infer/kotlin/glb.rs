@@ -322,6 +322,7 @@ fn canonical_type_key<'db>(db: &'db dyn Db, root: Type<'db>) -> String {
                         upper,
                         lower,
                         site,
+                        siblings,
                     } => {
                         let fqn = owner.fqn(db);
                         let _ = write!(
@@ -331,11 +332,20 @@ fn canonical_type_key<'db>(db: &'db dyn Db, root: Type<'db>) -> String {
                             fqn.class_path.join(".")
                         );
                         stack.push(Step::Lit(")#"));
-                        if let Some(lo) = lower {
-                            stack.push(Step::Ty(*lo));
-                            stack.push(Step::Lit("|"));
+                        let own = (*upper, *lower);
+                        for (i, (upper, lower)) in std::iter::once(own)
+                            .chain(siblings.iter().map(|s| (s.upper, s.lower)))
+                            .enumerate()
+                        {
+                            if i > 0 {
+                                stack.push(Step::Lit("~"));
+                            }
+                            if let Some(lo) = lower {
+                                stack.push(Step::Ty(lo));
+                                stack.push(Step::Lit("|"));
+                            }
+                            stack.push(Step::Ty(upper));
                         }
-                        stack.push(Step::Ty(*upper));
                     }
                 }
             }

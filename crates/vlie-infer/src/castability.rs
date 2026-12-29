@@ -876,16 +876,27 @@ fn disjoint_params<'db>(
 /// bound `U` otherwise. A bound that is itself a capture reads as that
 /// capture's own bound on the same side, as javac's rewriter visits it.
 fn as_wildcard<'db>(db: &'db dyn Db, arg: &TypeArg<'db>) -> TypeArg<'db> {
-    as_wildcard_depth(db, arg, 0)
+    as_wildcard_within(db, arg, 0, &mut Vec::new())
 }
 
-fn as_wildcard_depth<'db>(db: &'db dyn Db, arg: &TypeArg<'db>, depth: u8) -> TypeArg<'db> {
+/// [`as_wildcard`] of an argument in the bounds of the captures `within`,
+/// `depth` levels down. An argument that leads back to one of them reads as
+/// `?`.
+fn as_wildcard_within<'db>(
+    db: &'db dyn Db,
+    arg: &TypeArg<'db>,
+    depth: u8,
+    within: &mut Vec<Type<'db>>,
+) -> TypeArg<'db> {
     let TypeArg::Invariant(t) = arg else {
         return arg.clone();
     };
-    let TypeKind::Captured { upper, lower, .. } = t.kind(db) else {
+    let TypeKind::Captured { lower, .. } = t.kind(db) else {
         return arg.clone();
     };
+    if within.contains(t) {
+        return TypeArg::Star;
+    }
     if let Some(lower) = lower {
         let mut lower = *lower;
         while let TypeKind::Captured { lower: deeper, .. } = lower.kind(db) {
@@ -894,52 +905,23 @@ fn as_wildcard_depth<'db>(db: &'db dyn Db, arg: &TypeArg<'db>, depth: u8) -> Typ
                 None => return TypeArg::Star,
             }
         }
-        return TypeArg::Contravariant(rewrite_captures(db, lower, depth + 1));
+        return TypeArg::Contravariant(rewrite_captures(db, lower, depth + 1, within));
     }
-    // Where an F-bounded capture's bound names the capture itself (or a
-    // sibling capture placeholder from simultaneous capture conversion), that
-    // argument reads as the wildcard the capture stands for (see
-    // `TypeKind::Captured`).
-    let mut upper = self_reference_as_wildcard(db, *t, *upper);
-    while let TypeKind::Captured { upper: deeper, .. } = upper.kind(db) {
-        upper = self_reference_as_wildcard(db, upper, *deeper);
+    let outside = within.len();
+    let mut upper = *t;
+    while let Some(deeper) = upper.captured_upper(db)
+        && !within.contains(&upper)
+    {
+        within.push(upper);
+        upper = deeper;
     }
-    if upper.is_bare(db, WellKnownType::JavaLangObject) {
+    let wildcard = if upper.is_bare(db, WellKnownType::JavaLangObject) || within.contains(&upper) {
         TypeArg::Star
     } else {
-        TypeArg::Covariant(rewrite_captures(db, upper, depth + 1))
-    }
-}
-
-/// `upper`, the bound of the capture `capture`, with each type argument that
-/// is a capture self-placeholder of `capture`'s owner read as `?`.
-fn self_reference_as_wildcard<'db>(
-    db: &'db dyn Db,
-    capture: Type<'db>,
-    upper: Type<'db>,
-) -> Type<'db> {
-    let TypeKind::Captured { owner, .. } = capture.kind(db) else {
-        return upper;
+        TypeArg::Covariant(rewrite_captures(db, upper, depth + 1, within))
     };
-    let TypeKind::Applied { base, args, outer } = upper.kind(db) else {
-        return upper;
-    };
-    let args: Box<[TypeArg<'db>]> = args
-        .iter()
-        .map(|a| match a {
-            TypeArg::Invariant(t) if t.is_capture_placeholder_of(db, *owner) => TypeArg::Star,
-            other => other.clone(),
-        })
-        .collect();
-    Type::new(
-        db,
-        TypeKind::Applied {
-            base: *base,
-            args,
-            outer: *outer,
-        },
-        upper.nullability(db),
-    )
+    within.truncate(outside);
+    wildcard
 }
 
 /// `t` with each capture in a type-argument position, at any depth, read as
@@ -947,8 +929,14 @@ fn self_reference_as_wildcard<'db>(
 /// arguments: the capture of `AbstractProject<?, ?>`'s `R extends
 /// AbstractBuild<P, R>` is bounded by `AbstractBuild<CAP of P, ?>`, which
 /// reads as `AbstractBuild<? extends AbstractProject<?, ?>, ?>`, so a
-/// `MatrixBuild` is no provably distinct argument.
-fn rewrite_captures<'db>(db: &'db dyn Db, t: Type<'db>, depth: u8) -> Type<'db> {
+/// `MatrixBuild` is no provably distinct argument. `t` is in the bounds of
+/// the captures `within`.
+fn rewrite_captures<'db>(
+    db: &'db dyn Db,
+    t: Type<'db>,
+    depth: u8,
+    within: &mut Vec<Type<'db>>,
+) -> Type<'db> {
     let TypeKind::Applied { base, args, outer } = t.kind(db) else {
         return t;
     };
@@ -962,13 +950,17 @@ fn rewrite_captures<'db>(db: &'db dyn Db, t: Type<'db>, depth: u8) -> Type<'db> 
                 if depth >= MAX_DEPTH {
                     TypeArg::Star
                 } else {
-                    as_wildcard_depth(db, a, depth + 1)
+                    as_wildcard_within(db, a, depth + 1, within)
                 }
             }
-            TypeArg::Invariant(x) => TypeArg::Invariant(rewrite_captures(db, *x, depth + 1)),
-            TypeArg::Covariant(x) => TypeArg::Covariant(rewrite_captures(db, *x, depth + 1)),
+            TypeArg::Invariant(x) => {
+                TypeArg::Invariant(rewrite_captures(db, *x, depth + 1, within))
+            }
+            TypeArg::Covariant(x) => {
+                TypeArg::Covariant(rewrite_captures(db, *x, depth + 1, within))
+            }
             TypeArg::Contravariant(x) => {
-                TypeArg::Contravariant(rewrite_captures(db, *x, depth + 1))
+                TypeArg::Contravariant(rewrite_captures(db, *x, depth + 1, within))
             }
             TypeArg::Star => TypeArg::Star,
         })
@@ -1090,7 +1082,7 @@ fn upper_bounds<'db>(
             }
             bounds.to_vec()
         }
-        TypeKind::Captured { upper, .. } => vec![*upper],
+        TypeKind::Captured { .. } => vec![ty.captured_upper(db)?],
         _ => return None,
     };
     declared
@@ -1264,10 +1256,9 @@ fn type_variable_owners<'db>(
             }
         }
         TypeKind::Array(elem) => type_variable_owners(db, *elem, out),
-        TypeKind::Captured { upper, lower, .. } => {
-            type_variable_owners(db, *upper, out);
-            if let Some(lower) = lower {
-                type_variable_owners(db, *lower, out);
+        captured @ TypeKind::Captured { .. } => {
+            for bound in captured.capture_bounds() {
+                type_variable_owners(db, bound, out);
             }
         }
         _ => {}
@@ -1345,19 +1336,9 @@ fn strip<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<'db> {
             outer: outer.map(|o| strip(db, o)),
         },
         TypeKind::Array(elem) => TypeKind::Array(strip(db, *elem)),
-        TypeKind::Captured {
-            owner,
-            index,
-            upper,
-            lower,
-            site,
-        } => TypeKind::Captured {
-            owner: *owner,
-            index: *index,
-            upper: strip(db, *upper),
-            lower: lower.map(|l| strip(db, l)),
-            site: *site,
-        },
+        captured @ TypeKind::Captured { .. } => {
+            captured.map_capture_bounds(|bound| strip(db, bound))
+        }
         other => other.clone(),
     };
     Type::new(db, kind, Nullability::NotNull)
@@ -1383,8 +1364,8 @@ fn judgeable<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
             matches!(elem.kind(db), TypeKind::Primitive(_)) || judgeable(db, *elem)
         }
         TypeKind::TypeParam { .. } | TypeKind::Never => true,
-        TypeKind::Captured { upper, lower, .. } => {
-            judgeable(db, *upper) && lower.is_none_or(|l| judgeable(db, l))
+        captured @ TypeKind::Captured { .. } => {
+            captured.capture_bounds().all(|bound| judgeable(db, bound))
         }
         TypeKind::Flexible { upper, .. } => judgeable(db, *upper),
         TypeKind::Alias { expansion, .. } => judgeable(db, *expansion),

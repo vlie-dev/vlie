@@ -220,12 +220,7 @@ pub(super) fn contains_integer_literal<'db>(db: &'db dyn Db, ty: Type<'db>) -> b
                 work.push(*upper);
             }
             TypeKind::Alias { expansion, .. } => work.push(*expansion),
-            TypeKind::Captured { upper, lower, .. } => {
-                work.push(*upper);
-                if let Some(lower) = lower {
-                    work.push(*lower);
-                }
-            }
+            captured @ TypeKind::Captured { .. } => work.extend(captured.capture_bounds()),
             _ => {}
         }
     }

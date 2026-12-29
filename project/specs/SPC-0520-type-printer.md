@@ -2,7 +2,7 @@
 id: SPC-0520
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2100,
@@ -129,12 +129,12 @@ All 14 `TypeKind` variants render as follows (REQ-2101):
 in order of first appearance across all `display_*` calls on the same
 `TypePrinter` instance, so distinct captures within a single diagnostic
 message stay distinguishable while repeated occurrences of the same
-capture — including pass-1 and finalized forms of mutually bounded
-captures — keep the same number. Outside its own bound, a capture
-renders from its bounds as `capture#<n> of ? super L` when `lower` is
-`Some(L)`, `capture#<n> of ?` when `lower` is `None` and `upper` is
-`java.lang.Object`, and `capture#<n> of ? extends U` otherwise. While
-rendering a capture's bound, `TypePrinter` pushes
+capture — including one read through the bound of a capture it is
+mutually bounded with — keep the same number. Outside its own bound, a
+capture renders from its bounds as `capture#<n> of ? super L` when
+`lower` is `Some(L)`, `capture#<n> of ?` when `lower` is `None` and
+`upper` is `java.lang.Object`, and `capture#<n> of ? extends U`
+otherwise. While rendering a capture's bound, `TypePrinter` pushes
 `((owner, index, site), n)` onto an active-capture stack; any recursive
 reference to an active capture — either directly by matching
 `(owner, index, site)` or through a capture self-placeholder decoded

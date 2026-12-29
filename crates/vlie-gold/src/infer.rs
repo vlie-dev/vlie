@@ -205,6 +205,12 @@ fn source_snippet(source: &str, range: rowan::TextRange) -> &str {
 }
 
 pub fn format_type<'db>(ty: Type<'db>, db: &'db dyn vlie_salsa::Db) -> String {
+    format_within(ty, db, &[])
+}
+
+/// [`format_type`] of a type in the bounds of the captures `within`, one of
+/// which met again is a bare `capture`.
+fn format_within<'db>(ty: Type<'db>, db: &'db dyn vlie_salsa::Db, within: &[Type<'db>]) -> String {
     let suffix = match ty.nullability(db) {
         Nullability::NotNull => "",
         Nullability::Nullable => "?",
@@ -222,39 +228,61 @@ pub fn format_type<'db>(ty: Type<'db>, db: &'db dyn vlie_salsa::Db) -> String {
             if args.is_empty() {
                 name
             } else {
-                let args_str: Vec<_> = args.iter().map(|a| format_type_arg(a, db)).collect();
+                let args_str: Vec<_> = args
+                    .iter()
+                    .map(|a| format_type_arg(a, db, within))
+                    .collect();
                 format!("{name}<{}>", args_str.join(", "))
             }
         }
-        TypeKind::Array(elem) => format!("Array<{}>", format_type(*elem, db)),
+        TypeKind::Array(elem) => format!("Array<{}>", format_within(*elem, db, within)),
         TypeKind::Function {
             params,
             ret,
             suspend,
             ..
         } => {
-            let ps: Vec<_> = params.iter().map(|p| format_type(*p, db)).collect();
+            let ps: Vec<_> = params
+                .iter()
+                .map(|p| format_within(*p, db, within))
+                .collect();
             let prefix = if *suspend { "suspend " } else { "" };
-            format!("{prefix}({}) -> {}", ps.join(", "), format_type(*ret, db))
+            format!(
+                "{prefix}({}) -> {}",
+                ps.join(", "),
+                format_within(*ret, db, within)
+            )
         }
         TypeKind::Intersection(parts) => {
-            let ps: Vec<_> = parts.iter().map(|p| format_type(*p, db)).collect();
+            let ps: Vec<_> = parts
+                .iter()
+                .map(|p| format_within(*p, db, within))
+                .collect();
             ps.join(" & ")
         }
-        TypeKind::Flexible { lower, .. } => format!("{}!", format_type(*lower, db)),
+        TypeKind::Flexible { lower, .. } => format!("{}!", format_within(*lower, db, within)),
         TypeKind::TypeParam { index, .. } => format!("T{index}"),
         TypeKind::Alias { alias_id, .. } => format_type_id(*alias_id, db),
         TypeKind::InferVar { .. } => "<postponed>".into(),
-        TypeKind::Captured { upper, .. } => format!("capture of {}", format_type(*upper, db)),
+        TypeKind::Captured { .. } if within.contains(&ty) => "capture".into(),
+        TypeKind::Captured { upper, .. } => {
+            let upper = ty.captured_upper(db).unwrap_or(*upper);
+            let within = [within, &[ty]].concat();
+            format!("capture of {}", format_within(upper, db, &within))
+        }
     };
     format!("{kind}{suffix}")
 }
 
-fn format_type_arg<'db>(arg: &TypeArg<'db>, db: &'db dyn vlie_salsa::Db) -> String {
+fn format_type_arg<'db>(
+    arg: &TypeArg<'db>,
+    db: &'db dyn vlie_salsa::Db,
+    within: &[Type<'db>],
+) -> String {
     match arg {
-        TypeArg::Invariant(t) => format_type(*t, db),
-        TypeArg::Covariant(t) => format!("out {}", format_type(*t, db)),
-        TypeArg::Contravariant(t) => format!("in {}", format_type(*t, db)),
+        TypeArg::Invariant(t) => format_within(*t, db, within),
+        TypeArg::Covariant(t) => format!("out {}", format_within(*t, db, within)),
+        TypeArg::Contravariant(t) => format!("in {}", format_within(*t, db, within)),
         TypeArg::Star => "*".into(),
     }
 }

@@ -2,7 +2,7 @@
 id: SPC-0500
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2000,
@@ -192,11 +192,13 @@ pub enum TypeKind<'db> {
  upper: Type<'db>,
  lower: Option<Type<'db>>,
  site: CaptureSite,
+ siblings: Box<[CaptureBounds<'db>]>,
  },
 }
 ```
 
-Key structural invariants in `crates/vlie-types/src/kind.rs`:
+Key structural invariants in `crates/vlie-types/src/kind.rs` and, for
+captures, `crates/vlie-types/src/kind/capture.rs`:
 
 - **Canonical nullability**: `Type::new` debug-asserts
   `Nullability::NotNull` for `Error`, `Unit` and `Primitive(_)`. An
@@ -290,20 +292,47 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   stores a self-placeholder (`TypeParam` with the matching owner and
   `CAPTURE_SELF = 0x8000` flag on the index) so the interned value stays
   acyclic; callers read the effective bound through
-  `Type::captured_upper`. Code outside inference expecting a class type
-  (semantic checks, switch selectors, `instanceof` operands, version
-  gates, and LSP `class_of` and member completion) reads top-level
-  captures through `Type::capture_upper_bound` (JLS §4.9).
+  `Type::captured_upper`. Parameters that bound each other
+  (`<S extends Shape<S, P>, P extends Para<S, P>>`) make captures that
+  do too. Each of them stores the `CaptureBounds` of the others in
+  `siblings`, in parameter order, and every stored bound names the
+  captures of the cycle by placeholder. All captures of one cycle so
+  hold the same bounds, and one read through another, at any depth, is
+  the interned type it is on its own. `siblings` is empty for a capture
+  that is in no such cycle. `Type::capture_group` makes the captures of
+  one conversion from their bounds: it puts a capture outside the cycle
+  in place of its placeholder and leaves those of the cycle to
+  `siblings`. `Type::captured_upper` replaces the placeholders with the
+  capture itself and its siblings, so every capture it returns is the
+  one the conversion made, with its whole cycle. A bound that leads back
+  to its capture unfolds without end. A walk through a type's structure
+  (upward projection, closing a solution, least containing arguments,
+  wildcard rewriting, and printing) therefore keeps the captures it is
+  inside of and stops where it meets one again: at `?` for a type
+  argument and at `Object` elsewhere when it projects (JLS §4.10.5), and
+  at the capture's number when it prints. A type variable that is its
+  own bound, directly or through others (`<A extends B, B extends A>`),
+  is an error at its declaration. `Type::capture_group` gives its
+  capture the error type for a bound, as javac's `Check.checkNonCyclic`
+  does, and `Type::capture_upper_bound` returns the error type for any
+  chain of bounds that leads back into itself. Code outside inference
+  expecting a class type (semantic checks, switch selectors,
+  `instanceof` operands, version gates, and LSP `class_of` and member
+  completion) reads top-level captures through
+  `Type::capture_upper_bound` (JLS §4.9).
 - **Structural traversal**: Session and final fixup inference-variable
   substitution, owner type parameter substitution, occurrence checks,
   and deep nullability operations visit every compound kind, including
   enclosing applied types, function receivers, parameters and results,
   intersection components, both flexible and captured bounds, and alias
-  expansions. These operations inspect the stored capture bounds so
-  self-references remain acyclic. Owner substitution preserves capture
-  self-placeholders. The self-placeholder replacement used by
-  `Type::captured_upper` traverses alias expansions and leaves nested
-  captures intact, since their bounds name their own parameters.
+  expansions. These operations inspect the stored capture bounds, those
+  of the siblings included, through `TypeKind::capture_bounds` and
+  `TypeKind::map_capture_bounds`, so self-references remain acyclic and
+  the captures of one cycle stay one group. Owner substitution preserves
+  capture self-placeholders. The placeholder replacement used by
+  `Type::captured_upper` traverses alias expansions and the bounds of
+  captures of other classes, and leaves a nested capture of the same
+  class intact, since its placeholders name its own group.
 - **Type flags**: `Type::new` computes `TypeFlags` by combining a kind's
   own flags with the flags of every direct child. `Type::has_infer_var`
   and `Type::has_error` answer structural presence without walking the

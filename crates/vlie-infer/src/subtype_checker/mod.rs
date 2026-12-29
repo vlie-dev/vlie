@@ -1366,6 +1366,12 @@ impl<'db> SubtypeChecker<'db> {
         }) {
             return true;
         }
+        // A bound that leads back into itself is an error at the variable's
+        // declaration and unknown here, so no use of the variable is a
+        // mismatch.
+        if crate::declared_bounds::bound_is_cyclic(self.db, self.view, *owner, *index) {
+            return true;
+        }
         // A bound that is a type variable of another owner, a method's
         // `<T extends B>` bounded by its class's `B`, gives `T <: B` as a
         // sibling's does (JLS 4.10.2).

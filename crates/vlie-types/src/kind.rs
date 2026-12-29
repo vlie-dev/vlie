@@ -13,6 +13,10 @@ use crate::nullability::Nullability;
 use crate::primitive::PrimitiveType;
 use crate::type_arg::TypeArg;
 
+mod capture;
+
+pub use capture::{CaptureBounds, CaptureSite};
+
 /// A resolved, Salsa-interned semantic type: a [`TypeKind`] paired with a
 /// [`Nullability`] and the [`TypeFlags`] its structure implies. Interning
 /// gives O(1) equality and hashing, which matters because semantic queries
@@ -204,9 +208,19 @@ pub enum TypeKind<'db> {
     /// An F-bounded parameter's capture is bounded in terms of itself (JLS
     /// 5.1.10: `Self<T, ?>` for `<T, S extends Self<T, S>>` captures `S` as a
     /// `CAP` below `Self<T, CAP>`). An interned type can't hold that cycle,
-    /// so `upper` keeps `TypeParam { owner, index }` where the capture
-    /// itself stands, and [`Type::captured_upper`] puts the capture back.
-    /// Read the bound through it, never from the field.
+    /// so `upper` keeps a placeholder ([`Type::capture_self_placeholder`])
+    /// where the capture itself stands, and [`Type::captured_upper`] puts
+    /// the capture back. Read the bound through it, never from the field.
+    ///
+    /// Parameters can bound each other too: `Show<?, ?>` for `<S extends
+    /// Shape<S, P>, P extends Para<S, P>>` captures `S` below `Shape<CAP_S,
+    /// CAP_P>` and `P` below `Para<CAP_S, CAP_P>`. `siblings` holds the
+    /// bounds of the other captures of that cycle, in parameter order, each
+    /// naming the captures of the cycle by placeholder as `upper` does. So
+    /// every capture of the cycle holds the same bounds, and reading one
+    /// through another gives the same interned type at any depth. It is
+    /// empty for a capture no other capture's bound leads back to.
+    /// [`Type::capture_group`] makes the captures of one conversion.
     ///
     /// `site` is the capture conversion that minted it, so two captures of
     /// one wildcard type at two sites are two variables, as each capture is
@@ -220,35 +234,8 @@ pub enum TypeKind<'db> {
         upper: Type<'db>,
         lower: Option<Type<'db>>,
         site: CaptureSite,
+        siblings: Box<[CaptureBounds<'db>]>,
     },
-}
-
-/// The capture conversion that minted a [`TypeKind::Captured`]: an
-/// expression of a body (ADR-0610), or a conversion within the one
-/// invocation whose checking it lives in (ADR-0541).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum CaptureSite {
-    /// The capture of the type of the expression whose index in its body's
-    /// expression arena this is: a variable read, an invocation's result, a
-    /// cast's or an assignment's value, or the receiver of a member access
-    /// (JLS 6.5.6.1, 15.11.1, 15.12.3). The index is positional, so a body
-    /// typed twice mints the same capture, and two expressions' captures
-    /// differ.
-    Expression(u32),
-    /// The capture of the invocation's receiver, which every parameter type
-    /// the receiver substitutes shares (JLS 15.12.2.2).
-    Receiver,
-    /// The capture of the argument at this index (JLS 15.12.2.2, 18.5.1).
-    Argument(u16),
-    /// The capture of the return type of the method reference that is the
-    /// argument at this index, where the language level captures none: below
-    /// Java 26 javac bounds a function type's result by the return type as
-    /// declared, and capture happens within subtyping. The type holding this
-    /// capture is a wildcard-parameterized one to JLS 18.5.2.1.
-    MethodReference(u16),
-    /// The fresh capture an inference variable of a capture bound resolves
-    /// to (JLS 18.4).
-    Resolution(InferVarId),
 }
 
 /// Crate-local identity for a [`TypeKind::InferVar`]. Opaque beyond
@@ -435,19 +422,7 @@ impl<'db> Type<'db> {
                 alias_id: *alias_id,
                 expansion: recur(*expansion),
             },
-            TypeKind::Captured {
-                owner,
-                index,
-                upper,
-                lower,
-                site,
-            } => TypeKind::Captured {
-                owner: *owner,
-                index: *index,
-                upper: recur(*upper),
-                lower: lower.map(recur),
-                site: *site,
-            },
+            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
             _ => return self.without_warning_enhancement(db),
         };
         Type::new(db, kind, self.nullability(db))
@@ -478,7 +453,7 @@ impl<'db> Type<'db> {
             TypeKind::Intersection(parts) => parts.iter().copied().any(recur),
             TypeKind::Flexible { lower, upper } => recur(*lower) || recur(*upper),
             TypeKind::Alias { expansion, .. } => recur(*expansion),
-            TypeKind::Captured { upper, lower, .. } => recur(*upper) || lower.is_some_and(recur),
+            captured @ TypeKind::Captured { .. } => captured.capture_bounds().any(recur),
             _ => false,
         }
     }
@@ -537,9 +512,7 @@ impl<'db> Type<'db> {
             TypeKind::Intersection(parts) => all(parts),
             TypeKind::Flexible { lower, upper } => of(lower) | of(upper),
             TypeKind::Alias { expansion, .. } => of(expansion),
-            TypeKind::Captured {
-                upper, lower, site, ..
-            } => {
+            captured @ TypeKind::Captured { site, .. } => {
                 let own = match site {
                     CaptureSite::Expression(_) => TypeFlags::NONE,
                     CaptureSite::Receiver
@@ -547,7 +520,9 @@ impl<'db> Type<'db> {
                     | CaptureSite::MethodReference(_)
                     | CaptureSite::Resolution(_) => TypeFlags::HAS_TRANSIENT_CAPTURE,
                 };
-                own | of(upper) | lower.as_ref().map_or(TypeFlags::NONE, of)
+                captured
+                    .capture_bounds()
+                    .fold(own, |flags, bound| flags | of(&bound))
             }
         }
     }
@@ -720,179 +695,6 @@ impl<'db> Type<'db> {
         }
     }
 
-    /// This type, or for a capture the upper bound of the capture, repeated
-    /// while that bound is a capture itself (javac's `Types.cvarUpperBound`):
-    /// the type whose members and class a value of a capture has (JLS 4.9).
-    pub fn capture_upper_bound(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        let mut ty = self;
-        while let Some(upper) = ty.captured_upper(db) {
-            ty = upper;
-        }
-        ty
-    }
-
-    /// The upper bound of a captured variable, the capture itself in place of
-    /// the parameter it stands for wherever its declared bound names that
-    /// parameter (see [`TypeKind::Captured`]). `None` for any other type.
-    pub fn captured_upper(self, db: &'db dyn vlie_salsa::Db) -> Option<Self> {
-        let TypeKind::Captured {
-            owner,
-            index,
-            upper,
-            ..
-        } = self.kind(db)
-        else {
-            return None;
-        };
-        Some(replace_type_param(
-            db,
-            *upper,
-            *owner,
-            *index | CAPTURE_SELF,
-            self,
-        ))
-    }
-
-    /// The placeholder a capture's `upper` holds where the capture of
-    /// `owner`'s `index`-th parameter stands for itself (see
-    /// [`TypeKind::Captured`]): a type variable of `owner` at an index no
-    /// declaration has, so a bound naming `owner`'s real `index`-th
-    /// variable, as `M<? extends K>` written inside `M<K>` itself does,
-    /// keeps naming it instead of becoming the capture.
-    pub fn capture_self_placeholder(
-        db: &'db dyn vlie_salsa::Db,
-        owner: vlie_salsa::TypeId<'db>,
-        index: u16,
-    ) -> Self {
-        Type::new(
-            db,
-            TypeKind::TypeParam {
-                owner,
-                index: index | CAPTURE_SELF,
-            },
-            Nullability::NotNull,
-        )
-    }
-
-    /// Whether this type is the placeholder
-    /// [`Type::capture_self_placeholder`] makes for a capture of one of
-    /// `owner`'s parameters, of any index.
-    pub fn is_capture_placeholder_of(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        owner: vlie_salsa::TypeId<'db>,
-    ) -> bool {
-        matches!(
-            self.kind(db),
-            TypeKind::TypeParam { owner: o, index } if *o == owner && index & CAPTURE_SELF != 0
-        )
-    }
-
-    /// Decodes a [`TypeKind::TypeParam`] index tagged by
-    /// [`Type::capture_self_placeholder`], returning the underlying type
-    /// parameter index with the placeholder bit cleared. Returns `None` for an
-    /// ordinary type parameter index.
-    pub fn decode_capture_placeholder(index: u16) -> Option<u16> {
-        (index & CAPTURE_SELF != 0).then_some(index & !CAPTURE_SELF)
-    }
-
-    /// This type with each placeholder [`Type::capture_self_placeholder`]
-    /// makes for `owner`'s `i`-th parameter replaced by `with(i)`, where
-    /// that gives a type, at any depth. The bounds of a capture of another
-    /// class are walked too; a capture of `owner`'s own keeps its bounds,
-    /// whose placeholder stands for that capture itself. The type itself,
-    /// not a rebuilt copy, when no such placeholder occurs in it.
-    pub fn replace_capture_placeholders(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        owner: vlie_salsa::TypeId<'db>,
-        with: &dyn Fn(u16) -> Option<Type<'db>>,
-    ) -> Self {
-        let replaced = |o: vlie_salsa::TypeId<'db>, i: u16| {
-            o == owner && i & CAPTURE_SELF != 0 && with(i & !CAPTURE_SELF).is_some()
-        };
-        if !self.mentions_type_param_where(db, &replaced) {
-            return self;
-        }
-        self.replace_placeholders_below(db, owner, with, &replaced)
-    }
-
-    /// [`Type::replace_capture_placeholders`] past its one search for a
-    /// placeholder: each level tests the flags alone, so a part with no type
-    /// parameter is kept as it is, and one with another class's rebuilds to
-    /// the same interned type.
-    fn replace_placeholders_below(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        owner: vlie_salsa::TypeId<'db>,
-        with: &dyn Fn(u16) -> Option<Type<'db>>,
-        replaced: &dyn Fn(vlie_salsa::TypeId<'db>, u16) -> bool,
-    ) -> Self {
-        if !self.has_type_param(db) {
-            return self;
-        }
-        let recur = |t: Type<'db>| t.replace_placeholders_below(db, owner, with, replaced);
-        let kind = match self.kind(db) {
-            TypeKind::TypeParam { owner: o, index } if replaced(*o, *index) => {
-                return with(index & !CAPTURE_SELF).unwrap_or(self);
-            }
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
-                        TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
-                        TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-                outer: outer.map(recur),
-            },
-            TypeKind::Array(e) => TypeKind::Array(recur(*e)),
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
-            }
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(recur),
-                params: params.iter().map(|p| recur(*p)).collect(),
-                ret: recur(*ret),
-                suspend: *suspend,
-            },
-            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-                lower: recur(*lower),
-                upper: recur(*upper),
-            },
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: recur(*expansion),
-            },
-            TypeKind::Captured {
-                owner: o,
-                index,
-                upper,
-                lower,
-                site,
-            } if *o != owner => TypeKind::Captured {
-                owner: *o,
-                index: *index,
-                upper: recur(*upper),
-                lower: lower.map(recur),
-                site: *site,
-            },
-            _ => return self,
-        };
-        Type::new(db, kind, self.nullability(db))
-    }
-
     /// Whether this type is, or contains anywhere in its structure, a type
     /// parameter `TypeParam { owner, index }` for which `wanted(owner,
     /// index)` holds. A capture's bounds count as part of its structure.
@@ -924,9 +726,7 @@ impl<'db> Type<'db> {
             TypeKind::Intersection(parts) => parts.iter().any(recur),
             TypeKind::Flexible { lower, upper } => recur(lower) || recur(upper),
             TypeKind::Alias { expansion, .. } => recur(expansion),
-            TypeKind::Captured { upper, lower, .. } => {
-                recur(upper) || lower.as_ref().is_some_and(recur)
-            }
+            captured @ TypeKind::Captured { .. } => captured.capture_bounds().any(|t| recur(&t)),
             TypeKind::Never
             | TypeKind::IntegerLiteral(_)
             | TypeKind::Unit
@@ -989,19 +789,7 @@ impl<'db> Type<'db> {
                 ret: deep(*ret),
                 suspend: *suspend,
             },
-            TypeKind::Captured {
-                owner,
-                index,
-                upper,
-                lower,
-                site,
-            } => TypeKind::Captured {
-                owner: *owner,
-                index: *index,
-                upper: deep(*upper),
-                lower: lower.map(deep),
-                site: *site,
-            },
+            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(deep),
             TypeKind::Intersection(parts) => {
                 TypeKind::Intersection(parts.iter().map(|p| deep(*p)).collect())
             }
@@ -1070,10 +858,9 @@ impl<'db> Type<'db> {
             TypeKind::Intersection(parts) => {
                 parts.iter().any(|p| p.contains_platform_nullability(db))
             }
-            TypeKind::Captured { upper, lower, .. } => {
-                upper.contains_platform_nullability(db)
-                    || lower.is_some_and(|l| l.contains_platform_nullability(db))
-            }
+            captured @ TypeKind::Captured { .. } => captured
+                .capture_bounds()
+                .any(|bound| bound.contains_platform_nullability(db)),
             TypeKind::Flexible { lower, upper } => {
                 lower.contains_platform_nullability(db) || upper.contains_platform_nullability(db)
             }
@@ -1113,73 +900,6 @@ impl<'db> Type<'db> {
     }
 }
 
-/// The bit that sets a capture's self placeholder apart from its class's
-/// real type variable of the same index; no class declares this many.
-const CAPTURE_SELF: u16 = 0x8000;
-
-/// `ty` with every `TypeParam { owner, index }` replaced by `with`. A
-/// capture inside is left as it is: its own bound names its own parameter.
-fn replace_type_param<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    ty: Type<'db>,
-    owner: vlie_salsa::TypeId<'db>,
-    index: u16,
-    with: Type<'db>,
-) -> Type<'db> {
-    let recur = |t: Type<'db>| replace_type_param(db, t, owner, index, with);
-    let kind = match ty.kind(db) {
-        TypeKind::TypeParam { owner: o, index: i } if *o == owner && *i == index => return with,
-        TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-            base: *base,
-            args: args
-                .iter()
-                .map(|a| match a {
-                    TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
-                    TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
-                    TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
-                    TypeArg::Star => TypeArg::Star,
-                })
-                .collect(),
-            outer: outer.map(recur),
-        },
-        TypeKind::Array(e) => TypeKind::Array(recur(*e)),
-        TypeKind::Intersection(parts) => {
-            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
-        }
-        TypeKind::Function {
-            receiver,
-            params,
-            ret,
-            suspend,
-        } => TypeKind::Function {
-            receiver: receiver.map(recur),
-            params: params.iter().map(|p| recur(*p)).collect(),
-            ret: recur(*ret),
-            suspend: *suspend,
-        },
-        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-            lower: recur(*lower),
-            upper: recur(*upper),
-        },
-        TypeKind::Alias {
-            alias_id,
-            expansion,
-        } => TypeKind::Alias {
-            alias_id: *alias_id,
-            expansion: recur(*expansion),
-        },
-        TypeKind::Captured { .. }
-        | TypeKind::Error
-        | TypeKind::Never
-        | TypeKind::Unit
-        | TypeKind::Primitive(_)
-        | TypeKind::IntegerLiteral(_)
-        | TypeKind::TypeParam { .. }
-        | TypeKind::InferVar { .. } => return ty,
-    };
-    Type::new(db, kind, ty.nullability(db))
-}
-
 /// Whether `class` is `kotlin.Unit` or a class Kotlin gives a number, a
 /// character or a Boolean. The language defines what they are, so a literal
 /// has a known type in a compilation without the standard library too.
@@ -1209,6 +929,7 @@ mod tests {
                 upper: leaf,
                 lower: None,
                 site: CaptureSite::Receiver,
+                siblings: Box::default(),
             },
             TypeKind::Captured {
                 owner,
@@ -1216,6 +937,7 @@ mod tests {
                 upper: other,
                 lower: Some(leaf),
                 site: CaptureSite::Receiver,
+                siblings: Box::default(),
             },
             TypeKind::Alias {
                 alias_id: owner,
@@ -1266,40 +988,6 @@ mod tests {
                 ty.kind(db)
             );
         }
-    }
-
-    #[test]
-    fn compound_type_param_replacement_walks_alias_but_preserves_capture() {
-        let db = TestDb::default();
-        let db = db.db();
-        let owner = TypeId::new(db, DeclOrigin::Bytecode, vlie_salsa::FqName::empty());
-        let param = Type::capture_self_placeholder(db, owner, 0);
-        let alias = |expansion| {
-            Type::new(
-                db,
-                TypeKind::Alias {
-                    alias_id: owner,
-                    expansion,
-                },
-                Nullability::NotNull,
-            )
-        };
-        let capture = Type::new(
-            db,
-            TypeKind::Captured {
-                owner,
-                index: 0,
-                upper: alias(param),
-                lower: None,
-                site: CaptureSite::Receiver,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(capture.captured_upper(db), Some(alias(capture)));
-        assert_eq!(
-            replace_type_param(db, capture, owner, CAPTURE_SELF, Type::new_unit(db)),
-            capture
-        );
     }
 
     #[test]
@@ -1828,6 +1516,7 @@ mod tests {
                     ),
                     lower: None,
                     site,
+                    siblings: Box::default(),
                 },
                 Nullability::NotNull,
             )
@@ -1881,78 +1570,5 @@ mod tests {
         assert!(missing.has_error(db.db()));
         assert!(function.has_error(db.db()));
         assert!(!function.has_infer_var(db.db()));
-    }
-
-    #[test]
-    fn capture_placeholders_are_replaced_at_any_depth_but_a_captures_own_stays() {
-        use vlie_salsa::FqName;
-
-        let db = TestDb::default();
-        let db = db.db();
-        let owner = TypeId::new(db, DeclOrigin::Bytecode, FqName::from_segments("p", &["M"]));
-        let other = TypeId::new(db, DeclOrigin::Bytecode, FqName::from_segments("p", &["N"]));
-        let string = Type::new(
-            db,
-            TypeKind::Applied {
-                base: TypeId::new(db, DeclOrigin::Bytecode, FqName::from_segments("p", &["S"])),
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        );
-        let ph = |index| Type::capture_self_placeholder(db, owner, index);
-        let applied = |base, arg| {
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base,
-                    args: Box::new([arg]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            )
-        };
-        let captured = |of, upper, lower| {
-            Type::new(
-                db,
-                TypeKind::Captured {
-                    owner: of,
-                    index: 0,
-                    upper,
-                    lower,
-                    site: CaptureSite::Receiver,
-                },
-                Nullability::NotNull,
-            )
-        };
-        let with = |i: u16| (i == 1).then_some(string);
-        // Placeholder 1 under `? super`, in an array, and in another class's
-        // capture's lower bound is replaced; placeholder 0 isn't mapped.
-        let nested = applied(
-            other,
-            TypeArg::Contravariant(Type::new(db, TypeKind::Array(ph(1)), Nullability::NotNull)),
-        );
-        let expected = applied(
-            other,
-            TypeArg::Contravariant(Type::new(db, TypeKind::Array(string), Nullability::NotNull)),
-        );
-        assert_eq!(
-            nested.replace_capture_placeholders(db, owner, &with),
-            expected
-        );
-        let foreign = captured(other, ph(0), Some(ph(1)));
-        assert_eq!(
-            foreign.replace_capture_placeholders(db, owner, &with),
-            captured(other, ph(0), Some(string))
-        );
-        // A capture of `owner` itself keeps its bounds as they are.
-        let own = captured(owner, ph(1), None);
-        assert_eq!(own.replace_capture_placeholders(db, owner, &with), own);
-        // With no placeholder to replace, the type comes back as it is.
-        let untouched = applied(other, TypeArg::Invariant(ph(0)));
-        assert_eq!(
-            untouched.replace_capture_placeholders(db, owner, &with),
-            untouched
-        );
     }
 }
