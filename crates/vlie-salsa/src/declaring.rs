@@ -299,7 +299,7 @@ mod tests {
             anon_index: 1,
         };
         assert_eq!(
-            anon.clone().in_declaring_file(db),
+            anon.in_declaring_file(db),
             DeclOrigin::Anonymous {
                 file: common,
                 top_level: Some(0),

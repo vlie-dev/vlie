@@ -622,19 +622,19 @@ mod tests {
                 (
                     main.clone(),
                     crate::Compilation {
-                        kmp_depends_on: vec![common.clone()],
+                        kmp_depends_on: vec![common],
                         friend_compilations: vec![friend_of_friend.clone()],
                         ..Default::default()
                     },
                 ),
                 (
-                    test.clone(),
+                    test,
                     crate::Compilation {
-                        friend_compilations: vec![main.clone()],
+                        friend_compilations: vec![main],
                         ..Default::default()
                     },
                 ),
-                (friend_of_friend.clone(), crate::Compilation::default()),
+                (friend_of_friend, crate::Compilation::default()),
             ]),
         );
         db.db_mut().set_file_compilations(table);

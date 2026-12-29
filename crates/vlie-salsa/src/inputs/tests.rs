@@ -569,7 +569,7 @@ fn class_output_directory_and_helper_queries() {
         BTreeMap::from([(f_main, main_id.clone()), (f_test, test_id.clone())]),
         BTreeMap::new(),
     )
-    .tests(BTreeSet::from([test_id.clone()]))
+    .tests(BTreeSet::from([test_id]))
     .new(db.db());
     db.db_mut().set_file_compilations(fc);
     assert!(!is_test_source(db.db(), f_main));
