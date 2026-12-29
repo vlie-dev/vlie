@@ -565,9 +565,15 @@ mod tests {
         let (db, _) = workspace(&[]);
         let db = db.db();
         let view = crate::ClassViewKey::POOL;
-        let (facade, index) = crate::classpath_package_members(db, view, "lib.calls", "begin")
-            .next()
-            .expect("begin");
+        let (facade, index) = crate::classpath_package_members(
+            db,
+            view,
+            "lib.calls",
+            "begin",
+            vlie_common::KotlinVersion::LATEST,
+        )
+        .next()
+        .expect("begin");
         let receiver = crate::type_decl(db, facade).kotlin_receiver_type(index);
         let Some(TypeRef::Function {
             params,

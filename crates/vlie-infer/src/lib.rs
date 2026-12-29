@@ -32,6 +32,8 @@
 //! | A call an unresolved argument leaves decided keeps its type. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_decided_keeps_its_type` |
 //! | Resolved arguments select their overload in the phase that applies it. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_resolved_argument_selects_across_phases` |
 //! | A collection-bounded receiver selects `Iterable.intersect` with the common element type instead of an array overload. | pure data structure or algorithm | REQ-5858 | `tests::collection_bounded_receiver_intersect_selects_iterable_extension` |
+//! | Iterable extrema select library declarations with the correct result nullability. | pure data structure or algorithm | REQ-9716 | `tests::iterable_extrema_select_declarations_with_correct_nullability` |
+//! | The file API version controls iterable extrema overload selection. | pure data structure or algorithm | REQ-9716 | `tests::iterable_extrema_follow_the_files_api_version` |
 //! | Kotlin fork-point resolution commits the first consistent branch by backtracking and preserves declared-bound attribution when every branch violates a declared bound. | pure data structure or algorithm | REQ-6054, REQ-6055, REQ-8499 | `infer::forks::tests::fork_point_picks_first_consistent_branch_and_backtracks_on_contradiction` |
 //! | `KotlinCompletionMode::Full` commits fork points, fixes return-type variables, and pins uninferred variables to `Error`. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_full_mode_resolves_forks_fixes_return_vars_and_pins_uninferred_to_error` |
 //! | `KotlinCompletionMode::Partial` leaves return-type and linked variables open, preserves satisfiable forks, and detects unsatisfiable forks. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_partial_mode_skips_return_vars_preserves_forks_and_detects_fork_contradiction` |
@@ -7275,6 +7277,102 @@ class A {
                 Some((arity, false)),
                 "wrong overload for {source}"
             );
+        }
+    }
+
+    #[test]
+    fn iterable_extrema_select_declarations_with_correct_nullability() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let mut actual = Vec::new();
+        for (receiver, callee) in [
+            ("List<Long>", "min"),
+            ("Iterable<Long>", "max"),
+            ("Iterable<Long>", "minOrNull"),
+            ("List<Long>", "maxOrNull"),
+        ] {
+            let source = format!("fun check(values: {receiver}) = values.{callee}()");
+            let (mut test_db, file) = TestDb::single_kotlin(&source);
+            if over_stdlib(&mut test_db, stdlib.clone()).is_none() {
+                return;
+            }
+            let db = test_db.db();
+            let func = func_loc(db, file);
+            let result = inference(db, func);
+            let expr = function_body(db, func)
+                .body
+                .body_expr
+                .expect("function body");
+            let ty = result.expr_types.get(expr).expect("extremum type");
+            let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+            let nullable = result.call_resolutions.iter().find_map(|(_, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                (function.name == callee).then_some(function.return_type.nullable)
+            });
+            actual.push((callee, TypePrinter::new(db).display_type(ty), nullable));
+        }
+        assert_eq!(
+            actual,
+            [
+                ("min", "Long".to_string(), Some(false)),
+                ("max", "Long".to_string(), Some(false)),
+                ("minOrNull", "Long?".to_string(), Some(true)),
+                ("maxOrNull", "Long?".to_string(), Some(true)),
+            ]
+        );
+    }
+
+    #[test]
+    fn iterable_extrema_follow_the_files_api_version() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions};
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let (mut test_db, file) =
+            TestDb::single_kotlin("fun check(values: Iterable<Long>) = values.minBy { it }");
+        if over_stdlib(&mut test_db, stdlib).is_none() {
+            return;
+        }
+        let file_id = file.file_id(test_db.db());
+        let id = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        for (api_version, expected) in [
+            (Some(vlie_common::KotlinVersion::V1_5), true),
+            (None, false),
+        ] {
+            let compilation = Compilation {
+                kotlinc: Some(std::sync::Arc::new(KotlincOptions {
+                    language_version: Some(vlie_common::KotlinVersion::V1_7),
+                    api_version,
+                    ..KotlincOptions::default()
+                })),
+                ..Compilation::default()
+            };
+            let input = FileCompilations::new(
+                test_db.db(),
+                std::collections::BTreeMap::from([(file_id, id.clone())]),
+                std::collections::BTreeMap::from([(id.clone(), compilation)]),
+            );
+            test_db.db_mut().set_file_compilations(input);
+            let db = test_db.db();
+            let result = inference(db, func_loc(db, file));
+            let view = vlie_def::ClassViewKey::of_file(db, file_id);
+            let nullable = result.call_resolutions.iter().find_map(|(_, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                (function.name == "minBy").then_some(function.return_type.nullable)
+            });
+            assert_eq!(nullable, Some(expected));
         }
     }
 

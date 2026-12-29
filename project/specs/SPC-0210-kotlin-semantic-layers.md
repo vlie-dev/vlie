@@ -60,7 +60,9 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   and vararg positions. The value-parameter mapping aligns positional
   and named arguments with the types checked for applicability and
   allows omitted defaulted parameters. Explicit and implicit receivers
-  match using the target platform's type mapping.
+  match using the target platform's type mapping. Binary top-level
+  library callables are filtered by the reading file's Kotlin API
+  version during package lookup (`SPC-0720`).
 - **Convention operators (L1)**: `lookup_operator`
   (`crates/vlie-infer/src/walk/delegate.rs`) resolves `getValue`,
   `setValue`, and `provideDelegate` over the receiver's member closure

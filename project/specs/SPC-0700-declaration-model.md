@@ -93,7 +93,7 @@ rather than inspecting raw source trees or `.class` files directly
   bound, and supertype lookups preserve the reader's platform, and
 - a `SourceView` (`Declared` for each file's own declarations and for
   all Kotlin callers; `Jvm` for Java files reading Kotlin source through
-  `jvm_projection`).
+  `jvm_projection` and bytecode without Kotlin-only members).
 - **Mixed-compilation memoization trade-off**: Java and Kotlin files in
   a mixed compilation carry distinct `ClassViewKey`s (`SourceView::Jvm`
   vs. `SourceView::Declared`), duplicating view-keyed memoized reads of
@@ -371,13 +371,15 @@ transactions; `SPC-0175`):
   `supertypes_in_view(B)` when an edit leaves class `B`'s slice
   unchanged.
 - **Compact `MemberIndex` & property mutability:**
-  `MemberIndex::by_name`, `by_kotlin_name`, and `by_index` store indices
-  into `Arc<[MemberDecl]>` (avoiding duplicate member storage).
-  `TypeDecl::members_named_in` serves Kotlin lookups from
-  `by_kotlin_name` (mapping renamed Kotlin functions to their source
-  names and excluding JVM `Field` entries on compiled Kotlin classes
-  with decoded `@Metadata`) while Java lookups and `members` / `member`
-  / `members_by_name` preserve the raw class-file member list.
+  `MemberIndex::by_name`, `by_kotlin_name`, `by_java_name`, and
+  `by_index` store indices into `Arc<[MemberDecl]>` (avoiding duplicate
+  member storage). `TypeDecl::members_named_in` serves Kotlin lookups
+  from `by_kotlin_name` (mapping renamed Kotlin functions to their
+  source names and excluding JVM `Field` entries on compiled Kotlin
+  classes with decoded `@Metadata`), serves Java lookups from
+  `by_java_name` (filtering positions for names that include Kotlin-only
+  members, falling back to `by_name`), and `members` / `member` /
+  `members_by_name` preserve the raw class-file member list.
   `MemberDeclKind::Property` carries `is_var` uniformly for both source
   and bytecode declarations.
 - **Classpath facade index:**
@@ -387,7 +389,10 @@ transactions; `SPC-0175`):
   classpath index supplies the facade candidates (`SPC-0740`). The
   package lookup checks that index before interning the package name or
   creating the facade memo, including Kotlin packages whose facades have
-  relocated JVM names.
+  relocated JVM names. Callable lookup filters matching members by the
+  reader's Kotlin API version after the binary search. Named-import
+  existence uses the unfiltered range, so every compilation reads the
+  same declaration facts (`SPC-0720`).
 
 ## Failure paths
 

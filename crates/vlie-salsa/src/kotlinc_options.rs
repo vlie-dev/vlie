@@ -190,6 +190,13 @@ pub fn kotlinc_options_of(db: &dyn Db, file: FileId) -> Option<Arc<KotlincOption
     compilation_options(db, table, file)
 }
 
+/// The Kotlin API version available to `file`, defaulting to its language version.
+pub fn kotlin_api_version_of(db: &dyn Db, file: FileId) -> KotlinVersion {
+    kotlinc_options_of(db, file)
+        .and_then(|options| options.api_version)
+        .unwrap_or_else(|| crate::resolve_target_versions(db, file).kotlin)
+}
+
 /// Effective Java nullability annotation settings for `file`'s compilation.
 pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> JavaNullabilitySettings {
     let versions = crate::resolve_target_versions(db, file);

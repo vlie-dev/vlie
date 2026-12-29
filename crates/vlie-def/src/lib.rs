@@ -19,6 +19,9 @@
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
 //! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `jvm_names::tests::module_names_follow_kotlinc_normalization` |
 //! | A file ranks by the first source path entry whose directory holds it. | pure data structure or algorithm | REQ-9509 | `source_path::tests::a_file_ranks_by_the_first_entry_whose_directory_holds_it` |
+//! | Kotlin callable availability follows the reader's API version. | pure data structure or algorithm | REQ-2515 | `decl_queries::tests::classpath_package_members_obey_binary_kotlin_api_availability` |
+//! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `decl_provider::tests::bytecode_jvm_view_excludes_kotlin_only_members` |
+//! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `kotlin_availability::tests::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 
 mod actuals;
 mod api_declarations;
@@ -42,6 +45,10 @@ mod item_tree;
 pub mod jvm_names;
 pub mod jvm_projection;
 mod kotlin_args;
+mod kotlin_availability;
+pub use kotlin_availability::{
+    kotlin_annotations_available, kotlin_member_available, kotlin_source_member_available,
+};
 mod module_imports;
 mod module_units;
 mod override_visibility;
@@ -87,17 +94,17 @@ pub use decl_queries::{
     auxiliary_class_file, class_copies, class_copy_decl_of, class_copy_from, class_copy_in,
     class_copy_named, class_file_unreadable, class_item_for_fqn, class_view,
     classpath_class_corrupt, classpath_class_missing_dependency, classpath_package_member,
-    classpath_package_members, classpath_type_id, classpath_type_id_from, companion_type_id,
-    companion_type_id_in, compilation_sees, copies_differ, declarations_in, declared_member,
-    declared_member_loc, declared_nested_type_id, declared_nested_type_id_in, declaring_language,
-    enclosing_class_type_id, enclosing_class_type_id_in, enclosing_instance_class,
-    enclosing_instance_class_in, hierarchy_copies_differ, is_friend_archive, is_importable_from,
-    is_importable_from_in, is_internal_proprietary, later_copy_supertypes, locate_class_path,
-    method_type_param_owner, method_type_param_owner_in_view, own_view_dependence,
-    package_declares_types, package_exists, resolve_type_id, resolve_type_id_from,
-    resolve_type_id_in_view, source_facade, source_facade_name, source_facade_parts,
-    source_method_type_param_owner, type_decl, type_decl_from, type_decl_in, visible_types,
-    workspace_type_index,
+    classpath_package_members, classpath_package_members_unfiltered, classpath_type_id,
+    classpath_type_id_from, companion_type_id, companion_type_id_in, compilation_sees,
+    copies_differ, declarations_in, declared_member, declared_member_loc, declared_nested_type_id,
+    declared_nested_type_id_in, declaring_language, enclosing_class_type_id,
+    enclosing_class_type_id_in, enclosing_instance_class, enclosing_instance_class_in,
+    hierarchy_copies_differ, is_friend_archive, is_importable_from, is_importable_from_in,
+    is_internal_proprietary, later_copy_supertypes, locate_class_path, method_type_param_owner,
+    method_type_param_owner_in_view, own_view_dependence, package_declares_types, package_exists,
+    resolve_type_id, resolve_type_id_from, resolve_type_id_in_view, source_facade,
+    source_facade_name, source_facade_parts, source_method_type_param_owner, type_decl,
+    type_decl_from, type_decl_in, visible_types, workspace_type_index,
 };
 pub use declaration_resolver::{DeclarationResolver, DirectSupertypes, TypeScope};
 pub use expanded_type::{ExpandedType, expand_kotlin_type, item_loc_class_path};

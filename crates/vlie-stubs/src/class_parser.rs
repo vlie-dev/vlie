@@ -391,13 +391,21 @@ fn extract_kotlin_metadata(class_file: &ClassFile, stub: &mut ClassStub) {
                     .intersects(MethodAccessFlags::SYNTHETIC | MethodAccessFlags::BRIDGE)
                     && m.name != "<clinit>"
             })
-            .map(|m| crate::kotlin_metadata::DiscardedJvmMethod {
-                name: SmolStr::new(m.name.as_ref()),
-                jvm_descriptor: SmolStr::new(m.descriptor.to_string()),
-                deprecated: m
+            .map(|m| {
+                let deprecated = m
                     .attributes
                     .iter()
-                    .any(|a| matches!(a.data, AttributeData::Deprecated)),
+                    .any(|a| matches!(a.data, AttributeData::Deprecated));
+                let mut annotations = Vec::new();
+                if deprecated {
+                    merge_binary_annotations(&m.attributes, &mut annotations);
+                }
+                crate::kotlin_metadata::DiscardedJvmMethod {
+                    name: SmolStr::new(m.name.as_ref()),
+                    jvm_descriptor: SmolStr::new(m.descriptor.to_string()),
+                    deprecated,
+                    annotations,
+                }
             })
             .collect();
         crate::kotlin_metadata::enrich_class_stub_with_kotlin_metadata_with_discarded(
@@ -1067,6 +1075,7 @@ fn parse_field(field: &FieldInfo) -> Option<MemberStub> {
         nullability_annotation,
         param_nullability_annotations: Vec::new(),
         jvm_descriptor: SmolStr::new(field.descriptor.to_string()),
+        kotlin_only: false,
         kotlin_info: None,
         deprecation: deprecation(&field.attributes),
         preview: preview_api(&field.attributes),
@@ -1655,6 +1664,7 @@ fn parse_method(
         nullability_annotation,
         param_nullability_annotations: Vec::new(),
         jvm_descriptor: SmolStr::new(desc_str),
+        kotlin_only: false,
         kotlin_info: None,
         deprecation: deprecation(&method.attributes),
         preview: preview_api(&method.attributes),

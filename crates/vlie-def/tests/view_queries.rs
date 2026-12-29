@@ -493,8 +493,14 @@ fn classpath_package_members_skips_multifile_facade_dispatcher() {
     db.seal_workspace();
 
     let db = db.db();
-    let members: Vec<_> =
-        vlie_def::classpath_package_members(db, ClassViewKey::POOL, "lib.flow", "flowOf").collect();
+    let members: Vec<_> = vlie_def::classpath_package_members(
+        db,
+        ClassViewKey::POOL,
+        "lib.flow",
+        "flowOf",
+        vlie_common::KotlinVersion::LATEST,
+    )
+    .collect();
     assert_eq!(
         members.len(),
         2,
@@ -538,8 +544,14 @@ fn classpath_package_members_folds_multifile_const_vals_from_facade() {
     let from = file.file_id(db);
     let view = ClassViewKey::of_file(db, from);
     for (name, expected) in [("FIRST", 7), ("SECOND", 11)] {
-        let members: Vec<_> =
-            vlie_def::classpath_package_members(db, view, "lib.flow", name).collect();
+        let members: Vec<_> = vlie_def::classpath_package_members(
+            db,
+            view,
+            "lib.flow",
+            name,
+            vlie_common::KotlinVersion::LATEST,
+        )
+        .collect();
         assert_eq!(
             members.len(),
             1,

@@ -20,10 +20,10 @@
 //! domain tables that need them.
 
 use rustc_hash::FxHashSet;
-use vlie_common::{JavaVersion, KotlinVersion, Language, TargetPlatform, TargetVersions};
+use vlie_common::{JavaVersion, KotlinVersion, Language, TargetPlatform};
 use vlie_def::ClassViewKey;
 use vlie_hir::{DefId, DefKind, MemberId};
-use vlie_salsa::{Db, KotlincOptions, SourceFile, TypeId};
+use vlie_salsa::{Db, SourceFile, TypeId};
 
 /// What the declaring class of a matched callee may be.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -47,21 +47,13 @@ pub(crate) struct TargetRelease {
 }
 
 impl TargetRelease {
-    /// The release of a file with `versions` compiled with `options`.
-    pub(crate) fn of(versions: &TargetVersions, options: Option<&KotlincOptions>) -> TargetRelease {
-        TargetRelease {
-            java: versions.java,
-            kotlin_api: options
-                .and_then(|options| options.api_version)
-                .unwrap_or(versions.kotlin),
-        }
-    }
-
     fn of_file(db: &dyn Db, file: SourceFile) -> TargetRelease {
         let id = file.file_id(db);
         let versions = vlie_salsa::resolve_target_versions(db, id);
-        let options = vlie_salsa::kotlinc_options_of(db, id);
-        TargetRelease::of(&versions, options.as_deref())
+        TargetRelease {
+            java: versions.java,
+            kotlin_api: vlie_salsa::kotlin_api_version_of(db, id),
+        }
     }
 }
 
@@ -320,6 +312,7 @@ pub(crate) fn find_resolved<'db, 't>(
 
 #[cfg(test)]
 mod tests {
+    use vlie_common::TargetVersions;
     use vlie_salsa::{LanguageVersions, TestDb};
 
     use super::*;
@@ -621,18 +614,31 @@ fun run(s: java.lang.String, l: kotlin.collections.MutableList<kotlin.String>) {
             java: None,
             kotlin: Some(KotlinVersion { major: 1, minor: 5 }),
         };
-        let versions = TargetVersions {
-            kotlin: KotlinVersion { major: 2, minor: 1 },
-            ..TargetVersions::default()
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, TestDb};
+        let (mut db, file) = TestDb::single_kotlin("fun f() {}");
+        let id = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
         };
-        let options = KotlincOptions {
-            api_version: Some(KotlinVersion { major: 1, minor: 4 }),
-            ..KotlincOptions::default()
-        };
-        let old_api = TargetRelease::of(&versions, Some(&options));
-        assert!(!gated.permits(Language::Kotlin, &old_api));
-        assert!(gated.permits(Language::Java, &old_api));
-        let unset = TargetRelease::of(&versions, None);
-        assert!(gated.permits(Language::Kotlin, &unset));
+        let file_id = file.file_id(db.db());
+        for (api_version, available) in [(Some(KotlinVersion::new(1, 4)), false), (None, true)] {
+            let compilation = Compilation {
+                kotlinc: Some(std::sync::Arc::new(KotlincOptions {
+                    language_version: Some(KotlinVersion::new(2, 1)),
+                    api_version,
+                    ..KotlincOptions::default()
+                })),
+                ..Compilation::default()
+            };
+            let input = FileCompilations::new(
+                db.db(),
+                std::collections::BTreeMap::from([(file_id, id.clone())]),
+                std::collections::BTreeMap::from([(id.clone(), compilation)]),
+            );
+            db.db_mut().set_file_compilations(input);
+            let release = TargetRelease::of_file(db.db(), file);
+            assert_eq!(gated.permits(Language::Kotlin, &release), available);
+            assert!(gated.permits(Language::Java, &release));
+        }
     }
 }

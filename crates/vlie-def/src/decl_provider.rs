@@ -2089,6 +2089,7 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
                     origin: self.class.origin.clone(),
                     copy: self.class.copy.clone(),
                     compilation: Some(compilation),
+                    java_view: self.class.java_view,
                 },
                 member_index: self.member_index,
                 origin: self.origin.clone(),
@@ -2382,6 +2383,8 @@ pub struct BytecodeTypeDecl {
     /// The compilation viewing this bytecode class, when read via
     /// `type_decl_in` / `type_decl_from` (BUG-1028).
     pub compilation: Option<crate::CompilationView>,
+    /// Whether this declaration exposes the Java/JVM source member view.
+    pub java_view: bool,
 }
 
 impl BytecodeTypeDecl {
@@ -2972,6 +2975,7 @@ impl DeclProvider for BytecodeTypeDecl {
             origin: self.origin.clone(),
             copy: self.copy.clone(),
             compilation: Some(compilation),
+            java_view: self.java_view,
         }))
     }
 
@@ -3311,6 +3315,7 @@ impl DeclProvider for BytecodeTypeDecl {
             .members
             .iter()
             .enumerate()
+            .filter(|(_, member)| !self.java_view || !member.kotlin_only)
             .map(|(i, ms)| map_stub_member(ms, i as u32))
             .collect();
         Arc::from(members)
@@ -3863,6 +3868,8 @@ pub struct TypeDecl {
     /// and `type_decl` shares this value with every caller. A view of the
     /// same declaration for another compilation shares them.
     members: Arc<std::sync::OnceLock<MemberIndex>>,
+    /// A bytecode declaration's JVM member view, shared by Java readers.
+    jvm_view: std::sync::OnceLock<Option<Arc<Self>>>,
 }
 
 /// Where a declaration comes from, one variant for each.
@@ -3918,6 +3925,8 @@ struct MemberIndex {
     all: Arc<[MemberDecl]>,
     by_index: rustc_hash::FxHashMap<u32, u32>,
     by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
+    /// Java lookup of names whose Kotlin declaration set includes metadata-only members.
+    by_java_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
     /// The members visible to Kotlin under each name where Kotlin's view
     /// differs from `by_name`: renamed functions (`@JvmName`, value-class
     /// mangling, internal `$module`), excluded JVM property accessors and
@@ -3935,6 +3944,7 @@ impl MemberIndex {
         all: Arc<[MemberDecl]>,
         hide_kotlin_fields: bool,
         kotlin_name: impl Fn(u32, &Name) -> KotlinLookupName<'a>,
+        kotlin_only: impl Fn(u32) -> bool,
     ) -> Self {
         let mut by_index = rustc_hash::FxHashMap::default();
         let mut by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>> =
@@ -3988,11 +3998,30 @@ impl MemberIndex {
                 }
             }
         }
+        let by_java_name = by_name
+            .iter()
+            .filter(|(_, positions)| {
+                positions
+                    .iter()
+                    .any(|&p| kotlin_only(all[p as usize].member_index))
+            })
+            .map(|(name, positions)| {
+                (
+                    name.clone(),
+                    positions
+                        .iter()
+                        .copied()
+                        .filter(|&p| !kotlin_only(all[p as usize].member_index))
+                        .collect(),
+                )
+            })
+            .collect();
         Self {
             all,
             by_kotlin_name,
             by_index,
             by_name,
+            by_java_name,
         }
     }
 }
@@ -4181,6 +4210,7 @@ impl TypeDecl {
             type_index,
             kind,
             members: Arc::default(),
+            jvm_view: std::sync::OnceLock::new(),
         }
     }
 
@@ -4229,8 +4259,41 @@ impl TypeDecl {
                 origin,
                 copy,
                 compilation: None,
+                java_view: false,
             }),
         )
+    }
+
+    /// Read the Java member view of a bytecode class, which excludes
+    /// declarations available only through Kotlin metadata.
+    pub(crate) fn with_jvm_view(self: &Arc<Self>) -> Arc<Self> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return Arc::clone(self);
+        };
+        if decl.java_view || decl.stub.kotlin_info.is_none() {
+            return Arc::clone(self);
+        }
+        self.jvm_view
+            .get_or_init(|| {
+                decl.stub
+                    .members
+                    .iter()
+                    .any(|member| member.kotlin_only)
+                    .then(|| {
+                        Arc::new(Self::of(
+                            self.type_index,
+                            TypeDeclKind::Bytecode(BytecodeTypeDecl {
+                                stub: Arc::clone(&decl.stub),
+                                origin: decl.origin.clone(),
+                                copy: decl.copy.clone(),
+                                compilation: decl.compilation.clone(),
+                                java_view: true,
+                            }),
+                        ))
+                    })
+            })
+            .as_ref()
+            .map_or_else(|| Arc::clone(self), Arc::clone)
     }
 
     /// Returns a declaration scoped to `compilation`, sharing the
@@ -4241,6 +4304,7 @@ impl TypeDecl {
                 type_index: self.type_index,
                 kind,
                 members: Arc::clone(&self.members),
+                jvm_view: std::sync::OnceLock::new(),
             }),
             None => Arc::clone(self),
         }
@@ -4304,6 +4368,7 @@ impl TypeDecl {
                     origin: DeclOrigin::Bytecode,
                     copy,
                     compilation: None,
+                    java_view: false,
                 },
                 member_index,
                 origin,
@@ -4381,6 +4446,14 @@ impl TypeDecl {
                     ) => KotlinLookupName::Hidden,
                     _ => KotlinLookupName::Same,
                 },
+                |index| match &self.kind {
+                    TypeDeclKind::Bytecode(decl) => decl
+                        .stub
+                        .members
+                        .get(index as usize)
+                        .is_some_and(|member| member.kotlin_only),
+                    _ => false,
+                },
             )
         })
     }
@@ -4443,10 +4516,16 @@ impl TypeDecl {
         language: vlie_common::Language,
         name: &Name,
     ) -> MembersNamed<'_> {
-        if language == vlie_common::Language::Java {
-            return self.members_by_name(db, name);
-        }
         let index = self.member_index(db);
+        if language == vlie_common::Language::Java {
+            return index.by_java_name.get(name).map_or_else(
+                || self.members_by_name(db, name),
+                |positions| MembersNamed {
+                    all: &index.all,
+                    positions,
+                },
+            );
+        }
         match index.by_kotlin_name.get(name) {
             Some(positions) => MembersNamed {
                 all: &index.all,
@@ -4517,6 +4596,7 @@ mod tests {
                 class_path: "com/example/Consts.class".into(),
             },
             compilation: None,
+            java_view: false,
         };
         let db = TestDb::new();
         let constant = |name: &str| {
@@ -4536,6 +4616,44 @@ mod tests {
         assert_eq!(constant("notFinal"), None);
     }
 
+    #[test]
+    fn bytecode_jvm_view_excludes_kotlin_only_members() {
+        let db = TestDb::new();
+        let mut stub = vlie_stubs::ClassStub::new("pkg.C".into());
+        stub.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+        stub.members.push(vlie_stubs::MemberStub {
+            name: "old".into(),
+            kotlin_only: true,
+            ..Default::default()
+        });
+        stub.members.push(vlie_stubs::MemberStub {
+            name: "current".into(),
+            ..Default::default()
+        });
+        let decl = Arc::new(TypeDecl::bytecode(
+            Arc::new(stub),
+            DeclOrigin::Bytecode,
+            vlie_stubs::ClassLocation {
+                jar_index: 0,
+                class_path: "pkg/C.class".into(),
+            },
+        ));
+        assert_eq!(decl.members(db.db()).len(), 2);
+        assert!(
+            decl.members_named_in(db.db(), vlie_common::Language::Java, &Name::new("old"))
+                .is_empty()
+        );
+        assert_eq!(
+            decl.members_named_in(db.db(), vlie_common::Language::Kotlin, &Name::new("old"))
+                .len(),
+            1
+        );
+        let java = decl.with_jvm_view();
+        assert_eq!(java.members(db.db()).len(), 1);
+        assert_eq!(java.members(db.db())[0].member_index, 1);
+        assert!(Arc::ptr_eq(&java, &decl.with_jvm_view()));
+    }
+
     /// A readable class file with no `@Metadata` is a Java class and proves
     /// it has no companion; Kotlin metadata that is missing from a class, did
     /// not decode, or sits in an unreadable class file proves nothing.
@@ -4553,6 +4671,7 @@ mod tests {
                     class_path: "pkg/C.class".into(),
                 },
                 compilation: None,
+                java_view: false,
             };
             decl.companion_fact(TestDb::new().db())
         };

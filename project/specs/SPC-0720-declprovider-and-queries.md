@@ -131,6 +131,12 @@ Notes on specific methods:
   names of a decoded Kotlin class file in its declaration's class view.
   The JVM `PermittedSubclasses` attribute continues to serve Java's
   permits semantics independently.
+- The JVM reader's bytecode declaration view excludes
+  `MemberStub::kotlin_only` members from enumeration and name lookup. It
+  shares the underlying stub and preserves member indices, so a
+  Kotlin-only declaration remains available for Kotlin import existence
+  and API-version selection. The pooled declaration's Java name lookup
+  also excludes these members.
 - `BytecodeTypeDecl` reads Kotlin facts from the stub's Kotlin model: a
   class type parameter takes the declaration-site variance its metadata
   states (`out` as `Variance::Covariant`, `in` as
@@ -150,6 +156,20 @@ Notes on specific methods:
 - `member_kotlin_value_params` reads parameter names, default flags, and
   vararg flags from Kotlin function and constructor metadata. It
   excludes extension receivers.
+- Kotlin callable lookup applies API availability to source and decoded
+  binary declaration annotations (`kotlin_availability.rs`). A
+  declaration annotated `@SinceKotlin` is available starting at its
+  stated API version, except when `@WasExperimental` leaves availability
+  to opt-in handling. `@Deprecated(level = DeprecationLevel.HIDDEN)`
+  excludes a declaration from lookup. With `@DeprecatedSinceKotlin`, the
+  declaration is excluded starting at `hiddenSince`; warning and error
+  stages remain candidates. Package, member, and extension lookup apply
+  the same predicate before overload selection using the reader's API
+  version, which defaults to the language version (`SPC-0180`). Named
+  imports recognize existing declarations independently of their API
+  availability; callable bindings contain only available declarations.
+  The declaration and its JVM member identity retain their annotation
+  facts independently of the caller's version.
 - `DirectSupertypes::complete` holds when every written supertype
   resolves. An implicit superclass doesn't account for an unresolved
   interface. For a class file the superclass and the interface list are
@@ -468,9 +488,11 @@ Key query invariants and contracts:
   in star-imported or implicitly imported packages never answer
   unqualified Kotlin calls (`REQ-2516`).
 - The facade index retains overloads in classpath order within each
-  name. `classpath_package_member` returns the first match.
-  `classpath_package_members` returns the whole range for named and
-  on-demand imports.
+  name. `classpath_package_member` returns the first match available at
+  `KotlinVersion::LATEST`. `classpath_package_members` returns the
+  members available at the requested API version.
+  `classpath_package_members_unfiltered` returns the whole range for
+  named-import existence checks.
 - **Transitive supertype closure:** Parameterized supertype closure is
   provided by `vlie_infer::supertypes::parameterized_supertypes` /
   `supertypes_in_view` (Salsa-tracked, view-scoped via `ClassViewKey`

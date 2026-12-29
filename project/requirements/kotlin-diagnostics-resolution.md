@@ -107,8 +107,8 @@ inference MUST report K06004 UnresolvedReference.
   tests/diagnostics/kotlin/06-resolution/CompanionValueIsNotItsClassTypeFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt,
   tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt,
-  crates/vlie-def/src/decl_provider.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs]
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-def/src/decl_provider.rs]
 
 When a Kotlin name in bare value position resolves only to a classifier
 that is not an object, type inference MUST treat the classifier as a
@@ -349,7 +349,8 @@ type inference MUST report K06017 AmbiguousContextArgument.
   tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt,
   tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt,
   crates/vlie-def/src/decl_provider.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs, tests/it/multiplatform.rs]
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  tests/it/multiplatform.rs]
 
 When a Kotlin expression is a bare class, interface, or enum class name
 with no companion object standing where a value is expected (such as
