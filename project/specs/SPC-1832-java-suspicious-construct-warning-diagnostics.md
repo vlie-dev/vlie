@@ -153,44 +153,45 @@ Lint: `try` (off by default). javac ref:
 ### J32005 DanglingDocComment
 
 A documentation comment that documents no declaration fires at the
-comment (REQ-5691). Each declaration attaches to the last doc comment
-before its first token, so earlier doc comments before the same token
-and doc comments inside a declaration header (after an annotation, among
-modifiers, in a parameter list, or in a record header) dangle. Comments
-in a field initializer (scanned by javac after saving the field's
-dangling comments), before a body's `;` or `}`, before an import, or
-before a `package` declaration dangle only when another declaration
-follows in the file (so a doc comment before `package` in
-`package-info.java` never fires). Comments before the `}` ending an
-enum's constants with no `;` and comments immediately after an enum
-constant's name do not dangle (REQ-5711). Inside a method, constructor,
-initializer, or lambda body, only declarations that are block
-statements, in a block or a `case L:` group, save comments. A local
-variable declaration reports a comment before the token after a
-declarator's name and brackets, and none before the declaration's first
-token or in its final initializer (`variableDeclaratorRest`). A local
-class, record, interface, or enum declaration saves every comment javac
-has queued once its header is read, so each one inside the header
-dangles. javac drops the queue after a block's `{` and after each
-statement, so earlier comments before such a declaration do not dangle,
-except before the first statement of a `case L:` group: there the queue
-reaches back to the group's `case` or `default` keyword, or to the
-`switch` in the first group, and all but the declaration's own comment
-dangle. Comments in other statements do not dangle. javac also drops the
-queue at the `{` of an anonymous class body or of an initializer block,
-so no comment before it dangles; a comment before any other body's `{`
-belongs to the declaration header (REQ-5714). Nested class bodies inside
-bodies are checked normally; `module-info.java` is skipped. `/**/` and
-comments starting with more stars count as documentation comments,
-matching javac's `JavaTokenizer` (REQ-5714). A contiguous run of `///`
+comment (REQ-5691). The check replays javac's `JavacParser` over the CST
+in token order (REQ-5714). The parser queues each documentation comment
+it reads, and each declaration's own comment is the last one before its
+first token.
+
+A declaration saves the queue, but for its own comment, once its header
+is read, under its own comment (or under none), replacing what was saved
+there before; once parsed, it reports what is saved under that comment.
+A class, record, interface, enum or annotation type saves at its body's
+`{`; a method or constructor at its body's `{`, `;` or `default`; a
+field, local variable, `for` variable or resource declarator at the
+token after its name and brackets, where only a field has its own
+comment; and a local variable declaration in a block or `case L:` group
+that has its own comment also saves at its first declarator's name,
+under that comment, which none of its declarators reports. An enum
+constant saves at the token after its name; a comment between an
+unannotated constant's name and that token is never reported (REQ-5711).
+
+The queue is dropped after a block's `{`, after each statement of a
+block or `case L:` group and after the `:` of an empty group, at the
+start of an `if`, `for`, `while`, `do`, `try`, `switch`, `synchronized`,
+`return`, `throw`, `break`, `continue`, `assert` or empty statement, and
+at the `{` of an anonymous class body or an initializer block. Nothing
+else drops it: a switch expression doesn't, and the first statement of a
+`case L:` group follows no drop after its label. So one comment may
+survive from before a switch expression to a declaration inside it.
+
+A module declaration saves nothing, so `module-info.java` reports none.
+
+`/**/` and comments starting with more stars count as documentation
+comments, matching javac's `JavaTokenizer`. A contiguous run of `///`
 lines separated only by single line breaks and spaces, tabs, or form
 feeds is one Markdown documentation comment reported at its first line
 (so `////` separator lines count too), except a `///` line starting and
 ending on the first line of the file, which javac skips like a shebang
-(REQ-5625). `DanglingDocComment` walks the file's tokens in one pass.
-Level: Warning. Stage: CST validator (`vlie-parser`). Lint:
-`dangling-doc-comments` (off by default). javac ref:
-`compiler.warn.dangling.doc.comment`. Message:
+(REQ-5625). `DanglingDocComment` walks the CST once to list the parser's
+actions and replays them over the comments. Level: Warning. Stage: CST
+validator (`vlie-parser`). Lint: `dangling-doc-comments` (off by
+default). javac ref: `compiler.warn.dangling.doc.comment`. Message:
 `"This documentation comment documents no declaration. Move it before one, or make it a plain comment."`
 
 ### J32006 ValueBasedWhereIdentityExpected
@@ -276,13 +277,17 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J32004` | `suppressed-by-eclipse`                    | with `-Xlint:try`, `@SuppressWarnings("resource")` silences `J32004` while leaving unrelated enabled warnings (`J32002`) visible                                                                                                                                                                                                    |
 | `J32005` | `earlier-doc-or-inside-header`             | with `-Xlint:dangling-doc-comments`, doc comments before `package` and an import, the first of two before a class and of two before an enum constant, after an annotation, among modifiers, in a parameter list, a record header and a field initializer, and in an anonymous class body                                            |
 | `J32005` | `before-close-with-later-declaration`      | doc comments before a class body's `}`, a stray `;` and an enum body's `}` after a `,`, with a class declared later in the file                                                                                                                                                                                                     |
-| `J32005` | `attached-in-body-or-trailing`             | near miss: doc comments before annotations, line and block comments, type parameters and an initializer, in a method and a lambda body, before an enum's constants end with no `;`, and at the end of the file                                                                                                                      |
+| `J32005` | `attached-in-body-or-trailing`             | near miss: doc comments before annotations, line and block comments, type parameters and an initializer, in a method and a lambda body, after the name of the last constant of an enum with no `;`, and at the end of the file                                                                                                      |
 | `J32005` | `after-failed-parse`                       | two doc comments before a method in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                                                                             |
 | `J32005` | `local-variable-declaration`               | doc comments after local variables' names, `/**/` and `/****/` after fields' names, one before a later declarator, one in a lambda body, and `/*** ***/` before a constructor's body; near miss: two doc comments before a local variable, one in its last initializer, one before another statement and a plain comment (REQ-5714) |
 | `J32005` | `after-enum-constant-name`                 | doc comments in an enum constant's arguments and after them; near miss: doc comments right after a constant's name, before its `,`, `(` or the enum's `}` (REQ-5711)                                                                                                                                                                |
 | `J32005` | `field-initializer`                        | doc comments in a field's array initializer with a field declared after it; near miss: the same comments in the last field of a file, which no declaration follows                                                                                                                                                                  |
 | `J32005` | `markdown-comment`                         | `///` comments: a `////` licence-header frame before `package`, a run a blank line separates from the method's, a `/** */` before a two-line run, a run before a block comment, and the first of two `////` separators around a plain comment                                                                                       |
 | `J32005` | `markdown-comment-attached`                | near miss: a `///` line that starts the file and ends on its first line, a run of differently indented `///` lines, a `////` separator before a field, a run after a plain comment and runs in a method body                                                                                                                        |
+| `J32005` | `local-type-declaration`                   | doc comments inside a local class, record, interface and enum header; near miss: doc comments before such a declaration that follows a statement or a block's `{`                                                                                                                                                                   |
+| `J32005` | `local-type-declaration-in-case-group`     | earlier doc comments before a local type that opens a `case L:` group, in a switch statement and expression, and one after a local variable's name there; near miss: comments before a variable or a later group                                                                                                                    |
+| `J32005` | `comment-before-unattached-body`           | near miss: doc comments before the `{` of an anonymous class body and of static and instance initializers; an earlier comment before a method in such a body still dangles                                                                                                                                                          |
+| `J32005` | `comment-queue-across-declarations`        | doc comments queued from a switch selector and before a switch expression, in `for` and resource declarators, before `default`, after an enum constant's arguments and an annotated constant's name; near miss: comments an anonymous body or an earlier group drops, and one a later save replaces                                 |
 | `J32006` | `written-declared-type`                    | `WeakReference<Integer>`, `WeakHashMap<Integer, String>`, `List<WeakReference<Integer>>`, an array and a qualified type as a field's, return, parameter, local, `for` variable, lambda parameter and record component type                                                                                                          |
 | `J32006` | `written-class-header`                     | a class and a method type parameter bounded by `WeakReference<Integer>`, a field typed by such a type variable, an intersection bound, and `extends` and `implements` clauses                                                                                                                                                       |
 | `J32006` | `written-expression-type`                  | a cast, an intersection cast's component, a binding pattern, a creation and an anonymous class's creation, and explicit type arguments of a call and a method reference                                                                                                                                                             |

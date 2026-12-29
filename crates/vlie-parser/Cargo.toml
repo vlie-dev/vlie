@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 vlie-common = { path = "../vlie-common" }
+rustc-hash = { workspace = true }
 smol_str = { workspace = true }
 vlie-salsa = { path = "../vlie-salsa" }
 rowan = "0.17"
