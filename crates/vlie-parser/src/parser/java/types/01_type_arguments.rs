@@ -29,16 +29,15 @@ pub(crate) fn parse_type_arg_list(p: &mut Parser) {
 /// Parse a single type argument (type or wildcard).
 pub(crate) fn parse_type_arg(p: &mut Parser) {
     let m = p.start();
-    if p.at(SyntaxKind::QUESTION) {
-        parse_wildcard(p);
-    } else if p.at(SyntaxKind::AT)
-        && p.nth(1) != SyntaxKind::INTERFACE_KW
-        && is_annotated_wildcard(p)
-    {
+    if p.at(SyntaxKind::AT) && p.nth(1) != SyntaxKind::INTERFACE_KW && is_annotated_wildcard(p) {
         // `@Anno ?` — annotations before wildcard stay outside the wildcard in TYPE_ARG
         while p.at(SyntaxKind::AT) && p.nth(1) != SyntaxKind::INTERFACE_KW {
             parse_type_annotation(p);
         }
+    }
+    // A broken annotation can end short of the `?` the lookahead found past
+    // it, so the wildcard is read only where one stands.
+    if p.at(SyntaxKind::QUESTION) {
         parse_wildcard(p);
     } else if parse_type(p).is_none() {
         // Token can't start a type arg — J01060

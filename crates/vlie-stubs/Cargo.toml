@@ -20,6 +20,7 @@ vlie-common = { path = "../vlie-common", features = ["serde"] }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-store = { path = "../vlie-store" }
 cafebabe = "0.9"
+cesu8 = { workspace = true }
 smol_str = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }

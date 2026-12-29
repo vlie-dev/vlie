@@ -197,3 +197,134 @@ fn module_package_and_import_skips_wrap_their_tokens() {
     assert_eq!(count(&root, SyntaxKind::ERROR), 1);
     assert_eq!(root.text().to_string(), source);
 }
+
+#[test]
+fn kotlin_speculation_is_not_repeated_at_each_level_of_nesting() {
+    // Annotation arguments hold expressions, so a speculative parse of one
+    // holds more. Asked again on every re-read, 40 levels would never end.
+    let nest = |open: &str, inner: &str, close: &str| {
+        format!("{}{inner}{}", open.repeat(40), close.repeat(40))
+    };
+    let sources = [
+        // An annotated expression where a statement may be a declaration.
+        format!("fun f() {{\n{}\n}}\n", nest("@A({ ", "x", " }) x")),
+        // The same before a class member.
+        nest("class C { @A(object { ", "", " }) x }"),
+        // Annotations after a property that open no accessor.
+        format!(
+            "fun f() {{\n{}\n}}\n",
+            nest("var a = 0\n@A({ ", "x", " })\nfun g() {}\n")
+        ),
+    ];
+    for source in sources {
+        let parse = parse_kotlin(&source, ParseMode::Full);
+        assert_eq!(parse.tree().syntax().text().to_string(), source);
+    }
+}
+
+#[test]
+fn kotlin_parameter_lists_hold_no_parameter_without_a_token() {
+    for source in [
+        "data class P(val x: I\u{1d}nt, val y: Int)",
+        "class C(, val a: Int)",
+        "fun f(a: Int, , b: Int) {}",
+        "class C { constructor(\u{1d}) }",
+        "val f: (,) -> C = x",
+        "fun f() { for,n y) {} }",
+        "fun f() { try {} catch ) {} }",
+    ] {
+        let parse = parse_kotlin(source, ParseMode::Full);
+        assert_eq!(parse.tree().syntax().text().to_string(), source);
+        assert!(!parse.errors().is_empty(), "`{source}`");
+        let empty = parse.tree().syntax().descendants().find(|n| {
+            matches!(n.kind(), SyntaxKind::KT_CLASS_PARAM | SyntaxKind::KT_PARAM)
+                && n.text_range().is_empty()
+        });
+        assert_eq!(empty, None, "`{source}`");
+    }
+}
+
+#[test]
+fn java_speculation_is_not_repeated_at_each_level_of_nesting() {
+    // An annotation after `?` is read ahead for a `::`, and its arguments
+    // hold more of them.
+    let source = format!(
+        "class C {{ void m() {{ return {}x{}; }} }}",
+        "c ? @A(".repeat(40),
+        ") : y".repeat(40)
+    );
+    let parse = parse_java(&source, ParseMode::Full);
+    assert_eq!(parse.tree().syntax().text().to_string(), source);
+    assert!(!parse.errors().is_empty());
+}
+
+#[test]
+fn java_declarations_hold_no_declarator_without_a_token() {
+    for source in [
+        "class C { void m() { while (true) { break@t } } }",
+        "class C { void m() { int ; int a, ; } }",
+        "class C { int a, ; }",
+    ] {
+        let parse = parse_java(source, ParseMode::Full);
+        assert_eq!(parse.tree().syntax().text().to_string(), source);
+        assert!(!parse.errors().is_empty(), "`{source}`");
+        let empty = parse
+            .tree()
+            .syntax()
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::DECLARATOR && n.text_range().is_empty());
+        assert_eq!(empty, None, "`{source}`");
+    }
+}
+
+#[test]
+fn a_used_up_depth_budget_skips_no_token_past_the_end() {
+    // Recovery takes the rest of the file where the budget runs out, so the
+    // statement that asked for an expression finds nothing left to skip.
+    for left in 0..16 {
+        let held: Vec<_> = (left..vlie_common::depth::MAX_DEPTH)
+            .map(|_| vlie_common::depth::enter())
+            .collect();
+        for source in [
+            "class C { void m() { x",
+            "class C { void m() { { x + 1",
+            "class C { void m() { return switch (a) { case 1: {{ x",
+        ] {
+            for mode in [ParseMode::Full, ParseMode::Diet] {
+                let java = parse_java(source, mode);
+                assert_eq!(java.tree().syntax().text().to_string(), source);
+            }
+        }
+        let source = "fun f() { { x + 1";
+        let kotlin = parse_kotlin(source, ParseMode::Full);
+        assert_eq!(kotlin.tree().syntax().text().to_string(), source);
+        drop(held);
+    }
+}
+
+#[test]
+fn java_a_broken_annotation_before_a_wildcard_keeps_the_tree_lossless() {
+    // The lookahead finds a `?` past the annotation that the annotation
+    // parser stops short of.
+    for source in ["class C { List<@()?> x; }", "t<@()?n o("] {
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let parse = parse_java(source, mode);
+            assert_eq!(parse.tree().syntax().text().to_string(), source);
+            assert!(!parse.errors().is_empty(), "`{source}`");
+        }
+    }
+}
+
+#[test]
+fn java_lambda_parameter_lists_hold_no_parameter_without_a_token() {
+    let source = "class C { void m() { f((, b) -> a); } }";
+    let parse = parse_java(source, ParseMode::Full);
+    assert_eq!(parse.tree().syntax().text().to_string(), source);
+    assert!(!parse.errors().is_empty());
+    let empty = parse
+        .tree()
+        .syntax()
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::PARAM && n.text_range().is_empty());
+    assert_eq!(empty, None);
+}

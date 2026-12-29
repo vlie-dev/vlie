@@ -1,0 +1,21 @@
+## Source
+data class Leading(, val y: Int)
+//~^ K01028 stray-comma
+//~^^ K14006 stray-comma-in-data-class
+
+data class Doubled(val x: Int,, val y: Int)
+//~^ K01028 stray-comma
+//~^^ K14006 stray-comma-in-data-class
+
+data class Trailing(val x: Int, val y: Int,)
+
+class Plain(, val y: Int)
+//~^ K01028 stray-comma
+
+## Diagnostics
+  (count: 5)
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:20..1:20    ""
+K14006    KDataClassInvalidParameter           A 'data class' primary-constructor parameter '' must be a 'val'/'var' property and cannot be 'vararg'. Make it a property.  1:20..1:21    ","
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  5:31..5:31    ""
+K14006    KDataClassInvalidParameter           A 'data class' primary-constructor parameter '' must be a 'val'/'var' property and cannot be 'vararg'. Make it a property.  5:31..5:32    ","
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  11:13..11:13  ""

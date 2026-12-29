@@ -183,6 +183,7 @@ pub(crate) fn parse_class_param(p: &mut Parser) {
         p.context_error_code = Some(DiagnosticKind::KUnexpectedInClassParameterList);
     }
     let m = p.start();
+    let before = p.current_pos();
     parse_param_modifiers(p);
     // Optional val/var
     if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
@@ -198,7 +199,7 @@ pub(crate) fn parse_class_param(p: &mut Parser) {
     if p.eat(SyntaxKind::EQ) {
         expressions::parse_required_expr(p);
     }
-    m.complete(p, SyntaxKind::KT_CLASS_PARAM);
+    m.complete_unless_empty(p, before, SyntaxKind::KT_CLASS_PARAM);
     p.context_error_code = saved_ctx;
 }
 
@@ -307,9 +308,7 @@ pub(crate) fn parse_class_body_inner(p: &mut Parser, is_enum: bool) {
                     continue;
                 }
                 let before = p.current_pos();
-                let cp = p.checkpoint();
-                if !parse_declaration(p) {
-                    p.rollback(cp);
+                if !p.try_declaration(parse_declaration) {
                     // If current token starts a modifier, emit a KT_MODIFIER_LIST (e.g. dangling @Ann).
                     // Do NOT call bump_any() afterwards — parse_modifiers already consumed tokens.
                     // Only call bump_any() when nothing was consumed to avoid infinite loop.

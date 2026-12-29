@@ -70,13 +70,11 @@ KT_SOURCE_FILE
           KT_NAME
             WHITESPACE " "
             IDENT "Tree"
-        KT_CLASS_PARAM
         ERROR
           LT "<"
         KT_CLASS_PARAM
           KT_NAME
             IDENT "T"
-        KT_CLASS_PARAM
         ERROR
           GT ">"
         KT_CLASS_PARAM
@@ -88,13 +86,11 @@ KT_SOURCE_FILE
           KT_NAME
             WHITESPACE " "
             IDENT "Tree"
-        KT_CLASS_PARAM
         ERROR
           LT "<"
         KT_CLASS_PARAM
           KT_NAME
             IDENT "T"
-        KT_CLASS_PARAM
         ERROR
           GT ">"
         KT_CLASS_PARAM

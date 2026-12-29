@@ -315,20 +315,16 @@ pub(crate) fn parse_statement(p: &mut Parser) {
                 expressions::parse_expr(p);
             } else {
                 // Try as declaration first.
-                let cp = p.checkpoint();
-                if !declarations::parse_declaration(p) {
-                    p.rollback(cp);
+                if !p.try_declaration(declarations::parse_declaration) {
                     expressions::parse_expr(p);
                 }
             }
         }
         SyntaxKind::IDENT => {
             // Could be a modifier-prefixed declaration or expression/assignment.
-            // Use checkpoint to rollback if modifiers are consumed but no declaration follows.
+            // Modifiers may turn out to have no declaration after them.
             if is_declaration_start(p) {
-                let cp = p.checkpoint();
-                if !declarations::parse_declaration(p) {
-                    p.rollback(cp);
+                if !p.try_declaration(declarations::parse_declaration) {
                     expressions::parse_expr(p);
                 }
             } else {

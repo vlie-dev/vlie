@@ -13,6 +13,11 @@ use super::event::{ErrorSpan, Event};
 use super::marker::Marker;
 use super::token_source::TokenSource;
 
+mod speculation;
+
+pub(crate) use speculation::PropertyPart;
+use speculation::Speculations;
+
 /// Maximum errors before suppression.
 const MAX_ERRORS_PER_FILE: u32 = 100;
 
@@ -91,6 +96,8 @@ pub(crate) struct Parser<'t> {
     /// does: the furthest position an error was found at. A later error at
     /// or before it is a consequence of that error, so it isn't reported.
     frontier: Option<ErrorFrontier>,
+    /// What the speculative parses have answered so far.
+    speculations: Speculations,
 }
 
 /// Where the last syntax error stands, for a language that reports one error
@@ -191,6 +198,7 @@ impl<'t> Parser<'t> {
             method_body_required: false,
             implicit_no_body_depth: 0,
             frontier: None,
+            speculations: Speculations::default(),
         }
     }
 
@@ -525,10 +533,13 @@ impl<'t> Parser<'t> {
         self.fuel.set(DEFAULT_FUEL);
     }
 
-    /// Consume any single token. Used in error recovery.
+    /// Consume any single token. Used in error recovery, which can find none
+    /// left: past the recursion budget it takes the rest of the file at once.
     #[inline]
     pub fn bump_any(&mut self) {
-        self.bump();
+        if !self.at_end() {
+            self.bump();
+        }
     }
 
     /// Consume current token if it matches `kind`. Returns true if consumed.

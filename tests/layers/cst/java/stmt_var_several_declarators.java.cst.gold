@@ -85,7 +85,6 @@ SOURCE_FILE
                 WHITESPACE " "
                 INT_LITERAL "1"
             COMMA ","
-            DECLARATOR
             WHITESPACE " "
             SEMICOLON ";"
           TRY_STMT

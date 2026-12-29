@@ -170,6 +170,14 @@ parses raw class bytes with `cafebabe`:
   `CONSTANT_Utf8` entries are replaced with `?` while setting
   `read_notes.invalid_utf8 = true` so Java 21- compilations read
   leniently and Java 22+ rejects the class.
+- **One guarded read:** every class file is read through `read_class`.
+  It refuses a constant pool entry that refers to any kind of entry but
+  the one JVM Spec 4.4 names for it, because `cafebabe` links entries by
+  reference count before it checks their kinds and would never free
+  entries that name each other. It leaves method code undecoded, as
+  javac's `ClassReader` does, so a switch's stated size allocates
+  nothing and faulty code does not reject a class. The readers that need
+  a method's string constants walk its instructions themselves.
 - `MethodParameters` supplies optional names in signature order. The
   reader drops synthetic and mandated slots if doing so aligns the list
   with a shorter signature. It discards an unalignable list.

@@ -6,6 +6,8 @@ default-members = [".", "crates/vlied"]
 resolver = "2"
 
 [workspace.dependencies]
+# The modified UTF-8 decoder `cafebabe` reads a class file's strings with.
+cesu8 = "1.1"
 pulldown-cmark = { version = "0.13", default-features = false }
 # Locks a panic or a Salsa cancellation unwind can't poison; `clippy.toml`
 # bans the `std::sync` ones.

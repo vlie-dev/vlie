@@ -77,6 +77,7 @@ fn parse_catch_param_list(p: &mut Parser) {
     p.with_disabled_newlines(|p| {
         p.eat(SyntaxKind::L_PAREN);
         let param = p.start();
+        let before = p.current_pos();
         // Annotations on the catch parameter (before name) — wrap in KT_MODIFIER_LIST.
         // PSI: VALUE_PARAMETER(MODIFIER_LIST(@Ann…), IDENTIFIER, COLON, TYPE_REFERENCE).
         let ann_m = p.start();
@@ -123,7 +124,7 @@ fn parse_catch_param_list(p: &mut Parser) {
             parse_expr(p);
             err.complete(p, SyntaxKind::ERROR);
         }
-        param.complete(p, SyntaxKind::KT_PARAM);
+        param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
         // Allow trailing comma
         p.eat(SyntaxKind::COMMA);
         if !p.kt_expect(SyntaxKind::R_PAREN) {

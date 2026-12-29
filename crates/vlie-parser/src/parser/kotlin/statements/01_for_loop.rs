@@ -62,6 +62,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) -> CompletedMarker {
         // Simple variable wrapped in KT_PARAM (may have modifier keywords, annotations,
         // or even val/var — PSI accepts all of these in for-loop variable position).
         let param = p.start();
+        let before = p.current_pos();
         crate::parser::kotlin::declarations::parse_param_modifiers(p);
         // PSI also accepts explicit `val`/`var` before the loop variable name
         if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
@@ -73,7 +74,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) -> CompletedMarker {
             p.bump();
             crate::parser::kotlin::types::parse_type(p);
         }
-        param.complete(p, SyntaxKind::KT_PARAM);
+        param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
     }
 
     // `in` keyword

@@ -183,35 +183,26 @@ struct NamePool<'a> {
 
 impl<'a> NamePool<'a> {
     fn read(bytes: &'a [u8]) -> Option<Self> {
-        let mut cur = ClassCursor::at_pool(bytes);
-        let count = cur.u2()?;
         let mut pool = NamePool {
             texts: Vec::new(),
             slots: vec![None],
             classes: Vec::new(),
         };
-        while pool.slots.len() < usize::from(count) {
+        ClassCursor::at_pool(bytes).pool(|entry| {
+            // A long's second slot holds no text.
+            pool.slots.resize(entry.index, None);
             let mut text = None;
-            match cur.u1()? {
-                1 => {
-                    let len = usize::from(cur.u2()?);
+            match (entry.tag, entry.body) {
+                (1, body) => {
                     // A pool holds fewer than 2^16 entries.
                     text = Some(pool.texts.len() as u32);
-                    pool.texts.push(cur.take(len)?);
+                    pool.texts.push(body);
                 }
-                7 => pool.classes.push(cur.u2()?),
-                3 | 4 | 9 | 10 | 11 | 12 | 17 | 18 => cur.skip(4)?,
-                5 | 6 => {
-                    cur.skip(8)?;
-                    // A long or a double takes two slots (JVM Spec 4.4.5).
-                    pool.slots.push(None);
-                }
-                8 | 16 | 19 | 20 => cur.skip(2)?,
-                15 => cur.skip(3)?,
-                _ => return None,
+                (7, &[high, low]) => pool.classes.push(u16::from_be_bytes([high, low])),
+                _ => {}
             }
             pool.slots.push(text);
-        }
+        })?;
         Some(pool)
     }
 

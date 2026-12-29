@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bd00d5b6bb007951 compiler.err.expected@5:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:19 compiler.err.illegal.start.of.type@7:9
+class Foo {
+    void m() {
+        while (true) {
+            break@t //~ J01001
+//~^ J06007
+        } //~ J01007
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  5:18..5:18    ""
+J06007    UnresolvedTypeRef                    Cannot resolve type 't'. Import it, add the dependency, or correct the name.  5:19..5:20    "t"
+J01007    JExpectedType                        A type name is required here (e.g. a class or interface name). Provide a valid type.  7:9..7:10     "}"

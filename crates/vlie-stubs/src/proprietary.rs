@@ -17,12 +17,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use cafebabe::attributes::AttributeData;
-use cafebabe::bytecode::Opcode;
-use cafebabe::constant_pool::{LiteralConstant, Loadable};
 use parking_lot::Mutex;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_salsa::Db;
+
+use crate::class_parser::{loaded_strings, read_class};
 
 /// Where the bundle sits in the runtime image.
 const CT_BUNDLE: &str = "/jdk.compiler/com/sun/tools/javac/resources/ct.class";
@@ -74,28 +74,19 @@ fn read_bundle(image: &Path) -> FxHashSet<SmolStr> {
 /// The packages whose value in the bundle class `bytes` names
 /// `proprietary`.
 fn proprietary_packages(bytes: &[u8]) -> FxHashSet<SmolStr> {
-    let mut options = cafebabe::ParseOptions::default();
-    options.parse_bytecode(true);
-    let Ok(class) = cafebabe::parse_class_with_options(bytes, &options) else {
+    let Ok(class) = read_class(bytes) else {
         return FxHashSet::default();
     };
-    let strings: Vec<&str> = class
+    let strings: Vec<SmolStr> = class
         .methods
         .iter()
         .filter(|m| m.name == "getContents")
         .flat_map(|m| m.attributes.iter())
         .filter_map(|a| match &a.data {
-            AttributeData::Code(code) => code.bytecode.as_ref(),
+            AttributeData::Code(code) => Some(loaded_strings(bytes, code.code)),
             _ => None,
         })
-        .flat_map(|bytecode| bytecode.opcodes.iter())
-        .filter_map(|(_, op)| match op {
-            Opcode::Ldc(Loadable::LiteralConstant(LiteralConstant::String(s)))
-            | Opcode::LdcW(Loadable::LiteralConstant(LiteralConstant::String(s))) => {
-                Some(s.as_ref())
-            }
-            _ => None,
-        })
+        .flatten()
         .collect();
     strings
         .as_chunks::<2>()

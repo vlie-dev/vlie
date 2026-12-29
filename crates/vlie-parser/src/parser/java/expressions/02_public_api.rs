@@ -69,10 +69,7 @@ pub(crate) fn starts_annotated_method_ref(p: &mut Parser) -> bool {
     if !p.at(SyntaxKind::AT) {
         return false;
     }
-    let checkpoint = p.checkpoint();
-    let result = types::parse_type(p).is_some() && p.at(SyntaxKind::COLON_COLON);
-    p.rollback(checkpoint);
-    result
+    p.peek_annotated_method_ref(|p| types::parse_type(p).is_some() && p.at(SyntaxKind::COLON_COLON))
 }
 
 /// Parse an expression with minimum binding power.

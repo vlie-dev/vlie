@@ -496,6 +496,7 @@ pub(crate) fn parse_fun_param_list(p: &mut Parser) {
 pub(crate) fn parse_fun_param(p: &mut Parser) {
     let saved_ctx = p.context_error_code;
     let m = p.start();
+    let before = p.current_pos();
     // Optional parameter modifiers
     parse_param_modifiers(p);
     // Optional val/var (valid in primary constructors, error elsewhere but still parse)
@@ -516,6 +517,6 @@ pub(crate) fn parse_fun_param(p: &mut Parser) {
     if p.eat(SyntaxKind::EQ) {
         expressions::parse_required_expr(p);
     }
-    m.complete(p, SyntaxKind::KT_PARAM);
+    m.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
     p.context_error_code = saved_ctx;
 }
