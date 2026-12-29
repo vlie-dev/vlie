@@ -1414,6 +1414,87 @@ fn common_archive_supplies_collection_declarations() {
     assert!(index.builtin_stub("kotlin.Function1").is_none());
 }
 
+#[test]
+fn metadata_fragments_exclude_hidden_deprecated_members() {
+    // Both archives hold the same compiler-produced metadata component;
+    // the composite archive places it under its commonMain source set.
+    for (archive, source_set) in [
+        ("ktor-receivers.klib", None),
+        ("ktor-receivers-metadata.jar", Some("commonMain")),
+    ] {
+        let index = JarClassIndex::build_from_path(&fixtures_dir().join(archive), None).unwrap();
+        let index = match source_set {
+            Some(source_set) => index.source_set(source_set),
+            None => index,
+        };
+        let facade = index
+            .iter()
+            .filter_map(|(fqn, _)| index.builtin_stub(fqn))
+            .find(|stub| {
+                stub.kotlin_info
+                    .as_ref()
+                    .is_some_and(|info| info.is_file_facade)
+            })
+            .expect("library package facade");
+        let builder = index
+            .builtin_stub("fixture.ktor.TestApplicationBuilder")
+            .expect("test application builder");
+        for (stub, name) in [(facade, "embeddedServer"), (builder, "application")] {
+            let overloads: Vec<_> = stub
+                .members
+                .iter()
+                .filter(|member| member.name == name)
+                .collect();
+            assert_eq!(overloads.len(), 1, "{archive}: {name} visible overloads");
+            let function = overloads[0]
+                .kotlin_info
+                .as_ref()
+                .and_then(|info| info.function())
+                .expect("visible Kotlin function");
+            let callback = &function.value_parameters.last().unwrap().ty;
+            assert!(callback.suspend && callback.is_extension_function_type());
+        }
+
+        let compatibility = index
+            .builtin_stub("fixture.ktor.Compatibility")
+            .expect("compatibility class");
+        assert_eq!(
+            compatibility
+                .members
+                .iter()
+                .filter(|member| matches!(member.kind, MemberKind::Constructor { .. }))
+                .count(),
+            1,
+            "{archive}: hidden constructor"
+        );
+        for name in ["hiddenProperty", "getHiddenProperty", "setHiddenProperty"] {
+            assert!(
+                compatibility
+                    .members
+                    .iter()
+                    .all(|member| member.name != name),
+                "{archive}: {name} must be hidden"
+            );
+        }
+        assert!(
+            facade
+                .members
+                .iter()
+                .all(|member| member.name != "hiddenTopLevel")
+        );
+        for (stub, name) in [
+            (facade, "warningFunction"),
+            (compatibility, "warningProperty"),
+            (compatibility, "errorFunction"),
+        ] {
+            assert!(
+                stub.members.iter().any(|member| member.name == name),
+                "{archive}: {name} remains declared"
+            );
+        }
+    }
+}
+
 /// The source set of the standard library's common metadata that declares
 /// the built-ins serves `kotlin.FunctionN` and `SuspendFunctionN`, which no
 /// klib declares. Soft-skips when the Gradle cache holds no

@@ -271,6 +271,9 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
 /// Add a fragment property and the JVM getter (and setter, for a `var`) a
 /// Java caller names, the property linking them and each naming it back.
 fn add_fragment_property(members: &mut Vec<MemberStub>, prop: crate::kotlin_model::KotlinProperty) {
+    if crate::kotlin_metadata::is_hidden_deprecated(&prop.annotations) {
+        return;
+    }
     let (getter, setter) = crate::kotlin_metadata::jvm_accessor_names(&prop.name);
     let ty = erased_type_ref(&prop.return_type);
     let visibility = Visibility::from_kotlin(prop.visibility);

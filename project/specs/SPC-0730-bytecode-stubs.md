@@ -96,7 +96,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 71`):
+`CACHE_FORMAT_VERSION = 72`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -429,10 +429,17 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   supertypes with their arguments (in `interfaces`), sealed subclasses
   (in `permitted_subclasses`), enum entries, constructors, functions,
   and properties as `MemberKind::Property` members with their JVM getter
-  and, for a `var`, setter. Every builtin stub has
-  `nullability_default = Nullability::NonNull`, because a Kotlin type is
-  non-null unless written `T?`. A Kotlin type reaches a stub `TypeRef`
-  with `out T` as `? extends T`, `in T` as `? super T` and `*` as `?`.
+  and, for a `var`, setter. Fragment functions, constructors, and
+  properties annotated `@kotlin.Deprecated(..., level = HIDDEN)` are
+  omitted before member construction, including synthesized property
+  accessors. The annotation predicate is shared with JVM function
+  reconciliation; declarations deprecated at `WARNING` or `ERROR` level
+  remain in the member set. This applies to standalone klibs, composite
+  metadata archives, and `.kotlin_builtins` resources. Every builtin
+  stub has `nullability_default = Nullability::NonNull`, because a
+  Kotlin type is non-null unless written `T?`. A Kotlin type reaches a
+  stub `TypeRef` with `out T` as `? extends T`, `in T` as `? super T`
+  and `*` as `?`.
 - **`.kotlin_builtins`:** The reader strips the big-endian
   `BinaryVersion` header and decodes a package fragment with the
   built-ins extensions. When the package declares functions, properties

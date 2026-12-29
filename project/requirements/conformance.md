@@ -484,6 +484,7 @@ compiler-internal diagnostics are out of scope.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
   tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitReturnTypeExpressionBody.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/LocalPropertyReturnBeforeFeatureIsClean.kt,
@@ -500,6 +501,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/MappedMembersInNestedJavaSubclass.kt,
   crates/vlie-service/tests/mapped_member_completion.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
+  crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-analysis/tests/inherited_mapped_members.rs,
   crates/vlie-infer/tests/companion_value_properties.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
@@ -645,6 +647,10 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/BareMemberCallBeatsExtensionAndJavaGetter.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotShadowSyntheticProperty.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldInstanceAccessSiblings.kt,
+  tests/diagnostics/kotlin/06-resolution/KtorEmbeddedServerReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/KtorParametersBuilderReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/KtorRouteHandlerReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/KtorTestApplicationReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotHideInheritedInstanceField.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/NestedConstructorParamInDelegate.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/NestedNearerBindingsShadowOuterIsClean.kt,

@@ -228,7 +228,11 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   type arguments supplies the substituted result type of the applicable
   method to the following member and extension lookups (`SPC-0550`).
   Nullable extension receivers remain available after this substitution;
-  a missing extension on a known receiver still reports `K06004`.
+  a missing extension on a known receiver still reports `K06004`. A
+  Kotlin library callback supplies its declared, substituted lambda
+  receiver to the scope tower, including suspend and nested receiver
+  lambdas (`SPC-0560`). Members and applicable extensions reached
+  through those receiver scopes resolve without this diagnostic.
   (REQ-7341, REQ-9716)
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
