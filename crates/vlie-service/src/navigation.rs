@@ -74,7 +74,7 @@ fn destination_key(destination: &Destination) -> DestinationKey {
     match destination {
         Destination::Workspace(target) => DestinationKey::Workspace(target.clone()),
         Destination::Library(location) => DestinationKey::Library(
-            location.document.path().to_owned(),
+            location.document.path(),
             location.full_range,
             location.focus_range,
             location.symbol.clone(),
