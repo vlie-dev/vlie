@@ -378,11 +378,9 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
             }
             // return and throw can have an expression value
             if kind == SyntaxKind::KT_THROW_KW {
-                // throw always requires an expression; emit a diagnostic if absent
-                // so HIR-level Throw(Missing) is classified as expected error recovery.
-                if !p.at_end() && !p.at_newline_boundary() && is_expr_start(p.current()) {
-                    parse_expr(p);
-                } else {
+                // throw always requires an expression, even across a line break
+                // (matching kotlinc's KotlinExpressionParsing.parseThrow).
+                if parse_expr(p).is_none() {
                     let em = p.start();
                     p.error_diagnostic(DiagnosticKind::KThrowRequiresExpression);
                     em.complete(p, SyntaxKind::ERROR);

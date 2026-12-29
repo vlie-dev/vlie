@@ -234,9 +234,10 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
 ### Additional parser codes
 
 - **`K01068` `ThrowRequiresExpression`** (`REQ-5618`): `parse_prefix`
-  (`expressions/03_prefix_parsing.rs`) finds no expression after `throw`
-  (the next token closes the statement or block). Emitted at the `throw`
-  keyword range with message `"'throw' requires an expression"`.
+  (`expressions/03_prefix_parsing.rs`) parses the operand of `throw`
+  unconditionally, including across line breaks, and emits `K01068` when
+  no expression follows `throw` (for example, when the next token closes
+  the statement or block). Message: `"'throw' requires an expression"`.
 - **`K01069` `EmptyCallArgument`** (`REQ-5619`): The value-argument-list
   parser (`expressions/06_helpers.rs`) reaches `,` or `)` with no
   expression in the current slot; each empty slot is reported

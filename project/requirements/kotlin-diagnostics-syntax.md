@@ -729,8 +729,10 @@ position, the syntax analysis MUST report K01067 InvalidIfAsExpression.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/ThrowMissingExpression.kt,
+  tests/diagnostics/kotlin/01-syntax/ThrowOperandAfterLineBreakIsClean.kt]
 
 When a Kotlin throw keyword is not followed by an expression, the parser
 MUST report K01068 ThrowRequiresExpression.
