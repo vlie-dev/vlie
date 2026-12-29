@@ -5,7 +5,6 @@
 //! edit of each selected file, which formatting then lays out.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use vlie_common::{ContentHash, Language, Severity};
 use vlie_formatter::FormatOptions;
@@ -137,6 +136,8 @@ fn organized_text_with(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use vlie_common::DiagnosticKind;
 
