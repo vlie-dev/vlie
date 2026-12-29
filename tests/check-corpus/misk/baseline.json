@@ -56,31 +56,6 @@
       "code": "K06004"
     },
     {
-      "file": "misk-clustering/src/main/kotlin/misk/clustering/kubernetes/KubernetesClusterWatcher.kt",
-      "line": 130,
-      "code": "K06004"
-    },
-    {
-      "file": "misk-clustering/src/main/kotlin/misk/clustering/kubernetes/KubernetesClusterWatcher.kt",
-      "line": 130,
-      "code": "K06004"
-    },
-    {
-      "file": "misk-clustering/src/main/kotlin/misk/clustering/kubernetes/KubernetesClusterWatcher.kt",
-      "line": 134,
-      "code": "K06004"
-    },
-    {
-      "file": "misk-clustering/src/main/kotlin/misk/clustering/kubernetes/KubernetesClusterWatcher.kt",
-      "line": 135,
-      "code": "K06004"
-    },
-    {
-      "file": "misk-clustering/src/main/kotlin/misk/clustering/kubernetes/KubernetesClusterWatcher.kt",
-      "line": 136,
-      "code": "K06004"
-    },
-    {
       "file": "misk-core/src/test/kotlin/misk/retries/RetriesKtTest.kt",
       "line": 24,
       "code": "K06008"
@@ -269,11 +244,6 @@
       "file": "misk-hibernate/src/test/kotlin/misk/hibernate/TransformedColumnTest.kt",
       "line": 261,
       "code": "K12004"
-    },
-    {
-      "file": "misk-jdbc/src/main/kotlin/misk/jdbc/PingDatabaseService.kt",
-      "line": 77,
-      "code": "K06004"
     },
     {
       "file": "misk-jdbc/src/main/kotlin/misk/jdbc/SpanInjector.kt",
@@ -616,16 +586,6 @@
       "code": "K10003"
     },
     {
-      "file": "misk-mcp/src/main/kotlin/misk/mcp/MiskMcpServer.kt",
-      "line": 180,
-      "code": "K11003"
-    },
-    {
-      "file": "misk-mcp/src/main/kotlin/misk/mcp/MiskMcpServer.kt",
-      "line": 184,
-      "code": "K11003"
-    },
-    {
       "file": "misk-mcp/src/main/kotlin/misk/mcp/action/McpStreamManager.kt",
       "line": 231,
       "code": "K06008"
@@ -789,11 +749,6 @@
       "file": "misk-mcp/src/test/kotlin/misk/mcp/McpToolAccessControlActionTest.kt",
       "line": 110,
       "code": "K10006"
-    },
-    {
-      "file": "misk-metrics/src/main/kotlin/misk/metrics/v2/ProvidedGauge.kt",
-      "line": 29,
-      "code": "K08001"
     },
     {
       "file": "misk-moshi/src/main/kotlin/misk/moshi/wire/WireMessageAdapter.kt",
@@ -987,16 +942,6 @@
     },
     {
       "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
-      "line": 74,
-      "code": "K08001"
-    },
-    {
-      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
-      "line": 76,
-      "code": "K08001"
-    },
-    {
-      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
       "line": 176,
       "code": "K11003"
     },
@@ -1141,33 +1086,13 @@
       "code": "K06008"
     },
     {
-      "file": "misk/src/main/kotlin/misk/web/jetty/JettyService.kt",
-      "line": 254,
-      "code": "K06008"
-    },
-    {
       "file": "misk/src/main/kotlin/misk/web/jetty/JettyWebSocket.kt",
       "line": 168,
       "code": "K06004"
     },
     {
       "file": "misk/src/main/kotlin/misk/web/jetty/WebActionsServlet.kt",
-      "line": 84,
-      "code": "K06004"
-    },
-    {
-      "file": "misk/src/main/kotlin/misk/web/jetty/WebActionsServlet.kt",
       "line": 157,
-      "code": "K06004"
-    },
-    {
-      "file": "misk/src/main/kotlin/misk/web/jetty/WebActionsServlet.kt",
-      "line": 195,
-      "code": "K06004"
-    },
-    {
-      "file": "misk/src/main/kotlin/misk/web/jetty/WebActionsServlet.kt",
-      "line": 200,
       "code": "K06004"
     },
     {
