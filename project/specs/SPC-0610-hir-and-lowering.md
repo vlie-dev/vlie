@@ -576,21 +576,21 @@ adds the positions it inspects, and each entry it steps to, to the
 literals around a name from its lambda scopes, and Java's pattern
 variable redeclaration check reads the scopes declaring a binding's name
 and the nearest block around it. `BodyScopes::local_named(expr, name)`
-is the first binding `bindings_named` finds at the scope of `expr`, the
+is the first binding `variables_named` finds at the scope of `expr`, the
 local a simple name there refers to, which flow and inference
-refinements resolve names through. `BodyScopes::is_try_resource` is a
-lookup in the set of `try` resource bindings built with the scopes.
-`BodyScopes::encloses` and `BodyScopes::strictly_encloses` compare two
-intervals. Outside `vlie-hir` a scope's parent is read with
-`ScopeData::parent`, which `BodyScopes::enclosing` steps through too and
-which counts each step as `scope_steps`: a walk outward that the index
-doesn't answer costs the depth of the tree, and the body-scaling test
-(`SPC-0830`) shows one in a per-body pass. Scope indices are relative to
-their own arena: the same raw index can name a scope of another body, so
-a caller passes only scopes of the body whose index it reads, and an
-index beyond the arena finds nothing. `BodyScopes::without_bindings_of`
-builds the tree with the bindings of some scopes removed, and its index
-with it.
+refinements resolve names through. `variables_named` skips Kotlin local
+function bindings. `BodyScopes::is_try_resource` is a lookup in the set
+of `try` resource bindings built with the scopes. `BodyScopes::encloses`
+and `BodyScopes::strictly_encloses` compare two intervals. Outside
+`vlie-hir` a scope's parent is read with `ScopeData::parent`, which
+`BodyScopes::enclosing` steps through too and which counts each step as
+`scope_steps`: a walk outward that the index doesn't answer costs the
+depth of the tree, and the body-scaling test (`SPC-0830`) shows one in a
+per-body pass. Scope indices are relative to their own arena: the same
+raw index can name a scope of another body, so a caller passes only
+scopes of the body whose index it reads, and an index beyond the arena
+finds nothing. `BodyScopes::without_bindings_of` builds the tree with
+the bindings of some scopes removed, and its index with it.
 
 #### Java lowering highlights
 
@@ -800,10 +800,12 @@ uses the entry's original index, including skipped underscore entries.
   function without naming it: a `by`, a `for` loop's iterable, a
   destructuring entry and the callee of a call of a value (`SPC-0290`).
   Local `fun` lowers to `Stmt::Let` of `Expr::Lambda` (`REQ-8138`),
-  whose name is in scope in its own body. A local or anonymous function
-  keeps its written return type in `return_type` and its receiver type,
-  its type parameters with their `where` bounds, its parameters' default
-  values and its `vararg` parameter in `Lambda::signature` (`REQ-6885`).
+  whose name is in scope in its own body. Lowering records local
+  function bindings in `BodyScopes` so value lookup skips them while
+  call lookup retains them. A local or anonymous function keeps its
+  written return type in `return_type` and its receiver type, its type
+  parameters with their `where` bounds, its parameters' default values
+  and its `vararg` parameter in `Lambda::signature` (`REQ-6885`).
   `BodySourceMap::implicit_return_funs` holds each local `fun` and `fun`
   expression with an expression body and no declared return type, with
   the end of its parameter list, or `None` when it has no parameter
@@ -1025,12 +1027,12 @@ ordinary operand, to `Expr::Missing`.
   references, and the scope of each local class) on demand from the
   lowered body and CST, so `vlie-infer` holds zero `full_cst`
   dependencies and does not compete for `full_cst` LRU capacity.
-  `KotlinSites::implicit_it` links each name `it`, and each bare call
-  `it(..)`, to the innermost lambda around it that is written without a
-  parameter list (`ParameterlessLambda::Own`), and
-  `KotlinSites::parameterless_lambda_around` gives the next one around
-  such a lambda, a step counted as `scope_steps`. A link that leaves the
-  body of a local or anonymous class's member is
+  `KotlinSites::implicit_it` links each name `it`, and each call
+  `it(..)`, `x.it(..)` or `x?.it(..)`, to the innermost lambda around it
+  that is written without a parameter list (`ParameterlessLambda::Own`),
+  and `KotlinSites::parameterless_lambda_around` gives the next one
+  around such a lambda, a step counted as `scope_steps`. A link that
+  leaves the body of a local or anonymous class's member is
   `ParameterlessLambda::Enclosing`, and `KotlinSites::class_lambdas` of
   the declaring body links each class it declares to the innermost such
   lambda around the class, where the member's link goes on. Whether a

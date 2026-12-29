@@ -66,6 +66,8 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
   tests/diagnostics/kotlin/12-nullability/NullableReceiverExtensionCallIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeParameterToStringInSafeLet.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeParameterUnsafeMember.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,

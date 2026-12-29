@@ -346,14 +346,18 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 unknown-label inputs) (`crates/vlie-cfg/src/builder.rs`) lower HIR
 structurally (`REQ-8581`). `builder.rs` takes `BodyScopes` specifically
 because raw HIR lowers local reads and writes as `Expr::Path` rather
-than `Expr::LocalRef`. Although `crates/vlie-cfg/Cargo.toml` depends on
-`vlie-infer` for `flow_diagnostics` and exhaustiveness, module
-discipline keeps `builder.rs` free of `InferenceResult`, passing
-inference-derived facts (such as `expected_exhaustive`, the Kotlin
-compound-assignment rebinding predicate, the predicate for a lambda run
-in place and the set of non-returning calls) as explicit side inputs.
-`names_unknown_label`, the predicate for a jump to a label nothing has,
-comes from the body's source map.
+than `Expr::LocalRef`. Kotlin variable paths skip local function
+bindings using the body's source map, so a same-named property does not
+become a write to the function binding. Bare calls retain the local
+function binding for their read operation. Although
+`crates/vlie-cfg/Cargo.toml` depends on `vlie-infer` for
+`flow_diagnostics` and exhaustiveness, module discipline keeps
+`builder.rs` free of `InferenceResult`, passing inference-derived facts
+(such as `expected_exhaustive`, the Kotlin compound-assignment rebinding
+predicate, the predicate for a lambda run in place and the set of
+non-returning calls) as explicit side inputs. `names_unknown_label`, the
+predicate for a jump to a label nothing has, comes from the body's
+source map.
 
 `CfgBuilder` drives HIR lowering with one heap-backed LIFO worklist
 (`REQ-2903`, `REQ-9889`). Tasks carry arena IDs, operands to visit, and
@@ -692,6 +696,11 @@ complete normally only through their arms. The failure of a trailing
 guard leads to an unreachable block with no path to the function exit.
 Kotlin guards retain conditional reachability for literal tests, like
 source `if` conditions (`REQ-6601`, `REQ-6551`, `REQ-6593`).
+
+The Kotlin CFG resolves bare paths through the scope index and skips
+local function declarations identified by the source map. A property
+read or write beside a same-named function therefore does not emit a
+flow operation on that function's binding (SPC-0540).
 
 The CFG runs the following passes:
 

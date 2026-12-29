@@ -7996,6 +7996,269 @@ fun check(s0: S0, s2: S2, sext: SExt) {
         );
     }
 
+    #[test]
+    fn java_sam_nullable_param_tostring_resolves_without_unsafe_call() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let mut test_db = TestDb::new();
+        test_db.add_java(
+            "package org.jspecify.annotations;\n\
+             import java.lang.annotation.*;\n\
+             @Target(ElementType.TYPE_USE)\n\
+             @Retention(RetentionPolicy.RUNTIME)\n\
+             public @interface Nullable {}",
+        );
+        test_db.add_java(
+            "import org.jspecify.annotations.Nullable;\n\
+             public class Api {\n\
+                 public interface After {\n\
+                     void apply(String ctx, @Nullable Object value, @Nullable Throwable failure);\n\
+                 }\n\
+                 public Api after(After callback) { return this; }\n\
+             }",
+        );
+        let (use_sf, _) = test_db.add_kotlin(
+            "class Scope\n\
+             class Use : Api() {\n\
+                 fun after(handler: Scope.() -> Unit): Use = this\n\
+                 fun check() {\n\
+                     after { ctx, value, failure -> println(value.toString()) }\n\
+                 }\n\
+             }",
+        );
+        if over_stdlib(&mut test_db, stdlib).is_none() {
+            return;
+        }
+        let db = test_db.db();
+        let file_id = use_sf.file_id(db);
+        // `Use` is item 1 (`Scope` is item 0); `check` is member 1 (`after` is member 0).
+        let check_loc = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(1), 1);
+        let result = inference(db, check_loc);
+        assert!(
+            !result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+            "expected Any?.toString() on nullable Java SAM lambda parameter without K12004, got: {:?}",
+            result.diagnostics
+        );
+        // Verify call attribution: `value.toString()` must select the stdlib
+        // nullable-receiver extension (`Any?.toString()`), not `Any.toString()`
+        // or `Object.toString()`, with receiver `Any?` and result `String`.
+        let bwsm = vlie_hir::function_body(db, check_loc);
+        let (tostring_expr, recv_expr) = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                vlie_hir::Expr::Call {
+                    receiver: Some(r),
+                    method_name,
+                    ..
+                } if method_name == "toString" => Some((id, *r)),
+                _ => None,
+            })
+            .expect("expected `value.toString()` call in check()");
+        let view = vlie_def::ClassViewKey::of_file(db, file_id);
+        let printer = TypePrinter::new(db);
+        let recv_ty = result
+            .expr_types
+            .get(recv_expr)
+            .expect("expected inferred receiver type");
+        let call_ty = result
+            .expr_types
+            .get(tostring_expr)
+            .expect("expected inferred call type");
+        assert_eq!(
+            printer.display_type(recv_ty),
+            "Any?",
+            "expected nullable receiver type `Any?`"
+        );
+        assert_eq!(
+            printer.display_type(call_ty),
+            "String",
+            "expected `toString()` result type `String`"
+        );
+        let def = result
+            .call_resolutions
+            .get(tostring_expr)
+            .expect("expected resolved declaration for `value.toString()`");
+        let DefKind::Function(member) = def.kind else {
+            panic!("expected facade extension function for `value.toString()`");
+        };
+        let decl = vlie_def::type_decl_in(db, view, member.owner);
+        assert!(
+            decl.is_kotlin_file_facade(db),
+            "expected Kotlin stdlib facade extension `Any?.toString()`, got member of {:?}",
+            member.owner.fqn(db)
+        );
+        assert!(
+            decl.kotlin_receiver_type(member.index).is_some(),
+            "expected nullable-receiver extension `Any?.toString()`"
+        );
+    }
+
+    #[test]
+    fn nullable_type_parameter_tostring_selects_stdlib_extension() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let (mut test_db, file) = TestDb::single_kotlin(include_str!(
+            "../../../tests/diagnostics/kotlin/12-nullability/NullableTypeParameterToStringInSafeLet.kt"
+        ));
+        if over_stdlib(&mut test_db, stdlib).is_none() {
+            return;
+        }
+        let db = test_db.db();
+        let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+        let printer = TypePrinter::new(db);
+        let tree = vlie_def::queries::item_tree(db, file);
+        let vlie_def::Item::Class(editor) = &tree.items[0] else {
+            panic!("expected Editor class");
+        };
+        let parse_member = (0..)
+            .zip(editor.members.iter())
+            .find_map(|(index, member)| {
+                matches!(member, vlie_def::MemberItem::Method(method) if method.name.as_str() == "parse")
+                    .then_some(index)
+            })
+            .expect("parse method");
+        // Editor.parse and the top-level format function exercise two
+        // different expression contexts with nullable receivers.
+        for (item, member, expected_receiver) in [(0, parse_member, "T?"), (1, 0, "Any?")] {
+            let loc = func_loc_at(db, file, item, member);
+            let result = inference(db, loc);
+            assert!(
+                !result
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+                "unexpected unsafe call: {:?}",
+                result.diagnostics
+            );
+            let body = function_body(db, loc);
+            let (call, receiver) = body
+                .body
+                .exprs
+                .iter()
+                .find_map(|(id, expr)| match expr {
+                    vlie_hir::Expr::Call {
+                        receiver: Some(receiver),
+                        method_name,
+                        ..
+                    } if method_name == "toString" => Some((id, *receiver)),
+                    _ => None,
+                })
+                .expect("toString call");
+            let receiver_type = result.expr_types.get(receiver).expect("receiver type");
+            assert_eq!(printer.display_type(receiver_type), expected_receiver);
+            let call_type = result.expr_types.get(call).expect("call result type");
+            assert_eq!(printer.display_type(call_type), "String");
+            let resolved = result.call_resolutions.get(call).expect("resolved call");
+            let DefKind::Function(member) = resolved.kind else {
+                panic!("expected a stdlib extension function");
+            };
+            let declaration = vlie_def::type_decl_in(db, view, member.owner);
+            assert!(declaration.is_kotlin_file_facade(db));
+            assert!(matches!(
+                declaration.kotlin_receiver_type(member.index),
+                Some(vlie_def::TypeRef::Named {
+                    name,
+                    nullable: vlie_types::Nullability::Nullable,
+                    ..
+                }) if name.as_str() == "Any"
+            ));
+        }
+    }
+
+    #[test]
+    fn nullable_receiver_selects_applicable_nullable_extension_over_member_and_rejects_wrong_arity()
+    {
+        let (mut test_db, file) = TestDb::single_kotlin(
+            "class Box {\n\
+                 fun value(): Int = 1\n\
+                 fun count(): Int = 2\n\
+             }\n\
+             fun Box?.value(): String = \"ext\"\n\
+             fun Box?.count(x: Int): String = \"ext\"\n\
+             fun ok(b: Box?) = b.value()\n\
+             fun bad(b: Box?) = b.count()\n",
+        );
+        test_db.seal_workspace();
+        let db = test_db.db();
+        let file_id = file.file_id(db);
+        let view = vlie_def::ClassViewKey::of_file(db, file_id);
+        let printer = TypePrinter::new(db);
+
+        // `ok` is top-level item 3 (`Box`=0, `Box?.value`=1, `Box?.count`=2, `ok`=3, `bad`=4).
+        let ok_loc = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(3), 0);
+        let ok_result = inference(db, ok_loc);
+        assert!(
+            !ok_result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+            "applicable nullable extension must suppress K12004, got: {:?}",
+            ok_result.diagnostics
+        );
+        let ok_body = vlie_hir::function_body(db, ok_loc);
+        let ok_call = ok_body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| matches!(e, vlie_hir::Expr::Call { .. }).then_some(id))
+            .expect("call in ok");
+        let ok_ty = ok_result
+            .expr_types
+            .get(ok_call)
+            .expect("inferred call type in ok");
+        assert_eq!(
+            printer.display_type(ok_ty),
+            "String",
+            "nullable receiver must select `Box?.value(): String` over member `Box.value(): Int`"
+        );
+        let ok_def = ok_result
+            .call_resolutions
+            .get(ok_call)
+            .expect("resolved call in ok");
+        let DefKind::Function(ok_member) = ok_def.kind else {
+            panic!("expected extension function `Box?.value`");
+        };
+        assert!(
+            vlie_def::type_decl_in(db, view, ok_member.owner).is_kotlin_file_facade(db),
+            "expected top-level extension `Box?.value`, got member of {:?}",
+            ok_member.owner.fqn(db)
+        );
+
+        let bad_loc = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(4), 0);
+        let bad_result = inference(db, bad_loc);
+        assert!(
+            bad_result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+            "wrong-arity nullable extension must not suppress K12004, got: {:?}",
+            bad_result.diagnostics
+        );
+        let bad_body = vlie_hir::function_body(db, bad_loc);
+        let bad_call = bad_body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| matches!(e, vlie_hir::Expr::Call { .. }).then_some(id))
+            .expect("call in bad");
+        let bad_ty = bad_result
+            .expr_types
+            .get(bad_call)
+            .expect("inferred call type in bad");
+        assert_eq!(
+            printer.display_type(bad_ty),
+            "Int",
+            "unsafe member recovery should preserve `Box.count(): Int`"
+        );
+    }
+
     /// Finds the newest jar under `<local repo>/<group_path>/<artifact>/*/`.
     /// `None` when no local Maven repository or matching jar exists — callers
     /// skip the test entirely in that case, the same convention

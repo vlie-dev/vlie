@@ -2,7 +2,7 @@
 id: SPC-0530
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2150,
@@ -325,6 +325,15 @@ type's own members and after the extensions whose shape the call has, so
 call shape accounts for omitted default arguments in Kotlin extensions
 (SPC-0550). A getter among the Java members reads as a property,
 `error.localizedMessage`.
+
+A concrete Java implementation of a mapped property accessor remains a
+value-read candidate even when its override replaces the mapped
+ancestor's method in member lookup.
+`java_property::is_direct_read_accessor` checks the declaring Java class
+and its supertype closure for a mapped class that declares a
+zero-argument instance method of that name and whose Kotlin counterpart
+declares the property. A method named like a property with a different
+JVM getter name does not qualify as its accessor (REQ-9716).
 
 `String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the
 array classes are subtypes of `java.io.Serializable` to Kotlin, and an

@@ -11,11 +11,11 @@ item-tree imports 0
 item-tree bodies_lowered 20
 item-tree class_init_bodies_lowered 0
 item-tree exprs_lowered 135
-resolution scope_probes 212
+resolution scope_probes 204
 resolution scope_steps 0
-resolution nonlocal_lookups 19
+resolution nonlocal_lookups 21
 resolution import_maps 2
-resolution names_resolved 67
+resolution names_resolved 69
 resolution paths_resolved 0
 resolution scopes_enumerated 0
 inference bodies_inferred 20

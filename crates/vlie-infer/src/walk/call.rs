@@ -911,7 +911,12 @@ pub(super) fn called_through_receiver<'db>(
     if let Some(property) = property_of_receiver(ctx, receiver, receiver_ty, name) {
         return Some(InferTy::Resolved(property.ty));
     }
-    value_in_scope(ctx, expr_id, name).filter(|value| {
+    // The implicit `it` is the innermost value of its name.
+    let value = match super::implicit_it::implicit_it(ctx, expr_id) {
+        Some(it) => super::implicit_it::callee_type(ctx, expr_id, it).map(InferTy::Resolved),
+        None => value_in_scope(ctx, expr_id, name),
+    };
+    value.filter(|value| {
         matches!(value, InferTy::Resolved(ty)
             if matches!(ty.kind(ctx.db), TypeKind::Function { .. }))
             && super::invoke::takes_receiver(ctx, value, site)
@@ -2113,6 +2118,19 @@ fn extension_receiver<'db>(
             });
             match member {
                 Some(MemberItem::Method(function)) => source(file, function),
+                // Kotlin spec ("Call with an explicit receiver"): only
+                // extension functions and callable values with an extension
+                // receiver participate in explicit-receiver extension lookup;
+                // synthetic non-extension methods (e.g. data-class `toString`)
+                // have no extension receiver and must not shadow outer
+                // extensions.
+                None if matches!(
+                    decl.member(ctx.db, member_index).map(|m| m.kind),
+                    Some(vlie_def::MemberDeclKind::Method { .. })
+                ) =>
+                {
+                    ExtensionReceiver::Library(None)
+                }
                 _ => ExtensionReceiver::NotAFunction,
             }
         }
@@ -2429,14 +2447,13 @@ fn infer_call<'db>(
         .and_then(|r| super::resolve::qualifier_prefix_package(ctx, r));
     let receiver = receiver.filter(|_| package_functions.is_empty());
     let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
-    // K12004/K12008/K12009/K12010: a member call `x.f()`, an infix call
-    // `x f2 y`, or a synthesized `for`-loop/destructuring convention call on a
-    // nullable receiver without `?.`/`!!`. Exactly one of the four fires per
-    // call — the shape of `expr_id`/`method_name`/`args` picks which.
+    // K12009/K12010: synthesized `for`-loop/destructuring convention calls on
+    // a nullable receiver without `?.`/`!!`. Ordinary member calls (K12004)
+    // and infix calls (K12008) are reported below once Kotlin call selection
+    // has tried applicable nullable-receiver extensions before unsafe-member
+    // recovery.
     if let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref()) {
-        if is_infix_call_expr(ctx, expr_id) {
-            super::flow::check_unsafe_infix_call(ctx, expr_id, r, rt, method_name);
-        } else if is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
+        if is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
             super::flow::check_iterator_on_nullable(ctx, r, rt);
             // K06015: the for-loop's `iterator`/`hasNext`/`next` convention
             // facet. Resolve all three together at the iterable so each
@@ -2446,8 +2463,6 @@ fn infer_call<'db>(
             }
         } else if is_synthetic_component_call(ctx, expr_id, method_name, args) {
             super::flow::check_component_on_nullable(ctx, r, rt);
-        } else {
-            super::flow::check_unsafe_call(ctx, expr_id, r, rt, method_name);
         }
         // K06015: the destructuring-declaration `componentN` facet, checked
         // independently per position (every `componentN()` names a distinct
@@ -2611,6 +2626,19 @@ fn infer_call<'db>(
     // built-in `invoke` member before any extension `invoke` in scope; check
     // actual argument applicability so an incompatible call falls back to an
     // applicable extension `invoke`.
+    // On a nullable Kotlin receiver outside a safe call (`?.`), ordinary
+    // member functions and member properties require a non-null dispatch
+    // receiver and are not applicable: Kotlin selects any applicable
+    // nullable-receiver extension first, falling back to unsafe member
+    // recovery (with K12004/K12008) only when none applies.
+    let unsafe_nullable_receiver = kotlin_caller
+        && !ctx.safe_call_inner.contains(&expr_id)
+        && matches!(
+            &receiver_ty,
+            Some(InferTy::Resolved(t))
+                if t.nullability(ctx.db) == Nullability::Nullable
+                    && !matches!(t.kind(ctx.db), TypeKind::Never | TypeKind::Error)
+        );
     let mut builtin_invoke_fallback: Option<(super::kotlin_call::KotlinSelection<'db>, Type<'db>)> =
         None;
     if kotlin_caller
@@ -2668,7 +2696,7 @@ fn infer_call<'db>(
             args,
             &[],
         );
-        if invoke_selection.applicable_candidate().is_some() {
+        if !unsafe_nullable_receiver && invoke_selection.applicable_candidate().is_some() {
             return InferTy::Resolved(*ret);
         }
         builtin_invoke_fallback = Some((invoke_selection, *ret));
@@ -2734,7 +2762,8 @@ fn infer_call<'db>(
         }
     }
 
-    if let Some(recv) = &receiver_ty
+    if !unsafe_nullable_receiver
+        && let Some(recv) = &receiver_ty
         && let InferTy::Resolved(recv_type) = recv
         && let Some(result) = if kotlin_caller {
             SelectionLookup::at_site(ctx, &call, *recv_type).and_then(|lookup| {
@@ -2755,6 +2784,7 @@ fn infer_call<'db>(
     // A property of the receiver whose value takes the arguments comes after
     // the member functions and before every extension.
     if kotlin_caller
+        && !unsafe_nullable_receiver
         && let Some(InferTy::Resolved(recv_type)) = receiver_ty
         && let Some(result) = super::invoke::member_property_call(ctx, &call, recv_type)
     {
@@ -2807,9 +2837,12 @@ fn infer_call<'db>(
         },
         _ => None,
     };
+    let mut nullable_member_classes: Option<Vec<Type<'db>>> = None;
     if let Some(classes) = member_classes {
         if kotlin_caller {
-            if let Some(result) = kotlin_call_on_classes(ctx, &call, classes) {
+            if unsafe_nullable_receiver {
+                nullable_member_classes = Some(classes);
+            } else if let Some(result) = kotlin_call_on_classes(ctx, &call, classes) {
                 return result;
             }
         } else {
@@ -2828,6 +2861,22 @@ fn infer_call<'db>(
                 return finish_receiver_call(ctx, &call, site, result);
             }
         }
+    }
+
+    // `x.it(..)` calls the extension function that a lambda's implicit
+    // parameter holds, a local value: after every member of `x`, and before
+    // any other extension.
+    if kotlin_caller
+        && receiver.is_some()
+        && let Some(recv) = &receiver_ty
+        && let InferTy::Resolved(recv_type) = recv
+        && let Some((result, formal)) =
+            super::invoke::implicit_it_receiver_call(ctx, &call, *recv_type)
+    {
+        if formal.nullability(ctx.db) != Nullability::Nullable {
+            maybe_emit_platform_coercion(ctx, expr_id, recv);
+        }
+        return result;
     }
 
     // Every array, type variable, captured variable and intersection has
@@ -2997,6 +3046,33 @@ fn infer_call<'db>(
     {
         return result;
     }
+    // K12004/K12008: when a Kotlin receiver call has a nullable receiver
+    // outside `?.` and no applicable nullable-receiver extension answered it,
+    // report the unsafe receiver call before falling back to unsafe-member or
+    // inapplicable-extension recovery.
+    if unsafe_nullable_receiver
+        && (!takes_call || candidates.is_empty())
+        && let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref())
+        && !is_synthetic_iterator_call(ctx, expr_id, method_name, args)
+        && !is_synthetic_component_call(ctx, expr_id, method_name, args)
+    {
+        if is_infix_call_expr(ctx, expr_id) {
+            super::flow::report_unsafe_infix_call(ctx, r, rt);
+        } else {
+            super::flow::report_unsafe_call(ctx, expr_id, r, rt);
+        }
+    }
+    // An `it` that doesn't take `x.it(..)` answers it, reporting why, when no
+    // extension does either.
+    if kotlin_caller
+        && receiver.is_some()
+        && (!takes_call || candidates.is_empty())
+        && let Some(InferTy::Resolved(recv_type)) = receiver_ty
+        && let Some(result) =
+            super::invoke::recover_implicit_it_receiver_call(ctx, &call, recv_type)
+    {
+        return result;
+    }
     // The function literals around the class this body belongs to give their
     // receivers' members where no nearer declaration has the name.
     if receiver.is_none() && kotlin_caller && candidates.is_empty() {
@@ -3100,16 +3176,17 @@ fn infer_call<'db>(
     // override `f(x)` is the superclass's `f(x: Int = 5)`, not the
     // override itself. A local extension function or value is one when it
     // accepts the arguments.
-    let extension_in_scope = candidates.iter().any(|c| match c {
-        ResolvedName::Local(binding) => local_extension_result(ctx, *binding, &call).is_some(),
-        ResolvedName::Captured { .. } => super::extension::candidate(ctx, expr_id, c)
-            .is_some_and(|candidate| super::bare_call::takes_arguments(ctx, &call, candidate)),
-        ResolvedName::Extension { .. } | ResolvedName::TopLevelFn { .. } => true,
-        ResolvedName::Member { owner, .. } => {
-            ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db) || is_extension_function(ctx, c)
-        }
-        _ => false,
-    });
+    let extension_in_scope = (!unsafe_nullable_receiver || takes_call)
+        && candidates.iter().any(|c| match c {
+            ResolvedName::Local(binding) => local_extension_result(ctx, *binding, &call).is_some(),
+            ResolvedName::Captured { .. } => super::extension::candidate(ctx, expr_id, c)
+                .is_some_and(|candidate| super::bare_call::takes_arguments(ctx, &call, candidate)),
+            ResolvedName::Extension { .. } | ResolvedName::TopLevelFn { .. } => true,
+            ResolvedName::Member { owner, .. } => {
+                ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db) || is_extension_function(ctx, c)
+            }
+            _ => false,
+        });
     if kotlin_caller
         && candidates.is_empty()
         && let Some(InferTy::Resolved(actual)) = receiver_ty
@@ -3152,16 +3229,22 @@ fn infer_call<'db>(
     } else {
         (candidates, receiver_ty)
     };
-    let extension_in_scope = extension_in_scope || !candidates.is_empty();
+    let extension_in_scope =
+        extension_in_scope || ((!unsafe_nullable_receiver || takes_call) && !candidates.is_empty());
 
-    if !extension_in_scope
-        && kotlin_caller
-        && let Some(recv) = &receiver_ty
-        && let InferTy::Resolved(recv_type) = recv
-        && let Some(result) = lookup_receiver_method(ctx, &call, *recv_type)
-    {
-        maybe_emit_platform_coercion(ctx, expr_id, recv);
-        return finish_receiver_call(ctx, &call, *recv_type, result);
+    if !extension_in_scope && kotlin_caller {
+        if let Some(classes) = nullable_member_classes
+            && let Some(result) = kotlin_call_on_classes(ctx, &call, classes)
+        {
+            return result;
+        }
+        if let Some(recv) = &receiver_ty
+            && let InferTy::Resolved(recv_type) = recv
+            && let Some(result) = lookup_receiver_method(ctx, &call, *recv_type)
+        {
+            maybe_emit_platform_coercion(ctx, expr_id, recv);
+            return finish_receiver_call(ctx, &call, *recv_type, result);
+        }
     }
 
     // A member that only the Java class of a mapped Kotlin type declares.

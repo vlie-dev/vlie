@@ -59,22 +59,33 @@ pub(crate) fn record<'db>(
         let around = lambdas.around(node);
         sites.implicit_parameter_lambdas.insert(*id, around);
     }
+    // The call of a `?.` has no node of its own: the safe call's stands for it.
+    let safe_calls: FxHashMap<ExprId<'db>, ExprId<'db>> = body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::SafeCall { call, .. } => Some((*call, id)),
+            _ => None,
+        })
+        .collect();
     // Inference classifies only a simple name from the syntax.
     for (id, expr) in body.exprs.iter() {
         let path = match expr {
             Expr::Path(path) => path,
             Expr::Call {
-                receiver: None,
+                receiver,
                 method_name,
                 ..
             } => {
-                if let Some(node) = node_of(id) {
+                if let Some(node) =
+                    node_of(id).or_else(|| safe_calls.get(&id).copied().and_then(node_of))
+                {
                     if method_name.as_str() == IMPLICIT_PARAMETER
                         && let Some(lambda) = lambdas.around(&node)
                     {
                         sites.implicit_it.insert(id, lambda);
                     }
-                    if context_parameters.names(&node, method_name.as_str()) {
+                    if receiver.is_none() && context_parameters.names(&node, method_name.as_str()) {
                         sites.context_parameter_names.insert(id);
                     }
                 }

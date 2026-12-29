@@ -14,7 +14,7 @@ use crate::refinements::NarrowTarget;
 
 use super::resolve::{
     FieldScope, declared_enclosing_classes, enclosing_class_type_with_identity_args,
-    implicit_receiver_candidates, inner_class_type, is_java_static_field, member_is_value,
+    implicit_receiver_candidates, inner_class_type, is_static_value, member_is_value,
     resolve_type_ref_in_body_scope, select_field_on_receiver,
 };
 
@@ -318,7 +318,7 @@ fn scoped_receivers_before_impl<'db>(
             member_index,
         }) => (
             Some((*owner, *member_index)),
-            is_java_static_field(ctx, *owner, *member_index)
+            is_static_value(ctx, *owner, *member_index)
                 || (include_non_value && !member_is_value(ctx, *owner, *member_index)),
         ),
         Some(ResolvedName::Extension {
@@ -327,7 +327,7 @@ fn scoped_receivers_before_impl<'db>(
         }) => (
             Some((*owner, *member_index)),
             include_non_value
-                && (is_java_static_field(ctx, *owner, *member_index)
+                && (is_static_value(ctx, *owner, *member_index)
                     || !member_is_value(ctx, *owner, *member_index)),
         ),
         _ => (None, false),

@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `60` (`K21001`: 14, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
+| Gold fixtures     | `61` (`K21001`: 15, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -41,12 +41,13 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   non-returning call IDs and proven exhaustive `when` IDs (`SPC-0620`).
   Such calls end normal flow, and exhaustive matches join the arms that
   complete normally. Neither contributes a bypass path to a live
-  assignment join. The source map identifies jumps to unknown labels, so
-  the jump leads nowhere. Conditions that the shared CFG cannot detect
-  soundly without risking false positives (such as uninitialized
-  properties, uninitialized enum entries, and captured `val`
-  initialization inside closures) are omitted from this stage rather
-  than approximated with heuristics.
+  assignment join. The scope tree identifies local function
+  declarations, which do not bind property reads or writes. The source
+  map identifies jumps to unknown labels, so the jump leads nowhere.
+  Conditions that the shared CFG cannot detect soundly without risking
+  false positives (such as uninitialized properties, uninitialized enum
+  entries, and captured `val` initialization inside closures) are
+  omitted from this stage rather than approximated with heuristics.
 - Kotlin flow analysis diverges from the shared Java CFG only when a
   Kotlin HIR construct is mis-modeled by Java CFG semantics (for
   example, `when` break targets, elvis control flow, or inline
@@ -112,7 +113,8 @@ lint category, and `Counterpart::Kotlinc` in
   including a sealed, enum or Boolean subject without `else`
   (`SPC-0620`). A guarded condition does not cover its subject case by
   itself. A property of a class declared in a body isn't read by a name
-  that a local of a body around it hides. A lambda that a call runs in
+  that a local value of a body around it hides. A captured local
+  function does not hide the property. A lambda that a call runs in
   place at least once (`NestedGraph::called_in_place`, from a
   `callsInPlace` contract of `EXACTLY_ONCE` or `AT_LEAST_ONCE`, as of
   `run`, `let`, `also`, `apply` and `with`) assigns at its call site
@@ -143,17 +145,19 @@ lint category, and `Counterpart::Kotlinc` in
   (`!binding.is_mutable` for `val` locals and for parameters other than
   a primary constructor's `var`), reports every `FinalViolation`
   (`Param`, `Initialized`, `MightAlreadyBeAssigned`, `AssignedInLoop`)
-  on a `CfgOp::Write`. A deferred `val x: Int` assigned once on each
-  path without reassignment is accepted. An assignment in dead code
-  after a jump is checked from the possibly-assigned state the jump
-  leaves, along the same dead edge, so it fires on a `val` the code
-  before the jump assigned, a deferred `val` included, and not on one
-  the jump leaves unassigned. A `val` whose initializer never completes
-  counts as assigned in the dead code after it. Dead code never changes
-  a live join (`REQ-6602`). For a compound assignment, an inferred value
-  operator (`plus`, …) writes the local. An inferred assignment operator
-  (`plusAssign`, …) only reads it. Flow treats an undecided operator on
-  a `val` as a read (`SPC-0620`).
+  on a `CfgOp::Write`. A local function of the same name does not turn a
+  property assignment into a write to an immutable local. A deferred
+  `val x: Int` assigned once on each path without reassignment is
+  accepted. An assignment in dead code after a jump is checked from the
+  possibly-assigned state the jump leaves, along the same dead edge, so
+  it fires on a `val` the code before the jump assigned, a deferred
+  `val` included, and not on one the jump leaves unassigned. A `val`
+  whose initializer never completes counts as assigned in the dead code
+  after it. Dead code never changes a live join (`REQ-6602`). For a
+  compound assignment, an inferred value operator (`plus`, …) writes the
+  local. An inferred assignment operator (`plusAssign`, …) only reads
+  it. Flow treats an undecided operator on a `val` as a read
+  (`SPC-0620`).
 - **Java properties**: `setter_access::check` in type inference reports
   a write to the property of a Java getter that no setter is paired
   with, by `=`, `++`, `--` or a compound assignment that writes back

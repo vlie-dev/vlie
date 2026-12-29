@@ -1,0 +1,39 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=86fd46e2f8b848a2 UNRESOLVED_REFERENCE_WRONG_RECEIVER@16:48 UNRESOLVED_REFERENCE_WRONG_RECEIVER@18:48 UNRESOLVED_REFERENCE_WRONG_RECEIVER@20:46 UNSAFE_CALL@23:17 UNSAFE_CALL@27:17
+// ===== file: Model.java =====
+public class Model {}
+// ===== file: Other.java =====
+public class Other {}
+// ===== file: Holder.java =====
+public class Holder {
+    public Model model() { return null; }
+    public Other other() { return null; }
+    public Other getCurrent() { return null; }
+}
+// ===== file: Use.kt =====
+val Model.label: String get() = ""
+fun Model.describe(): String = ""
+
+fun wrongMethod(h: Holder): String = h.other().label //~ K06011
+//~^ K46001
+fun wrongGetter(h: Holder): String = h.current.label //~ K06011
+//~^ K46001
+fun wrongCall(h: Holder): String = h.other().describe() //~ K06011
+fun nullableProperty(h: Holder): String {
+    val model: Model? = h.model()
+    return model.label //~ K12004
+}
+fun nullableCall(h: Holder): String {
+    val model: Model? = h.model()
+    return model.describe() //~ K12004
+}
+
+## Diagnostics
+  (count: 7)
+K46001    KPlatformTypeCoercion                Java platform type 'Other!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  16:38..16:53  "h.other().label"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'label' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  16:38..16:53  "h.other().label"
+K46001    KPlatformTypeCoercion                Java platform type 'Other!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  18:38..18:53  "h.current.label"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'label' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  18:38..18:53  "h.current.label"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'describe' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  20:36..20:56  "h.other().describe()"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Model?'. Use '?.', assert non-null with '!!', or guard with a null check.  23:12..23:17  "model"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Model?'. Use '?.', assert non-null with '!!', or guard with a null check.  27:12..27:17  "model"

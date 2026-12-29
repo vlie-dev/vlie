@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -237,19 +237,27 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves
-  against the subject's sealed hierarchy as described under `K06016`.
+  against the subject's sealed hierarchy as described under `K06016`. A
+  Java synthetic property or an applicable extension property accessed
+  by bare name supplies its own type even beside a same-named method, so
+  subsequent member accesses resolve on that property type. Java record
+  accessors and methods exposed as mapped Kotlin properties supply their
+  value types. Ordinary member, local, and captured functions do not
+  hide values, classifiers, or package qualifiers (REQ-9716).
 - Property or field (`infer_field_access`): `recv.member` is absent from
   the effective receiver type and its resolved supertypes, including
   each component of a smart-cast intersection (`SPC-0560`), after
-  enum-entry selection and in-scope extension suppression, with declared
-  owners and fully resolved supertype chains. For an intersection, every
+  enum-entry selection, which Kotlin makes only through a type
+  qualifier, and in-scope extension suppression, with declared owners
+  and fully resolved supertype chains. For an intersection, every
   component must have known members before absence is reported. Java
-  `static` fields are excluded from Kotlin instance receivers (explicit
-  receivers, `this`, and implicit extension or lambda receivers), so a
-  static-only Java field reached through an instance reports `K06004`
-  when no synthetic property or extension matches; static type
-  qualifiers (`ClassName.FIELD`) and bare names inside a Kotlin subclass
-  of the Java class still resolve the static field. (REQ-5854, REQ-9716)
+  `static` fields and Java and Kotlin enum entries are excluded from
+  Kotlin instance receivers (explicit receivers, `this`, and implicit
+  extension or lambda receivers), so a static-only Java field or an enum
+  entry reached through an instance reports `K06004` when no synthetic
+  property or extension matches; static type qualifiers
+  (`ClassName.FIELD`) and bare names inside a Kotlin subclass of the
+  Java class still resolve the static field. (REQ-5854, REQ-9716)
 - Operator (`operator_selection::report`): an operator whose function
   neither the receiver's type nor an extension in scope declares, such
   as `a + b` without `plus`. A missing `get` or `set` is kotlinc's

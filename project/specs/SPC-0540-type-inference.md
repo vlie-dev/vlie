@@ -351,23 +351,32 @@ fail silently).
   or an extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
   members come first, followed by applicable local extension functions
-  and extension-function values, including captured bindings. Member
-  extension properties compete at their implicit dispatch-receiver
-  levels when the value has its own applicable `invoke` or function
-  type. A top-level extension property precedes a same-level top-level
-  extension-function value on its receiver. A value that needs an
-  extension `invoke` follows applicable functions. Both explicit and
-  implicit extension receivers can supply the property value. Class
-  arguments from the dispatch receiver, including inherited arguments,
-  substitute the property's extension receiver and result types. A local
-  whose value can't be called hides no function of its name.
+  and extension-function values, including captured bindings and the
+  implicit `it` of a lambda, in `x.it()` and `x?.it()`. That `it`
+  applies when it isn't null and takes the receiver and the arguments,
+  after the receiver's members, those of its type-parameter bounds
+  included, and before other extensions. One that doesn't apply leaves
+  the call to them, and otherwise reports why: `K12006` for a null `it`
+  or receiver, or the argument's own mismatch. Member extension
+  properties compete at their implicit dispatch-receiver levels when the
+  value has its own applicable `invoke` or function type. A top-level
+  extension property precedes a same-level top-level extension-function
+  value on its receiver. A value that needs an extension `invoke`
+  follows applicable functions. Both explicit and implicit extension
+  receivers can supply the property value. Class arguments from the
+  dispatch receiver, including inherited arguments, substitute the
+  property's extension receiver and result types. A local whose value
+  can't be called hides no function of its name.
 - **Kotlin extension properties** (`walk/extension_property.rs`): The
   nearest level of the implicit-receiver tower and then of the lexical
   scopes with a property that takes the receiver supplies it. Among the
   properties of one name at that level, the most specific extension
   receiver wins by the rule that selects among overloaded functions, and
   an ambiguous level takes the first one. A receiver of a Java platform
-  type `T!` takes a property of `T` or of `T?`. A nullable receiver is
+  type `T!` takes a property of `T` or of `T?`, and it takes an
+  extension function, operator or callable reference declared on `T` the
+  same way, whether the value comes from a Java method, a field, a
+  synthetic property or a collection element. A nullable receiver is
   matched as written, so `T?` and a nullable type parameter take it, and
   then `K12004` isn't reported. When no property takes it, the access
   resolves as if it were non-null and reports `K12004`.
@@ -399,37 +408,46 @@ fail silently).
   resolution yields only a non-value member, without widening bare
   function-call receiver lookup) or the getter `getName()` of an
   implicit receiver of a Java class, before any declaration outside that
-  receiver and before an extension property on it (`REQ-9917`). When an
-  inner implicit receiver offers only an inaccessible member or Java
-  getter for `name` and no accessible getter or extension answers on
-  that receiver, `extension_property::before` defers the nearest
-  inaccessible candidate as a fallback and continues searching outer
-  receivers and lexical bindings, returning the fallback only when no
-  accessible value answers anywhere in scope (`REQ-9716`); `infer_path`
-  checks member visibility on `ImplicitProperty::Declared` so a fallback
-  to an inaccessible source member reports `K04002` (class-file members
-  get no Kotlin access check). An assignment to the bare `name` writes
-  the same property (`REQ-9971`). Kotlin bare-path resolution
-  (`path_candidates`) uses Kotlin variable lookup with a use-site
-  visibility predicate when needed, so only accessible value candidates
-  (locals, fields, properties, and enum constants) compete; a method,
-  local or captured function declaration, or top-level function sharing
-  the name never shadows a Java synthetic getter, an extension property,
-  or an outer property. Kotlin instance receivers (explicit, implicit
+  receiver and before an extension property on it (`REQ-9917`). Kotlin
+  bare-path resolution (`path_candidates`) uses Kotlin variable lookup
+  for local bindings and matching Kotlin value lookup with a use-site
+  visibility predicate for other candidates. Ordinary functions,
+  including local and captured functions, leave later value candidates
+  and implicit receivers open. Java record component accessors and Java
+  methods exposed as properties by a mapped Kotlin class count as value
+  candidates, including the concrete overrides of mapped accessors
+  (`SPC-0530`). A receiver can supply a synthetic property or an
+  applicable extension property beside a same-named method. A function
+  candidate remains available for recovery after value and classifier
+  lookup, or package lookup for a dotted qualifier (`REQ-9716`). An
+  explicit call uses the call tower. When an inner implicit receiver
+  offers only an inaccessible member or Java getter for `name` and no
+  accessible getter or extension answers on that receiver,
+  `extension_property::before` defers the nearest inaccessible candidate
+  as a fallback and continues searching outer receivers and lexical
+  bindings, returning the fallback only when no accessible value answers
+  anywhere in scope (`REQ-9716`). An accessible record or
+  mapped-property accessor prevents recovery to an inaccessible member,
+  such as a record backing field. `infer_path` checks member visibility
+  on `ImplicitProperty::Declared` so a fallback to an inaccessible
+  source member reports `K04002` (class-file members get no Kotlin
+  access check). An assignment to the bare `name` writes the same
+  property (`REQ-9971`). Kotlin instance receivers (explicit, implicit
   extension, implicit lambda, smart-cast, and callable-property) exclude
-  Java `static` fields (`FieldScope::InstanceOnly`), so a static field
-  never shadows a synthetic or extension property on either a dispatch
-  or an extension receiver; static type qualifiers still select the
-  static field, and a bare name inside a Kotlin subclass of a Java class
-  falls back to an inherited static field only after synthetic and
-  extension properties. On compiled Kotlin classes with decoded
-  `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
-  for Kotlin readers, so both class-name lookups
-  (`declared_value_member`) and bare inherited reads in subclasses reach
-  the companion object's metadata-typed property (preserving value class
-  types such as `Duration.ZERO` and `UInt.MAX_VALUE`, nullability, and
-  visibility) rather than the outer class's erased JVM backing field
-  (`REQ-9716`).
+  Java `static` fields and the entries of Java and Kotlin enums
+  (`FieldScope::InstanceOnly`), so neither shadows a synthetic or
+  extension property or a declaration of an outer scope, and an entry
+  read through a value is unresolved. Static type qualifiers still
+  select them, a bare entry name resolves in its enum's own scopes, and
+  a bare name inside a Kotlin subclass of a Java class falls back to an
+  inherited static field only after synthetic and extension properties.
+  On compiled Kotlin classes with decoded `@Metadata`,
+  `TypeDecl::members_named_in` excludes JVM `Field` entries for Kotlin
+  readers, so both class-name lookups (`declared_value_member`) and bare
+  inherited reads in subclasses reach the companion object's
+  metadata-typed property (preserving value class types such as
+  `Duration.ZERO` and `UInt.MAX_VALUE`, nullability, and visibility)
+  rather than the outer class's erased JVM backing field (`REQ-9716`).
 - **Members of classes declared in a Kotlin body**
   (`walk/receivers.rs`): A member of an object expression or a local
   class has its class as receiver, then the receivers of the function

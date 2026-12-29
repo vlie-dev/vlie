@@ -704,15 +704,22 @@ backbone:
   receiver and by a bare name (`walk/java_property.rs`, `REQ-9917`,
   `REQ-9971`). An accessible instance field or property comes before it,
   and an extension property and a field the code can't access come after
-  it. A Java `static` field is not a member of an instance receiver, so
-  it does not shadow a synthetic property or extension property read,
-  written, or invoked through an instance; it remains reachable through
-  a static type qualifier or, by bare name inside a Kotlin subclass of
-  the Java class, after synthetic and extension properties. A getter the
-  code can access comes before a hidden one that gives the same name.
-  Across nested implicit receivers, bare-name lookup searches accessible
-  members, accessible Java getters, and extensions at each tower level
-  before falling back to any inaccessible member or hidden getter, so an
+  it. A method of the same name does not shadow a synthetic property or
+  extension property read through an implicit receiver. Record component
+  accessors and methods exposed as properties by a mapped Kotlin class,
+  including overrides of the corresponding Java accessors, count as
+  value declarations for a read (`SPC-0530`). Ordinary member, local,
+  and captured functions leave value lookup open (`REQ-9716`). Only a
+  value or type of the name hides a package qualifier. A Java `static`
+  field is not a member of an instance receiver, so it does not shadow a
+  synthetic property or extension property read, written, or invoked
+  through an instance; it remains reachable through a static type
+  qualifier or, by bare name inside a Kotlin subclass of the Java class,
+  after synthetic and extension properties. A getter the code can access
+  comes before a hidden one that gives the same name. Across nested
+  implicit receivers, bare-name lookup searches accessible members,
+  accessible Java getters, and extensions at each tower level before
+  falling back to any inaccessible member or hidden getter, so an
   inaccessible inner-receiver member or getter never shadows an
   accessible property, getter, or extension on an outer receiver or in
   lexical scope; the nearest inaccessible candidate stays bound when
@@ -942,8 +949,9 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   memo.
 - `resolve_matching_kotlin_variable_in_body` applies a use-site
   predicate to Kotlin variable lookup at each scope level. Inference
-  uses it to enforce class-private and protected access when the coarse
-  variable lookup yields an inaccessible member (SPC-0540).
+  uses it to select readable members, including Java record and mapped
+  property accessors, and enforce class-private and protected access
+  (SPC-0540).
 - `resolve_extension_in_body(db, use_site, name, facts, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves Kotlin extension names for receiver and signature lookup:
   the declarations of the nearest scope that has one the caller's
@@ -1034,9 +1042,10 @@ Key entry-point invariants:
 - **Captured local (`captured_local`)**:
   `captured_local(db, func, name) -> Option<CapturedLocal<'db>>` walks
   the capture sites outward from `func`, innermost body first, and
-  returns the first local `name` in scope at a site, with the body that
-  declares it (`CapturedLocal { owner, binding }`). It reads only
-  lowered bodies and scope trees, never inference. A local of `func`'s
+  returns the first local value `name` in scope at a site, with the body
+  that declares it (`CapturedLocal { owner, binding }`). It reads only
+  lowered bodies and scope trees, never inference. A local function is
+  skipped by `BodyScopes::variables_named`. A local value of `func`'s
   own body hides every result, and the caller checks that first. Kotlin
   flow analysis uses it to tell whether a member body's write names a
   local of an enclosing body (`K21001`, and the `K17005` capture scan in
