@@ -22,7 +22,7 @@ thiserror = "2"
 tracing = { workspace = true }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 tempfile = "3"
-self_cell = "1.3"
+yoke = { version = "0.8.4", features = ["derive"] }
 
 [build-dependencies]
 cc = "1"

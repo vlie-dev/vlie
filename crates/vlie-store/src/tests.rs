@@ -390,8 +390,10 @@ fn maintenance_compacts_and_preserves_retained_versions() {
         compact(dir.path()),
         Err(StoreError::ReadOnly { .. })
     ));
+    let old_mapping = Arc::downgrade(&store);
     drop(store);
     let report = compact(dir.path()).unwrap();
+    assert!(old_mapping.upgrade().is_none());
     assert!(report.size_after < report.size_before);
     let status = inspect(dir.path()).unwrap();
     assert!(status.last_compaction.is_some());
@@ -413,12 +415,15 @@ fn maintenance_clear_respects_live_mapping_and_removes_all_versions() {
     let (dir, store) = store();
     store.use_table_version(Table::Stubs, 1).unwrap();
     store.write(|w| w.put(Table::Stubs, b"key", &1u32)).unwrap();
+    let old_mapping = Arc::downgrade(&store);
     assert!(matches!(
         clear(dir.path()),
         Err(StoreError::ReadOnly { .. })
     ));
+    assert!(Arc::ptr_eq(&store, &old_mapping.upgrade().unwrap()));
     drop(store);
     clear(dir.path()).unwrap();
+    assert!(old_mapping.upgrade().is_none());
     assert!(inspect(dir.path()).unwrap().missing);
     let store = Store::shared(dir.path()).unwrap();
     store.use_table_version(Table::Stubs, 1).unwrap();

@@ -136,7 +136,7 @@ impl Store {
             std::fs::write(marker, b"1")?;
             return Err(StoreError::Corrupt { table: "data.mdb" });
         }
-        let environment = StoreEnv::try_new(env, |env| {
+        let environment = StoreEnv::try_attach_to_cart(Box::new(env), |env| {
             match sys::guarded(mapping, || Store::open_tables(env, &write_lock)) {
                 Ok(created) => {
                     let (tables, meta) = created?;
@@ -148,7 +148,7 @@ impl Store {
                 }
             }
         })?;
-        let gate = RwLock::new(guard.mapping(environment.borrow_owner()));
+        let gate = RwLock::new(guard.mapping(environment.backing_cart()));
         let store = Store {
             environment,
             gate,

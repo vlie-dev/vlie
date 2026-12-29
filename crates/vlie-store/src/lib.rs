@@ -142,19 +142,15 @@ pub enum StoreError {
 type Db<'env> = Database<'env, Bytes, Bytes>;
 
 /// The data handles borrow the environment for its entire life.
+#[derive(yoke::Yokeable)]
 struct StoreHandles<'env> {
     tables: Tables<'env>,
     meta: Db<'env>,
 }
 
-self_cell::self_cell! {
-    struct StoreEnv {
-        owner: Env,
-
-        #[covariant]
-        dependent: StoreHandles,
-    }
-}
+// Yoke checks covariance and drops its borrowing handles before the
+// boxed environment. Accessors reborrow the handles for the store lifetime.
+type StoreEnv = yoke::Yoke<StoreHandles<'static>, Box<Env>>;
 
 /// One open LMDB environment and its tables.
 pub struct Store {
@@ -196,15 +192,15 @@ static OPEN_STORES: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
 
 impl Store {
     fn env(&self) -> &Env {
-        self.environment.borrow_owner()
+        self.environment.backing_cart()
     }
 
     fn tables(&self) -> &Tables<'_> {
-        &self.environment.borrow_dependent().tables
+        &self.environment.get().tables
     }
 
     fn meta(&self) -> Db<'_> {
-        self.environment.borrow_dependent().meta
+        self.environment.get().meta
     }
 
     /// The directory the environment lives in.
