@@ -416,6 +416,7 @@ lint category, and `Counterpart::Kotlinc` in
 | `K16006` | `top-level`               | fires     | A top-level property.                                    |
 | `K16006` | `library-extension`       | fires     | Only library extensions on other receivers exist.        |
 | `K16006` | `type-argument-mismatch`  | fires     | An extension whose type bound excludes the delegate.     |
+| `K16006` | `receiver-type-argument`  | fires     | The only extension takes another type argument.          |
 | `K16006` | `provided-delegate`       | fires     | `provideDelegate` returns a type with no `getValue`.     |
 | `K16006` | `member-get-value`        | near-miss | The delegate declares `getValue`.                        |
 | `K16006` | `read-write`              | near-miss | A `var` delegate declares both operators.                |
