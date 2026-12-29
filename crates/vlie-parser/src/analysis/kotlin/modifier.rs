@@ -83,10 +83,6 @@ impl KtModifier {
         };
         Some(modifier)
     }
-
-    fn bit(self) -> u64 {
-        1 << self as u8
-    }
 }
 
 /// How two modifiers of one list combine, as in `kotlinc`'s table.
@@ -129,7 +125,7 @@ fn compatibility(first: KtModifier, second: KtModifier) -> Compatibility {
             M::Value,
             M::Expect,
         ]) && (first == M::Data || second == M::Data))
-        // `inline value` needs a language feature that is off by default.
+        // `kotlinc` 2.4.20 has no feature that admits `inline value`.
         || both_in(&[M::Inline, M::Value])
         || (both_in(&[M::Const, M::Abstract, M::Open, M::Override])
             && (first == M::Const || second == M::Const))
@@ -319,17 +315,13 @@ mod tests {
     #[test]
     fn abstract_override_not_conflicting() {
         // `abstract override` is valid and required when re-abstracting a concrete inherited method
-        let diags = check_kotlin(
-            "abstract class A { abstract override fun f(): String }",
-        );
+        let diags = check_kotlin("abstract class A { abstract override fun f(): String }");
         assert!(diags.is_empty());
     }
 
     #[test]
     fn public_private_conflict() {
-        let diags = check_kotlin(
-            "class Foo { public private val x: Int = 1 }",
-        );
+        let diags = check_kotlin("class Foo { public private val x: Int = 1 }");
         assert_eq!(diags.len(), 2);
         assert!(
             diags

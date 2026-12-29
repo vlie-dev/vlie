@@ -102,14 +102,15 @@ clause, the parser MUST report K02008 ValVarNotAllowedInCatchParam.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a modifier keyword appears more than once on the same Kotlin
-declaration, the syntax analysis MUST report K02009 DuplicateModifier at
-the repeated occurrence.
+When a modifier keyword appears more than once in one Kotlin modifier
+list, the syntax analysis MUST report K02009 DuplicateModifier at the
+repeated occurrence, unless that occurrence already has a modifier error
+under the order of REQ-5660.
 
 ## REQ-5660
 
@@ -122,7 +123,9 @@ the repeated occurrence.
 
 When one Kotlin modifier list holds two modifiers that kotlinc rejects
 together, the syntax analysis MUST report K02010 ConflictingModifiers at
-each of them.
+each of them that has no modifier error yet. It MUST compare each
+modifier with those before it in source order and give each at most one
+error, the first found, as kotlinc does.
 
 ## REQ-5661
 

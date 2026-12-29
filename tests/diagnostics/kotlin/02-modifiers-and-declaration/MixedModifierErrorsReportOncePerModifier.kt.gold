@@ -1,0 +1,28 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=bb979746803df6e6 INCOMPATIBLE_MODIFIERS@2:23 INCOMPATIBLE_MODIFIERS@2:26 REPEATED_MODIFIER@2:30 INCOMPATIBLE_MODIFIERS@7:5 REPEATED_MODIFIER@7:12 INCOMPATIBLE_MODIFIERS@7:19 INCOMPATIBLE_MODIFIERS@11:5 INCOMPATIBLE_MODIFIERS@11:11 INCOMPATIBLE_MODIFIERS@11:16
+interface Alternating<in out in T>
+//                    ^^ K02010 one-error-per-modifier
+//                       ^^^ K02010 one-error-per-modifier
+//                           ^^ K02009 repeated-before-incompatible
+class Holder {
+    public public private fun f() {}
+//  ^^^^^^ K02010 one-error-per-modifier
+//         ^^^^^^ K02009 repeated-modifier
+//                ^^^^^^^ K02010 one-error-per-modifier
+    final open open class Nested
+//  ^^^^^ K02010 one-error-per-modifier
+//        ^^^^ K02010 one-error-per-modifier
+//             ^^^^ K02010 incompatible-before-repeated
+}
+
+## Diagnostics
+  (count: 9)
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  2:23..2:25    "in"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  2:26..2:29    "out"
+K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  2:30..2:32    "in"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  7:5..7:11     "public"
+K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  7:12..7:18    "public"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  7:19..7:26    "private"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  11:5..11:10   "final"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  11:11..11:15  "open"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  11:16..11:20  "open"
