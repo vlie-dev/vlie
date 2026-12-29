@@ -1639,9 +1639,13 @@ pub(super) fn extensions_in_scope_matching<'db>(
                     if super::property::depends_on_itself(ctx, owner, member_index)
             );
             !recursive
-                && takes_receiver(ctx, candidate, Some(receiver))
-                && value_callee_type(ctx, expr, candidate)
-                    .is_none_or(|value| super::invoke::takes_receiver(ctx, &value, receiver))
+                && match value_callee_type(ctx, expr, candidate) {
+                    Some(value) => super::invoke::takes_receiver(ctx, &value, receiver),
+                    None => {
+                        is_extension_function(ctx, candidate)
+                            && takes_receiver(ctx, candidate, Some(receiver))
+                    }
+                }
                 && accepts(candidate)
         })
     };
@@ -1981,7 +1985,7 @@ fn takes_receiver_arguments<'db>(
 /// the one it names or those that bound the type parameter it names, and none
 /// when that has no class.
 enum ExtensionReceiver<'db> {
-    /// A top-level function a class file declares.
+    /// A function supplied by a library or builtin declaration.
     Library(Option<ReceiverClasses<'db>>),
     /// A function a source file declares.
     Source(Option<ReceiverClasses<'db>>),
@@ -2032,7 +2036,7 @@ fn extension_receiver<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
 ) -> ExtensionReceiver<'db> {
-    use vlie_def::{Item, MemberItem};
+    use vlie_def::{Item, MemberDeclKind, MemberItem};
     let source = |file: vlie_common::FileId, function: &vlie_def::FunctionItem| {
         let receiver = function.receiver_type.as_ref().map(|receiver| {
             let Some(source) = ctx.db.lookup_file(file) else {
@@ -2094,6 +2098,12 @@ fn extension_receiver<'db>(
         return ExtensionReceiver::Library(receiver.map(library));
     }
     match owner.origin(ctx.db) {
+        DeclOrigin::Bytecode | DeclOrigin::Error => match decl.member(ctx.db, member_index) {
+            Some(member) if matches!(member.kind, MemberDeclKind::Method { .. }) => {
+                ExtensionReceiver::Library(None)
+            }
+            _ => ExtensionReceiver::NotAFunction,
+        },
         DeclOrigin::Source(file) => {
             let member = ctx.db.lookup_file(file).and_then(|sf| {
                 let class = vlie_def::class_item_for_fqn(ctx.declarations(sf), &owner.fqn(ctx.db))?;

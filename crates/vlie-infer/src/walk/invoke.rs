@@ -379,16 +379,24 @@ pub(super) fn takes_receiver<'db>(
     value: &InferTy<'db>,
     actual: Type<'db>,
 ) -> bool {
-    match value {
-        InferTy::Resolved(ty) => match ty.kind(ctx.db) {
-            TypeKind::Function { receiver, .. } => receiver
-                .is_some_and(|receiver| super::extension::receiver_accepts(ctx, receiver, actual)),
-            TypeKind::Applied { .. } => !super::resolve::member_closure_complete(ctx, *ty),
-            _ => true,
-        },
-        InferTy::Var(_) => true,
-        _ => false,
+    let InferTy::Resolved(ty) = value else {
+        return matches!(value, InferTy::Var(_));
+    };
+    let mut pending: smallvec::SmallVec<[Type<'db>; 1]> = smallvec::smallvec![*ty];
+    while let Some(ty) = pending.pop() {
+        match ty.kind(ctx.db) {
+            TypeKind::Function {
+                receiver: Some(receiver),
+                ..
+            } if super::extension::receiver_accepts(ctx, *receiver, actual) => return true,
+            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
+            TypeKind::Flexible { lower, upper } => pending.extend([*lower, *upper]),
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::Error | TypeKind::InferVar { .. } => return true,
+            _ => {}
+        }
     }
+    false
 }
 
 /// The type of `call`, `it(..)`, as a call of the implicit lambda parameter
