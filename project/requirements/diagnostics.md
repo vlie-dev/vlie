@@ -565,7 +565,7 @@ reference compiler doesn't report as an error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt,
@@ -577,13 +577,19 @@ reference compiler doesn't report as an error.
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariableKotlincNameForFile.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppressed.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_suppressed.kt,
-  tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix_suppressed.kt]
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix_suppressed.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReferenceSuppressedByFileIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterSuppressedOnDeclaration.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReferenceNotSuppressedByOtherNames.kt]
 
 When a Kotlin declaration, expression, accessor, parameter, or file
 carries a `@Suppress` annotation naming a kotlinc diagnostic, Vlie MUST
 match the name against the descriptor's kotlinc names ignoring ASCII
 case and suppress each match in that scope whose per-file base level is
-configurable. Vlie diagnostic codes MUST match case-sensitively. A
+configurable. A kotlinc name of an invisible reference, setter, or type
+(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) MUST also suppress Vlie's
+error for it, which its Vlie code and `"all"` MUST NOT suppress. Vlie
+diagnostic codes MUST match case-sensitively. A
 use-site annotation MUST apply only within the scope of its target,
 including the primary constructor parameter for `@param:Suppress` and
 the explicit setter parameter for `@setparam:Suppress`.

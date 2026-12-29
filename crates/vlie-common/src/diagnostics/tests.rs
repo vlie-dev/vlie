@@ -900,10 +900,16 @@ fn kotlin_counterpart_names_suppress_only_at_configurable_levels() {
             continue;
         };
         let base = kind.default_severity();
+        let invisible_access = matches!(
+            kind,
+            DiagnosticKind::KInvisibleReference
+                | DiagnosticKind::KInvisibleSetter
+                | DiagnosticKind::KInaccessibleType
+        );
         for &name in names {
             assert_eq!(
                 kind.suppressed_by_kotlinc_or_code(name, base),
-                kind.configurable_at(base),
+                invisible_access || kind.configurable_at(base),
                 "{} ({name})",
                 kind.code()
             );
@@ -918,6 +924,23 @@ fn kotlin_counterpart_names_suppress_only_at_configurable_levels() {
     ] {
         assert!(gated.suppressed_by_kotlinc_or_code(name, gated.level(|_| false)));
         assert!(!gated.suppressed_by_kotlinc_or_code(name, gated.level(|_| true)));
+    }
+}
+
+#[test]
+fn an_invisible_access_error_is_suppressed_by_its_kotlinc_name_alone() {
+    for (kind, name) in [
+        (DiagnosticKind::KInvisibleReference, "INVISIBLE_REFERENCE"),
+        (DiagnosticKind::KInvisibleSetter, "INVISIBLE_SETTER"),
+        (DiagnosticKind::KInaccessibleType, "INVISIBLE_REFERENCE"),
+    ] {
+        let base = kind.default_severity();
+        assert!(kind.suppressed_by_kotlinc_or_code(name, base));
+        for other in [kind.code(), "all", "INVISIBLE_MEMBER"] {
+            assert!(!kind.suppressed_by_kotlinc_or_code(other, base), "{other}");
+        }
+        assert!(!kind.configurable_at(base));
+        assert!(!kind.suppressed_by_lint_or_code(name, base));
     }
 }
 

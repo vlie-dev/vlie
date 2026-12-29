@@ -1,0 +1,13 @@
+## Source
+// ===== file: Lib.kt =====
+// MODULE: lib
+class Shown { internal fun inside(): Int = 1 }
+// ===== file: Consumer.kt =====
+// MODULE: app -> lib
+@file:Suppress("INVISIBLE_MEMBER", "K04002", "all")
+
+fun use(shown: Shown): Int = shown.inside() //~ K04002 not-a-kotlinc-name-of-the-error
+
+## Diagnostics
+  (count: 1)
+K04002    KInvisibleReference                  Cannot access 'inside': it is internal in 'Shown'. Widen its visibility, or move the access into scope.  8:36..8:42    "inside"
