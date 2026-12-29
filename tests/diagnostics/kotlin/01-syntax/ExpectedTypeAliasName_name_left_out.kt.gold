@@ -1,8 +1,0 @@
-## Source
-//! verdict: kotlinc 2.4.20 reject h=fad050c77fe84570 SYNTAX@3:10
-//! tests: K01014 name-left-out
-typealias = Int //~ K01014
-
-## Diagnostics
-  (count: 1)
-K01014    KExpectedTypeAliasName               A typealias must have a name. Provide a name after 'typealias'.  3:10..3:10    ""

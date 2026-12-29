@@ -167,7 +167,7 @@ fn lex_all<L: RestartableLexer>(
 ) -> Vec<Diagnostic> {
     vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
         while !lexer.is_eof() {
-            if tokens.len() % CHECKPOINT_INTERVAL == 0 {
+            if tokens.len().is_multiple_of(CHECKPOINT_INTERVAL) {
                 checkpoints.extend(lexer.checkpoint(tokens.len()));
             }
             let Some((token, offset)) = lexer.next_token() else {

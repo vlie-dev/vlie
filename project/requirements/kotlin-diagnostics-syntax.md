@@ -154,6 +154,10 @@ K01008 ExpectedGt.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedIdentifier_name_left_out.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedIdentifier_name_not_required_negative.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedIdentifier_unexpected_token.kt]
 
 When a Kotlin position that requires a class, function, or
 type-parameter name holds a token that is not an identifier, the parser
@@ -222,7 +226,10 @@ parser MUST report K01012 ExpectedWhenArrow.
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/01-syntax/ExpectedClassName_class.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedClassName_interface.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_named.kt]
+  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_named.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_declaration_on_next_line.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_soft_keyword_name_negative.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_unexpected_token.kt]
 
 When a Kotlin class or interface keyword is not followed by an
 identifier, the parser MUST report K01013 ExpectedClassName.
@@ -235,7 +242,9 @@ identifier, the parser MUST report K01013 ExpectedClassName.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_missing.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_named.kt]
+  tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_named.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_soft_keyword_name_negative.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_unexpected_token.kt]
 
 When a Kotlin typealias keyword is not followed by an identifier, the
 parser MUST report K01014 ExpectedTypeAliasName.

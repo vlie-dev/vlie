@@ -1,5 +1,6 @@
-//! verdict: kotlinc 2.4.20 reject h=5c180208319bfb48 SYNTAX@3:5 FUNCTION_DECLARATION_WITH_NO_NAME@4:1 SYNTAX@4:5 SYNTAX@5:8 SYNTAX@9:9 FUNCTION_DECLARATION_WITH_NO_NAME@10:5 SYNTAX@10:9 SYNTAX@13:9 SYNTAX@14:9
+//! verdict: kotlinc 2.4.20 reject h=15e325d05b7a90ed SYNTAX@4:5 FUNCTION_DECLARATION_WITH_NO_NAME@5:1 SYNTAX@5:5 SYNTAX@6:8 SYNTAX@10:9 FUNCTION_DECLARATION_WITH_NO_NAME@11:5 SYNTAX@11:9 SYNTAX@14:9 SYNTAX@15:9 INITIALIZER_TYPE_MISMATCH@17:26
 //! tests: K01009 unexpected-token
+//! tests: K01009 declaration-after-fault
 val 5 = 3 //~ K01009
 fun 6() {} //~ K01009
 object 7 { //~ K01009
@@ -13,3 +14,4 @@ fun local() {
     val 5 = 3 //~ K01009
     fun 6() {} //~ K01009
 }
+fun after() { val x: Int = "" } //~ K08001
