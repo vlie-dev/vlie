@@ -2,11 +2,11 @@ class Holder<N> > wrong() {}
 
 record Point /* i */ (int y) {}
 
-@Repeatable(.
-class /* i */
-    )
-
+@Repeatable(.class /* i */)
 @interface Tag {}
+
+class B /* i */
+    )
 
 class /* i */ ) {}
 

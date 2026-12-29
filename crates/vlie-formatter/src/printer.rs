@@ -785,7 +785,7 @@ impl<'a> Printer<'a> {
                     visit(content);
                 }
                 FormatElement::BestFitting(variants) => {
-                    variants.first().into_iter().for_each(visit)
+                    variants.first().into_iter().for_each(visit);
                 }
                 FormatElement::List(items) => items.iter().for_each(visit),
                 FormatElement::Space
