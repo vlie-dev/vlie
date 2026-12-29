@@ -6,6 +6,7 @@
 //! `layer_cst` stay their own binaries, because each runs its own harness.
 
 mod corpus_regressions;
+mod deep_nesting_default_stack;
 mod edit_durability;
 mod java_lexer_error_recovery_basic;
 mod java_lexer_error_recovery_diagnostics;

@@ -6,10 +6,10 @@ pub(super) use crate::parser::diagnostic::DiagnosticKind;
 pub(super) use crate::parser::marker::CompletedMarker;
 pub(super) use vlie_common::SyntaxKind;
 
+#[path = "types/driver.rs"]
+mod driver;
 #[path = "types/01_public_api.rs"]
 mod s01_public_api;
-#[path = "types/02_user_type.rs"]
-mod s02_user_type;
 #[path = "types/03_function_type.rs"]
 mod s03_function_type;
 #[path = "types/04_type_arguments.rs"]
@@ -22,7 +22,6 @@ mod s06_speculation;
 mod s07_disambiguation;
 
 pub(crate) use s01_public_api::*;
-pub(crate) use s02_user_type::*;
 pub(crate) use s03_function_type::*;
 pub(crate) use s04_type_arguments::*;
 pub(crate) use s05_type_parameters::*;

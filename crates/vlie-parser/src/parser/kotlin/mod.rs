@@ -4,6 +4,7 @@
 //! Kotlin-specific parser utilities.
 
 pub(crate) mod declarations;
+pub(crate) mod driver;
 pub(crate) mod expressions;
 pub(crate) mod newlines;
 pub(crate) mod statements;

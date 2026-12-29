@@ -6,30 +6,13 @@ pub(super) use super::*;
 // Kotlin statement parsing: blocks, loops, assignments, expression statements.
 
 pub(super) use crate::parser::core::Parser;
-pub(super) use crate::parser::kotlin::{declarations, expressions};
+pub(super) use crate::parser::kotlin::declarations;
 pub(super) use vlie_common::SyntaxKind;
 
 /// Parse a block: `{ statement* }`
 /// Wraps content in `KT_BLOCK`.
 pub(crate) fn parse_block(p: &mut Parser) {
-    let m = p.start();
-    // Enter a local statement body so local properties cannot take accessors.
-    // Reset newline depth so statement-separating newlines remain significant.
-    let saved_ctx = p.context_error_code;
-    p.context_error_code = Some(DiagnosticKind::KExpectedLBrace);
-    p.with_local_body(|p| {
-        p.with_newlines_reset(|p| {
-            p.kt_expect(SyntaxKind::L_BRACE);
-            // Restore caller context if one was set, otherwise use KtExpectedRBrace.
-            // This lets callers like parse_try_expr cascade their context into body errors.
-            p.context_error_code = saved_ctx.or(Some(DiagnosticKind::KExpectedRBrace));
-            let had_content = parse_statements(p);
-            p.context_error_code = Some(DiagnosticKind::KExpectedRBrace);
-            p.kt_expect_block_close(had_content);
-        });
-    });
-    p.context_error_code = saved_ctx;
-    m.complete(p, SyntaxKind::KT_BLOCK);
+    crate::parser::kotlin::driver::run_parse_block(p);
 }
 
 /// Parse a declaration's body block: a function's, an accessor's, a
@@ -45,31 +28,14 @@ pub(crate) fn parse_body_block(p: &mut Parser) {
 
 /// Parse statements until `}` or EOF. Returns true if any content was parsed.
 pub(crate) fn parse_statements(p: &mut Parser) -> bool {
-    let mut had_content = false;
-    // PSI accepts `{ -> ... }` as a lambda-style block body (e.g., in do-while).
-    // Keep parsing but mark it as invalid in a statement block.
-    if p.at(SyntaxKind::ARROW) {
-        p.error_and_bump_diagnostic(p.context_kind_or(DiagnosticKind::KUnexpectedInStatement));
-        had_content = true;
-    }
-    while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
-        // Skip optional semicolons
-        if p.at(SyntaxKind::SEMICOLON) {
-            p.bump();
-            continue;
-        }
-        parse_statement(p);
-        had_content = true;
-        recover_missing_separator(p);
-    }
-    had_content
+    crate::parser::kotlin::driver::run_parse_statements(p)
 }
 
 /// Report a statement that starts on the line where the one before it ends,
 /// with no `;` between them. As in kotlinc, a keyword starts the next
 /// statement, and anything else is skipped up to the end of the line.
 /// A token that starts no statement is left to the statement's own error.
-fn recover_missing_separator(p: &mut Parser) {
+pub(crate) fn recover_missing_separator(p: &mut Parser) {
     if p.has_newline_before_nth(0) || !(starts_declaration(p) || starts_expression_statement(p)) {
         return;
     }
@@ -248,100 +214,6 @@ fn starts_operand(p: &Parser) -> bool {
     )
 }
 
-/// Parse a single statement.
-/// Dispatch order: loop keywords, declaration keywords, then expression (possibly assignment).
-pub(crate) fn parse_statement(p: &mut Parser) {
-    match p.current() {
-        SyntaxKind::KT_FOR_KW => {
-            parse_for_stmt(p);
-        }
-        SyntaxKind::KT_WHILE_KW => {
-            parse_while_stmt(p);
-        }
-        SyntaxKind::KT_DO_KW => {
-            parse_do_while_stmt(p);
-        }
-        SyntaxKind::KT_PACKAGE_KW => {
-            // A package directive is only valid at file scope. Keep its tail in
-            // the error node so its name never becomes a separate statement.
-            let m = p.start();
-            p.error_context_diagnostic(DiagnosticKind::KUnexpectedInStatement);
-            p.bump();
-            p.skip_into_error(m, |p| {
-                matches!(p.current(), SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE)
-                    || p.has_newline_before_nth(0)
-            });
-        }
-        // Declarations: val, var, fun, class, interface, object, typealias
-        SyntaxKind::KT_VAL_KW
-        | SyntaxKind::KT_VAR_KW
-        | SyntaxKind::KT_CLASS_KW
-        | SyntaxKind::KT_INTERFACE_KW
-        | SyntaxKind::KT_TYPEALIAS_KW => {
-            declarations::parse_declaration(p);
-        }
-        SyntaxKind::KT_FUN_KW => {
-            let paren_start = p.nth(1) == SyntaxKind::L_PAREN;
-            let named_receiver = paren_start
-                && declarations::parenthesized_receiver_end(p, 1).is_some_and(|end| {
-                    matches!(p.nth(end), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
-                        && p.nth(end + 1) == SyntaxKind::IDENT
-                });
-            let anonymous_receiver = p.nth(1) == SyntaxKind::IDENT
-                && matches!(p.nth(2), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
-                && p.nth(3) == SyntaxKind::L_PAREN;
-            if (paren_start && !named_receiver) || anonymous_receiver {
-                expressions::parse_expr(p);
-            } else {
-                declarations::parse_declaration(p);
-            }
-        }
-        SyntaxKind::KT_OBJECT_KW => {
-            // `object Name` = declaration; `object :` / `object {` = expression (object literal)
-            if p.nth(1) == SyntaxKind::IDENT {
-                declarations::parse_declaration(p);
-            } else {
-                expressions::parse_expr(p);
-            }
-        }
-        SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET if is_full_form_destructuring_start(p) => {
-            declarations::parse_full_form_destructuring_property(p);
-        }
-        SyntaxKind::AT => {
-            // Could be annotation before declaration or annotated expression.
-            // Exception: `@Ann object: Any() {}` is an annotated object literal, not a declaration.
-            // Declaration would be `@Ann object Name { }` (object followed by an IDENT name).
-            if annotations_followed_by_unnamed_object(p) {
-                expressions::parse_expr(p);
-            } else {
-                // Try as declaration first.
-                if !p.try_declaration(declarations::parse_declaration) {
-                    expressions::parse_expr(p);
-                }
-            }
-        }
-        SyntaxKind::IDENT => {
-            // Could be a modifier-prefixed declaration or expression/assignment.
-            // Modifiers may turn out to have no declaration after them.
-            if is_declaration_start(p) {
-                if !p.try_declaration(declarations::parse_declaration) {
-                    expressions::parse_expr(p);
-                }
-            } else {
-                expressions::parse_expr(p);
-            }
-        }
-        _ => {
-            if expressions::is_expr_start(p.current()) {
-                expressions::parse_expr(p);
-            } else {
-                // Error recovery: skip token. Use context_error_code if set (e.g. K01039 for if body).
-                p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInStatement);
-            }
-        }
-    }
-}
-
 /// Returns true when `@annotations object` is followed by `:` or `{` (object literal),
 /// not by an IDENT name (object declaration). In this case the annotation must wrap the
 /// object literal in KT_ANNOTATED_EXPR rather than being absorbed into a declaration's
@@ -429,7 +301,7 @@ fn skip_balanced_angles(p: &Parser, mut offset: usize) -> usize {
 /// entry starts with `val` or `var`, optionally after annotations and modifier keywords
 /// (`(val a, val b) = x`, `[@Ann val a] = x`). A parenthesized annotated expression
 /// (`(@Ann x as T)`) or a collection literal (`[x, y]`) has no `val`/`var` there.
-fn is_full_form_destructuring_start(p: &Parser) -> bool {
+pub(crate) fn is_full_form_destructuring_start(p: &Parser) -> bool {
     let mut offset = skip_annotations(p, 1);
     while p.nth(offset) == SyntaxKind::IDENT
         && declarations::is_modifier_keyword_pub(p.nth_text(offset))

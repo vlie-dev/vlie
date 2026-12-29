@@ -2,7 +2,7 @@
 id: SPC-1040
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-29
 states:
   [
     REQ-6873,
@@ -265,7 +265,7 @@ sequence holes `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, and
 | `J01025` | ExpectedEq                | a declarator or for-init requiring `=` before the initializer holds another token, or an interface's field has no initializer (`analysis/java/type_decl.rs`)                                                                                              | `compiler.err.expected`                                                                                                    | REQ-4125, REQ-6837 |
 | `J01026` | ExpectedGt                | a type-parameter list (`expect_diagnostic(GT, ..)`) or type-argument list (`error_diagnostic`) has no closing `>`                                                                                                                                         | `compiler.err.expected`, `compiler.err.expected2`, `compiler.err.class.method.or.field.expected`                           | REQ-4126           |
 | `J01053` | PrematureEOF              | any `expect_diagnostic` reaches EOF with the expected token absent; emitted once, guarded by `premature_eof_emitted`                                                                                                                                      | `compiler.err.premature.eof`                                                                                               | REQ-4153           |
-| `J01054` | MissingTypeInDeclaration  | in `03_local_variable_declaration.rs` or class-body parsing, after modifiers the token is `IDENT` (not `var`) and the next is `=`/`;`/`,`                                                                                                                 | `compiler.err.expected`                                                                                                    | REQ-4154           |
+| `J01054` | MissingTypeInDeclaration  | in `driver/stmt_rest.rs` or class-body parsing, after modifiers the token is `IDENT` (not `var`) and the next is `=`/`;`/`,`                                                                                                                             | `compiler.err.expected`                                                                                                    | REQ-4154           |
 | `J01064` | YieldMissingValue         | in `parse_yield_stmt`, `expr_bp` returns `None` before the terminating `;`                                                                                                                                                                                | `compiler.err.illegal.start.of.expr`                                                                                       | REQ-4164           |
 
 ### Unexpected-token codes (parser)

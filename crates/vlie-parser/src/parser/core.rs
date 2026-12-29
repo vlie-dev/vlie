@@ -456,10 +456,16 @@ impl<'t> Parser<'t> {
     }
 
     fn with_no_inferred_lambda<T>(&mut self, value: bool, f: impl FnOnce(&mut Self) -> T) -> T {
-        let prev = std::mem::replace(&mut self.no_inferred_lambda, value);
+        let prev = self.swap_no_inferred_lambda(value);
         let result = f(self);
         self.no_inferred_lambda = prev;
         result
+    }
+
+    /// Set `no_inferred_lambda` to `value` and return its previous value, for
+    /// iterative parser stacks that restore state on a heap frame.
+    pub(crate) fn swap_no_inferred_lambda(&mut self, value: bool) -> bool {
+        std::mem::replace(&mut self.no_inferred_lambda, value)
     }
 
     // === Consumption ===
@@ -580,7 +586,10 @@ impl<'t> Parser<'t> {
     /// construct in one `ERROR` node, up to the next `;` or the closer that
     /// ends the construct's enclosing group. Always consumes at least one token
     /// unless at the end or at that closer, so the caller can't loop on it.
-    pub(crate) fn depth_exceeded(&mut self, kind: DiagnosticKind) {
+    pub(crate) fn depth_exceeded(
+        &mut self,
+        kind: DiagnosticKind,
+    ) -> super::marker::CompletedMarker {
         let m = self.start();
         self.error_diagnostic(kind);
         let mut open: u32 = 0;
@@ -598,7 +607,7 @@ impl<'t> Parser<'t> {
             }
             self.bump_any();
         }
-        m.complete(self, SyntaxKind::ERROR);
+        m.complete(self, SyntaxKind::ERROR)
     }
 
     /// Emit a typed parse error at the current token's position.
@@ -1310,12 +1319,23 @@ impl<'t> Parser<'t> {
     /// follows a delegation expression, so lambda call suffixes are allowed:
     /// `by (Sizer { 1 }) { .. }`.
     pub fn with_disabled_newlines<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.disable_newlines();
-        let no_trailing_lambda = std::mem::take(&mut self.no_trailing_lambda);
+        let saved = self.enter_disabled_newlines();
         let result = f(self);
-        self.no_trailing_lambda = no_trailing_lambda;
-        self.enable_newlines();
+        self.leave_disabled_newlines(saved);
         result
+    }
+
+    /// Disable newlines and clear `no_trailing_lambda`, returning its previous
+    /// value for [`Self::leave_disabled_newlines`].
+    pub(crate) fn enter_disabled_newlines(&mut self) -> bool {
+        self.disable_newlines();
+        std::mem::take(&mut self.no_trailing_lambda)
+    }
+
+    /// Restore the state saved by [`Self::enter_disabled_newlines`].
+    pub(crate) fn leave_disabled_newlines(&mut self, saved_no_trailing_lambda: bool) {
+        self.no_trailing_lambda = saved_no_trailing_lambda;
+        self.enable_newlines();
     }
 
     /// Execute `f` with newlines restored to significant (depth reset to 0).
@@ -1325,11 +1345,21 @@ impl<'t> Parser<'t> {
     /// parameter list), so that statement-separating newlines inside the
     /// block remain significant.
     pub fn with_newlines_reset<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = self.newline_depth;
-        self.newline_depth = 0;
+        let saved = self.enter_newlines_reset();
         let result = f(self);
-        self.newline_depth = saved;
+        self.leave_newlines_reset(saved);
         result
+    }
+
+    /// Reset `newline_depth` to 0 and return the previous depth for
+    /// [`Self::leave_newlines_reset`].
+    pub(crate) fn enter_newlines_reset(&mut self) -> u32 {
+        std::mem::replace(&mut self.newline_depth, 0)
+    }
+
+    /// Restore the `newline_depth` saved by [`Self::enter_newlines_reset`].
+    pub(crate) fn leave_newlines_reset(&mut self, saved: u32) {
+        self.newline_depth = saved;
     }
 
     /// Returns true if we are currently inside a class/object/interface body.
@@ -1337,13 +1367,15 @@ impl<'t> Parser<'t> {
         self.class_body_depth > 0
     }
 
-    /// Execute `f` in a local statement body, restoring the enclosing context.
-    pub(crate) fn with_local_body<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = self.in_local_body;
-        self.in_local_body = true;
-        let result = f(self);
+    /// Mark the parser inside a local statement body and return the previous
+    /// flag for [`Self::leave_local_body`].
+    pub(crate) fn enter_local_body(&mut self) -> bool {
+        std::mem::replace(&mut self.in_local_body, true)
+    }
+
+    /// Restore `in_local_body` saved by [`Self::enter_local_body`].
+    pub(crate) fn leave_local_body(&mut self, saved: bool) {
         self.in_local_body = saved;
-        result
     }
 
     /// Execute `f` while recording that we are inside a class body.

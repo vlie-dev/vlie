@@ -195,69 +195,66 @@ fn lower_values<'db>(
     annotations: &[SyntaxNode],
     defaults: &[SyntaxNode],
 ) -> Vec<ExprId<'db>> {
-    let mut values = Vec::new();
-    for annotation in annotations {
-        lower_annotation(ctx, annotation, &mut values);
+    enum Work {
+        Annotation(SyntaxNode),
+        ElementValue(SyntaxNode),
     }
-    for value in defaults {
-        lower_element_value(ctx, value, &mut values);
+
+    let mut values = Vec::new();
+    let mut stack: Vec<Work> = Vec::with_capacity(annotations.len() + defaults.len());
+    for value in defaults.iter().rev() {
+        stack.push(Work::ElementValue(value.clone()));
+    }
+    for annotation in annotations.iter().rev() {
+        stack.push(Work::Annotation(annotation.clone()));
+    }
+
+    while let Some(item) = stack.pop() {
+        match item {
+            Work::Annotation(node) => {
+                if node.kind() == SyntaxKind::KT_ANNOTATION {
+                    // `@[A(x) B(y)]` writes several entries, each with its arguments.
+                    for list in node
+                        .descendants()
+                        .filter(|n| n.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
+                        .filter(|n| {
+                            n.parent().is_some_and(|p| {
+                                matches!(
+                                    p.kind(),
+                                    SyntaxKind::KT_ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY
+                                )
+                            })
+                        })
+                    {
+                        values.extend(lower_kotlin::expr::lower_value_args(ctx, Some(&list)).0);
+                    }
+                    continue;
+                }
+                let start = stack.len();
+                for element in node
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
+                {
+                    let keyed = element
+                        .children_with_tokens()
+                        .any(|e| e.kind() == SyntaxKind::EQ);
+                    for (i, value) in element.children().enumerate() {
+                        if keyed && i == 0 && value.kind() == SyntaxKind::NAME_REF {
+                            continue;
+                        }
+                        stack.push(Work::ElementValue(value));
+                    }
+                }
+                stack[start..].reverse();
+            }
+            Work::ElementValue(node) => match node.kind() {
+                SyntaxKind::ANNOTATION => stack.push(Work::Annotation(node)),
+                // A body or a statement after a value is a recovery the parser
+                // made, which holds no value.
+                SyntaxKind::BLOCK | SyntaxKind::IF_STMT | SyntaxKind::ERROR => {}
+                _ => values.push(lower_java::expr::lower_expr(ctx, &node)),
+            },
+        }
     }
     values
-}
-
-/// Lower the element values of the annotation `node` into `values`.
-fn lower_annotation<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-    values: &mut Vec<ExprId<'db>>,
-) {
-    if node.kind() == SyntaxKind::KT_ANNOTATION {
-        // `@[A(x) B(y)]` writes several entries, each with its arguments.
-        for list in node
-            .descendants()
-            .filter(|n| n.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
-            .filter(|n| {
-                n.parent().is_some_and(|p| {
-                    matches!(
-                        p.kind(),
-                        SyntaxKind::KT_ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY
-                    )
-                })
-            })
-        {
-            values.extend(lower_kotlin::expr::lower_value_args(ctx, Some(&list)).0);
-        }
-        return;
-    }
-    for element in node
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
-    {
-        let keyed = element
-            .children_with_tokens()
-            .any(|e| e.kind() == SyntaxKind::EQ);
-        for (i, value) in element.children().enumerate() {
-            if keyed && i == 0 && value.kind() == SyntaxKind::NAME_REF {
-                continue;
-            }
-            lower_element_value(ctx, &value, values);
-        }
-    }
-}
-
-/// Lower the Java element value `node` into `values`: a nested annotation's
-/// own values, or an expression. The elements of an array of values are each
-/// a node of their own.
-fn lower_element_value<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-    values: &mut Vec<ExprId<'db>>,
-) {
-    match node.kind() {
-        SyntaxKind::ANNOTATION => lower_annotation(ctx, node, values),
-        // A body or a statement after a value is a recovery the parser
-        // made, which holds no value.
-        SyntaxKind::BLOCK | SyntaxKind::IF_STMT | SyntaxKind::ERROR => {}
-        _ => values.push(lower_java::expr::lower_expr(ctx, node)),
-    }
 }

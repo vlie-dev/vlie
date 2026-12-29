@@ -405,8 +405,8 @@ pub(super) fn inner_bodies(
 }
 
 /// Record the class or object `node` declares in the scope being lowered, and
-/// every type it declares as a member, each of which is a class of its own
-/// with `parent` as the one around it ([`LocalClassInfo::parent_local_index`]).
+/// iteratively every type it declares as a member, each of which is a class of
+/// its own with `parent` as the one around it ([`LocalClassInfo::parent_local_index`]).
 /// `anonymous` is the anonymous class whose body declares it.
 pub(super) fn register_local_class(
     ctx: &mut LoweringCtx<'_>,
@@ -414,31 +414,43 @@ pub(super) fn register_local_class(
     parent: Option<u32>,
     anonymous: Option<u32>,
 ) {
-    annotations::lower_on_kotlin(ctx, node);
-    let file = ctx.func.file(ctx.db);
-    let Some(item) = vlie_def::class_item_from_node(file, node, vlie_common::Language::Kotlin)
-    else {
-        return;
-    };
-    let class_body = child_node(node, SyntaxKind::KT_CLASS_BODY);
-    let (methods, bodies) = inner_bodies(node, class_body.as_ref());
-    let index = ctx.alloc_local_class(LocalClassInfo {
-        name: item.name.map_or_else(
-            || SmolStr::new_inline("_"),
-            |name| SmolStr::new(name.as_str()),
-        ),
-        declaration_site: ptr_of(node),
-        methods,
-        bodies,
-        parent_local_index: parent,
-        parent_anonymous_index: anonymous,
-        type_params: item.type_params,
-        superclass: item.superclass,
-        interfaces: item.interfaces,
-        kind: item.kind,
-    });
-    if let Some(class_body) = &class_body {
-        register_member_types(ctx, class_body, Some(index), None);
+    let mut stack = vec![(node.clone(), parent, anonymous)];
+    while let Some((node, parent, anonymous)) = stack.pop() {
+        annotations::lower_on_kotlin(ctx, &node);
+        let file = ctx.func.file(ctx.db);
+        let Some(item) = vlie_def::class_item_from_node(file, &node, vlie_common::Language::Kotlin)
+        else {
+            continue;
+        };
+        let class_body = child_node(&node, SyntaxKind::KT_CLASS_BODY);
+        let (methods, bodies) = inner_bodies(&node, class_body.as_ref());
+        let index = ctx.alloc_local_class(LocalClassInfo {
+            name: item.name.map_or_else(
+                || SmolStr::new_inline("_"),
+                |name| SmolStr::new(name.as_str()),
+            ),
+            declaration_site: ptr_of(&node),
+            methods,
+            bodies,
+            parent_local_index: parent,
+            parent_anonymous_index: anonymous,
+            type_params: item.type_params,
+            superclass: item.superclass,
+            interfaces: item.interfaces,
+            kind: item.kind,
+        });
+        if let Some(class_body) = &class_body {
+            let start = stack.len();
+            for member in class_body.children().filter(|c| {
+                matches!(
+                    c.kind(),
+                    SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+                )
+            }) {
+                stack.push((member, Some(index), None));
+            }
+            stack[start..].reverse();
+        }
     }
 }
 

@@ -11,7 +11,7 @@ use super::*;
 pub(super) use vlie_common::SyntaxKind;
 
 pub(super) use crate::parser::core::Parser;
-pub(super) use crate::parser::marker::{CompletedMarker, Marker};
+pub(super) use crate::parser::marker::CompletedMarker;
 
 /// Parse a Java type reference.
 ///
@@ -21,8 +21,7 @@ pub(super) use crate::parser::marker::{CompletedMarker, Marker};
 ///      | 'var'
 /// ```
 pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
-    let base = parse_base_type(p)?;
-    Some(parse_dims_after(p, base))
+    driver::run_parse_type(p, parse_type_annotation, true)
 }
 
 /// Parse a method's result after its type parameters, the
@@ -33,8 +32,7 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
 /// keeps them at the head of the result's type node, `void` included, which
 /// then takes a `PRIMITIVE_TYPE`.
 pub(crate) fn parse_method_result(p: &mut Parser) -> Option<CompletedMarker> {
-    let base = parse_annotated_base_type(p, crate::parser::java::declarations::parse_annotation)?;
-    Some(parse_dims_after(p, base))
+    driver::run_parse_type(p, crate::parser::java::declarations::parse_annotation, true)
 }
 
 /// Wrap `base` in an array type when array dimensions follow: `[]` or
@@ -50,41 +48,7 @@ pub(crate) fn parse_dims_after(p: &mut Parser, base: CompletedMarker) -> Complet
 
 /// Parse a base type (primitive, class, or var) without array dimensions.
 pub(crate) fn parse_base_type(p: &mut Parser) -> Option<CompletedMarker> {
-    parse_annotated_base_type(p, parse_type_annotation)
-}
-
-/// Parse a base type whose leading annotations `annotation` parses.
-fn parse_annotated_base_type(
-    p: &mut Parser,
-    annotation: fn(&mut Parser),
-) -> Option<CompletedMarker> {
-    if p.at(SyntaxKind::AT) && p.nth(1) != SyntaxKind::INTERFACE_KW {
-        // Type annotations must be included INSIDE the type node (matching PSI structure).
-        let m = p.start();
-        while p.at(SyntaxKind::AT) && p.nth(1) != SyntaxKind::INTERFACE_KW {
-            annotation(p);
-        }
-        return if is_primitive_type(p.current()) {
-            p.bump();
-            Some(m.complete(p, SyntaxKind::PRIMITIVE_TYPE))
-        } else if p.at(SyntaxKind::IDENT) && p.current_text() != "var" {
-            Some(parse_class_type_preceded(p, m))
-        } else {
-            m.abandon(p);
-            None
-        };
-    }
-    if is_primitive_type(p.current()) {
-        Some(parse_primitive_type(p))
-    } else if p.at(SyntaxKind::IDENT) {
-        if p.current_text() == "var" {
-            Some(parse_var_type(p))
-        } else {
-            Some(parse_class_type(p))
-        }
-    } else {
-        None
-    }
+    driver::run_parse_type(p, parse_type_annotation, false)
 }
 
 /// Parse a type annotation: `@Name` or `@Name(args)`. A type annotation is
@@ -119,18 +83,6 @@ pub(crate) fn parse_primitive_type(p: &mut Parser) -> CompletedMarker {
     m.complete(p, SyntaxKind::PRIMITIVE_TYPE)
 }
 
-/// Parse `var` (Java 10+ local variable type inference).
-pub(crate) fn parse_var_type(p: &mut Parser) -> CompletedMarker {
-    debug_assert!(p.at(SyntaxKind::IDENT) && p.current_text() == "var");
-    let m = p.start();
-    p.bump();
-    // `var` with type arguments is illegal but we parse it for error tolerance (e.g. `var<String>`)
-    if p.at(SyntaxKind::LT) && try_type_arguments(p) {
-        parse_type_arg_list(p);
-    }
-    m.complete(p, SyntaxKind::VAR_TYPE)
-}
-
 /// Parse a class/interface type, possibly qualified and with type arguments.
 ///
 /// ```text
@@ -138,47 +90,7 @@ pub(crate) fn parse_var_type(p: &mut Parser) -> CompletedMarker {
 /// ```
 pub(crate) fn parse_class_type(p: &mut Parser) -> CompletedMarker {
     debug_assert!(p.at(SyntaxKind::IDENT));
-    let m = p.start();
-    parse_class_type_body(p);
-    m.complete(p, SyntaxKind::CLASS_TYPE)
-}
-
-/// Parse class type using a pre-started marker (for when annotations precede the identifier).
-fn parse_class_type_preceded(p: &mut Parser, m: Marker) -> CompletedMarker {
-    debug_assert!(p.at(SyntaxKind::IDENT));
-    parse_class_type_body(p);
-    m.complete(p, SyntaxKind::CLASS_TYPE)
-}
-
-fn parse_class_type_body(p: &mut Parser) {
-    // Each name segment is wrapped in a NAME_REF node (`UserType = NameRef ...`).
-    crate::parser::java::declarations::parse_name_ref(
-        p,
-        crate::parser::diagnostic::DiagnosticKind::JExpectedIdent,
-    );
-
-    // Optional type arguments
-    if p.at(SyntaxKind::LT) && try_type_arguments(p) {
-        parse_type_arg_list(p);
-    }
-
-    // Qualified: `pkg.ClassName` or `Outer.Inner<T>` or `Outer. @A Inner`
-    while p.at(SyntaxKind::DOT) && (p.nth(1) == SyntaxKind::IDENT || p.nth(1) == SyntaxKind::AT) {
-        p.bump(); // '.'
-        // Skip annotations between dot and identifier: `. @A @B Inner`
-        while p.at(SyntaxKind::AT) {
-            parse_type_annotation(p);
-        }
-        if p.at(SyntaxKind::IDENT) {
-            crate::parser::java::declarations::parse_name_ref(
-                p,
-                crate::parser::diagnostic::DiagnosticKind::JExpectedIdent,
-            );
-        }
-        if p.at(SyntaxKind::LT) && try_type_arguments(p) {
-            parse_type_arg_list(p);
-        }
-    }
+    driver::run_parse_class_type(p)
 }
 
 /// Wrap a base type with array dimensions `[]`.

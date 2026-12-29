@@ -5,40 +5,18 @@ pub(super) use super::*;
 
 // === Disambiguation ===
 
-/// Disambiguate `(` in expression position.
-/// Could be: lambda `(params) ->`, cast `(Type) expr`, or parenthesized `(expr)`.
-pub(crate) fn parse_paren_or_cast_or_lambda(p: &mut Parser) -> CompletedMarker {
+/// Whether `(` in expression position opens a lambda expression.
+pub(crate) fn paren_is_lambda(p: &mut Parser) -> bool {
     debug_assert!(p.at(SyntaxKind::L_PAREN));
-
-    // Step 1: `() ->` — empty lambda, a lambda even in a `when` guard because
-    // `()` can't be a parenthesized expression.
     if p.nth(1) == SyntaxKind::R_PAREN && p.nth(2) == SyntaxKind::ARROW {
-        return parse_lambda(p);
+        return true;
     }
-
-    // Step 2: Check for lambda (scan for matching `)` then `->`). At a `when`
-    // guard's own level, `(x) ->` and `(x, y) ->` are a parenthesized operand
-    // and the switch arrow, as javac 25 reads them, so only a lambda that
-    // declares its parameters' types is one there.
-    // javac decides from the tokens inside the parentheses alone, so a `(`
-    // whose first element can begin no parameter, as in `(123) ->`, opens a
-    // parenthesized expression even when `->` follows its `)`.
     let is_lambda = if p.no_inferred_lambda() {
         looks_like_explicit_lambda(p)
     } else {
         looks_like_lambda(p)
     };
-    if is_lambda && analyze_parens(p) != ParensKind::Parens {
-        return parse_lambda(p);
-    }
-
-    // Step 3: Check for cast
-    if looks_like_cast(p) {
-        return parse_cast(p);
-    }
-
-    // Step 4: Parenthesized expression
-    parse_paren_expr(p)
+    is_lambda && analyze_parens(p) != ParensKind::Parens
 }
 
 /// What javac's parser reads a `(` in expression position as.
