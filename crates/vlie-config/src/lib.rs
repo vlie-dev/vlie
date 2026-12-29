@@ -13,6 +13,10 @@
 //! | The user file is optional and unknown keys fail loading | configuration, project-model or command-line parsing | REQ-0763 | `tests::the_file_is_optional_and_a_misspelled_key_is_an_error` |
 //! | Environment values override daemon settings | configuration, project-model or command-line parsing | REQ-3316 | `tests::daemon_keys_load_and_environment_overrides_each` |
 //! | User roots are absolute | configuration, project-model or command-line parsing | REQ-3316 | `path::tests::user_config_dir_ignores_empty_and_relative_values` |
+//! | A release lookup selects the latest version in each channel and shares the daily result without duplicate notices | a pure data structure or algorithm | REQ-0797 | `release::tests::release_notice_uses_channel_and_is_once_per_version` |
+//! | User and environment opt-outs prevent release lookups | configuration, project-model or command-line parsing | REQ-0797 | `release::tests::release_notice_opt_outs_are_absolute` |
+//! | Upgrade notices identify common installation paths | a pure data structure or algorithm | REQ-0797 | `release::tests::release_notice_upgrade_commands` |
+//! | Concurrent checks do not wait for the lookup, and a failed attempt is not retried that day | concurrency or cancellation | REQ-0797 | `release::tests::release_notice_concurrent_check_does_not_wait_for_network` |
 
 use std::error::Error as _;
 use std::ffi::OsString;
@@ -23,6 +27,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 mod path;
+/// Release notices and their user-scoped state.
+pub mod release;
 pub mod sync;
 
 pub use path::user_config_dir;
@@ -37,6 +43,8 @@ pub const USER_CONFIG_FILE_NAME: &str = "config.toml";
 pub struct UserConfig {
     /// The background daemon.
     pub daemon: DaemonConfig,
+    /// Whether to check for newer releases (enabled by default).
+    pub release_check: Option<bool>,
 }
 
 /// The `[daemon]` table.

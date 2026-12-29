@@ -2,8 +2,8 @@
 id: SPC-0888
 artifact: spec
 status: live
-revised: 2026-12-23
-states: [REQ-8829]
+revised: 2026-12-28
+states: [REQ-8829, REQ-0797]
 ---
 
 # Zed extension: server launch and settings
@@ -98,10 +98,12 @@ host's libc. A 32-bit x86 host has no archive.
 
 The command's arguments are `lsp.vlie.binary.arguments`, else `lsp`, and
 its environment is the worktree's shell environment with
-`lsp.vlie.binary.env` over it. The downloaded archive is not checked
-against its published `.sha256` file, because Zed unpacks it without
-handing it to the extension, so the download relies on HTTPS and the
-exact release tag.
+`lsp.vlie.binary.env` over it. The extension sets
+`VLIE_BUNDLED_SERVER=1` on its matching-release command to suppress
+server release notices (`REQ-0797`). The downloaded archive is not
+checked against its published `.sha256` file, because Zed unpacks it
+without handing it to the extension, so the download relies on HTTPS and
+the exact release tag.
 
 The download needs the user's `download_file` capability
 (`granted_extension_capabilities`). Zed refuses the download without it,

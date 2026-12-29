@@ -356,6 +356,8 @@ pub struct Call {
     /// `2>&1`. The call then writes both into one stream, which keeps the
     /// order of its lines.
     pub one_stream: bool,
+    /// Whether this caller suppresses release notices for its editor session.
+    pub no_release_check: bool,
 }
 
 /// How a call ended.
@@ -663,6 +665,7 @@ mod tests {
             stdout_terminal: true,
             stderr_terminal: true,
             one_stream: false,
+            no_release_check: true,
         };
         let payload = to_payload(&call).unwrap();
         assert_eq!(from_payload::<Call>(&payload).unwrap(), call);

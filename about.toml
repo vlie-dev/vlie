@@ -27,3 +27,6 @@ accepted = ["MPL-2.0"]
 
 [Inflector]
 accepted = ["BSD-2-Clause"]
+
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]

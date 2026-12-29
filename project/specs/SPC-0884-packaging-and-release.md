@@ -30,6 +30,7 @@ states:
     REQ-0964,
     REQ-0965,
     REQ-0966,
+    REQ-0797,
   ]
 ---
 
@@ -644,6 +645,24 @@ answer. It runs while the repository variable `PUBLISH_SITE` is `true`.
 That needs GitHub Pages with the GitHub Actions source, the custom
 domain `vlie.dev`, and a `github-pages` environment that admits `v*`
 tags. A manual release run does not publish.
+
+### Release upgrade notices
+
+The `vlie-config::release` worker requests the public GitHub release
+list over HTTPS (20 newest releases per page, with an 8 MiB response
+limit), with no user identifier, project data or installed version
+(`REQ-0797`). It chooses the greatest valid SemVer in each channel,
+excluding draft releases. The user's configuration directory holds
+`release-check.json` and an advisory lock. The worker records the
+attempt before requesting the list, so concurrent CLI and language
+server sessions share a 24-hour limit even when the request fails. The
+request has a five-second timeout. The cached versions and the last
+version announced for each channel suppress duplicate notices. The
+notice gives the release tag link and installation command for
+recognizable package-manager, Cargo or installer paths, or the release
+download link. The worker makes no change to the installed binaries. All
+lookup and state failures are silent. See `SPC-0770` for the opt-out
+configuration.
 
 ## Failure paths
 

@@ -206,6 +206,7 @@ fn test_call() -> Call {
         stdout_terminal: false,
         stderr_terminal: false,
         one_stream: false,
+        no_release_check: false,
     }
 }
 

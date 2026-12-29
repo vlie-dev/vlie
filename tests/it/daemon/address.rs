@@ -22,10 +22,10 @@ use vlie_ipc::{Address, Listener, Message, Token, connect_at};
 use super::process::is_running;
 use super::{Home, assert_checked, check, eventually, hold, project};
 
-const TOKEN: &str = "a test token";
+pub(super) const TOKEN: &str = "a test token";
 
 /// A TCP address on the loopback interface that nothing listens on.
-fn unused_address() -> String {
+pub(super) fn unused_address() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
     let port = listener.local_addr().expect("its address").port();
     format!("tcp://127.0.0.1:{port}")
@@ -365,6 +365,7 @@ fn the_daemon_refuses_at_its_address_what_it_cannot_serve() {
         stdout_terminal: false,
         stderr_terminal: false,
         one_stream: false,
+        no_release_check: false,
     };
     let outcome: Outcome = request(&address, Method::Command.name(), &call);
     assert!(

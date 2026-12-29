@@ -152,3 +152,76 @@ fn killing_the_client_ends_its_engine() {
         .recv_timeout(Duration::from_secs(30))
         .expect("the engine outlived its client");
 }
+
+/// A terminal stderr must not make the worker inherit a piped stdout.
+#[test]
+fn release_notice_does_not_inherit_stdout() {
+    use std::os::windows::process::CommandExt as _;
+    use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
+
+    const CHILD: &str = "VLIE_RELEASE_NOTICE_CONSOLE_TEST";
+    if std::env::var_os(CHILD).is_none() {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "windows_engine::release_notice_does_not_inherit_stdout",
+            ])
+            .env(CHILD, "1")
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            exit_code_within(&mut child, Duration::from_secs(60)),
+            Some(0)
+        );
+        return;
+    }
+
+    let dir = project();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let proxy = format!("http://{}", listener.local_addr().unwrap());
+    let console = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("CONOUT$")
+        .unwrap();
+    let output = crate::vlie_command()
+        .current_dir(dir.path())
+        .env("XDG_CONFIG_HOME", dir.path().join("config"))
+        .env("ALL_PROXY", &proxy)
+        .env("HTTPS_PROXY", &proxy)
+        .env("HTTP_PROXY", &proxy)
+        .env("all_proxy", &proxy)
+        .env("https_proxy", &proxy)
+        .env("http_proxy", &proxy)
+        .env("NO_PROXY", "")
+        .env("no_proxy", "")
+        .env_remove("CI")
+        .env_remove("VLIE_NO_RELEASE_CHECK")
+        .env_remove("VLIE_BUNDLED_SERVER")
+        .args(["check", "--no-sync", "--file", "A.java"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::from(console))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let mut connection = None;
+    crate::daemon::eventually("release check reaches the local proxy", || {
+        connection = listener.accept().ok().map(|(stream, _)| stream);
+        connection.is_some()
+    });
+    let mut socket = connection.unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let mut bytes = [0; 4096];
+    loop {
+        match socket.read(&mut bytes) {
+            Ok(0) => panic!("release request ended before stdout closed"),
+            Ok(_) => {}
+            Err(error) => {
+                assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+                break;
+            }
+        }
+    }
+}

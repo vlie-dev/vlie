@@ -143,7 +143,7 @@ async function startClient(
   const serverOptions: ServerOptions = {
     command: found.path,
     args: ["lsp"],
-    options: { env },
+    options: { env: found.source === "release" ? { ...env, VLIE_BUNDLED_SERVER: "1" } : env },
   };
   const run = (command: string): void => void workspace.nvim.command(command, true);
   run(LABEL_LINK);

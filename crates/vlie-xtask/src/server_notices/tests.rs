@@ -95,6 +95,30 @@ fn license_policy_mismatch_fails_before_invoking_cargo() {
 }
 
 #[test]
+fn crate_license_exception_must_match_both_policies() {
+    let mut fixture = Fixture::new();
+    fixture.write(
+        "deny.toml",
+        "[licenses]\nallow = [\"MIT\"]\n\
+         [[licenses.exceptions]]\ncrate = \"fixture\"\nallow = [\"CDLA-Permissive-2.0\"]",
+    );
+    assert!(
+        fixture
+            .rejection("second-target")
+            .contains("must match deny.toml")
+    );
+    assert!(fixture.calls.is_empty());
+
+    fixture.write(
+        "about.toml",
+        "accepted = [\"MIT\"]\n[fixture]\naccepted = [\"CDLA-Permissive-2.0\"]",
+    );
+    fixture.write("upstream/LICENSE", "original data license");
+    let text = fixture.generate(&["second-target"], true).unwrap();
+    assert!(text.contains("original data license"));
+}
+
+#[test]
 fn malformed_license_policy_fails_before_invoking_cargo() {
     let deny =
         |allow: &str, exceptions: &str| format!("[licenses]\n{allow}\nexceptions = {exceptions}");

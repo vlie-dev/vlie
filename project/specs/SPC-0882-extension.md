@@ -2,7 +2,7 @@
 id: SPC-0882
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-6951,
@@ -40,6 +40,7 @@ states:
     REQ-0933,
     REQ-0756,
     REQ-9953,
+    REQ-0797,
   ]
 ---
 
@@ -124,7 +125,8 @@ TypeScript 7.0.
   `serverEnv` (`src/extension.ts`, `src/server.ts`, REQ-0908, REQ-0909).
   `vlie.server.env` passes arbitrary string entries through unchecked
   because `SPC-0880`, not the extension, owns which variables the server
-  reads.
+  reads. A bundled candidate sets `VLIE_BUNDLED_SERVER=1` in the launch
+  environment to suppress the server release notice (`REQ-0797`).
 - **Protocol check:** `src/protocol.ts` declares protocol range 2–7 and
   reads the custom feature lists. A skipped incompatible candidate
   produces one warning per session. A local initialize incompatibility

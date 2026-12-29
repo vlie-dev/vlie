@@ -678,6 +678,50 @@ fn in_process_lsp_session_traces_workspace_and_stage_spans() {
     drop(lsp);
 }
 
+/// REQ-0797: the addressed caller's opt-out preserves the shared LSP session.
+#[test]
+fn release_notice_opted_out_addressed_lsp_stays_in_process() {
+    let host = Home::new();
+    host.configure("release_check = false");
+    let address = super::address::unused_address();
+    let token_file = host.runtime().path().join("token");
+    std::fs::write(&token_file, super::address::TOKEN).unwrap();
+    let started = host
+        .vlie()
+        .env_remove("VLIE_NO_RELEASE_CHECK")
+        .args(["daemon", "start", "--listen", &address, "--token-file"])
+        .arg(&token_file)
+        .output()
+        .unwrap();
+    assert!(started.status.success(), "{started:?}");
+    let root = tempfile::tempdir().unwrap();
+    let remote = Home::new();
+    let mut command = remote.vlie();
+    command
+        .env("VLIE_DAEMON_ADDR", address)
+        .env("VLIE_DAEMON_TOKEN", super::address::TOKEN)
+        .env("VLIE_BUNDLED_SERVER", "1")
+        .current_dir(root.path());
+    let mut editor = vlie_testsuite::LspClient::start(command);
+    editor.initialize(
+        &root.path().canonicalize().unwrap(),
+        &serde_json::Value::Null,
+    );
+    let trace_dir = tempfile::tempdir().unwrap();
+    let path = trace_dir.path().join("release-notice.json");
+    let (mut child, _stderr) = start_trace(&host, &path, &[]);
+    interrupt(child.id());
+    assert!(child.wait().unwrap().success());
+    let (_, events) = read_trace_events(&path);
+    assert!(
+        events.iter().any(|event| {
+            event["name"] == "daemon_request" && event["args"]["session_kind"] == "lsp"
+        }),
+        "{events:?}"
+    );
+    drop(editor);
+}
+
 /// Covers `--seconds` on default log level, no-daemon error, unwritable output,
 /// concurrent trace rejection, abrupt client kill, and `daemon stop` during trace.
 #[test]

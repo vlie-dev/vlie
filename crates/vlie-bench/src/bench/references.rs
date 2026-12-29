@@ -266,6 +266,7 @@ fn session(
     let mut command = Command::new(binary);
     command
         .arg("lsp")
+        .env("VLIE_NO_RELEASE_CHECK", "1")
         .current_dir(workspace.path())
         .env("XDG_CACHE_HOME", runtime.path())
         .env("VLIE_NO_DAEMON", "1");

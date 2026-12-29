@@ -47,6 +47,7 @@ use crate::workspace::EditorSettings;
 mod indexing;
 mod membership;
 mod project_config;
+mod release_notice;
 mod reload;
 mod scan_hold;
 mod teardown;
@@ -295,6 +296,7 @@ pub struct ServerState {
     editor_name: Arc<str>,
     pub(crate) connection_roots: Option<Vec<PathBuf>>,
     pub(crate) client: Client,
+    release_notices: bool,
     /// The workspace folders, in the order the client gave them.
     pub(crate) roots: Vec<PathBuf>,
     /// The providers code actions come from.
@@ -399,6 +401,7 @@ impl ServerState {
             fixes: Default::default(),
             _log: log,
             client,
+            release_notices: false,
             roots: Vec::new(),
             session_endpoint: None,
             watchers_registered: Arc::default(),
@@ -685,6 +688,12 @@ impl ServerState {
     /// the availability level and loads the platform its documents compile
     /// against.
     fn initialized(&mut self) {
+        if self.release_notices
+            && let Some(roots) = &self.connection_roots
+        {
+            self.release_notices = false;
+            release_notice::start(self.client.clone(), roots.clone());
+        }
         self.syncs.queue_first_syncs(self.roots.clone());
         crate::workspace::request_configuration(self);
         if self.workspace.started {

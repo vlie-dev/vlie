@@ -314,7 +314,10 @@ pub fn serve_stdio_observed(
             futures::io::BufReader::new(input),
             output,
             &scheduler,
-            |_, writer| on_writer(writer),
+            |state, writer| {
+                state.enable_release_notices();
+                on_writer(writer);
+            },
             None,
         )
         .await

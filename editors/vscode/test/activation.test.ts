@@ -176,6 +176,8 @@ describe("initialize lifecycle", () => {
     );
     await activate(context());
     expect(state.lookup).toHaveBeenCalledTimes(2);
+    expect(state.clients[0]?.serverOptions.options?.env?.VLIE_BUNDLED_SERVER).toBeUndefined();
+    expect(state.clients[1]?.serverOptions.options?.env?.VLIE_BUNDLED_SERVER).toBe("1");
     expect(state.clients[0]?.stop).toHaveBeenCalledOnce();
     expect(state.clients[0]?.dispose).toHaveBeenCalledOnce();
     expect(state.clients[0]?.disposeStateSubscription).toHaveBeenCalledOnce();

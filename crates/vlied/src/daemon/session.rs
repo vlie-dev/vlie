@@ -45,6 +45,7 @@ impl Session {
         scheduler: vlie_common::scheduler::Scheduler,
         request_id: RequestId,
         trace: RequestTrace,
+        no_release_check: bool,
     ) -> io::Result<Running> {
         let (input, session_input) = tokio::io::duplex(CHUNK);
         let (session_output, output) = tokio::io::duplex(CHUNK);
@@ -66,7 +67,7 @@ impl Session {
                     session_input,
                     session_output,
                     &scope,
-                    log_notice.as_deref(),
+                    (log_notice.as_deref(), no_release_check),
                     stopped,
                     &roots,
                     (&scheduler, &runtime),
@@ -114,11 +115,12 @@ fn run(
     input: DuplexStream,
     output: DuplexStream,
     scope: &Scope,
-    log_notice: Option<&str>,
+    notices: (Option<&str>, bool),
     stopped: oneshot::Receiver<()>,
     roots: &super::host::LspRoots,
     execution: (&vlie_common::scheduler::Scheduler, &tokio::runtime::Handle),
 ) -> Outcome {
+    let (log_notice, no_release_check) = notices;
     let (scheduler, runtime) = execution;
     let entered = scope.context().enter();
     let mut stderr = vlie_lsp::logging::Stderr;
@@ -140,7 +142,12 @@ fn run(
             async {
                 drop(stopped.await);
             },
-            |state| roots.attach(state),
+            |state| {
+                if !no_release_check {
+                    state.enable_release_notices();
+                }
+                roots.attach(state);
+            },
         )
     }));
     let outcome = match served {

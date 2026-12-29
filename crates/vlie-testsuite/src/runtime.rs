@@ -68,6 +68,7 @@ impl RuntimeDir {
     pub fn configure(&self, command: &mut Command) {
         command
             .env("VLIE_DAEMON_DIR", self.path())
+            .env("VLIE_NO_RELEASE_CHECK", "1")
             .env("XDG_CONFIG_HOME", self.path().join("config"))
             .env("XDG_CACHE_HOME", self.path().join("cache"))
             .env_remove("VLIE_NO_DAEMON")

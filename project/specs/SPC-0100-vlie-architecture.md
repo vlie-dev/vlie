@@ -155,7 +155,7 @@ graph TD
  CLI["Thin client and command line: vlie"]
  BIN["Engine binary: vlied"]
  IPC["Local IPC: vlie-ipc"]
- USR["User configuration: vlie-config"]
+ USR["User configuration and release notices: vlie-config"]
  LSP["LSP server: vlie-lsp"]
  MCP["MCP adapter: vlie-mcp"]
  SVC["Service & indexes: vlie-service"]
@@ -182,6 +182,7 @@ graph TD
 
  BIN --> CLI
  BIN --> IPC
+ BIN --> USR
  CLI --> IPC
  CLI --> USR
  CMN --> USR
@@ -199,6 +200,7 @@ graph TD
  BIN --> WSP
  BIN --> ANA
  LSP --> SVC
+ LSP --> USR
  LSP --> WSP
  LSP --> ANA
  SVC --> ANA
@@ -316,7 +318,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie` (root)    | The thin client (`src/main.rs`, `src/client.rs`, `src/engine.rs`), the calls it shares with the daemon (`src/daemon.rs`), the command line, usage errors and color decision it shares with `vlied` (`src/cli.rs`, `src/usage.rs`, `src/terminal.rs`), and the `build_id` build script (`build.rs`)                                      |
 | `vlied`          | The engine binary (`crates/vlied/src/main.rs`), the background daemon (`crates/vlied/src/daemon.rs`), `vlie check` orchestration (`crates/vlied/src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), script loading and live edits (`crates/vlied/src/script.rs`), and `vlie bench workspace`    |
 | `vlie-ipc`       | Per-user local endpoints, listen addresses, peer and token checks, and the daemon wire protocol ([SPC-0755](SPC-0755-daemon.md))                                                                                                                                                                                                        |
-| `vlie-config`    | Per-user configuration directory, daemon schema, defaults, and environment precedence (`SPC-0770`).                                                                                                                                                                                                                                     |
+| `vlie-config`    | Per-user configuration directory, daemon schema, defaults, environment precedence (`SPC-0770`), and the CLI and LSP release-notice worker (`SPC-0884`).                                                                                                                                                                                 |
 | `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                                                                                                                                            |
 | `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`)                                                                                                                        |
 | `vlie-ext-abi`   | Versioned extension data model and host contract: declaration view, member outputs, facts, plugin output and failure, `FilePrecondition`, `ExtensionHost`, `ActiveExtensions`, `API_VERSION` with its compatibility rule, and `SCRIPT_API_VERSION` (`SPC-0330`), checked against `wit/vlie-ext.wit` (`SPC-0333`); depends on no runtime |

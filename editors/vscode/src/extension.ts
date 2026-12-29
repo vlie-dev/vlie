@@ -315,7 +315,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         command: found.path,
         // No `transport`: TransportKind.stdio would add `--stdio`, and the server takes no flags.
         args: ["lsp"],
-        options: { env },
+        options: { env: found.source === "bundled" ? { ...env, VLIE_BUNDLED_SERVER: "1" } : env },
       },
       clientOptions,
     );

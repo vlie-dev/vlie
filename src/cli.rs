@@ -81,6 +81,62 @@ pub struct Cli {
     pub command: Option<Commands>,
 }
 
+/// The project root for a human CLI command eligible for release notices.
+pub fn release_notice_root(cli: &Cli) -> Option<&Path> {
+    if cli.format != OutputFormat::Text || matches!(cli.log_format, LogFormat::Json) || cli.quiet {
+        return None;
+    }
+    let root = match &cli.command {
+        Some(Commands::Check(check)) if !check.agent_hook && !check.dump_cst => {
+            Some(check.project.as_path())
+        }
+        Some(Commands::Sync { offline: true, .. }) => return None,
+        Some(Commands::Sync { project_dir, .. } | Commands::Fix { project_dir, .. }) => {
+            Some(project_dir.as_path())
+        }
+        Some(Commands::Doctor { .. }) => return None,
+        Some(Commands::Rename { workspace, .. }) => Some(workspace.root.as_path()),
+        Some(
+            Commands::Def(query)
+            | Commands::TypeDef(query)
+            | Commands::Impls(query)
+            | Commands::Refs(query)
+            | Commands::Hierarchy { query, .. },
+        ) => Some(query.workspace.root.as_path()),
+        Some(Commands::Hover(query) | Commands::TypeAt(query)) => {
+            Some(query.workspace.root.as_path())
+        }
+        Some(Commands::Symbols(query)) => Some(query.workspace.root.as_path()),
+        Some(Commands::Outline(query)) => Some(query.workspace.root.as_path()),
+        Some(Commands::Trust { grant, revoke }) => grant.as_deref().or(revoke.as_deref()),
+        Some(Commands::Daemon {
+            command: DaemonCommand::Logs { format, .. },
+        }) if *format != OutputFormat::Text => return None,
+        Some(Commands::Fmt {
+            paths,
+            stdin_filepath,
+            ..
+        }) => stdin_filepath
+            .as_deref()
+            .or_else(|| paths.first().map(PathBuf::as_path)),
+        Some(Commands::Refactor { root, .. }) => root.as_deref(),
+        Some(Commands::Run { .. } | Commands::Eval { .. }) => return None,
+        Some(
+            Commands::Version { json: true }
+            | Commands::Lsp { .. }
+            | Commands::Mcp { .. }
+            | Commands::Agent {
+                command: AgentCommand::Hook { .. },
+            }
+            | Commands::Bench { .. }
+            | Commands::PanicProbe { .. },
+        ) => return None,
+        Some(Commands::Check(_)) => return None,
+        _ => None,
+    };
+    Some(root.unwrap_or_else(|| Path::new(".")))
+}
+
 /// The `vlie` subcommands.
 #[derive(Subcommand)]
 pub enum Commands {
@@ -1391,6 +1447,25 @@ pub fn print_version(json: bool, editor_features: Option<&serde_json::Value>, da
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_notice_skips_machine_output_and_offline_commands() {
+        for args in [
+            vec!["vlie", "check", "--format", "json"],
+            vec!["vlie", "check", "--dump-cst", "--file", "A.java"],
+            vec!["vlie", "version", "--json"],
+            vec!["vlie", "mcp"],
+            vec!["vlie", "lsp"],
+            vec!["vlie", "sync", "--offline"],
+            vec!["vlie", "check", "--log-format", "json"],
+            vec!["vlie", "check", "--quiet"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(release_notice_root(&cli).is_none());
+        }
+        let cli = Cli::try_parse_from(["vlie", "doctor"]).unwrap();
+        assert!(release_notice_root(&cli).is_none());
+    }
 
     #[test]
     fn sync_settings_flags_reject_invalid_values_and_if_stale_conflicts() {

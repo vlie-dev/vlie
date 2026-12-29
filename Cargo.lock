@@ -4653,10 +4653,14 @@ dependencies = [
 name = "vlie-config"
 version = "0.0.4-pre-alpha"
 dependencies = [
+ "fd-lock",
+ "semver",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
  "toml",
+ "ureq",
 ]
 
 [[package]]
@@ -4852,6 +4856,7 @@ dependencies = [
  "tracing-subscriber",
  "vlie-analysis",
  "vlie-common",
+ "vlie-config",
  "vlie-def",
  "vlie-hir",
  "vlie-parser",
@@ -5286,6 +5291,7 @@ dependencies = [
  "vlie",
  "vlie-analysis",
  "vlie-common",
+ "vlie-config",
  "vlie-def",
  "vlie-formatter",
  "vlie-hir",

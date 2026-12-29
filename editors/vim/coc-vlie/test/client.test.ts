@@ -363,6 +363,8 @@ describe("activation", () => {
       await activate(context() as never);
       await vi.waitFor(() => expect(coc.clients).toHaveLength(2));
       expect(lookup).toHaveBeenCalledTimes(2);
+      expect(coc.clients[0]?.serverOptions.options?.env?.VLIE_BUNDLED_SERVER).toBeUndefined();
+      expect(coc.clients[1]?.serverOptions.options?.env?.VLIE_BUNDLED_SERVER).toBe("1");
       expect(coc.clients[0]?.stop).toHaveBeenCalledOnce();
       expect(coc.warnings.filter((message) => message.includes("/bad/vlie"))).toHaveLength(1);
       expect(coc.warnings.some((message) => message.includes("/system/vlie"))).toBe(true);

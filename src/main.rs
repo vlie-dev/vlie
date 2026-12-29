@@ -36,8 +36,28 @@ fn run(args: &[OsString]) -> i32 {
     let terminal = TerminalState::detect();
     let cli = match vlie::cli::parse(args, terminal) {
         Ok(invocation) => invocation.cli,
-        Err(code) => return code,
+        Err(code) => {
+            if code == 0 && args.len() == 2 && (args[1] == "--version" || args[1] == "-V") {
+                vlie::release_notice::launch_terminal_worker(std::path::Path::new("."), None);
+            }
+            return code;
+        }
     };
+    let notice = terminal
+        .stderr_tty
+        .then(|| vlie::cli::release_notice_root(&cli))
+        .flatten()
+        .map(|root| (root.to_owned(), cli.config.clone()));
+    let code = run_cli(args, terminal, cli);
+    if matches!(code, 0 | 1)
+        && let Some((root, config)) = notice
+    {
+        vlie::release_notice::launch_terminal_worker(&root, config.as_deref());
+    }
+    code
+}
+
+fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i32 {
     let stdin_terminal = std::io::stdin().is_terminal();
     match vlie::cli::terminal_input_error(args, &cli, stdin_terminal) {
         Ok(Some(error)) => return error.report(),
