@@ -164,17 +164,22 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
     };
     let mut recovered = reactor_classpaths(&mvn, root, &reactor, generate, &local, options)?;
     options.check_cancelled()?;
+    // Artifact paths need the actual repository root for their coordinates.
+    // Recovery may already have evaluated it in its own Maven invocation.
+    if recovered
+        .compile
+        .iter()
+        .chain(&recovered.test)
+        .flatten()
+        .flatten()
+        .any(|entry| Path::new(entry).extension().is_some())
+        || reactor.iter().any(|p| !p.unpacked_archives.is_empty())
+    {
+        local.ensure()?;
+    }
     let toolchains = Toolchains::read();
     let host = HostJdk::find(root, options)?;
-    let processors = compile_processors(
-        &mvn,
-        root,
-        &reactor,
-        &recovered,
-        &host,
-        &toolchains,
-        options,
-    )?;
+    let processors = compile_processors(&local, &reactor, &recovered, &host, &toolchains)?;
 
     let unpacked_cache = root.join(".vlie/unpacked");
     let ids: Vec<String> = reactor.iter().map(|p| module_id(root, &p.dir)).collect();
@@ -223,7 +228,9 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             .enumerate()
         {
             for path in entries {
-                if let Some((sibling, compilation)) = reactor_member(&reactor, Path::new(path)) {
+                if let Some((sibling, compilation)) =
+                    reactor_member(&reactor, Path::new(path), local.evaluated_path())
+                {
                     if sibling != index {
                         let edge = ModuleDepConfig {
                             id: ids[sibling].clone(),
@@ -244,7 +251,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                     }
                     continue;
                 }
-                if let Some(dependency) = dependency_config(path, scope) {
+                if let Some(dependency) = dependency_config(path, scope, local.evaluated_path()) {
                     let at = pool.intern(dependency);
                     if !dependency_refs.iter().any(|r| r.index == at) {
                         dependency_refs.push(DependencyRef {
@@ -628,5 +635,5 @@ fn runs_processor(
         args: args.to_vec(),
         ..JavaLevel::default()
     };
-    build::runs_processor_in_reactor(&level, classpath, &[], archives)
+    build::runs_processor_in_reactor(&level, classpath, &[], None, archives)
 }

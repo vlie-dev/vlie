@@ -222,7 +222,10 @@ mod tests {
         assert_eq!(unpacked.len(), 1);
 
         let cell = std::cell::OnceCell::new();
-        cell.set(repo_dir).unwrap();
+        cell.set(super::super::toolchain::RepositoryLocation::Evaluated(
+            repo_dir,
+        ))
+        .unwrap();
         let sync_opts = SyncOptions::new(dir.path().to_path_buf());
         let local = LocalRepository {
             mvn: Path::new("mvn"),

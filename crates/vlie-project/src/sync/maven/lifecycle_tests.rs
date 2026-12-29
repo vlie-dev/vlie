@@ -426,6 +426,7 @@ fn a_module_runs_a_processor_its_settings_or_classpath_name() {
         &with_processor_path,
         Some(&[without]),
         &[],
+        None,
         &mut seen
     ));
     assert!(!runs_processor(
@@ -444,6 +445,7 @@ fn a_module_runs_a_processor_its_settings_or_classpath_name() {
         &proc_none_then_full,
         None,
         &[],
+        None,
         &mut seen
     ));
     let proc_full_then_none = JavaLevel {
@@ -455,7 +457,28 @@ fn a_module_runs_a_processor_its_settings_or_classpath_name() {
         &proc_full_then_none,
         Some(&[with]),
         &[],
+        None,
         &mut seen
+    ));
+}
+
+/// A sibling can declare a source processor even if its installed jar
+/// has not yet been rebuilt with the service declaration.
+#[test]
+fn custom_repository_sibling_processor_is_detected_from_sources() {
+    let mut reactor = parse_reactor(
+        r#"<project><groupId>com.g</groupId><artifactId>proc</artifactId>
+           <version>1</version><build><directory>/r/proc/target</directory></build></project>"#,
+    );
+    reactor[0].declares_source_processor = true;
+    let repository = Path::new("/data/m2cache");
+    let entries = ["/data/m2cache/com/g/proc/1/proc-1.jar".to_string()];
+    assert!(runs_processor_in_reactor(
+        &JavaLevel::default(),
+        Some(&entries),
+        &reactor,
+        Some(repository),
+        &mut FxHashMap::default(),
     ));
 }
 
@@ -550,7 +573,13 @@ fn processor_detection_respects_last_proc_flag() {
         }],
         ..JavaLevel::default()
     };
-    assert!(!runs_processor_in_reactor(&level, None, &[], &mut seen));
+    assert!(!runs_processor_in_reactor(
+        &level,
+        None,
+        &[],
+        None,
+        &mut seen
+    ));
     assert!(runs_processor(
         &["-processorpath".into(), "/p.jar".into()],
         None,
@@ -752,7 +781,11 @@ fn custom_local_repository_preserves_reactor_edges_and_coordinates() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::copy(&jar, path).unwrap();
     }
-    std::fs::write(root.join("repository.fixture"), repository.to_str().unwrap()).unwrap();
+    std::fs::write(
+        root.join("repository.fixture"),
+        repository.to_str().unwrap(),
+    )
+    .unwrap();
     std::fs::write(
         root.join("deps.fixture"),
         format!(
@@ -782,11 +815,17 @@ fn custom_local_repository_preserves_reactor_edges_and_coordinates() {
     let app = model.modules.iter().find(|m| m.id == ":app").unwrap();
     let main = app.compilations.iter().find(|c| c.name == "main").unwrap();
     assert!(
-        app.module_deps.iter().any(|d| d.id == ":lib" && d.scope == "compile"),
+        app.module_deps
+            .iter()
+            .any(|d| d.id == ":lib" && d.scope == "compile"),
         "installed sibling must be a module edge: {:?}",
         app.module_deps
     );
-    assert_eq!(model.jar_pool.len(), 1, "only the external jar belongs in the pool");
+    assert_eq!(
+        model.jar_pool.len(),
+        1,
+        "only the external jar belongs in the pool"
+    );
     assert_eq!(model.jar_pool[0].path, external.to_str().unwrap());
     assert_eq!(model.jar_pool[0].id, "org.example:metrics:2.0");
     assert_eq!(
@@ -989,14 +1028,14 @@ fn reactor_member_matches_aliased_and_verbatim_sibling_outputs() {
     );
 
     let entry = alternate.1.join("target/classes");
-    assert_eq!(reactor_member(&reactor, &entry), Some((0, None)));
+    assert_eq!(reactor_member(&reactor, &entry, None), Some((0, None)));
     reactor[0].dir = super::super::build_inputs::resolved(&reactor[0].dir);
     reactor[0].build_dir = super::super::build_inputs::resolved(&reactor[0].build_dir);
     reactor[0].paths_resolved = true;
-    assert_eq!(reactor_member(&reactor, &entry), Some((0, None)));
+    assert_eq!(reactor_member(&reactor, &entry, None), Some((0, None)));
     let test_entry = alternate.1.join("target/test-classes");
     assert_eq!(
-        reactor_member(&reactor, &test_entry),
+        reactor_member(&reactor, &test_entry, None),
         Some((0, Some("test".into())))
     );
     drop(alternate);

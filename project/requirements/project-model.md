@@ -919,12 +919,20 @@ synchronization.
 - tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/maven/effective_tests.rs,
-  crates/vlie-project/src/sync/maven/pom_tests.rs]
+  crates/vlie-project/src/sync/maven/pom.rs,
+  crates/vlie-project/src/sync/maven/pom_tests.rs,
+  crates/vlie-project/src/sync/maven/toolchain.rs]
 
 `vlie sync` MUST read a Maven project's effective POM and the compile
 and test classpaths of every module in one Maven run, and where that run
 writes no classpath for a module, in one more Maven run that starts no
 lifecycle phase.
+
+For archives in Maven's evaluated local repository, including custom
+`settings.localRepository` directories, sync MUST derive coordinates
+relative to that repository and represent reactor sibling archives as
+module and compilation edges. It MUST retain the real coordinates of
+external archives in the repository.
 
 Each stock Maven invocation starts a Java virtual machine and rebuilds
 the project model, adding startup overhead per extra run. When a

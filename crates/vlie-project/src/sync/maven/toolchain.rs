@@ -176,7 +176,29 @@ pub(super) struct LocalRepository<'a> {
     pub(super) mvn: &'a Path,
     pub(super) root: &'a Path,
     pub(super) options: &'a SyncOptions,
-    pub(super) path: &'a std::cell::OnceCell<PathBuf>,
+    pub(super) path: &'a std::cell::OnceCell<RepositoryLocation>,
+}
+
+/// A repository directory, retaining whether Maven confirmed its location.
+#[derive(Debug)]
+pub(super) enum RepositoryLocation {
+    Evaluated(PathBuf),
+    Default(PathBuf),
+}
+
+impl RepositoryLocation {
+    fn from_evaluation(path: Option<PathBuf>) -> Self {
+        match path {
+            Some(path) => Self::Evaluated(path),
+            None => Self::Default(default_repository()),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            Self::Evaluated(path) | Self::Default(path) => path,
+        }
+    }
 }
 
 impl LocalRepository<'_> {
@@ -196,10 +218,11 @@ impl LocalRepository<'_> {
         ]);
         let output = maven_run(&mut Command::new(self.mvn), &args, self.root, self.options);
         self.path.get_or_init(|| {
-            std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| evaluated_local_repository(&text))
-                .unwrap_or_else(default_repository)
+            RepositoryLocation::from_evaluation(
+                std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|text| evaluated_local_repository(&text)),
+            )
         });
         std::fs::remove_file(path).ok();
         output
@@ -207,10 +230,20 @@ impl LocalRepository<'_> {
 
     /// The repository's directory, as [`local_repository`] finds it.
     pub(super) fn path(&self) -> &Path {
-        self.path.get_or_init(|| {
-            local_repository(self.mvn, self.root, self.options)
-                .unwrap_or_else(|_| default_repository())
-        })
+        self.path
+            .get_or_init(|| {
+                local_repository(self.mvn, self.root, self.options)
+                    .unwrap_or_else(|_| RepositoryLocation::from_evaluation(None))
+            })
+            .path()
+    }
+
+    /// The confirmed repository root, if Maven has reported one.
+    pub(super) fn evaluated_path(&self) -> Option<&Path> {
+        match self.path.get()? {
+            RepositoryLocation::Evaluated(path) => Some(path),
+            RepositoryLocation::Default(_) => None,
+        }
     }
 
     /// Find the repository now, so that an error that ends the sync (a
@@ -221,28 +254,34 @@ impl LocalRepository<'_> {
     /// An error that [`SyncError::ends_sync`], from the run that asks Maven.
     pub(super) fn ensure(&self) -> Result<&Path, SyncError> {
         if let Some(path) = self.path.get() {
-            return Ok(path);
+            return Ok(path.path());
         }
         let found = local_repository(self.mvn, self.root, self.options)?;
-        Ok(self.path.get_or_init(|| found))
+        Ok(self.path.get_or_init(|| found).path())
     }
 }
 
 /// The local repository Maven resolves into: `settings.localRepository`,
 /// else `~/.m2/repository`.
-fn local_repository(mvn: &Path, root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
+fn local_repository(
+    mvn: &Path,
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<RepositoryLocation, SyncError> {
     let args = [
         "help:evaluate".to_string(),
         "-N".to_string(),
         "-Dexpression=settings.localRepository".to_string(),
         "-q".to_string(),
         "-DforceStdout".to_string(),
+        super::NO_BUILD_CACHE.to_string(),
     ];
     let output = super::best_effort(maven_run(&mut Command::new(mvn), &args, root, options))?;
-    Ok(output
-        .filter(|o| o.status.success())
-        .and_then(|o| evaluated_local_repository(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_else(default_repository))
+    Ok(RepositoryLocation::from_evaluation(
+        output
+            .filter(|o| o.status.success())
+            .and_then(|o| evaluated_local_repository(&String::from_utf8_lossy(&o.stdout))),
+    ))
 }
 
 fn default_repository() -> PathBuf {
@@ -321,40 +360,67 @@ fn parse_jar_gav(filename: &str) -> Option<(String, String)> {
     }
 }
 
-/// Derive real `(group, artifact, version)` coordinates from a jar's location
-/// inside a local `.m2/repository`.
-pub(super) fn derive_gav_from_repository_path(path: &Path) -> Option<(String, String, String)> {
-    let components: Vec<&str> = path
-        .components()
-        .filter_map(|c| c.as_os_str().to_str())
-        .collect();
-    let repo_idx = components.iter().rposition(|c| *c == "repository")?;
-    let after = &components[repo_idx + 1..];
-    if after.len() < 4 {
+/// Derive coordinates from the path relative to Maven's confirmed local
+/// repository. Without a confirmed root, recognize the conventional
+/// `repository` path component.
+pub(super) fn derive_gav_from_repository_path(
+    path: &Path,
+    repository: Option<&Path>,
+) -> Option<(String, String, String)> {
+    let relative;
+    let components: Vec<&str> = if let Some(repository) = repository {
+        relative = match path.strip_prefix(repository) {
+            Ok(path) => path.to_path_buf(),
+            Err(_) => super::super::build_inputs::resolved(path)
+                .strip_prefix(super::super::build_inputs::resolved(repository))
+                .ok()?
+                .to_path_buf(),
+        };
+        relative
+            .components()
+            .map(|component| match component {
+                std::path::Component::Normal(name) => name.to_str(),
+                _ => None,
+            })
+            .collect::<Option<_>>()?
+    } else {
+        let components: Vec<&str> = path
+            .components()
+            .map(|c| c.as_os_str().to_str())
+            .collect::<Option<_>>()?;
+        let repo_idx = components.iter().rposition(|c| *c == "repository")?;
+        components[repo_idx + 1..].to_vec()
+    };
+    if components.len() < 4 {
         return None;
     }
-    let version = after[after.len() - 2].to_string();
-    let artifact = after[after.len() - 3].to_string();
-    let group = after[..after.len() - 3].join(".");
+    let version = components[components.len() - 2].to_string();
+    let artifact = components[components.len() - 3].to_string();
+    let group = components[..components.len() - 3].join(".");
     Some((group, artifact, version))
 }
 
 /// A classpath entry as a dependency at `scope`, named by its repository
 /// coordinates where its path has them and by its file name otherwise.
-pub(super) fn dependency_config(path: &str, scope: &str) -> Option<DependencyConfig> {
-    let (group, artifact, version) = match derive_gav_from_repository_path(Path::new(path)) {
-        Some(gav) => gav,
-        None => {
-            let file_name = Path::new(path).file_name()?.to_string_lossy();
-            match parse_jar_gav(&file_name) {
-                Some((group, artifact)) => (group, artifact, "unknown".to_string()),
-                None => {
-                    let stem = Path::new(path).file_stem()?.to_string_lossy().into_owned();
-                    ("unknown".to_string(), stem, "unknown".to_string())
+pub(super) fn dependency_config(
+    path: &str,
+    scope: &str,
+    repository: Option<&Path>,
+) -> Option<DependencyConfig> {
+    let (group, artifact, version) =
+        match derive_gav_from_repository_path(Path::new(path), repository) {
+            Some(gav) => gav,
+            None => {
+                let file_name = Path::new(path).file_name()?.to_string_lossy();
+                match parse_jar_gav(&file_name) {
+                    Some((group, artifact)) => (group, artifact, "unknown".to_string()),
+                    None => {
+                        let stem = Path::new(path).file_stem()?.to_string_lossy().into_owned();
+                        ("unknown".to_string(), stem, "unknown".to_string())
+                    }
                 }
             }
-        }
-    };
+        };
     Some(DependencyConfig {
         id: format!("{group}:{artifact}:{version}"),
         group,
@@ -506,7 +572,7 @@ mod tests {
                 io/dropwizard/metrics/metrics-core/3.2.5/metrics-core-3.2.5.jar",
         );
         assert_eq!(
-            derive_gav_from_repository_path(path),
+            derive_gav_from_repository_path(path, None),
             Some((
                 "io.dropwizard.metrics".to_string(),
                 "metrics-core".to_string(),
@@ -517,23 +583,52 @@ mod tests {
 
     #[test]
     fn derive_gav_from_repository_path_distinguishes_same_artifact_different_groups() {
-        let a = derive_gav_from_repository_path(Path::new(
-            "/home/u/.m2/repository/\
+        let a = derive_gav_from_repository_path(
+            Path::new(
+                "/home/u/.m2/repository/\
                 io/dropwizard/metrics/metrics-core/3.2.5/metrics-core-3.2.5.jar",
-        ));
-        let b = derive_gav_from_repository_path(Path::new(
-            "/home/u/.m2/repository/\
+            ),
+            None,
+        );
+        let b = derive_gav_from_repository_path(
+            Path::new(
+                "/home/u/.m2/repository/\
                 io/dropwizard/metrics5/metrics-core/5.0.0-rc17/metrics-core-5.0.0-rc17.jar",
-        ));
+            ),
+            None,
+        );
         assert_ne!(a, b);
     }
 
     #[test]
     fn derive_gav_from_repository_path_none_outside_a_repository_root() {
         assert_eq!(
-            derive_gav_from_repository_path(Path::new("/some/other/place/metrics-core-3.2.5.jar")),
+            derive_gav_from_repository_path(
+                Path::new("/some/other/place/metrics-core-3.2.5.jar"),
+                None
+            ),
             None
         );
+    }
+
+    #[test]
+    fn evaluated_repository_defines_the_coordinate_boundary() {
+        let repository = Path::new("/data/m2cache");
+        let jar = repository.join("com/repository/example/lib/1.0/lib-1.0-tests.jar");
+        assert_eq!(
+            derive_gav_from_repository_path(&jar, Some(repository)),
+            Some(("com.repository.example".into(), "lib".into(), "1.0".into()))
+        );
+        for path in [
+            "/data/m2cache-other/com/example/lib/1.0/lib-1.0.jar",
+            "/some/repository/com/example/lib/1.0/lib-1.0.jar",
+        ] {
+            assert_eq!(
+                derive_gav_from_repository_path(Path::new(path), Some(repository)),
+                None,
+                "{path} is outside the evaluated repository"
+            );
+        }
     }
 
     #[test]
@@ -555,7 +650,7 @@ mod tests {
 
     #[test]
     fn dependency_config_keeps_unversioned_jars_without_dash() {
-        let dep = dependency_config("/opt/jdk/lib/tools.jar", "compile")
+        let dep = dependency_config("/opt/jdk/lib/tools.jar", "compile", None)
             .expect("unversioned jar outside repository layout must not be dropped");
         assert_eq!(dep.artifact, "tools");
         assert_eq!(dep.path, "/opt/jdk/lib/tools.jar");

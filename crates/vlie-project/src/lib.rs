@@ -26,6 +26,8 @@
 //! | Mistyped built-in rule parameters fail with `InvalidRuleParam` | configuration, project-model or command-line parsing | REQ-3302 | `config::rules::tests::rejects_wrong_parameter_type_on_builtin_rule` |
 //! | Extension-rule parameters pass through unchecked | configuration, project-model or command-line parsing | REQ-3303 | `config::rules::tests::passes_extension_rule_parameters_through_unchecked` |
 //! | A dependency tree after the effective POM is left out, and valid markup after its root is not | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::pom_tests::a_dependency_tree_appended_to_the_effective_pom_is_not_read` |
+//! | Maven archive coordinates are relative to the evaluated repository root | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::toolchain::tests::evaluated_repository_defines_the_coordinate_boundary` |
+//! | Installed reactor siblings remain module edges under a custom repository | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::lifecycle_tests::custom_local_repository_preserves_reactor_edges_and_coordinates` |
 //! | Every rejected `.vlie.toml` value names its file | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::every_config_error_names_its_file` |
 //! | A sync-only load names the file of a rejected value | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::a_sync_only_load_error_names_its_file` |
 //! | Invalid sync settings given by the caller name no file | configuration, project-model or command-line parsing | REQ-3302 | `sync::options::tests::invalid_settings_given_by_the_caller_name_no_file` |

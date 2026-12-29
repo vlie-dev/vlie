@@ -19,7 +19,7 @@ use super::compiler::JavaLevel;
 use super::pom::{ReactorProject, reactor_member};
 use super::reactor::{PomModule, reactor_poms};
 use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
-use super::toolchain::{HostJdk, Toolchains, same_directory};
+use super::toolchain::{HostJdk, LocalRepository, Toolchains, same_directory};
 use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
 
 pub(super) const COMPILE_RECORDS: [&str; 2] = [
@@ -71,14 +71,13 @@ pub(super) struct ProcessorRun {
 }
 
 pub(super) fn compile_processors(
-    mvn: &Path,
-    root: &Path,
+    local: &LocalRepository,
     reactor: &[ReactorProject],
     classpaths: &RecoveredClasspaths,
     host: &HostJdk,
     toolchains: &Toolchains,
-    options: &SyncOptions,
 ) -> Result<Vec<ProcessorRun>, SyncError> {
+    let (mvn, root, options) = (local.mvn, local.root, local.options);
     let mut archives = FxHashMap::default();
     let reactor_plugin_coords = reactor_plugin_coordinates(reactor);
     let mut states: Vec<ProcessorRun> = reactor
@@ -91,7 +90,13 @@ pub(super) fn compile_processors(
                 } else {
                     &classpaths.compile[index]
                 };
-                runs_processor_in_reactor(level, entries.as_deref(), reactor, &mut archives)
+                runs_processor_in_reactor(
+                    level,
+                    entries.as_deref(),
+                    reactor,
+                    local.evaluated_path(),
+                    &mut archives,
+                )
             };
             ProcessorRun {
                 defaults: [
@@ -246,6 +251,7 @@ pub(super) fn runs_processor_in_reactor(
     level: &JavaLevel,
     classpath: Option<&[String]>,
     reactor: &[ReactorProject],
+    repository: Option<&Path>,
     archives: &mut FxHashMap<String, bool>,
 ) -> bool {
     let args: Vec<&String> = level.options.iter().chain(&level.args).collect();
@@ -273,7 +279,7 @@ pub(super) fn runs_processor_in_reactor(
     }
     let reactor_has_source_processor = reactor.iter().any(|p| p.declares_source_processor);
     classpath.into_iter().flatten().any(|entry| {
-        if let Some((sibling, _)) = reactor_member(reactor, Path::new(entry))
+        if let Some((sibling, _)) = reactor_member(reactor, Path::new(entry), repository)
             && (reactor[sibling].declares_source_processor
                 || (reactor_has_source_processor && reactor[sibling].shaded_or_plugin))
         {
