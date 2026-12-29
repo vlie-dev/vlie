@@ -1,0 +1,167 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Layout of the regions a tree splice changed (`REQ-8359`, `REQ-1442`): an
+//! edit covers its region and nothing else, or there is none.
+
+use text_size::{TextRange, TextSize};
+use vlie_common::Language;
+use vlie_formatter::splice::{SplicedRegion, format_splices, glues};
+use vlie_formatter::{FormatOptions, TextEdit};
+use vlie_parser::{ParseMode, SyntaxNode};
+
+fn language(name: &str) -> Language {
+    if name.ends_with(".java") {
+        Language::Java
+    } else {
+        Language::Kotlin
+    }
+}
+
+fn parse(name: &str, source: &str) -> SyntaxNode {
+    vlie_parser::parse_text(name, source, language(name), ParseMode::Full).cst()
+}
+
+/// Lays out the text between `«` and `»` in `marked` as spliced, and returns
+/// the file with the edit applied.
+fn splice(name: &str, marked: &str, insertion: bool) -> Option<String> {
+    let start = marked.find('«').expect("the region has a start");
+    let source = marked.replacen('«', "", 1);
+    let end = source.find('»').expect("the region has an end");
+    let source = source.replacen('»', "", 1);
+    let size = |offset| TextSize::try_from(offset).expect("test input is small");
+    let region = SplicedRegion {
+        range: TextRange::new(size(start), size(end)),
+        insertion,
+    };
+    let edit = format(name, &source, region)?;
+    let mut patched = source;
+    patched.replace_range(std::ops::Range::<usize>::from(edit.range), &edit.new_text);
+    Some(patched)
+}
+
+fn format(name: &str, source: &str, region: SplicedRegion) -> Option<TextEdit> {
+    let root = parse(name, source);
+    let mut edits = format_splices(
+        &root,
+        source,
+        &[region],
+        language(name),
+        &FormatOptions::default(),
+    )
+    .expect("splicing supports the language");
+    assert_eq!(edits.len(), 1);
+    edits.pop().flatten()
+}
+
+/// `REQ-8359`: a replaced region gets the formatter's layout on the file's
+/// indentation, and the text around it stays.
+#[test]
+fn a_replaced_region_is_laid_out_on_the_files_indentation() {
+    assert_eq!(
+        splice(
+            "A.java",
+            "class  A {\n  void f() {\n    «if(x){g( 1,2 );}»\n    int  y;\n  }\n}\n",
+            false
+        )
+        .as_deref(),
+        Some(
+            "class  A {\n  void f() {\n    if (x) {\n        g(1, 2);\n    }\n    int  y;\n  }\n}\n"
+        )
+    );
+}
+
+/// `REQ-8359`: an inserted region without whitespace beside it gets the
+/// separator the formatter puts there.
+#[test]
+fn an_inserted_region_gets_its_separators() {
+    assert_eq!(
+        splice("A.java", "class A {\n    int x;«int y;»\n}\n", true).as_deref(),
+        Some("class A {\n    int x;\n    int y;\n}\n")
+    );
+}
+
+/// `REQ-8359`: a comment that prints outside its region keeps the region from
+/// having a place of its own.
+#[test]
+fn a_region_that_a_comment_moves_through_gives_no_edit() {
+    let source = "class A { void f() { g(a // why\n«, b»); } }";
+    assert_eq!(splice("A.java", source, false), None);
+}
+
+/// `REQ-1422`: code that prints as the source has it has no layout to take.
+#[test]
+fn a_region_inside_verbatim_text_gives_no_edit() {
+    for (name, source) in [
+        ("A.kt", "val s = \"a ${ «b+c» } d\"\n"),
+        ("A.kt", "val s = \"a ${ b«» } d\"\n"),
+        ("A.java", "class A extends $  «B»  C {}\n"),
+        ("A.java", "class A extends B $ «» C {}\n"),
+        ("A.java", "class A extends B  «»  $ C {}\n"),
+    ] {
+        assert_eq!(splice(name, source, false), None, "{source}");
+    }
+}
+
+/// `REQ-8359`: a deletion keeps one of the two whitespace runs it brings
+/// together, and a space where the tokens around it would join.
+#[test]
+fn a_deletion_keeps_one_run_of_whitespace() {
+    for (source, expected) in [
+        (
+            "class A {\n    int x;\n    «»\n    int y;\n}\n",
+            "class A {\n    int x;\n    int y;\n}\n",
+        ),
+        (
+            "class A {\n    int x;\n\n    «»\n    int y;\n}\n",
+            "class A {\n    int x;\n\n    int y;\n}\n",
+        ),
+        ("class A {\n    int x = - «» -y;\n}\n", "class A {\n    int x = - -y;\n}\n"),
+        ("class A {\n    int  «»  x;\n}\n", "class A {\n    int x;\n}\n"),
+        (
+            "class A {\n\n    «»\n    int x;\n}\n",
+            "class A {\n\n    int x;\n}\n",
+        ),
+    ] {
+        assert_eq!(
+            splice("A.java", source, false).as_deref(),
+            Some(expected),
+            "{source}"
+        );
+    }
+}
+
+/// Windows line endings of the file stay in the edit.
+#[test]
+fn an_edit_keeps_the_files_line_endings() {
+    assert_eq!(
+        splice("A.java", "class A {\r\n    «void f(){g();}»\r\n}\r\n", false).as_deref(),
+        Some("class A {\r\n    void f() {\r\n        g();\r\n    }\r\n}\r\n")
+    );
+}
+
+#[test]
+fn another_language_is_an_error() {
+    let source = "class A {}";
+    let root = parse("A.java", source);
+    let options = FormatOptions::default();
+    assert!(format_splices(&root, source, &[], Language::Scala, &options).is_err());
+}
+
+/// Two texts glue when one token would start in the first and end in the second.
+/// A label's `@` belongs right after its word.
+#[test]
+fn texts_glue_when_they_would_read_as_one_token() {
+    for (left, right, glued) in [
+        ("int", "x", true),
+        ("a", "1", true),
+        ("-", "-x", true),
+        ("a", "(b)", false),
+        ("return", "@label", false),
+        ("a ", "b", false),
+        ("", "b", false),
+        ("a", "", false),
+    ] {
+        assert_eq!(glues(left, right), glued, "{left:?} {right:?}");
+    }
+}

@@ -34,6 +34,7 @@ const REQUIRED: &[&str] = &[
     "vlie-config",
     "vlie-def",
     "vlie-ext-abi",
+    "vlie-formatter",
     "vlie-infer",
     "vlie-ipc",
     "vlie-lsp",

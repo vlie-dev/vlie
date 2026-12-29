@@ -9,3 +9,10 @@ fun f() {
 }
 val   x=1
 «val   y=2»
+// a boundary in«side a line» comment
+val   z=3
+fun g() {
+    foo(a+b /* a boundary inside a mo«ved comment */»
+    ,c)
+    val   w=5
+}

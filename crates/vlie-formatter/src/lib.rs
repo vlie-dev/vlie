@@ -6,13 +6,55 @@
 //!
 //! `vlie-formatter` operates strictly outside Salsa (`SPC-0110`): callers pass
 //! either raw source text (via [`format_source`]) or an already-parsed
-//! [`SyntaxNode`] (via [`format_node`], [`format_range`], and
+//! [`SyntaxNode`] (via [`format_node_with_source`], [`format_range`], and
 //! [`line_indentation`]). Language-specific frontends lower the Java or Kotlin
 //! CST into a [`ir::FormatElement`] intermediate representation with lossless
 //! comment attachment (`REQ-1421`, `REQ-8203`) and verbatim `ERROR`/literal
 //! preservation (`REQ-1422`), and the language-agnostic printer in [`printer`]
 //! handles line breaking (`REQ-8207`), indentation, [`ir::FormatElement::BestFitting`]
 //! selection (`REQ-8217`), and [`ir::FormatElement::LineSuffix`] flushing.
+//!
+//! # Testing
+//!
+//! Formatter output is tested by the fixture pairs in `tests/fixtures/`: a
+//! source file and its `.gold`, which `UPDATE_EXPECT=1` writes. A Rust test
+//! holds only what a file can't show.
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Formatting is idempotent. | a pure data structure or algorithm | REQ-1420 | `tests/formatting.rs::fixtures_match_their_golds` |
+//! | Where lines break never changes the code, at any line width. | a pure data structure or algorithm | REQ-1420, REQ-8207 | `tests/formatting.rs::fixtures_keep_their_code_at_every_width` |
+//! | Whitespace between tokens never decides what the output says. | a property over generated input | REQ-1420 | `tests/properties.rs::other_whitespace_between_tokens_keeps_the_code` |
+//! | Generated Java programs keep their tokens, comments and tree. | a property over generated input | REQ-1420, REQ-1421 | `tests/properties.rs::java_formatting_is_idempotent_and_preserves_comments` |
+//! | Generated Kotlin programs keep their tokens, comments and tree. | a property over generated input | REQ-1420, REQ-1421 | `tests/properties.rs::kotlin_formatting_is_idempotent_and_preserves_comments` |
+//! | A comment at any Java token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/properties.rs::a_comment_at_any_java_token_boundary_survives` |
+//! | A comment at any Kotlin token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/properties.rs::a_comment_at_any_kotlin_token_boundary_survives` |
+//! | A comment attaches to its nearest meaningful node. | a pure data structure or algorithm | REQ-8203 | `comments::tests::comments_attach_to_what_they_describe` |
+//! | An inline comment before closing punctuation belongs to what the punctuation closes. | a pure data structure or algorithm | REQ-8203 | `comments::tests::inline_comments_attach_inside_their_punctuation` |
+//! | A comment inside a verbatim region is never attached. | a pure data structure or algorithm | REQ-1422 | `comments::tests::comments_inside_verbatim_regions_stay_unattached` |
+//! | A node's trimmed range holds no trivia. | a pure data structure or algorithm | REQ-8203 | `comments::tests::trimmed_ranges_hold_no_trivia` |
+//! | A Java `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/properties.rs::java_error_regions_are_preserved_verbatim` |
+//! | A Kotlin `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/properties.rs::kotlin_error_regions_are_preserved_verbatim` |
+//! | An unfinished Java file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/properties.rs::an_unfinished_java_file_keeps_its_code` |
+//! | An unfinished Kotlin file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/properties.rs::an_unfinished_kotlin_file_keeps_its_code` |
+//! | A file that ends inside a comment or literal gets no line break there. | a pure data structure or algorithm | REQ-1421, REQ-1422 | `tests/formatting.rs::a_file_that_ends_inside_a_token_gets_no_final_line_break` |
+//! | Two source texts never join into another token. | a pure data structure or algorithm | REQ-1420 | `tests/printer.rs::texts_that_would_join_get_a_space` |
+//! | A group breaks when it exceeds the line width. | a pure data structure or algorithm | REQ-8207 | `tests/printer.rs::group_breaks_when_exceeding_line_width` |
+//! | A best-fitting element prints its flattest layout that fits. | a pure data structure or algorithm | REQ-8217 | `tests/printer.rs::best_fitting_picks_flattest_fitting_variant` |
+//! | A queued line comment prints before the next line break and at the end of the file. | a pure data structure or algorithm | REQ-8217 | `tests/printer.rs::line_suffix_flushes_before_next_hard_break_and_eof` |
+//! | A trailing block comment counts in the line and forces no break. | a pure data structure or algorithm | REQ-1420 | `tests/printer.rs::an_inline_suffix_counts_in_the_line_and_forces_no_break` |
+//! | The source map follows the source order. | a pure data structure or algorithm | REQ-1424 | `tests/formatting.rs::source_map_follows_source_order_across_deferred_comments` |
+//! | Deep nesting never overflows the stack. | a pure data structure or algorithm | REQ-9889 | `tests/formatting.rs::deep_nesting_formats_without_overflowing_the_stack` |
+//! | A Java range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/range.rs::java_range_fixture_matches_gold` |
+//! | A Kotlin range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/range.rs::kotlin_range_fixture_matches_gold` |
+//! | A range request at any token keeps the code of the file. | a property over generated input | REQ-1421, REQ-1424 | `tests/range.rs::a_request_at_any_token_keeps_the_code` |
+//! | A range request in broken code stays in the broken region. | a pure data structure or algorithm | REQ-1422, REQ-1424 | `tests/range.rs::a_request_in_a_broken_region_stays_in_the_region` |
+//! | A line's target indentation is the formatter's. | a pure data structure or algorithm | REQ-9860 | `tests/range.rs::line_indentation_matches_formatter_indent_for_java_and_kotlin` |
+//! | A spliced region takes the formatter's layout on the file's indentation. | a pure data structure or algorithm | REQ-8359 | `tests/splice.rs::a_replaced_region_is_laid_out_on_the_files_indentation` |
+//! | A splice inside verbatim text has no edit. | a pure data structure or algorithm | REQ-1422, REQ-8359 | `tests/splice.rs::a_region_inside_verbatim_text_gives_no_edit` |
+//! | Java static imports sort last, or first where the setting says so. | a pure data structure or algorithm | REQ-3313, REQ-9934 | `imports::tests::java_statics_can_sort_before_the_type_imports` |
+//! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `imports::tests::kotlin_aliases_can_sort_into_a_trailing_section` |
+//! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/formatting.rs::other_languages_are_an_error` |
 
 pub mod comments;
 mod cst;
@@ -29,6 +71,7 @@ use thiserror::Error;
 use vlie_common::Language;
 use vlie_parser::{ParseMode, SyntaxNode};
 
+pub use range::{format_range, line_indentation};
 pub use vlie_common::IndentStyle;
 
 /// Formatting options controlling indentation and line breaking (`REQ-8208`).
@@ -76,14 +119,6 @@ impl FormatOptions {
         self.imports = imports;
         self
     }
-
-    /// Returns one indentation unit (`"\t"` for tabs, or `indent_width` spaces).
-    pub fn indent_unit(&self) -> String {
-        match self.indent_style {
-            IndentStyle::Tabs => "\t".to_owned(),
-            IndentStyle::Spaces => " ".repeat(usize::from(self.indent_width.max(1))),
-        }
-    }
 }
 
 /// One correspondence point between an original source byte offset and a
@@ -107,6 +142,38 @@ pub struct Printed {
     pub source_map: Vec<SourceMapEntry>,
 }
 
+impl Printed {
+    /// The mapped texts in source order. No two overlap.
+    fn spans(&self) -> &[[SourceMapEntry; 2]] {
+        self.source_map.as_chunks::<2>().0
+    }
+}
+
+/// The spans whose text lies in `range` of `source`, by index. `None` when
+/// part of the text there has no span of its own, as inside a verbatim region:
+/// an edit made from the others would delete it.
+fn spans_covering(
+    source: &str,
+    spans: &[[SourceMapEntry; 2]],
+    range: TextRange,
+) -> Option<std::ops::Range<usize>> {
+    let blank = |from: TextSize, to: TextSize| {
+        source
+            .get(usize::from(from)..usize::from(to))
+            .is_none_or(|gap| gap.trim_ascii().is_empty())
+    };
+    let first = spans.partition_point(|[start, _]| start.source_offset < range.start());
+    let after = spans.partition_point(|[_, end]| end.source_offset <= range.end());
+    let mut covered = range.start();
+    for [start, end] in spans.get(first..after)? {
+        if !blank(covered, start.source_offset) {
+            return None;
+        }
+        covered = end.source_offset;
+    }
+    blank(covered, range.end()).then_some(first..after)
+}
+
 /// A single byte-range replacement produced by formatting.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TextEdit {
@@ -120,28 +187,12 @@ pub struct TextEdit {
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum FormatError {
     /// Formatting is not supported for this language.
-    #[error("formatting is not supported for language {0:?}")]
+    #[error("Vlie formats Java and Kotlin files, not {0:?}")]
     UnsupportedLanguage(Language),
 }
 
-/// Formats an already-parsed Java or Kotlin CST root node into formatted text
+/// Formats the already-parsed CST root node of `source` into formatted text
 /// plus a source map.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnsupportedLanguage`] for languages other than
-/// Java, Kotlin and Kotlin scripts.
-pub fn format_node(
-    root: &SyntaxNode,
-    language: Language,
-    options: &FormatOptions,
-) -> Result<Printed, FormatError> {
-    let source = root.to_string();
-    format_node_with_source(root, &source, language, options)
-}
-
-/// Formats an already-parsed CST root node alongside its source text slice,
-/// avoiding reconstructing the source string from `root`.
 ///
 /// # Errors
 ///
@@ -171,7 +222,7 @@ fn format_with_comments(
     };
     // Both parsers can wrap a leading byte order mark in a recovery node.
     // Keep it outside declaration spacing and retain its source span.
-    let children = cst::significant_children(root);
+    let children = cst::significant_children(root, comments);
     let mut body = children.as_slice();
     let mut parts = Vec::new();
     if let Some((first, rest)) = body.split_first()
@@ -189,16 +240,7 @@ fn format_with_comments(
         parts.push(frontend(body, source, comments));
     }
     let doc = ir::list(parts);
-    // An unterminated block comment owns all bytes through EOF. Appending
-    // the usual file terminator would change the comment itself.
-    if comments.all().last().is_some_and(|comment| {
-        comment.range.end() == root.text_range().end()
-            && comment.kind != comments::CommentKind::Line
-            && !comment
-                .text
-                .strip_prefix("/*")
-                .is_some_and(|body| body.ends_with("*/"))
-    }) {
+    if cst::ends_open(root) {
         return Ok(printer::print_fragment(&doc, options));
     }
     Ok(printer::print(&doc, options))
@@ -238,34 +280,4 @@ pub fn format_source_at(
     }
     let root = vlie_parser::parse_text(path, source, language, ParseMode::Full).cst();
     format_node_with_source(&root, source, language, options)
-}
-
-/// Formats the enclosing syntactic container covering `range` and returns a
-/// single [`TextEdit`] scoped to that container, or `None` when the container
-/// is already formatted (`REQ-1424`, `REQ-8206`).
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnsupportedLanguage`] for languages other than
-/// Java, Kotlin and Kotlin scripts.
-pub fn format_range(
-    root: &SyntaxNode,
-    source: &str,
-    range: TextRange,
-    language: Language,
-    options: &FormatOptions,
-) -> Result<Option<TextEdit>, FormatError> {
-    range::format_range(root, source, range, language, options)
-}
-
-/// Computes the formatter's target leading indentation string for the line
-/// containing `offset` (`REQ-9860`, `REQ-9972`).
-pub fn line_indentation(
-    root: &SyntaxNode,
-    source: &str,
-    offset: TextSize,
-    language: Language,
-    options: &FormatOptions,
-) -> Option<String> {
-    range::line_indentation(root, source, offset, language, options)
 }

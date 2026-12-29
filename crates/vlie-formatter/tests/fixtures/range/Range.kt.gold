@@ -1,0 +1,142 @@
+=== range 0 ===
+fun f() {
+    val   a=1
+    val b = 2 + 3
+    val   c=4
+    // leading comment
+    val   d=5+6 // trailing comment
+    val   e=7+8 // end
+    println( a,b )
+}
+val   x=1
+val   y=2
+// a boundary inside a line comment
+val   z=3
+fun g() {
+    foo(a+b /* a boundary inside a moved comment */
+    ,c)
+    val   w=5
+}
+
+=== range 1 ===
+fun f() {
+    val   a=1
+    val   b=2+3
+    val   c=4
+    // leading comment
+    val d = 5 + 6 // trailing comment
+    val   e=7+8 // end
+    println( a,b )
+}
+val   x=1
+val   y=2
+// a boundary inside a line comment
+val   z=3
+fun g() {
+    foo(a+b /* a boundary inside a moved comment */
+    ,c)
+    val   w=5
+}
+
+=== range 2 ===
+fun f() {
+    val   a=1
+    val   b=2+3
+    val   c=4
+    // leading comment
+    val   d=5+6 // trailing comment
+    val e = 7 + 8 // end
+    println( a,b )
+}
+val   x=1
+val   y=2
+// a boundary inside a line comment
+val   z=3
+fun g() {
+    foo(a+b /* a boundary inside a moved comment */
+    ,c)
+    val   w=5
+}
+
+=== range 3 ===
+fun f() {
+    val   a=1
+    val   b=2+3
+    val   c=4
+    // leading comment
+    val   d=5+6 // trailing comment
+    val   e=7+8 // end
+    println(a, b)
+}
+val   x=1
+val   y=2
+// a boundary inside a line comment
+val   z=3
+fun g() {
+    foo(a+b /* a boundary inside a moved comment */
+    ,c)
+    val   w=5
+}
+
+=== range 4 ===
+fun f() {
+    val   a=1
+    val   b=2+3
+    val   c=4
+    // leading comment
+    val   d=5+6 // trailing comment
+    val   e=7+8 // end
+    println( a,b )
+}
+val   x=1
+val y = 2
+// a boundary inside a line comment
+val   z=3
+fun g() {
+    foo(a+b /* a boundary inside a moved comment */
+    ,c)
+    val   w=5
+}
+
+=== range 5 ===
+fun f() {
+    val   a=1
+    val   b=2+3
+    val   c=4
+    // leading comment
+    val   d=5+6 // trailing comment
+    val   e=7+8 // end
+    println( a,b )
+}
+val   x=1
+val   y=2
+// a boundary inside a line comment
+val z = 3
+fun g() {
+    foo(a+b /* a boundary inside a moved comment */
+    ,c)
+    val   w=5
+}
+
+=== range 6 ===
+fun f() {
+    val   a=1
+    val   b=2+3
+    val   c=4
+    // leading comment
+    val   d=5+6 // trailing comment
+    val   e=7+8 // end
+    println( a,b )
+}
+val   x=1
+val   y=2
+// a boundary inside a line comment
+val   z=3
+fun g() {
+    foo(
+        a + b, /* a boundary inside a moved comment */
+        c
+    )
+    val   w=5
+}
+

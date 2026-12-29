@@ -7,139 +7,103 @@ use rowan::NodeOrToken;
 use vlie_common::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 
-use crate::comments::Comments;
 use crate::ir::{
-    FormatElement, best_fitting, empty_line, expand_group, group, hard_line, indent,
-    line_suffix_boundary, list, soft_line, soft_line_or_space, space,
+    FormatElement, best_fitting, empty_line, expand_group, group, hard_line, indent, list,
+    soft_line, soft_line_or_space,
 };
 
-use super::{
-    SyntaxElement, allows_preceding_line_suffix, error_continues_line, format_token,
-    last_sig_token, needs_space_between_elements, significant_children, verbatim_run,
-};
+use super::sequence::ItemRules;
+use super::{Frontend, Gap, SyntaxElement, format_token, last_sig_token, verbatim_run};
+
+/// The children of a delimited node, split at its delimiters.
+pub(crate) struct Delimited {
+    /// What stands before the opening delimiter: the annotations of a
+    /// parenthesized Kotlin type, or a region that recovery put there.
+    pub(crate) before: Vec<SyntaxElement>,
+    pub(crate) open: Option<SyntaxToken>,
+    pub(crate) inner: Vec<SyntaxElement>,
+    pub(crate) close: Option<SyntaxToken>,
+}
+
+impl Delimited {
+    pub(crate) fn new(
+        children: Vec<SyntaxElement>,
+        (open_kind, close_kind): (SyntaxKind, SyntaxKind),
+    ) -> Self {
+        let mut parts = Self {
+            before: Vec::new(),
+            open: None,
+            inner: Vec::new(),
+            close: None,
+        };
+        for child in children {
+            match &child {
+                NodeOrToken::Token(token) if token.kind() == open_kind && parts.open.is_none() => {
+                    parts.open = Some(token.clone());
+                    parts.before = std::mem::take(&mut parts.inner);
+                }
+                NodeOrToken::Token(token) if token.kind() == close_kind => {
+                    if let Some(earlier) = parts.close.replace(token.clone()) {
+                        parts.inner.push(NodeOrToken::Token(earlier));
+                    }
+                }
+                _ => parts.inner.push(child),
+            }
+        }
+        parts
+    }
+}
 
 /// Formats a brace-delimited block or body (`{ items... }`) with line breaks
 /// between items and single preserved blank lines where the source had one.
-pub(crate) fn format_brace_body<F>(
+pub(crate) fn brace_body<F: Frontend>(
+    frontend: &F,
     node: &SyntaxNode,
-    source: &str,
-    comments: &Comments,
-    mut format_child: F,
-) -> FormatElement
-where
-    F: FnMut(&SyntaxNode) -> FormatElement,
-{
-    let children = significant_children(node);
-    let mut open_brace: Option<SyntaxToken> = None;
-    let mut close_brace: Option<SyntaxToken> = None;
-    let mut items: Vec<SyntaxElement> = Vec::new();
-    // Recovery can put a broken header region inside the body, before its `{`.
-    let mut header: Vec<SyntaxElement> = Vec::new();
-
-    for child in children {
-        match &child {
-            NodeOrToken::Token(tok)
-                if tok.kind() == SyntaxKind::L_BRACE
-                    && open_brace.is_none()
-                    && items.iter().all(|item| item.kind() == SyntaxKind::ERROR) =>
-            {
-                header = std::mem::take(&mut items);
-                open_brace = Some(tok.clone());
-            }
-            NodeOrToken::Token(tok) if tok.kind() == SyntaxKind::R_BRACE => {
-                if let Some(prev_close) = close_brace.replace(tok.clone()) {
-                    items.push(NodeOrToken::Token(prev_close));
-                }
-            }
-            _ => items.push(child),
-        }
-    }
-
+    depth: usize,
+) -> FormatElement {
+    let comments = frontend.comments();
+    let parts = Delimited::new(
+        frontend.children(node),
+        (SyntaxKind::L_BRACE, SyntaxKind::R_BRACE),
+    );
     let mut out = Vec::new();
-    if !header.is_empty() {
-        if let Some(span) = verbatim_run(&header, source, comments) {
-            out.push(span);
-        } else {
-            out.extend(
-                header
-                    .iter()
-                    .filter_map(NodeOrToken::as_node)
-                    .map(&mut format_child),
-            );
+    frontend.push_sequence(&parts.before, depth, |_, _| Gap::Space, &mut out);
+    if let Some(open) = parts.open {
+        let has_trailing_comment = comments.has_token_trailing(&open);
+        let open = NodeOrToken::Token(open);
+        if !parts.before.is_empty() {
+            frontend.push_gap(Gap::Space, &open, &mut out);
         }
-        out.push(line_suffix_boundary());
-        out.push(space());
-    }
-    if let Some(ref open) = open_brace {
-        out.push(format_token(open, comments));
-    }
-
-    if items.is_empty() {
-        if open_brace
-            .as_ref()
-            .is_some_and(|tok| comments.has_token_trailing(tok))
-        {
+        out.push(frontend.format_element(&open, depth));
+        if parts.inner.is_empty() && has_trailing_comment {
             out.push(hard_line());
         }
-    } else {
+    }
+
+    if !parts.inner.is_empty() {
         let mut body = vec![hard_line()];
-        let (entries, members) = items.split_at(enum_entry_count(node.kind(), &items));
+        let (entries, members) = parts
+            .inner
+            .split_at(enum_entry_count(node.kind(), &parts.inner));
         if !entries.is_empty() {
-            body.push(enum_entries(entries, source, comments, &mut format_child));
+            body.push(enum_entries(frontend, entries, depth));
             if !members.is_empty() {
                 body.push(empty_line());
             }
         }
-        let mut prev_node: Option<SyntaxNode> = None;
-        let newlines_end_statements = matches!(
+        let rules = ItemRules::preserving(matches!(
             node.kind(),
             SyntaxKind::KT_BLOCK | SyntaxKind::KT_CLASS_BODY
-        );
-        let runs =
-            members.chunk_by(|a, b| a.kind() == SyntaxKind::ERROR && b.kind() == SyntaxKind::ERROR);
-        for (idx, run) in runs.enumerate() {
-            let item = &run[0];
-            if idx > 0 && item.kind() != SyntaxKind::SEMICOLON {
-                let blank = match (&prev_node, item) {
-                    (Some(prev), NodeOrToken::Node(curr)) => {
-                        crate::comments::newlines_between_nodes(prev, curr, comments) >= 2
-                    }
-                    _ => false,
-                };
-                if blank {
-                    body.push(empty_line());
-                } else if newlines_end_statements
-                    && error_continues_line(prev_node.as_ref(), item, comments)
-                {
-                    body.push(space());
-                } else {
-                    body.push(hard_line());
-                }
-            }
-            if let Some(span) = verbatim_run(run, source, comments) {
-                body.push(span);
-                prev_node = run.last().and_then(NodeOrToken::as_node).cloned();
-                continue;
-            }
-            for item in run {
-                match item {
-                    NodeOrToken::Node(child) => {
-                        body.push(format_child(child));
-                        prev_node = Some(child.clone());
-                    }
-                    NodeOrToken::Token(tok) => {
-                        body.push(format_token(tok, comments));
-                        prev_node = None;
-                    }
-                }
-            }
-        }
+        ));
+        frontend.push_items(members, depth, rules, &mut body);
         out.push(indent(list(body)));
-        out.push(hard_line());
     }
 
-    if let Some(ref close) = close_brace {
-        out.push(format_token(close, comments));
+    if let Some(close) = parts.close {
+        if !parts.inner.is_empty() {
+            out.push(hard_line());
+        }
+        out.push(format_token(&close, comments));
     }
 
     expand_group(list(out))
@@ -171,18 +135,18 @@ fn enum_entry_count(body: SyntaxKind, items: &[SyntaxElement]) -> usize {
     }
 }
 
-fn enum_entries(
+fn enum_entries<F: Frontend>(
+    frontend: &F,
     entries: &[SyntaxElement],
-    source: &str,
-    comments: &Comments,
-    format_child: &mut impl FnMut(&SyntaxNode) -> FormatElement,
+    depth: usize,
 ) -> FormatElement {
+    let comments = frontend.comments();
     // During class member recovery a call can parse as an enum entry
     // between errors. Only comma-separated entries have reliable boundaries.
     if entries
         .iter()
         .any(|entry| entry.kind() == SyntaxKind::ERROR)
-        && let Some(span) = verbatim_run(entries, source, comments)
+        && let Some(span) = verbatim_run(entries, frontend.source(), comments)
     {
         return span;
     }
@@ -196,7 +160,7 @@ fn enum_entries(
                     SyntaxKind::CLASS_BODY | SyntaxKind::KT_CLASS_BODY
                 )
             }) || comments.has_leading(entry)
-                || !comments.trailing_comments(entry).is_empty()
+                || comments.has_trailing(entry)
                 || entry.descendants_with_tokens().any(|el| {
                     matches!(
                         el.kind(),
@@ -207,93 +171,48 @@ fn enum_entries(
                 })
         });
     let mut parts = Vec::new();
-    for (index, item) in entries.iter().enumerate() {
-        if index > 0 {
-            let prev = &entries[index - 1];
-            if last_sig_token(prev).is_some_and(|token| token.kind() == SyntaxKind::COMMA)
-                && item.kind() != SyntaxKind::SEMICOLON
-            {
-                parts.push(if multiline {
-                    hard_line()
-                } else {
-                    soft_line_or_space()
-                });
-            } else if !allows_preceding_line_suffix(item) {
-                parts.push(line_suffix_boundary());
-                if needs_space_between_elements(prev, item, comments) {
-                    parts.push(space());
-                }
+    frontend.push_sequence(
+        entries,
+        depth,
+        |prev, next| {
+            let after_comma =
+                last_sig_token(prev).is_some_and(|token| token.kind() == SyntaxKind::COMMA);
+            match (after_comma && next.kind() != SyntaxKind::SEMICOLON, multiline) {
+                (true, true) => Gap::Line,
+                (true, false) => Gap::SoftLineOrSpace,
+                (false, _) => frontend.spacing(prev, next),
             }
-        }
-        parts.push(match item {
-            NodeOrToken::Node(node) => format_child(node),
-            NodeOrToken::Token(token) => format_token(token, comments),
-        });
-    }
+        },
+        &mut parts,
+    );
     group(list(parts))
 }
 
-/// A single block-like argument can share the parentheses' lines unless
-/// an attached comment needs a break at either edge.
-pub(crate) fn format_argument_list(
+/// Formats an argument list. A single block-like argument that `can_hug`
+/// accepts can share the parentheses' lines, unless an attached comment needs
+/// a break at either edge.
+pub(crate) fn argument_list<F: Frontend>(
+    frontend: &F,
     node: &SyntaxNode,
-    comments: &Comments,
+    depth: usize,
     can_hug: impl FnOnce(&SyntaxNode) -> bool,
-    format_child: impl FnMut(&SyntaxNode) -> FormatElement,
 ) -> FormatElement {
-    format_list(
-        node,
-        (SyntaxKind::L_PAREN, SyntaxKind::R_PAREN),
-        comments,
-        can_hug,
-        format_child,
-    )
-}
-
-/// Formats a comma-separated delimited list (`(...)`, `[...]`, `<...>`) using
-/// a collapsible [`FormatElement::Group`] that breaks onto indented lines when
-/// exceeding remaining line width (`REQ-8207`).
-pub(crate) fn format_delimited_list<F>(
-    node: &SyntaxNode,
-    open_kind: SyntaxKind,
-    close_kind: SyntaxKind,
-    comments: &Comments,
-    format_child: F,
-) -> FormatElement
-where
-    F: FnMut(&SyntaxNode) -> FormatElement,
-{
-    format_list(
-        node,
-        (open_kind, close_kind),
-        comments,
-        |_| false,
-        format_child,
-    )
-}
-
-fn format_list(
-    node: &SyntaxNode,
-    (open_kind, close_kind): (SyntaxKind, SyntaxKind),
-    comments: &Comments,
-    can_hug: impl FnOnce(&SyntaxNode) -> bool,
-    mut format_child: impl FnMut(&SyntaxNode) -> FormatElement,
-) -> FormatElement {
-    let children = significant_children(node);
+    let comments = frontend.comments();
+    let delimiters = (SyntaxKind::L_PAREN, SyntaxKind::R_PAREN);
+    let children = frontend.children(node);
     if let [
         NodeOrToken::Token(open),
         NodeOrToken::Node(arg),
         NodeOrToken::Token(close),
     ] = children.as_slice()
-        && open.kind() == open_kind
-        && close.kind() == close_kind
+        && (open.kind(), close.kind()) == delimiters
         && can_hug(arg)
         && !comments.has_token_trailing(open)
         && !comments.has_leading(arg)
         && !comments.has_trailing_line_break(arg)
     {
         let open = format_token(open, comments);
-        let arg = format_child(arg);
+        let arg = frontend.format_node(arg, depth);
         let close = format_token(close, comments);
         // Both layouts reuse the same lowered argument and delimiters.
         let hugged = list(vec![open.clone(), arg.clone(), close.clone()]);
@@ -305,76 +224,57 @@ fn format_list(
         ]);
         return best_fitting(vec![hugged, broken]);
     }
+    delimited_list(frontend, children, delimiters, depth, soft_line)
+}
 
-    let mut open_tok: Option<SyntaxToken> = None;
-    let mut close_tok: Option<SyntaxToken> = None;
-    let mut prefix: Vec<SyntaxElement> = Vec::new();
-    let mut inner: Vec<SyntaxElement> = Vec::new();
-
-    for child in children {
-        match &child {
-            NodeOrToken::Token(tok) if tok.kind() == open_kind && open_tok.is_none() => {
-                open_tok = Some(tok.clone());
-                // The annotations of a parenthesized Kotlin type come first.
-                prefix = std::mem::take(&mut inner);
-            }
-            NodeOrToken::Token(tok) if tok.kind() == close_kind => {
-                if let Some(prev) = close_tok.replace(tok.clone()) {
-                    inner.push(NodeOrToken::Token(prev));
-                }
-            }
-            _ => inner.push(child),
-        }
-    }
-
+/// Formats a comma-separated delimited list (`(...)`, `[...]`, `<...>`,
+/// `{...}`) as a group that breaks onto indented lines when it exceeds the
+/// remaining line width (`REQ-8207`), with `edge` inside the delimiters.
+pub(crate) fn delimited_list<F: Frontend>(
+    frontend: &F,
+    children: Vec<SyntaxElement>,
+    delimiters: (SyntaxKind, SyntaxKind),
+    depth: usize,
+    edge: fn() -> FormatElement,
+) -> FormatElement {
+    let parts = Delimited::new(children, delimiters);
+    let spacing = |prev: &SyntaxElement, next: &SyntaxElement| frontend.spacing(prev, next);
     let mut out = Vec::new();
-    for (idx, item) in prefix.iter().enumerate() {
-        out.push(match item {
-            NodeOrToken::Node(child) => format_child(child),
-            NodeOrToken::Token(tok) => format_token(tok, comments),
-        });
-        let next = prefix
-            .get(idx + 1)
-            .cloned()
-            .or_else(|| open_tok.clone().map(NodeOrToken::Token));
-        if let Some(next) = next {
-            out.push(line_suffix_boundary());
-            if needs_space_between_elements(item, &next, comments) {
-                out.push(space());
-            }
-        }
+    // The parameter of `x -> y` has no delimiters to break at.
+    if parts.open.is_none() && parts.close.is_none() {
+        frontend.push_sequence(&parts.inner, depth, spacing, &mut out);
+        return list(out);
     }
-    if let Some(ref open) = open_tok {
-        out.push(format_token(open, comments));
-    }
+    let mut head = parts.before;
+    head.extend(parts.open.map(NodeOrToken::Token));
+    frontend.push_sequence(&head, depth, spacing, &mut out);
 
-    if !inner.is_empty() {
-        let mut body = vec![soft_line()];
-        for (idx, item) in inner.iter().enumerate() {
-            if idx > 0 {
-                let prev = &inner[idx - 1];
-                if matches!(prev, NodeOrToken::Token(t) if t.kind() == SyntaxKind::COMMA || t.kind() == SyntaxKind::SEMICOLON)
-                {
-                    body.push(soft_line_or_space());
-                } else if !allows_preceding_line_suffix(item) {
-                    body.push(line_suffix_boundary());
-                    if needs_space_between_elements(prev, item, comments) {
-                        body.push(space());
-                    }
+    if !parts.inner.is_empty() {
+        let mut body = vec![edge()];
+        frontend.push_sequence(
+            &parts.inner,
+            depth,
+            |prev, next| {
+                if matches!(prev.kind(), SyntaxKind::COMMA | SyntaxKind::SEMICOLON) {
+                    Gap::SoftLineOrSpace
+                } else {
+                    spacing(prev, next)
                 }
-            }
-            match item {
-                NodeOrToken::Node(child) => body.push(format_child(child)),
-                NodeOrToken::Token(tok) => body.push(format_token(tok, comments)),
-            }
-        }
+            },
+            &mut body,
+        );
         out.push(indent(list(body)));
-        out.push(soft_line());
+        out.push(edge());
     }
 
-    if let Some(ref close) = close_tok {
-        out.push(format_token(close, comments));
+    if let Some(close) = parts.close {
+        out.push(format_token(&close, frontend.comments()));
     }
 
     group(list(out))
+}
+
+/// The edge of a list whose delimiters stand apart from its elements.
+pub(crate) fn spaced_edge() -> FormatElement {
+    soft_line_or_space()
 }

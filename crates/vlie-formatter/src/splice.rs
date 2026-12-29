@@ -6,12 +6,15 @@
 //! One print pass lays out the spliced tree, and only the bytes of each region
 //! are taken from it, so the text around a splice stays as it was.
 
+use rowan::{NodeOrToken, WalkEvent};
 use text_size::{TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::SyntaxNode;
 
-use crate::comments::{Comments, is_verbatim_node};
-use crate::{FormatError, FormatOptions, Printed, SourceMapEntry, TextEdit};
+use crate::comments::{Comments, is_verbatim};
+use crate::cst::first_sig_token;
+use crate::printer::joins;
+use crate::{FormatError, FormatOptions, Printed, SourceMapEntry, TextEdit, spans_covering};
 
 const BLANK: [char; 5] = [' ', '\t', '\r', '\n', '\x0c'];
 
@@ -65,7 +68,11 @@ pub fn format_splices(
 struct Layout<'a> {
     source: &'a str,
     printed: &'a str,
+    /// The mapped texts in source order. No two overlap.
     spans: &'a [[SourceMapEntry; 2]],
+    /// Indices into `spans` in output order. A comment that moved behind a
+    /// separator makes the two orders differ.
+    by_output: Vec<usize>,
     eol: &'static str,
 }
 
@@ -105,10 +112,14 @@ impl Rebase<'_> {
 
 impl<'a> Layout<'a> {
     fn new(source: &'a str, printed: &'a Printed) -> Self {
+        let spans = printed.spans();
+        let mut by_output: Vec<usize> = (0..spans.len()).collect();
+        by_output.sort_unstable_by_key(|&index| spans[index][0].output_offset);
         Layout {
             source,
             printed: &printed.code,
-            spans: printed.source_map.as_chunks::<2>().0,
+            spans,
+            by_output,
             eol: if source.contains("\r\n") {
                 "\r\n"
             } else {
@@ -127,37 +138,48 @@ impl<'a> Layout<'a> {
         self.source.len() - self.source[offset..].trim_start_matches(BLANK).len()
     }
 
+    /// The output offset of the text that ends at `end` in the source.
+    fn output_end(&self, end: usize) -> Option<usize> {
+        let index = self
+            .spans
+            .partition_point(|[_, last]| usize::from(last.source_offset) < end);
+        let [_, last] = self.spans.get(index)?;
+        (usize::from(last.source_offset) == end).then(|| last.output_offset.into())
+    }
+
+    /// The output offset of the text that starts at `start` in the source.
+    fn output_start(&self, start: usize) -> Option<usize> {
+        let index = self
+            .spans
+            .partition_point(|[first, _]| usize::from(first.source_offset) < start);
+        let [first, _] = self.spans.get(index)?;
+        (usize::from(first.source_offset) == start).then(|| first.output_offset.into())
+    }
+
     /// The formatter's whitespace between the token ending at `end` and the
     /// one starting at `start`.
     fn gap(&self, end: usize, start: usize) -> Option<&'a str> {
         if end == 0 || start == self.source.len() {
             return Some("");
         }
-        let from = self
-            .spans
-            .iter()
-            .find(|[_, last]| usize::from(last.source_offset) == end)?[1]
-            .output_offset;
-        let to = self
-            .spans
-            .iter()
-            .find(|[first, _]| usize::from(first.source_offset) == start)?[0]
-            .output_offset;
-        let gap = self.printed.get(usize::from(from)..usize::from(to))?;
+        let gap = self
+            .printed
+            .get(self.output_end(end)?..self.output_start(start)?)?;
         gap.trim_matches(BLANK).is_empty().then_some(gap)
     }
 
     /// Whether the source map has the token ending at `previous` and the one
     /// starting at `next` apart, with nothing mapped across `offset`.
     fn isolates(&self, previous: usize, offset: usize, next: usize) -> bool {
-        let ends = |[_, last]: &[SourceMapEntry; 2]| usize::from(last.source_offset) == previous;
-        let starts = |[first, _]: &[SourceMapEntry; 2]| usize::from(first.source_offset) == next;
-        let across = |[first, last]: &[SourceMapEntry; 2]| {
-            usize::from(first.source_offset) < offset && offset < usize::from(last.source_offset)
-        };
-        (previous == 0 || self.spans.iter().any(ends))
-            && (next == self.source.len() || self.spans.iter().any(starts))
-            && !self.spans.iter().any(across)
+        let before = self
+            .spans
+            .partition_point(|[first, _]| usize::from(first.source_offset) < offset);
+        let across = self.spans[..before]
+            .last()
+            .is_some_and(|[_, last]| offset < usize::from(last.source_offset));
+        (previous == 0 || self.output_end(previous).is_some())
+            && (next == self.source.len() || self.output_start(next).is_some())
+            && !across
     }
 
     fn with_line_endings(&self, text: String) -> String {
@@ -171,41 +193,18 @@ impl<'a> Layout<'a> {
     fn replacement(&self, region: SplicedRegion) -> Option<TextEdit> {
         let start = usize::from(region.range.start());
         let end = usize::from(region.range.end());
-        let inside: Vec<_> = self
-            .spans
-            .iter()
-            .filter(|[first, last]| {
-                region.range.start() <= first.source_offset
-                    && last.source_offset <= region.range.end()
-                    && first.source_offset < last.source_offset
-            })
-            .collect();
-
         // Every token of the region must have its own place in the output.
-        let mut covered = start;
-        for [first, last] in &inside {
-            let gap = self.source.get(covered..usize::from(first.source_offset));
-            if gap.is_some_and(|gap| !gap.trim_matches(BLANK).is_empty()) {
-                return None;
-            }
-            covered = covered.max(usize::from(last.source_offset));
-        }
-        if !self
-            .source
-            .get(covered..end)?
-            .trim_matches(BLANK)
-            .is_empty()
-        {
-            return None;
-        }
+        let selection = spans_covering(self.source, self.spans, region.range)?;
+        let inside = self.spans.get(selection.clone())?;
         let out_start = inside.iter().map(|[first, _]| first.output_offset).min()?;
         let out_end = inside.iter().map(|[_, last]| last.output_offset).max()?;
-        let foreign = self.spans.iter().any(|[first, last]| {
-            first.output_offset < out_end
-                && out_start < last.output_offset
-                && (first.source_offset < region.range.start()
-                    || last.source_offset > region.range.end())
-        });
+        let overlap = self
+            .by_output
+            .partition_point(|&index| self.spans[index][1].output_offset <= out_start);
+        let foreign = self.by_output[overlap..]
+            .iter()
+            .take_while(|&&index| self.spans[index][0].output_offset < out_end)
+            .any(|index| !selection.contains(index));
         if foreign {
             return None;
         }
@@ -229,14 +228,9 @@ impl<'a> Layout<'a> {
         let trail = separator(end, next, end)?;
 
         let rebase = if lead.is_some_and(|gap| gap.contains('\n')) {
-            let from = self
-                .spans
-                .iter()
-                .find(|[_, last]| usize::from(last.source_offset) == previous)?[1]
-                .output_offset;
             Rebase {
                 file: indent_at(self.source, previous),
-                formatter: indent_at(self.printed, usize::from(from)),
+                formatter: indent_at(self.printed, self.output_end(previous)?),
             }
         } else {
             Rebase {
@@ -249,7 +243,7 @@ impl<'a> Layout<'a> {
         rebase.apply(lead.unwrap_or_default(), &mut text);
         // Token text is copied as printed; only the gaps between are rebased.
         let mut copied = out_start;
-        for [first, last] in &inside {
+        for [first, last] in inside {
             let token_start = usize::from(first.output_offset).max(copied);
             let token_end = usize::from(last.output_offset).max(copied);
             rebase.apply(self.printed.get(copied..token_start)?, &mut text);
@@ -311,18 +305,24 @@ impl<'a> Layout<'a> {
 /// An `ERROR` node counts from its first trivia through its last token, so
 /// deleting its first or last child is inside it.
 fn inside_verbatim(root: &SyntaxNode, offset: TextSize) -> bool {
-    root.descendants()
-        .filter(|node| is_verbatim_node(node.kind()))
-        .any(|node| {
-            let range = node.text_range();
-            if node.kind() == SyntaxKind::ERROR {
-                return range.contains_inclusive(offset);
-            }
-            node.descendants_with_tokens()
-                .filter_map(rowan::NodeOrToken::into_token)
-                .find(|token| !token.kind().is_trivia())
-                .is_some_and(|first| first.text_range().start() < offset && offset < range.end())
-        })
+    let mut walk = root.preorder();
+    while let Some(event) = walk.next() {
+        let WalkEvent::Enter(node) = event else {
+            continue;
+        };
+        let range = node.text_range();
+        if !range.contains_inclusive(offset) {
+            walk.skip_subtree();
+        } else if node.kind() == SyntaxKind::ERROR
+            || (is_verbatim(&node)
+                && offset < range.end()
+                && first_sig_token(&NodeOrToken::Node(node))
+                    .is_some_and(|first| first.text_range().start() < offset))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// The leading spaces and tabs of the line holding `offset`.
@@ -332,8 +332,11 @@ fn indent_at(text: &str, offset: usize) -> &str {
     &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()]
 }
 
-/// Whether writing `right` straight after `left` would join two words.
+/// Whether writing `right` straight after `left` would join two tokens. A
+/// label belongs right after its word, so its `@` doesn't join.
 pub fn glues(left: &str, right: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    left.chars().next_back().is_some_and(word) && right.chars().next().is_some_and(word)
+    left.chars()
+        .next_back()
+        .zip(right.chars().next())
+        .is_some_and(|(last, next)| next != '@' && joins(last, next))
 }

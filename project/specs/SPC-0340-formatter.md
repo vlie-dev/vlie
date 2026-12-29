@@ -2,7 +2,7 @@
 id: SPC-0340
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-9972,
@@ -43,9 +43,9 @@ states:
 
 ## Status
 
-| Aspect        | Current state                                                                                                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owning crates | `crates/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `imports.rs`, `cst.rs`, `cst/lists.rs`, `java/`, `kotlin/`), `crates/vlie-service`, `crates/vlie-lsp`, `crates/vlie-project/src/format.rs`, `crates/vlied/src/fmt.rs` |
+| Aspect        | Current state                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates | `crates/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/vlie-service`, `crates/vlie-lsp`, `crates/vlie-project/src/format.rs`, `crates/vlied/src/fmt.rs` |
 
 `vlie-formatter` implements per-file Java and Kotlin formatting outside
 Salsa using a Biome-style `FormatElement` IR, lossless CST comment
@@ -101,19 +101,20 @@ at the attached workspace root. Confined workers refuse
 Java and Kotlin frontends lower a lossless `rowan` CST into a tree of
 `FormatElement` nodes (`size_of::<FormatElement>() <= 48`):
 
-| Variant              | Semantics                                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `StaticText`         | Static keyword or punctuation text independent of source offsets                                      |
-| `SourceText`         | Source token or comment text paired with its original byte `TextRange` for source-map emission        |
-| `Space`              | Single ASCII space suppressed before line breaks                                                      |
-| `Line(LineMode)`     | `Soft` (empty flat / newline broken), `SoftOrSpace` (space flat / newline broken), `Hard`, or `Empty` |
-| `Group`              | Prints flat when flat width fits remaining line width, else breaks (`REQ-8207`); supports `expand`    |
-| `Indent`             | Increases indentation depth by one level for line breaks inside its content                           |
-| `BestFitting`        | Ordered variants from flattest to least flat; prints the first variant that fits (`REQ-8217`)         |
-| `LineSuffix`         | Deferred content (trailing end-of-line comments) flushed immediately before the next hard/empty break |
-| `LineSuffixBoundary` | Flushes queued `LineSuffix` elements onto a line break when non-empty; no-op otherwise                |
-| `Verbatim`           | Source slice reproduced byte-for-byte without reflowing whitespace (`ERROR`, multi-line literals)     |
-| `List`               | Ordered sequence of child elements                                                                    |
+| Variant              | Semantics                                                                                                                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `StaticText`         | Static keyword or punctuation text independent of source offsets                                                                                                                         |
+| `SourceText`         | Source token or comment text paired with its original byte `TextRange` for source-map emission                                                                                           |
+| `Space`              | Single ASCII space suppressed before line breaks                                                                                                                                         |
+| `Line(LineMode)`     | `Soft` (empty flat / newline broken), `SoftOrSpace` (space flat / newline broken), `Hard`, or `Empty`                                                                                    |
+| `Group`              | Prints flat when flat width fits remaining line width, else breaks (`REQ-8207`); supports `expand`                                                                                       |
+| `Indent`             | Increases indentation depth by one level for line breaks inside its content                                                                                                              |
+| `BestFitting`        | Ordered variants from flattest to least flat; prints the first variant that fits (`REQ-8217`)                                                                                            |
+| `LineSuffix`         | Deferred trailing comment, flushed immediately before the next hard/empty break. A line comment ends its line; an `inline` block comment takes its width in the line and forces no break |
+| `LineSuffixBoundary` | Flushes queued `LineSuffix` elements onto a line break when non-empty; no-op otherwise                                                                                                   |
+| `NoBreak`            | Drops the space or line break before the next text                                                                                                                                       |
+| `Verbatim`           | Source slice reproduced byte-for-byte without reflowing whitespace (`ERROR`, multi-line literals)                                                                                        |
+| `List`               | Ordered sequence of child elements                                                                                                                                                       |
 
 ### Language-agnostic Wadler-Lindig printer (`crates/vlie-formatter/src/printer.rs`)
 
@@ -130,7 +131,18 @@ limits:
 - `BestFitting` tries variants from flattest to least flat. It measures
   each line of a candidate and the same-line continuation after it,
   including queued suffixes, and falls back to the final variant
-  (`REQ-8217`).
+  (`REQ-8217`). A choice inside a layout that fits takes its first
+  variant without another measurement.
+- A space goes between two source texts that would read as another token
+  when the layout puts nothing between them: two words, two equal
+  operator characters, a quote after a quote, `/` before `*`. Texts that
+  touch in the source stay together, except two signs. The space counts
+  in the width.
+- Printing takes time linear in the document: each element is written
+  once, a group is measured up to the line width, and whether an element
+  holds a hard break is looked up once. Only a `BestFitting` whose first
+  variant doesn't fit is measured again inside, once per level of
+  nesting.
 - Parent layouts share nested `BestFitting` alternatives through an
   immutable `Arc<[FormatElement]>`. Reusing an argument in multiple
   layouts avoids copying its nested choices recursively.
@@ -138,9 +150,9 @@ limits:
   next real break (`Hard`, `Empty`, broken `Soft`/`SoftOrSpace`,
   `LineSuffixBoundary`, or EOF). Each additional suffix starts a new
   line at its own indentation. A `BestFitting` candidate that would
-  print text ahead of an unflushed suffix does not fit. The printer
-  measures the queued text, including its leading space, against the
-  line width at each flush (`REQ-8217`).
+  print text other than `,` or `;` ahead of an unflushed suffix does not
+  fit. The printer measures the queued text, including its leading
+  space, against the line width at each flush (`REQ-8217`).
 - Each emitted `SourceText` or `Verbatim` element contributes a pair of
   `SourceMapEntry` points for its start and end. `Printed::source_map`
   orders the pairs by source offset. Output offsets can decrease when a
@@ -149,14 +161,14 @@ limits:
 
 ### Lossless comment attachment (`crates/vlie-formatter/src/comments.rs`)
 
-`Comments::from_root` walks the CST token stream once and uses token
-ancestry to attach each `LINE_COMMENT`, `BLOCK_COMMENT`, and
-`DOC_COMMENT` outside verbatim subtrees. Comments can be leading,
-trailing (`LineSuffix` for end-of-line comments, inline `SameLine`, or
-`OwnLine`), or dangling in empty containers (`{}`, `()`, `[]`, `<>`, or
-comment-only files) (`REQ-1421`, `REQ-8203`). Each empty delimiter pair
-anchors its own run of dangling comments to its closing token, even when
-multiple pairs share a node.
+`Comments::from_root` walks the CST token stream once, records where the
+tokens stand, and uses token ancestry to attach each `LINE_COMMENT`,
+`BLOCK_COMMENT`, and `DOC_COMMENT` outside verbatim subtrees. Comments
+can be leading, trailing (`LineSuffix` for end-of-line comments, inline
+`SameLine`, or `OwnLine`), or dangling in empty containers (`{}`, `()`,
+`[]`, `<>`, or comment-only files) (`REQ-1421`, `REQ-8203`). Each empty
+delimiter pair anchors its own run of dangling comments to its closing
+token, even when multiple pairs share a node.
 
 - Comments stay in exact original relative order across all positions.
 - Nodes and tokens without leading or trailing comments emit their IR
@@ -164,7 +176,10 @@ multiple pairs share a node.
 - A comment on its own line keeps a line break on each side, even
   between tokens of one declaration. An inline block comment stays
   beside its following token when a list wraps before the comment.
-- Commas and semicolons can print before a pending suffix. Binary
+- A block comment before `,`, `;`, `)` or `]` belongs to what the
+  punctuation follows, so the punctuation prints after it.
+- Commas and semicolons can print before a pending suffix. A semicolon
+  with a comment of its own on its line stays behind the suffix. Binary
   expressions and call chains emit their final trailing comments outside
   the group so that moving a separator leaves the group's layout
   unchanged. Operators, member access dots and negated Kotlin keywords
@@ -172,12 +187,20 @@ multiple pairs share a node.
   comment on an opening parenthesis keeps a single block-like argument
   on the next line.
 - A final line break already present in a verbatim slice satisfies the
-  document's final break. An unfinished block comment at EOF retains its
-  original ending, including the absence of a newline.
+  document's final break. A file that ends inside a comment, a string, a
+  character literal or a text block retains its original ending,
+  including the absence of a newline, which would become part of it.
 - Intentional single blank lines between declarations, statements, and
   comment blocks are preserved while collapsing excess blank lines.
 
 ### Java and Kotlin frontends (`crates/vlie-formatter/src/java/`, `kotlin/`)
+
+Both frontends implement the `Frontend` trait (`cst/sequence.rs`) and
+lay out every list of siblings through one of its two functions:
+`push_sequence` puts elements beside each other and `push_items` one per
+line. `cst/lists.rs` builds brace bodies, delimited lists and argument
+lists on them, and `cst/chains.rs` operator chains, call chains and
+`else if` ladders. A frontend supplies the gap between two siblings.
 
 A leading byte order mark stays at byte zero, outside declaration
 spacing and comment attachment. The formatter retains its source span
@@ -185,10 +208,13 @@ even when the parser wraps it in an `ERROR` node.
 
 - **Idempotency (`REQ-1420`)**: Both frontends produce canonical layouts
   so `format(format(x)) == format(x)`.
-- Both frontends keep adjacent operators separate when removing
-  whitespace would change tokenization. For example, `- -x` retains the
-  space between the two negations, and `1.0.. .5` the space after the
-  range operator.
+- The printer keeps tokens separate when removing whitespace would
+  change tokenization. For example, `- -x` retains the space between the
+  two negations, `1.0.. .5` the space after the range operator, and
+  `@[First Second]` the space between the annotations.
+- Explicit type arguments stay against the name after them, as in
+  `String.<T>valueOf(1)` and `new <T>A()`. A Kotlin `super<A>` holds no
+  spaces, and `catch` stands apart from its parenthesis.
 - Java keeps the three tokens of the contextual modifier `non-sealed`
   adjacent.
 - Kotlin spaces the colon on both sides in supertype and constructor
@@ -209,24 +235,31 @@ even when the parser wraps it in an `ERROR` node.
   subsequent members. Kotlin entries can own their trailing comma or
   semicolon.
 - The Kotlin frontend accepts both `Language::Kotlin` and
-  `Language::KotlinScript`. It preserves consecutive top-level recovery
-  nodes as one verbatim span, including intervening comments and
-  whitespace. This keeps script expressions intact when the declaration
-  parser recovers one token at a time (`SPC-0215`). Both frontends
-  preserve consecutive recovery nodes in brace bodies as a single span
-  so a line break cannot split a malformed string.
+  `Language::KotlinScript`.
+- Neighboring recovery nodes print as one verbatim span at every level
+  of a file, including intervening comments and whitespace. This keeps
+  script expressions intact when the declaration parser recovers one
+  token at a time (`SPC-0215`), and no line break can split a malformed
+  string.
 - **Verbatim recovery (`REQ-1422`)**: Every `SyntaxKind::ERROR` region
   in Java, Kotlin, and Kotlin script prints byte-identical. A region
   that recovery places inside a brace body ahead of its `{` stays ahead
-  of it. In Kotlin, a region that starts on the line where the statement
-  or declaration before it ends stays on that line, since a line break
-  would make it a statement of its own. A `when` entry without its `->`
-  keeps the line break between its condition and the code below. Code
-  after a syntax error is laid out as parser recovery shapes it.
-  `SyntaxKind::ERROR` subtrees, Java text blocks (`TEXT_BLOCK`),
-  multi-line string literals, and Kotlin string templates
-  (`KT_STRING_TEMPLATE_EXPR`) emit via `FormatElement::Verbatim` with
-  internal whitespace untouched.
+  of it. Beside its neighbors a region keeps what the source has there:
+  nothing, a space or a line break. In a Kotlin body a line break would
+  otherwise make it a statement of its own. Among Java statements and
+  members a region starts on its own line unless it touches the text
+  before it. A `when` entry without its `->` keeps the line break
+  between its condition and the code below. Code after a syntax error is
+  laid out as parser recovery shapes it. `SyntaxKind::ERROR` subtrees,
+  Java text blocks (`TEXT_BLOCK`), multi-line string literals, and
+  Kotlin string templates (`KT_STRING_TEMPLATE_EXPR`) emit via
+  `FormatElement::Verbatim` with internal whitespace untouched.
+- **Unfinished code**: A list or condition without its closing `)`, `]`
+  or `>` prints as the source has it, because where it ends depends on
+  its line breaks. A body without its `}` is laid out as far as it goes.
+  A string or character literal without its closing quote ends its line,
+  so no later token moves into it. What follows a text block opener on
+  its line stays there.
 - Left-nested binary chains, call/member chains, and `if`/`else if`
   ladders lower iteratively with a bounded depth fallback
   (`MAX_FORMAT_DEPTH = 256`). The 100 ms budget for a 1,000-line Java or
@@ -299,15 +332,20 @@ configuration file reads in `vlie-lsp`.
   expands the selection to enclosing statement or declaration
   boundaries, including attached leading and same-line trailing comments
   and leading indentation. Inside a block or body, it selects only the
-  covered siblings. The replacement spans the earliest output start
-  through the latest output end of all selected tokens and comments. If
-  punctuation moves before a trailing comment, the edit includes the
-  original punctuation and keeps following code outside the comment. An
-  unchanged selection returns `None`. A range request pays whole-file
-  print time; the edit is trimmed through the source map and reaches
-  past the expanded span only to replace punctuation that moves before a
-  trailing comment (`crates/vlie-formatter/tests/range.rs`,
-  `tests/fixtures/Range.*`).
+  covered siblings. Neighboring recovery nodes are one sibling. A
+  request in blank space selects the declaration after it, and after the
+  last declaration nothing. A request for the whole file, or in a file
+  that holds only comments, formats the file. The replacement spans the
+  earliest output start through the latest output end of all selected
+  tokens and comments. If punctuation moves before a trailing comment,
+  the edit includes the original punctuation and keeps following code
+  outside the comment. An unchanged selection returns `None`, as does
+  one with text that has no entry of its own in the source map: an edit
+  never drops source text. A range request pays whole-file print time;
+  the edit is trimmed through the source map and reaches past the
+  expanded span only to replace punctuation that moves before a trailing
+  comment (`crates/vlie-formatter/tests/range.rs`,
+  `tests/fixtures/range/`).
 - **`splice::format_splices` (`REQ-8359`, `REQ-1442`)** prints a spliced
   tree once and returns one edit per `SplicedRegion`. An edit for an
   inserted or replaced region covers exactly its text: the layout inside
@@ -377,8 +415,8 @@ it reads that contains a user-only `[daemon]` table (`SPC-0770`). The
 language server gives the same warning for per-document formatting and
 import layout, sharing the notice with root configuration loading.
 
-- Unsupported languages return `FormatError::UnsupportedLanguage`
-  without panicking.
+- Unsupported languages return `FormatError::UnsupportedLanguage`, whose
+  message names the language and the supported ones.
 - Malformed syntax trees keep every `ERROR` subtree verbatim
   (`REQ-1422`). Code after a syntax error is laid out as parser recovery
   shapes it.

@@ -1317,8 +1317,8 @@ that range alone.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/on_type.rs,
-  crates/vlie-formatter/tests/formatting.rs,
+- tests: [crates/vlie-formatter/tests/range.rs,
+  crates/vlie-service/src/on_type.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 When the user types `}`, `;` or a newline,

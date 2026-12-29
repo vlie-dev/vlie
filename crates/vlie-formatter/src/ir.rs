@@ -67,10 +67,20 @@ pub enum FormatElement {
     BestFitting(Arc<[FormatElement]>),
     /// Content deferred until immediately before the next hard/empty line break
     /// or end of file (used for trailing end-of-line comments).
-    LineSuffix(Box<FormatElement>),
+    LineSuffix {
+        /// The deferred content.
+        content: Box<FormatElement>,
+        /// Whether the content could also stand inside the line, as a block
+        /// comment can. Its width counts, and it doesn't force a break. A line
+        /// comment may pass the line width, and always ends its line.
+        inline: bool,
+    },
     /// Forces any queued [`FormatElement::LineSuffix`] elements to flush before
     /// continuing on a new line; a no-op when no line suffix is pending.
     LineSuffixBoundary,
+    /// Drops the space or line break before the next text (used after a token
+    /// that would take the break in).
+    NoBreak,
     /// Source text reproduced byte-for-byte without reflowing internal
     /// whitespace or indentation (used for `ERROR` subtrees and multi-line
     /// literals, `REQ-1422`).
@@ -153,9 +163,27 @@ pub fn best_fitting(variants: Vec<FormatElement>) -> FormatElement {
     FormatElement::BestFitting(variants.into())
 }
 
-/// Defers `content` until before the next hard/empty line break or EOF.
+/// Creates a [`FormatElement::NoBreak`].
+pub const fn no_break() -> FormatElement {
+    FormatElement::NoBreak
+}
+
+/// Defers `content` until before the next hard/empty line break or EOF, and
+/// breaks the groups around it.
 pub fn line_suffix(content: FormatElement) -> FormatElement {
-    FormatElement::LineSuffix(Box::new(content))
+    FormatElement::LineSuffix {
+        content: Box::new(content),
+        inline: false,
+    }
+}
+
+/// Defers `content` as [`line_suffix`] does, but lays out the code around it as
+/// if it stood inside the line.
+pub fn inline_suffix(content: FormatElement) -> FormatElement {
+    FormatElement::LineSuffix {
+        content: Box::new(content),
+        inline: true,
+    }
 }
 
 /// Flushes any pending [`FormatElement::LineSuffix`] before the next token.

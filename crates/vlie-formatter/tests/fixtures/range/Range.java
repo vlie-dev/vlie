@@ -10,4 +10,9 @@ class A {
     }
     int   x=1;
     «int   y=2;»
+    // a boundary in«side a line» comment
+    int   z=3;
+    int   v=4 /* a boundary inside a mo«ved comment */»
+    ;
+    int   w=5;
 }
