@@ -213,6 +213,16 @@ pub(super) fn is_under(file: &str, prefix: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// REQ-8870: the committed baseline lives under the workspace root.
+    #[test]
+    fn baseline_path_is_workspace_relative() {
+        let root = super::super::workspace_root();
+        assert_eq!(
+            baseline_path("example"),
+            root.join("tests/check-corpus/example/baseline.json")
+        );
+    }
+
     fn diag_at(file: &str, line: u32, code: &str) -> DiagnosticRecord {
         DiagnosticRecord {
             file: file.to_string(),

@@ -191,6 +191,17 @@ fn git(dir: &Path, args: &[&str]) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// REQ-8871: downloads use the workspace cache regardless of cwd.
+    #[test]
+    fn cache_dir_is_workspace_relative() {
+        let root = super::super::workspace_root();
+        let project = super::super::projects::all().next().unwrap();
+        assert_eq!(
+            cache_dir(project),
+            root.join("tests/.cache/check-corpus").join(project.name)
+        );
+    }
+
     const COMMIT: &str = "a4d93f4f85517f90e632b795486d7102e933d7ff";
 
     #[test]
