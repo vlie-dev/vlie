@@ -181,7 +181,7 @@ mod tests {
                     .await
                     .unwrap();
                     listener.close().unwrap();
-                })
+                });
             });
             let result = call(&endpoint);
             server.join().unwrap();
