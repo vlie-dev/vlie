@@ -272,15 +272,19 @@ fn shape_applies<'db>(
     require_known: bool,
     name: &ResolvedName<'db>,
 ) -> bool {
-    nominal_value_can_invoke(ctx, expr, name)
-        || (mapped_candidates_by_shape(ctx, expr, args, known_arg_tys, name)
-            .iter()
-            .any(|c| {
-                super::func::potentially_applicable(ctx, c, args)
-                    && (!require_known
-                        || super::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
-            })
-            && is_receiver_supplied(ctx, expr, name))
+    if nominal_value_can_invoke(ctx, expr, name) {
+        return value_takes(ctx, expr, name, |value| {
+            super::invoke::applicable_so_far(ctx, expr, value)
+        });
+    }
+    mapped_candidates_by_shape(ctx, expr, args, known_arg_tys, name)
+        .iter()
+        .any(|c| {
+            super::func::potentially_applicable(ctx, c, args)
+                && (!require_known
+                    || super::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
+        })
+        && is_receiver_supplied(ctx, expr, name)
 }
 
 /// The candidates of the bare call `expr` to `name` with `args`, before the
@@ -296,13 +300,16 @@ pub(super) fn candidates_by_shape<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Vec<Candidate<'db>>> {
-    let select = |require_known: bool| -> Option<Vec<Candidate<'db>>> {
+    let select = |require_known: bool, judged: bool| -> Option<Vec<Candidate<'db>>> {
         let known = if require_known { known_arg_tys } else { &[] };
         let fits =
             |name: &ResolvedName<'db>| shape_applies(ctx, expr, args, known, require_known, name);
+        // A call nothing takes is judged against a value of the name.
         let names = in_scope(ctx, expr, name, &|name| {
-            (matches!(name, ResolvedName::Local(_))
-                && !super::overload::call_has_explicit_type_args(ctx, expr))
+            (judged
+                && ((matches!(name, ResolvedName::Local(_))
+                    && !super::overload::call_has_explicit_type_args(ctx, expr))
+                    || nominal_value_can_invoke(ctx, expr, name)))
                 || fits(name)
         });
         let chosen = choose_receiver(ctx, expr, names, &fits);
@@ -320,11 +327,10 @@ pub(super) fn candidates_by_shape<'db>(
         .then_some(candidates)
     };
     let has_known = known_arg_tys.iter().any(Option::is_some);
-    let candidates = select(has_known);
-    if candidates.is_some() || !has_known {
-        return candidates;
-    }
-    select(false)
+    let search = |judged: bool| {
+        select(has_known, judged).or_else(|| has_known.then(|| select(false, judged)).flatten())
+    };
+    search(false).or_else(|| search(true))
 }
 
 /// The implicit receiver the bare call `expr` passes to the extension
@@ -592,12 +598,31 @@ fn is_applicable<'db>(
     }
     let candidates = candidates_for_bare(ctx, call.expr_id, name);
     if candidates.is_empty() {
-        return unmapped_value_can_invoke(ctx, call.expr_id, name);
+        return unmapped_value_can_invoke(ctx, call.expr_id, name)
+            && value_takes(ctx, call.expr_id, name, |value| {
+                super::invoke::invoke_applicable(ctx, call, value)
+            });
     }
     is_receiver_supplied(ctx, call.expr_id, name)
         && candidates
             .into_iter()
             .any(|c| takes_arguments(ctx, call, c))
+}
+
+/// Whether an `invoke` of the value `name`, which `applies` asks of its class
+/// type, takes the call `expr`, or its members aren't all known.
+fn value_takes<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &ResolvedName<'db>,
+    applies: impl FnOnce(Type<'db>) -> bool,
+) -> bool {
+    let Some(InferTy::Resolved(value)) = super::call::value_callee_type(ctx, expr, name) else {
+        return true;
+    };
+    !matches!(value.kind(ctx.db), TypeKind::Applied { .. })
+        || !super::resolve::member_closure_complete(ctx, value)
+        || applies(value)
 }
 
 /// Whether `candidate` takes the arguments of `call`. Selection reads

@@ -497,6 +497,8 @@ compiler-internal diagnostics are out of scope.
   crates/vlie-service/src/completion.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
   tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ValuesWhoseInvokeTakesNoLambdaHideNoFunction.kt,
+  tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoReceiverFunction.kt,
   tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
   tests/diagnostics/kotlin/06-resolution/ClassNameCompanionCallbacksAndJavaGettersClean.kt,
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,

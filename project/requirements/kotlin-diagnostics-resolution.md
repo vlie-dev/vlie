@@ -144,7 +144,9 @@ NestedClassViaInstance.
   tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt,
-  tests/diagnostics/kotlin/06-resolution/NonInvokableValueDoesNotHideFunctionIsClean.kt]
+  tests/diagnostics/kotlin/06-resolution/NonInvokableValueDoesNotHideFunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoReceiverFunction.kt,
+  tests/diagnostics/kotlin/06-resolution/ValuesWhoseInvokeTakesNoLambdaHideNoFunction.kt]
 
 When a Kotlin call's callee is a value whose fully known type is neither
 a function type nor reachable by any invoke member or extension, the

@@ -361,8 +361,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   the name that the call can mean is in scope behind it. A type is
   invokable when it is a structural function type, when it or any
   supertype declares `invoke`, or when an `invoke` member or
-  `operator fun T.invoke` extension is visible. A value the call can't
-  mean hides no function of its name farther out: `f()` beside a
+  `operator fun T.invoke` extension is visible. A source `invoke`
+  extension counts only when it takes the value as its receiver. A value
+  the call can't mean, as one none of whose `invoke`s takes the
+  arguments, hides no function of its name farther out: `f()` beside a
   `val f: Int` calls that function. In a call with an explicit receiver,
   a value of a function type without a receiver, or a local extension
   function or extension-function value whose receiver doesn't take the

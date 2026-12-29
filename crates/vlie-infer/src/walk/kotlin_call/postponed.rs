@@ -625,10 +625,24 @@ fn callee<'a, 'db>(
         return Callee::Function(receiver_ty, name);
     };
     match value.kind(ctx.db) {
-        TypeKind::Applied { .. } => Callee::Function(
-            Some(InferTy::Resolved(value)),
-            ConventionName::Invoke.as_str(),
-        ),
+        // A value none of whose `invoke`s takes the arguments leaves the
+        // call to the functions of its name. Without one that takes them,
+        // the value is still what the call is judged against.
+        TypeKind::Applied { .. }
+            if crate::walk::invoke::applicable_so_far(ctx, expr_id, value)
+                || !crate::walk::func::function_takes_shape(
+                    ctx,
+                    expr_id,
+                    receiver_ty.as_ref(),
+                    name,
+                    args,
+                ) =>
+        {
+            Callee::Function(
+                Some(InferTy::Resolved(value)),
+                ConventionName::Invoke.as_str(),
+            )
+        }
         // An extension function type takes its receiver before the call's
         // dot or as the first argument.
         TypeKind::Function {

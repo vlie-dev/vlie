@@ -515,9 +515,9 @@ pub(super) fn extension_receiver_matches<'db>(
 /// A *classpath* top-level extension is only a candidate when the value
 /// actually conforms to its declared receiver. Counting it on the name alone
 /// let any stdlib extension in an implicitly-imported package (`kotlin.*`,
-/// `kotlin.collections.*`, …) vouch for every value in every Kotlin file. Every
-/// other candidate shape still counts on sight: a source extension's
-/// applicability is decided elsewhere, and under-reporting is the safe
+/// `kotlin.collections.*`, …) vouch for every value in every Kotlin file. A
+/// source extension likewise counts only on a receiver it takes. Every other
+/// candidate shape still counts on sight, since under-reporting is the safe
 /// direction here.
 fn scope_has_convention_candidate<'db>(
     ctx: &InferenceContext<'db>,
@@ -561,6 +561,10 @@ fn scope_has_convention_candidate<'db>(
                 }
                 None => true,
             }
+        }
+        // A source extension is no candidate on a receiver it doesn't take.
+        name if is_extension_function(ctx, name) => {
+            target_t.is_none_or(|target| takes_receiver(ctx, name, Some(target)))
         }
         _ => true,
     })
@@ -4341,21 +4345,8 @@ pub(super) fn classifier_invoke_applicable<'db>(
     call: &ReceiverCall<'_, 'db>,
     class: TypeId<'db>,
 ) -> bool {
-    let Some(value) = classifier_invoke_receiver(ctx, class) else {
-        return false;
-    };
-    let invoke = ReceiverCall {
-        method_name: ConventionName::Invoke.as_str(),
-        ..*call
-    };
-    super::invoke::invokes_itself(ctx, &invoke, value)
-        || !super::extension::call_names(
-            ctx,
-            &invoke,
-            value,
-            super::kotlin_call::ArityFallback::Refused,
-        )
-        .is_empty()
+    classifier_invoke_receiver(ctx, class)
+        .is_some_and(|value| super::invoke::invoke_applicable(ctx, call, value))
 }
 
 /// The type of `call`, a Kotlin call of the name of the class `tid`.
