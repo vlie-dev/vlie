@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-0400,
@@ -213,6 +213,10 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   compile-time assertions in `crates/vlie-salsa/src/db.rs` (`REQ-1044`).
 
 ## Behaviour
+
+`vlie_salsa::is_test_source(db, file)` reads the file's compilation from
+`FileCompilations::by_file` and its test membership from
+`FileCompilations::tests` (SPC-0160). Both are Salsa input dependencies.
 
 `FileCompilations` stores the effective `KotlincOptions`, a shared map
 of module archive coordinates, target platform, direct friends and

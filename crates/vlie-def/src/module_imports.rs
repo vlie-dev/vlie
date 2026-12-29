@@ -63,11 +63,7 @@ fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]>
         let tree = item_tree(db, sf);
         let root_dir = module_root_dir(path);
         let compilation = compilations.and_then(|c| c.compilation_of(db, file_id));
-        let test = compilations.is_some_and(|c| {
-            compilation
-                .as_ref()
-                .is_some_and(|id| c.compiles_tests(db, id))
-        });
+        let test = vlie_salsa::is_test_source(db, file_id);
         for item in tree.items.iter() {
             let Item::Module(module) = item else {
                 continue;

@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5723,
@@ -511,9 +511,10 @@ pub struct FileImportMap<'db> {
   descriptors, walking `requires transitive` edges breadth-first with
   cycle protection and honoring qualified `exports ... to` clauses and
   `--add-exports` options. Another module is read through its main
-  descriptors, never those of a compilation `FileCompilations::tests`
-  marks unless only tests declare the module, and the importing file's
-  own module through the descriptor the file is compiled against
+  descriptors, omitting test descriptors unless only tests declare the
+  module. `vlie_salsa::is_test_source` classifies descriptor files by
+  their compilation marking (SPC-0160). The importing file's own module
+  is read through the descriptor the file is compiled against
   (`REQ-2856`): its compilation's, of the module its `ModulePlacements`
   entry names when it has one. A placed file whose compilation holds no
   descriptor of that module reads it as another module does. Compact

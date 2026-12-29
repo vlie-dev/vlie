@@ -119,7 +119,10 @@ The fixture can also open with `//!` header lines:
   lines name them and separated by commas or spaces, whose compilation
   compiles tests, as a project model marks a `test` source set. The
   harness gives each build module of the fixture a compilation of its
-  own; the verdict compiles them as it does any other build module.
+  own; the verdict compiles them as it does any other build module. The
+  analysis classifies a source in one of these compilations through
+  `is_test_source`, using the same membership predicate as the project
+  model.
 - `//! no-stdlib-modules: commonMain` names the build modules, as
   `// MODULE:` lines name them and separated by commas or spaces, whose
   compilation gets an empty archive list (`archives: Some([])`), so a

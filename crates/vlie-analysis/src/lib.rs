@@ -102,6 +102,12 @@ use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 pub use vlie_common::DiagnosticReport;
 
+/// Whether the file belongs to a test compilation in the project model.
+/// Files without a known compilation count as production sources.
+pub fn is_test_source(db: &dyn Db, file: SourceFile) -> bool {
+    vlie_salsa::is_test_source(db, file.file_id(db))
+}
+
 /// The findings of all available stages, for consumers that only need the
 /// diagnostic list. Use [`compute_file_diagnostics`] for the report status.
 pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {

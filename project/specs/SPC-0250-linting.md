@@ -2,7 +2,7 @@
 id: SPC-0250
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1280,
@@ -311,6 +311,10 @@ pass only if built-in lints emerge that require combining facts owned by
 no single existing stage, or if profiling shows disabled checks inside
 shared stage walks cannot be skipped cheaply enough via
 `vlie_salsa::check_enabled`.
+
+Lints that depend on test-source membership use
+`vlie_analysis::is_test_source`, which reads the compilation marking
+described in SPC-0160 (REQ-9204).
 
 The semantic stage exposes the same memoized per-file reference index
 that editor reference search uses (`SPC-0290`). A cross-file lint reads

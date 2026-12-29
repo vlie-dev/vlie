@@ -1055,13 +1055,15 @@ current theme MUST preserve the code (`REQ-3416`).
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: judgement
 - verifier: person
 
 The analyzer MUST detect each lint condition in exactly one place.
 Checks that depend on cross-file references MUST read the same semantic
-per-file reference index that serves editor reference search.
+per-file reference index that serves editor reference search. Checks
+that depend on test-source membership MUST use the shared predicate for
+the file's compilation marking.
 
 ## REQ-9205
 

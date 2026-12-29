@@ -288,7 +288,10 @@ Salsa inputs from the resolved roots:
   archive, `--patch-module` archives (`PatchArchive { module, path }`),
   and resolved class output directory (`class_output_dir`, `None` when
   neither `-d` in `java_compiler_args` nor
-  `CompilationConfig::java_output` specifies one).
+  `CompilationConfig::java_output` specifies one). Its `tests` set holds
+  the project model's test compilation IDs (SPC-0160). The shared file
+  predicate reads the file's compilation and that set, so a change to
+  either input changes test-source membership.
 - **Secondary compilation views**: When multiple compilations share a
   physical source root (for example, a Kotlin Multiplatform common
   source set or a root compiled under two tasks or multi-release
