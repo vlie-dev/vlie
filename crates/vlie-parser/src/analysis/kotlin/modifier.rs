@@ -235,11 +235,13 @@ impl SyntaxCheck for ModifierListCheck {
                 range,
                 reported: false,
             };
+            let mut repeated = false;
             for first in &mut earlier {
                 match compatibility(first.kind, kind) {
                     Compatibility::Compatible => {}
                     Compatibility::CompatibleForClassesOnly if owner_is_class => {}
                     Compatibility::Repeated => {
+                        repeated = true;
                         current.report(DiagnosticKind::KDuplicateModifier, out);
                     }
                     Compatibility::Incompatible | Compatibility::CompatibleForClassesOnly => {
@@ -254,7 +256,12 @@ impl SyntaxCheck for ModifierListCheck {
             }) {
                 current.report(DiagnosticKind::KModifierNotApplicable, out);
             }
-            earlier.push(current);
+            // Later occurrences of the same kind already have an error.
+            // Their compatibility with future modifiers is identical to
+            // the first occurrence, which precedes them in source order.
+            if !repeated {
+                earlier.push(current);
+            }
         }
     }
 }

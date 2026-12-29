@@ -325,7 +325,10 @@ impl<'db> Reader<'_, 'db> {
 
     /// Reads a comment, a `/** */` one or a run of `///` lines, once, or
     /// `None` for one read before or one that doesn't parse.
-    fn comment<'c>(&mut self, attached: &'c AttachedComment) -> Option<(DocComment, &'c SyntaxToken)> {
+    fn comment<'c>(
+        &mut self,
+        attached: &'c AttachedComment,
+    ) -> Option<(DocComment, &'c SyntaxToken)> {
         let token = attached.first_token()?;
         if !self.read.insert(token.text_range().start()) {
             return None;

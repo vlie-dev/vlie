@@ -229,3 +229,14 @@ fun implicitSubject() = when (val y = return 44) { else -> 0 }
         assert_eq!(reported.as_slice(), *expected, "{version:?} {args:?}");
     }
 }
+
+#[test]
+fn expression_body_return_walk_handles_long_left_associative_chain() {
+    let source = format!("fun f() = (return 1){}", " + 0".repeat(4096));
+    let diagnostics = check(&source, ReturnInFunctionWithExpressionBody);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(
+        diagnostics[0].kind,
+        DiagnosticKind::KReturnInFunctionWithExpressionBody
+    );
+}

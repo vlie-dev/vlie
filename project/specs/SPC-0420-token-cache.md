@@ -45,9 +45,9 @@ resulting snapshot as owned, parser-independent data
 (`REQ-6215`). The shared `lexed` query (`SPC-0470`) reuses that snapshot
 when its base matches the previous revision's content hash and current
 inputs, including the language of the base and snapshot, and falls back
-to a full lex otherwise. Body-level CST subtree
-reparsing (`crates/vlie-parser/src/parser/reparse.rs`) runs alongside it
-for edits strictly inside a method or function body.
+to a full lex otherwise. Body-level CST subtree reparsing
+(`crates/vlie-parser/src/parser/reparse.rs`) runs alongside it for edits
+strictly inside a method or function body.
 
 ### Design boundary and validity conditions
 

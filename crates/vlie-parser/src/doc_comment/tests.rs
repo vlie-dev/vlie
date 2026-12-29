@@ -554,7 +554,11 @@ fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
         .find(|n| n.kind() == SyntaxKind::CLASS_DECL)
         .expect("class decl");
     let attached = attached_comment(&class_decl).expect("attached markdown comment");
-    let base = attached.first_token().expect("attached comment has a first token").text_range().start();
+    let base = attached
+        .first_token()
+        .expect("attached comment has a first token")
+        .text_range()
+        .start();
     let doc = match &attached {
         super::AttachedComment::Markdown(lines) => parse_markdown(lines).expect("markdown parse"),
         super::AttachedComment::Block(_) => panic!("expected markdown comment"),
@@ -1169,7 +1173,8 @@ fn standard_tag_table_covers_all_javac_25_tags() {
 fn markdown_reader_rejects_invalid_token_runs() {
     let source = "/// first\n/// second\n\n/// third\nclass Demo {}";
     let root = SyntaxNode::new_root(parse_java(source, ParseMode::Full).green().clone());
-    let lines: Vec<_> = root.descendants_with_tokens()
+    let lines: Vec<_> = root
+        .descendants_with_tokens()
         .filter_map(|element| element.into_token())
         .filter(super::is_markdown_line)
         .collect();

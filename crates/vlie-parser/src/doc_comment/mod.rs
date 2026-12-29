@@ -281,7 +281,9 @@ pub fn is_markdown_line(token: &SyntaxToken) -> bool {
 pub fn starts_doc_comment(token: &SyntaxToken) -> bool {
     match token.kind() {
         SyntaxKind::DOC_COMMENT => true,
-        SyntaxKind::LINE_COMMENT => is_markdown_line(token) && previous_markdown_line(token).is_none(),
+        SyntaxKind::LINE_COMMENT => {
+            is_markdown_line(token) && previous_markdown_line(token).is_none()
+        }
         _ => false,
     }
 }

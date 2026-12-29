@@ -156,13 +156,15 @@ defined in `SPC-1000`.
   the split module, type, member, fragment, and parameter-type parts
   (`DocParamType` with independent `type_range`, optional `name_range`,
   and full `range`), all relative to the comment's first token start.
-  Problems are reported only in constructs retained in javac's
-  doc-comment tree: a discarded construct (such as a rejected block or
-  inline tag) becomes an erroneous node (`DocNode::Erroneous` or
-  `BlockTagKind::Erroneous`) with its range and no children; an
-  unterminated rich inline tag (`{@return`, `{@summary`, `{@link`,
-  `{@linkplain`, `{@index`) is recovered as an `InlineTag` with
-  `closed == false`, where `{@index` keeps its search-term
+  Reference tokens advance their character offsets as they are read;
+  type-parser byte positions resolve through an index of character
+  starts, avoiding repeated prefix scans. Problems are reported only in
+  constructs retained in javac's doc-comment tree: a discarded construct
+  (such as a rejected block or inline tag) becomes an erroneous node
+  (`DocNode::Erroneous` or `BlockTagKind::Erroneous`) with its range and
+  no children; an unterminated rich inline tag (`{@return`, `{@summary`,
+  `{@link`, `{@linkplain`, `{@index`) is recovered as an `InlineTag`
+  with `closed == false`, where `{@index` keeps its search-term
   `DocNode::Text` node before the `DocNode::Erroneous` node (matching
   javac's `newIndexTree`) and the other four hold a single
   `DocNode::Erroneous` content child; and problems inside discarded

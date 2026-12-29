@@ -7,7 +7,7 @@
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::analysis::{JumpTarget, ParentMap, SyntaxCheck, SyntaxContext};
 use crate::parser::SyntaxNode;
 
 pub(crate) fn label_name(node: &SyntaxNode) -> Option<SmolStr> {
@@ -27,17 +27,6 @@ pub(crate) fn label_name(node: &SyntaxNode) -> Option<SmolStr> {
     })
 }
 
-/// Is this a boundary `break`/`continue` cannot cross to find their label?
-/// Mirrors the boundary used for the unlabeled break/continue checks in
-/// `control_flow.rs`: a lambda body is JLS-scoped independently of its
-/// enclosing method, even though it is lexically nested inside it.
-fn is_method_boundary(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::LAMBDA_EXPR
-    )
-}
-
 pub(super) struct UndefinedLabel;
 
 impl SyntaxCheck for UndefinedLabel {
@@ -55,8 +44,19 @@ impl SyntaxCheck for UndefinedLabel {
 
     fn visit(
         &self,
+        _node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        _out: &mut Vec<Diagnostic>,
+    ) {
+    }
+
+    fn visit_with_context(
+        &self,
         node: &SyntaxNode,
-        parent_map: &ParentMap,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
         _file: FileId,
         _language: Language,
         out: &mut Vec<Diagnostic>,
@@ -70,18 +70,9 @@ impl SyntaxCheck for UndefinedLabel {
         let Some(name) = label_name(node) else {
             return;
         };
-        let mut found = false;
-        for ancestor in parent_map.ancestors(node) {
-            if ancestor.kind() == SyntaxKind::LABELED_STMT
-                && label_name(&ancestor).as_deref() == Some(&*name)
-            {
-                found = true;
-                break;
-            }
-            if is_method_boundary(ancestor.kind()) {
-                break;
-            }
-        }
+        let found = context
+            .java_jump_targets()
+            .any(|target| matches!(target, JumpTarget::Labeled { label, .. } if *label == name));
         if !found {
             out.push(Diagnostic::new(
                 DiagnosticKind::JUndefinedLabel,
@@ -108,8 +99,19 @@ impl SyntaxCheck for DuplicateLabel {
 
     fn visit(
         &self,
+        _node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        _out: &mut Vec<Diagnostic>,
+    ) {
+    }
+
+    fn visit_with_context(
+        &self,
         node: &SyntaxNode,
-        parent_map: &ParentMap,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
         _file: FileId,
         _language: Language,
         out: &mut Vec<Diagnostic>,
@@ -123,12 +125,7 @@ impl SyntaxCheck for DuplicateLabel {
         let Some(name) = label_name(node) else {
             return;
         };
-        // ancestors() includes self; skip it to start from the actual parent.
-        let duplicate = parent_map
-            .ancestors(node)
-            .skip(1)
-            .filter(|a| a.kind() == SyntaxKind::LABELED_STMT)
-            .any(|a| label_name(&a).as_deref() == Some(&*name));
+        let duplicate = context.java_duplicate_label(&name);
         if duplicate {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::JDuplicateLabel,

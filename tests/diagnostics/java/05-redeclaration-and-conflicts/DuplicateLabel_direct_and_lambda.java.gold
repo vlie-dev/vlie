@@ -1,0 +1,22 @@
+## Source
+//! tests: J05004 nested-same-label
+//! verdict: javac 25.0.5 reject h=c6c759475b0be806 compiler.err.label.already.in.use@5:12 compiler.err.label.already.in.use@11:17
+class Foo {
+    void direct() {
+        a: a: for (;;) { break a; }
+        //~^ J05004 nested-same-label
+    }
+    void lambda() {
+        a: {
+            Runnable r = () -> {
+                a: for (;;) { break a; }
+                //~^ J05004 nested-same-label
+            };
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J05004    JDuplicateLabel                      This label name is already used by an enclosing statement. Rename one of the labels.  5:12..5:36    "a: for (;;) { break a; }"
+J05004    JDuplicateLabel                      This label name is already used by an enclosing statement. Rename one of the labels.  11:17..11:41  "a: for (;;) { break a; }"

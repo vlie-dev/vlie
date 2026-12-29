@@ -692,7 +692,7 @@ impl<'a> DocLinks<'a> {
         Some(Self {
             db,
             file,
-            doc: documenting_comment(node, language)?.first_token().clone(),
+            doc: documenting_comment(node, language)?.first_token()?.clone(),
             kotlin: language != Language::Java,
             uri: uri?,
         })

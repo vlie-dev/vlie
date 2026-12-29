@@ -29,9 +29,12 @@ receiver of a method invocation falls under REQ-4403.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
+- tests: [tests/diagnostics/java/06-resolution/UndefinedLabel.java,
+  tests/diagnostics/java/06-resolution/UndefinedLabel_class_initializer.java]
 
 When a labeled `break` or `continue` names a label that no enclosing
-labeled statement declares, the syntax analysis MUST report J06002
+labeled statement declares before the nearest method, constructor,
+lambda, or class body boundary, the syntax analysis MUST report J06002
 UndefinedLabel.
 
 ## REQ-4402

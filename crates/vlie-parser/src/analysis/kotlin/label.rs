@@ -21,6 +21,7 @@
 //!
 //! Scope for these checks: the enclosing `KT_FUN_DECL` or `KT_ANONYMOUS_FUN_EXPR`.
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
@@ -55,39 +56,55 @@ fn is_function_scope(kind: SyntaxKind) -> bool {
     )
 }
 
-/// Walk the children of `node`, treating each `KT_LABELED_EXPR` as a scoped
-/// label that is live only within that node. Labels are pushed onto `active`
-/// before recursing into the labeled statement and popped on exit. Scope
-/// boundaries (`KT_FUN_DECL`, `KT_ANONYMOUS_FUN_EXPR`, `KT_LAMBDA_EXPR`) end
-/// recursion so that sibling lambdas with the same label name don't conflict.
 fn labeled_body_is_lambda(node: &SyntaxNode) -> bool {
     node.children()
         .any(|c| c.kind() == SyntaxKind::KT_LAMBDA_EXPR)
 }
 
-fn walk_label_scopes(node: &SyntaxNode, active: &mut Vec<SmolStr>, out: &mut Vec<Diagnostic>) {
-    for child in node.children() {
-        if is_scope_boundary(child.kind()) {
-            continue;
-        }
-        if child.kind() == SyntaxKind::KT_LABELED_EXPR
-            && let Some((name, range)) = label_definition(&child)
-        {
-            // A labeled lambda (`f@{ ... }`) starts a new lambda scope —
-            // its label is invisible to the enclosing scope.
-            if labeled_body_is_lambda(&child) {
-                continue;
+/// Walk the function's label scopes without recursion. Each live label
+/// is counted until its enclosing labeled expression is left.
+fn walk_label_scopes(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
+    let mut active: FxHashMap<SmolStr, usize> = FxHashMap::default();
+    let mut labels: Vec<(SyntaxNode, SmolStr)> = Vec::new();
+    let mut walk = node.preorder();
+    // The function itself is the starting scope, not a nested boundary.
+    let _ = walk.next();
+    while let Some(event) = walk.next() {
+        match event {
+            rowan::WalkEvent::Enter(child) => {
+                if is_scope_boundary(child.kind()) {
+                    walk.skip_subtree();
+                    continue;
+                }
+                if child.kind() != SyntaxKind::KT_LABELED_EXPR {
+                    continue;
+                }
+                let Some((name, range)) = label_definition(&child) else {
+                    continue;
+                };
+                if labeled_body_is_lambda(&child) {
+                    walk.skip_subtree();
+                    continue;
+                }
+                let count = active.entry(name.clone()).or_default();
+                if *count > 0 {
+                    out.push(Diagnostic::new(DiagnosticKind::KDuplicateLabel, range));
+                }
+                *count += 1;
+                labels.push((child, name));
             }
-            if active.contains(&name) {
-                out.push(Diagnostic::new(DiagnosticKind::KDuplicateLabel, range));
-                // Still descend so inner nested duplicates are reported.
+            rowan::WalkEvent::Leave(child) => {
+                if labels.last().is_some_and(|(label, _)| *label == child)
+                    && let Some((_, name)) = labels.pop()
+                    && let Some(count) = active.get_mut(&name)
+                {
+                    *count -= 1;
+                    if *count == 0 {
+                        active.remove(&name);
+                    }
+                }
             }
-            active.push(name);
-            walk_label_scopes(&child, active, out);
-            active.pop();
-            continue;
         }
-        walk_label_scopes(&child, active, out);
     }
 }
 
@@ -120,7 +137,7 @@ impl SyntaxCheck for DuplicateLabel {
             return;
         }
         vlie_common::counters::record_check(DiagnosticKind::KDuplicateLabel);
-        walk_label_scopes(node, &mut Vec::new(), out);
+        walk_label_scopes(node, out);
     }
 }
 
@@ -284,6 +301,21 @@ mod tests {
             &[Box::new(check)],
             vlie_common::TargetVersions::default(),
         )
+    }
+
+    #[test]
+    fn duplicate_label_walk_keeps_generated_sibling_scopes_independent() {
+        let source = format!(
+            "fun f() {{ {} }}",
+            "loop@ while (true) { loop@ while (true) {} };".repeat(256)
+        );
+        let diagnostics = check_kotlin(&source, DuplicateLabel);
+        assert_eq!(diagnostics.len(), 256);
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.kind == DiagnosticKind::KDuplicateLabel)
+        );
     }
 
     #[test]

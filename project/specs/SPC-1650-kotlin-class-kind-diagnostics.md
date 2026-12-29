@@ -207,6 +207,8 @@ Every descriptor in theme `14` has severity `Error`.
   syntax analysis. Message:
   `"Enum entry '{0}' passes {1} argument(s), but '{2}''s constructor requires {3}."`
   FIR: `TOO_MANY_ARGUMENTS`, `NO_VALUE_FOR_PARAMETER`. (REQ-6277)
+  Constructor arity ranges are sorted once, with prefix maximum upper
+  bounds for binary searching each enum entry’s argument count.
 - **K14030 IncompatibleEnumComparison:**
   `check_incompatible_enum_comparison` in the Kotlin arm of
   `binary_op_combine` (`walk::flow`) for `==`/`!=` finds both operands
