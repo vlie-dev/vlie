@@ -212,7 +212,7 @@ pub(super) fn collect_class_constructors_with_outer<'db>(
     {
         return;
     }
-    for mut cand in super::super::call::kotlin_constructors(ctx, class) {
+    for mut cand in super::super::call::kotlin_constructors(ctx, class, outer) {
         // `Candidate::of` on a non-generic constructor leaves `ret` as `Error`
         // (source) or `Unit` (bytecode `<init>`); replace any non-class result
         // with the constructed class type while preserving
@@ -223,16 +223,6 @@ pub(super) fn collect_class_constructors_with_outer<'db>(
                 CandidateResult::declared(super::super::resolve::identity_class_type(ctx, class));
         }
         if let Some(outer_ty) = outer {
-            for p in &mut cand.params {
-                *p = crate::context::substitute_enclosing(db, Some(outer_ty), *p);
-            }
-            if let Some(own) = &mut cand.type_params {
-                for bs in &mut own.bounds {
-                    for b in bs {
-                        *b = crate::context::substitute_enclosing(db, Some(outer_ty), *b);
-                    }
-                }
-            }
             cand.result = cand.result.map(|ty| {
                 let ty = crate::context::substitute_enclosing(db, Some(outer_ty), ty);
                 match ty.kind(db) {

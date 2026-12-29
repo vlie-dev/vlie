@@ -1923,7 +1923,8 @@ pub(super) fn takes_receiver<'db>(
 
 /// Whether the extension `candidate`, whose receiver has the class of the
 /// type `actual`, takes its type arguments too: `Iterable<Int>.sum()` has no
-/// receiver in a `List<Double>`. A type argument that isn't known yet fits.
+/// receiver in a `List<Double>`. An inner class also takes the arguments of
+/// its enclosing instance. A type argument that isn't known yet fits.
 fn takes_receiver_arguments<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
@@ -1938,8 +1939,10 @@ fn takes_receiver_arguments<'db>(
     let Some(formal) = extension.params.first() else {
         return true;
     };
-    if !matches!(formal.kind(ctx.db), TypeKind::Applied { args, .. } if !args.is_empty())
-        || formal.has_error(ctx.db)
+    if !matches!(
+        formal.kind(ctx.db),
+        TypeKind::Applied { args, outer, .. } if !args.is_empty() || outer.is_some()
+    ) || formal.has_error(ctx.db)
     {
         return true;
     }
@@ -2135,10 +2138,14 @@ pub(super) fn declared_extension_receiver<'db>(
         let imports = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
         return Some((function.receiver_type.clone()?, Some(imports)));
     }
-    let ResolvedName::Member {
+    let (ResolvedName::Member {
         owner,
         member_index,
-    } = *name
+    }
+    | ResolvedName::Extension {
+        receiver: owner,
+        member_index,
+    }) = *name
     else {
         return None;
     };
@@ -3443,7 +3450,11 @@ fn infer_call<'db>(
             candidates
                 .iter()
                 .flat_map(|name| match *name {
-                    ResolvedName::Type(class) => kotlin_constructors(ctx, class),
+                    ResolvedName::Type(class) => kotlin_constructors(
+                        ctx,
+                        class,
+                        kotlin_constructor_outer(ctx, expr_id, class),
+                    ),
                     _ if receiver_type.is_some() && !is_implicit_self => {
                         super::extension::candidate(ctx, expr_id, name)
                             .map(|mut c| {
@@ -4235,21 +4246,55 @@ pub(super) struct KotlinConstructorCandidates<'db> {
     pub(super) rejected: Vec<super::candidate::Candidate<'db>>,
 }
 
+/// The enclosing instance supplied to a Kotlin inner-class constructor.
+/// A written receiver supplies it directly; a bare call takes the nearest
+/// implicit receiver that has the inner class, including a subclass.
+pub(super) fn kotlin_constructor_outer<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    class: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let enclosing = vlie_def::enclosing_instance_class_in(ctx.db, ctx.view, class)?;
+    if let Expr::Call {
+        receiver: Some(receiver),
+        ..
+    } = ctx.bwsm.body.exprs[expr]
+    {
+        let InferTy::Resolved(qualifier) = ctx.call_receiver_ty(expr, receiver) else {
+            return None;
+        };
+        return crate::context::enclosing_type_of(ctx.db, ctx.view, class, Some(qualifier), None);
+    }
+    let qualifier = super::receivers::implicit_receivers(ctx, expr)
+        .into_iter()
+        .find_map(|receiver| super::receivers::class_with_members_of(ctx, receiver, enclosing));
+    crate::context::enclosing_type_of(
+        ctx.db,
+        ctx.view,
+        class,
+        qualifier,
+        super::resolve::innermost_class(ctx),
+    )
+}
+
 /// The accessible Kotlin constructors that can compete with functions and
 /// companion invocations for the classifier's name.
 pub(super) fn kotlin_constructors<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
+    outer: Option<Type<'db>>,
 ) -> Vec<super::candidate::Candidate<'db>> {
-    kotlin_constructor_candidates(ctx, class).available
+    kotlin_constructor_candidates(ctx, class, outer).available
 }
 
 /// Read the declared constructors with their class parameters open for
-/// inference. Only selection filters inaccessible or non-instantiable
+/// inference, with the supplied enclosing type substituted into their
+/// signatures. Only selection filters inaccessible or non-instantiable
 /// declarations; argument attribution can use the rejected signatures.
 pub(super) fn kotlin_constructor_candidates<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
+    outer: Option<Type<'db>>,
 ) -> KotlinConstructorCandidates<'db> {
     use super::candidate::{Candidate, CandidateResult, Site, TypeArgFit};
     let decl = ctx.type_decl(class);
@@ -4277,45 +4322,58 @@ pub(super) fn kotlin_constructor_candidates<'db>(
     let Some(constructors) = creation_constructors(ctx, class, true) else {
         return result;
     };
-    let candidates =
-        if let Some((_, mut candidates)) = diamond_constructor_candidates(ctx, class, true) {
-            candidates.retain(|candidate| {
-                matches!(candidate.name, ResolvedName::Type(_))
-                    || constructors.candidates.contains(&candidate.name)
-                    || constructors
-                        .hidden
-                        .iter()
-                        .any(|(name, _)| *name == candidate.name)
-            });
-            candidates
-        } else if constructors.default_only {
-            vec![Candidate {
-                name: ResolvedName::Type(class),
-                method_name: smol_str::SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME),
-                type_params: None,
-                params: Vec::new(),
-                kotlin_mapping: None,
-                result: CandidateResult::declared(super::resolve::identity_class_type(ctx, class)),
-                varargs: false,
-                polymorphic_signature: false,
-                throws: Vec::new(),
-                thrown: Vec::new(),
-                accessible: true,
-                is_abstract: false,
-                cls_subst: None,
-                type_arg_fit: TypeArgFit::Fits,
-                called_on: None,
-            }]
-        } else {
-            constructors
-                .candidates
-                .iter()
-                .chain(constructors.hidden.iter().map(|(name, _)| name))
-                .filter_map(|name| Candidate::of(ctx, name, Site::ImplicitSelf))
-                .collect()
-        };
+    let candidates = if let Some((_, mut candidates)) =
+        diamond_constructor_candidates(ctx, class, true, outer)
+    {
+        candidates.retain(|candidate| {
+            matches!(candidate.name, ResolvedName::Type(_))
+                || constructors.candidates.contains(&candidate.name)
+                || constructors
+                    .hidden
+                    .iter()
+                    .any(|(name, _)| *name == candidate.name)
+        });
+        candidates
+    } else if constructors.default_only {
+        vec![Candidate {
+            name: ResolvedName::Type(class),
+            method_name: smol_str::SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME),
+            type_params: None,
+            params: Vec::new(),
+            kotlin_mapping: None,
+            result: CandidateResult::declared(super::resolve::identity_class_type(ctx, class)),
+            varargs: false,
+            polymorphic_signature: false,
+            throws: Vec::new(),
+            thrown: Vec::new(),
+            accessible: true,
+            is_abstract: false,
+            cls_subst: None,
+            type_arg_fit: TypeArgFit::Fits,
+            called_on: None,
+        }]
+    } else {
+        constructors
+            .candidates
+            .iter()
+            .chain(constructors.hidden.iter().map(|(name, _)| name))
+            .filter_map(|name| Candidate::of(ctx, name, Site::ImplicitSelf))
+            .collect()
+    };
     let direct = constructible && !modifiers.is_sealed();
-    for candidate in candidates {
+    for mut candidate in candidates {
+        // Constructor parameters and their bounds can name the enclosing
+        // class's type parameters, independently of the inner class's own.
+        for param in &mut candidate.params {
+            *param = crate::context::substitute_enclosing(ctx.db, outer, *param);
+        }
+        if let Some(own) = &mut candidate.type_params {
+            for bounds in &mut own.bounds {
+                for bound in bounds {
+                    *bound = crate::context::substitute_enclosing(ctx.db, outer, *bound);
+                }
+            }
+        }
         if direct
             && (matches!(candidate.name, ResolvedName::Type(_))
                 || constructors.candidates.contains(&candidate.name))
@@ -4370,7 +4428,7 @@ pub(super) fn classifier_invoke_applicable<'db>(
 ///   either. A `fun interface`, or a Java interface with one abstract
 ///   method, is called with the function that implements it.
 /// - K04002 for a class whose every constructor is hidden from here.
-fn infer_constructor_call<'db>(
+pub(super) fn infer_constructor_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     tid: TypeId<'db>,
@@ -4395,12 +4453,13 @@ fn infer_constructor_call<'db>(
     );
     let annotation = kind == vlie_def::DeclKind::AnnotationDecl && !owner_is_java(ctx, tid);
     let constructible = is_class || annotation;
+    let outer = kotlin_constructor_outer(ctx, expr_id, tid);
     let class = InferTy::Resolved(Type::new(
         ctx.db,
         TypeKind::Applied {
             base: tid,
             args: Box::new([]),
-            outer: None,
+            outer,
         },
         Nullability::NotNull,
     ));
@@ -4408,7 +4467,7 @@ fn infer_constructor_call<'db>(
         .then(|| creation_constructors(ctx, tid, true))
         .flatten();
     let selection = selected.is_none().then(|| {
-        let candidates = kotlin_constructors(ctx, tid);
+        let candidates = kotlin_constructors(ctx, tid, outer);
         let witnesses = super::overload::explicit_type_arg_types(
             ctx,
             call.type_args,
@@ -7552,6 +7611,7 @@ fn diamond_constructor_candidates<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
     allow_default: bool,
+    outer: Option<Type<'db>>,
 ) -> Option<(usize, Vec<super::candidate::Candidate<'db>>)> {
     use vlie_def::MemberDeclKind;
 
@@ -7713,7 +7773,7 @@ fn diamond_constructor_candidates<'db>(
                         ))
                     })
                     .collect(),
-                outer: None,
+                outer,
             },
             Nullability::NotNull,
         )
@@ -7956,7 +8016,7 @@ fn select_diamond<'db>(
     args: &[ExprId<'db>],
     arg_types: Vec<Type<'db>>,
 ) -> Option<DiamondSelection<'db>> {
-    let (cls_count, lists) = diamond_constructor_candidates(ctx, tid, args.is_empty())?;
+    let (cls_count, lists) = diamond_constructor_candidates(ctx, tid, args.is_empty(), None)?;
     let simple_creation = matches!(ctx.bwsm.body.exprs[expr_id], Expr::New { .. });
     let accessible = creation_constructors(ctx, tid, simple_creation)?.candidates;
     let invocable: Vec<_> = lists

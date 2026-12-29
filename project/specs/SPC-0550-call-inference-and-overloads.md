@@ -379,7 +379,10 @@ applicability (`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, leaving `Open` and `Unresolved` receivers unrestricted for
-recovery. Extension-function values and local extension functions
+recovery. Source member extensions, including those in local classes,
+resolve their receiver through the same candidate signature builder as
+other declared extensions, using the member's declaration scope and own
+type parameters. Extension-function values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
@@ -950,7 +953,12 @@ compiled declarations.
   one of its box are two methods where Java declares both, and so are
   Kotlin's `Int` and `Int?`. Extensions in scope supply successive
   levels; `extensions_in_scope_matching` filters by actual receiver and
-  argument applicability before accepting a level. When no extension
+  argument applicability before accepting a level. Receiver
+  applicability solves the declared receiver's generic constraints
+  against the actual receiver, including invariant arguments of both the
+  inner class and its enclosing class, even if the inner class has no
+  own type parameters. A concrete overload with incompatible receiver
+  arguments is excluded before specificity comparison. When no extension
   applies but the applicability search encountered a receiver-compatible
   declaration, `extension::call_names` can recover from the nearest
   receiver-compatible scope. A search with no receiver-compatible
@@ -986,7 +994,14 @@ compiled declarations.
 - Constructors use the same Kotlin applicability check, including the
   selection of a nested class's constructors through a qualified name.
   The constructor's type parameters and class type parameters
-  participate in inference.
+  participate in inference. An inner-class constructor reads its
+  enclosing type from the explicit receiver or the nearest implicit
+  instance that supplies the inner class. The constructed type retains
+  the enclosing arguments, including when its own arguments are
+  inferred. Constructor candidates substitute the enclosing arguments
+  into their parameters and bounds, including for constructor
+  references. A bare call also considers inner constructors of a
+  function literal's receiver at that receiver's level.
 
 The scope-order and specificity contracts are exercised by
 `tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt`,
@@ -997,7 +1012,11 @@ The scope-order and specificity contracts are exercised by
 `NullableJavaGenericCallChainFinally.kt`, and
 `ExplicitJavaGenericOverloadKeepsReceiver.kt` in the same theme exercise
 explicit type-argument applicability and the resulting extension
-receiver (REQ-7341, REQ-9716). `ExplicitJavaGenericCallback.kt` and
+receiver (REQ-7341, REQ-9716). `InvariantInnerExtensionCallChain.kt` and
+`InvariantInnerExtensionReceivers.kt` exercise bounded overload
+selection, inner and enclosing type arguments, explicit and implicit
+inner construction, member and local-class extensions, and genuine
+receiver mismatches. `ExplicitJavaGenericCallback.kt` and
 `ExplicitGenericCallbackTower.kt` exercise callback attribution across
 Java overloads, receiver and bare-call scope levels, and constructors.
 `tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt`

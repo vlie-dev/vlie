@@ -649,6 +649,8 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionCallChain.kt,
+  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
   tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,
@@ -1022,7 +1024,8 @@ base class.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt,
+  [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
+  tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt,
   tests/diagnostics/kotlin/06-resolution/LocalClassScopeIsItsBlock.kt,
   tests/diagnostics/kotlin/06-resolution/ReceiversAroundLocalClassIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassConstructorCalls.kt]

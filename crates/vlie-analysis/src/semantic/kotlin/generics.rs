@@ -105,13 +105,19 @@ fn check_outer_arguments(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut 
 /// `user_type`, in order.
 fn segment_arguments(user_type: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
     let mut lists: Vec<Option<SyntaxNode>> = Vec::new();
-    for child in user_type.children() {
+    for child in user_type.children_with_tokens() {
         match child.kind() {
-            SyntaxKind::KT_NAME_REF => lists.push(None),
-            SyntaxKind::KT_TYPE_ARG_LIST => match lists.last_mut() {
-                Some(list) => *list = Some(child),
-                None => lists.push(Some(child)),
-            },
+            // Extension receivers can carry bare identifier tokens instead of
+            // name-reference nodes. Both forms introduce a type segment.
+            SyntaxKind::KT_NAME_REF | SyntaxKind::IDENT => lists.push(None),
+            SyntaxKind::KT_TYPE_ARG_LIST => {
+                if let Some(args) = child.into_node() {
+                    match lists.last_mut() {
+                        Some(list) => *list = Some(args),
+                        None => lists.push(Some(args)),
+                    }
+                }
+            }
             _ => {}
         }
     }

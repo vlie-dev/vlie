@@ -41,7 +41,8 @@ semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt,
+  [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
 
 When Kotlin type arguments are written on a base that resolves to a

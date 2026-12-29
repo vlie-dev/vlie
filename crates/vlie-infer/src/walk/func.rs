@@ -4658,7 +4658,8 @@ fn constructor_candidates<'db>(
             return CallCandidates::SamConstructor(function);
         }
     }
-    let constructors = super::call::kotlin_constructor_candidates(ctx, class);
+    let outer = super::call::kotlin_constructor_outer(ctx, expr_id, class);
+    let constructors = super::call::kotlin_constructor_candidates(ctx, class, outer);
     let mapped = |candidates: Vec<Candidate<'db>>| {
         candidates
             .into_iter()
