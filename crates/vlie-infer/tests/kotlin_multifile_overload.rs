@@ -174,7 +174,9 @@ fn kotlin_multifile_package_members_skip_forwarding_facade() {
         "fun placeholder() {}",
     );
     let db = db.db();
-    let view = vlie_def::ClassViewKey::of_file(db, sf.file_id(db));
+    let file_id = sf.file_id(db);
+    let view = vlie_def::ClassViewKey::of_file(db, file_id);
+    let api = vlie_salsa::kotlin_api_version_of(db, file_id);
     let facade_tid =
         vlie_def::classpath_type_id(db, "lib.multifile", "AssertionsKt").expect("AssertionsKt");
     let part_tid = vlie_def::classpath_type_id(db, "lib.multifile", "AssertionsKt__AssertionsKt")
@@ -183,15 +185,17 @@ fn kotlin_multifile_package_members_skip_forwarding_facade() {
     assert!(vlie_def::type_decl_in(db, view, facade_tid).is_kotlin_multifile_facade(db));
     assert!(!vlie_def::type_decl_in(db, view, part_tid).is_kotlin_multifile_facade(db));
 
-    let owners: Vec<_> =
-        vlie_def::classpath_package_members(db, view, "lib.multifile", "assertEquals")
-            .map(|(owner, _)| owner)
-            .collect();
-    assert_eq!(
-        owners,
-        vec![part_tid],
-        "classpath_package_members must return only the k=5 part, not the k=4 facade"
-    );
+    for name in ["assertEquals", "assertNull"] {
+        let owners: Vec<_> =
+            vlie_def::classpath_package_members(db, view, "lib.multifile", name, api)
+                .map(|(owner, _)| owner)
+                .collect();
+        assert_eq!(
+            owners,
+            vec![part_tid],
+            "classpath_package_members must return only the k=5 part for {name}"
+        );
+    }
 }
 
 /// Package-qualified Kotlin calls (`lib.multifile.assertEquals`) and Java
