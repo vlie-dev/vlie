@@ -39,6 +39,10 @@
 //! | The shared worktree store returns the same Java and Kotlin usage indexes as a cold start. | incremental recomputation | REQ-6223, REQ-8304 | `tests/it/worktrees.rs::synced_worktrees_open_one_store_and_read_what_a_cold_start_computes` |
 //! | Single-file and project refreshes after a body edit skip untouched files and bodies past LRU caps. | incremental recomputation | REQ-7112, REQ-3913 | `tests/it/body_edit.rs::single_file_diagnostics_skips_untouched_files` |
 //! | Kotlin expression-body, contract, Java signature, shifted related-location, and `J06010` edits refresh dependents. | incremental recomputation | REQ-3913 | `tests/it/body_edit.rs::java_source_path_miss_transfers_in_both_directions_and_on_parse_cap` |
+//! | Output that spells a Windows daemon root in any of its forms names the client's root. | a pure data structure or algorithm | REQ-6222 | `output::path_translation::tests::translates_each_spelling_of_a_windows_root` |
+//! | A POSIX client gets no backslash of a Windows daemon's path as part of a name. | a pure data structure or algorithm | REQ-6222 | `output::path_translation::tests::a_posix_client_gets_its_own_separators` |
+//! | A mapped drive or filesystem root is joined to its paths with one separator. | a pure data structure or algorithm | REQ-6222 | `output::path_translation::tests::a_whole_drive_is_joined_with_one_separator` |
+//! | A daemon log that can't be renamed starts over with its newest record. | an error path that no source file can reach | REQ-0764 | `daemon::log::tests::a_log_that_cannot_rotate_starts_over` |
 //! | Partial session reports are not cached and retry on the next call. | an error path that no source file can reach | REQ-1228 | `session::tests::partial_report_is_not_cached_and_retries_on_next_call` |
 
 use std::path::{Path, PathBuf};

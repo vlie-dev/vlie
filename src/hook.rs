@@ -272,6 +272,10 @@ pub(crate) fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
     if start.elapsed() >= timeout {
         return 0;
     }
+    // The check may start the daemon, which would hold the agent's pipes for as
+    // long as it runs.
+    #[cfg(windows)]
+    vlie::handoff::console::withhold_streams();
     let Ok(mut child) = command.spawn() else {
         return 0;
     };

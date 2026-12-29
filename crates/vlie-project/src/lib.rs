@@ -28,6 +28,8 @@
 //! | A dependency tree after the effective POM is left out, and valid markup after its root is not | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::pom_tests::a_dependency_tree_appended_to_the_effective_pom_is_not_read` |
 //! | Maven archive coordinates are relative to the evaluated repository root | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::toolchain::tests::evaluated_repository_defines_the_coordinate_boundary` |
 //! | Installed reactor siblings remain module edges under a custom repository | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::lifecycle_tests::custom_local_repository_preserves_reactor_edges_and_coordinates` |
+//! | A path map declaration splits after a Windows drive letter, plain or verbatim | configuration, project-model or command-line parsing | REQ-6222 | `path_map::tests::a_declaration_splits_after_a_windows_drive` |
+//! | A mapped model resolves when the editor opens its workspace by another path than the canonical one | configuration, project-model or command-line parsing | REQ-6222 | `sync::model_file::mapped_tests::maps_a_container_model_opened_by_another_path` |
 //! | Every rejected `.vlie.toml` value names its file | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::every_config_error_names_its_file` |
 //! | A sync-only load names the file of a rejected value | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::a_sync_only_load_error_names_its_file` |
 //! | Invalid sync settings given by the caller name no file | configuration, project-model or command-line parsing | REQ-3302 | `sync::options::tests::invalid_settings_given_by_the_caller_name_no_file` |

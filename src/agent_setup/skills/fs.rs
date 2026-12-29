@@ -383,9 +383,9 @@ where
         return Err(SkillsError::Conflict { path: target });
     }
 
-    temp.persist(&target).map_err(|error| SkillsError::Io {
+    crate::atomic_output::publish(temp, &target).map_err(|source| SkillsError::Io {
         path: target.clone(),
-        source: error.error,
+        source,
     })?;
     sync_dir(parent);
     drop(guard);
@@ -479,9 +479,9 @@ pub(super) fn atomic_write_manifest_file(
             path: temp.path().to_path_buf(),
             source,
         })?;
-    temp.persist(path).map_err(|error| SkillsError::Io {
+    crate::atomic_output::publish(temp, path).map_err(|source| SkillsError::Io {
         path: path.to_path_buf(),
-        source: error.error,
+        source,
     })?;
     sync_dir(parent);
     Ok(())

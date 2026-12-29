@@ -57,13 +57,15 @@ Debug-level `tracing` spans cover convention project detection
 (`stage="workspace_bootstrap"`), including synchronous bootstrap,
 off-loop discovery and reading, and application of the scan for CLI and
 LSP callers (REQ-8875). Each span carries `root` and records
-`file_count` on completion. Convention detection records zero source
-files because it identifies directories. Discovery counts admitted
-paths, reading counts read attempts, and application and synchronous
-bootstrap count installed file IDs (including compilation views). The
-spans add no Salsa reads and include no source text, classpaths, or
-environments. The source walks carry their own stage spans as specified
-in SPC-0140.
+`file_count` on completion. The daemon opens a workspace at its
+canonical root. A language server without the daemon detects and
+discovers it at the root the editor named. Convention detection records
+zero source files because it identifies directories. Discovery counts
+admitted paths, reading counts read attempts, and application and
+synchronous bootstrap count installed file IDs (including compilation
+views). The spans add no Salsa reads and include no source text,
+classpaths, or environments. The source walks carry their own stage
+spans as specified in SPC-0140.
 
 ## Boundary
 

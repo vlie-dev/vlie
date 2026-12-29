@@ -587,8 +587,8 @@ regardless of configuration.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/vlie-common/src/diagnostics/tests.rs,
-  crates/vlie-project/src/config.rs, crates/vlied/src/lib.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-common/src/path.rs, crates/vlie-project/src/config.rs,
+  crates/vlied/src/lib.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Configurable diagnostics (lints and warnings) on generated source files
 MUST be controlled by a setting that is off by default.

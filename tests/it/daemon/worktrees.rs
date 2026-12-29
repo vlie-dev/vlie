@@ -25,6 +25,10 @@ fn git(dir: &Path, args: &[&str]) {
             "commit.gpgsign=false",
             "-c",
             "core.hooksPath=/dev/null",
+            // A checkout must hold the bytes the test wrote, as Git for
+            // Windows turns line ends into CRLF by default.
+            "-c",
+            "core.autocrlf=false",
         ])
         .args(args)
         .status()

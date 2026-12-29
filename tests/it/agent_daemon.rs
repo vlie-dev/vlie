@@ -56,6 +56,16 @@ impl AgentFixture {
         std::fs::read_to_string(self.root.path().join(path)).unwrap()
     }
 
+    /// A file of the user's configuration directory, which is `%APPDATA%` on
+    /// Windows, where an agent may use another path.
+    fn read_config(&self, unix: &str, windows: &str) -> String {
+        self.read(&if cfg!(windows) {
+            format!("home/AppData/Roaming/{windows}")
+        } else {
+            format!("home/.config/{unix}")
+        })
+    }
+
     pub(crate) fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut files = BTreeMap::new();
         let mut pending = vec![self.home(), self.project()];
@@ -132,10 +142,12 @@ fn setup_and_update_pass_daemon_env_into_each_shape_and_never_write_token() {
     let cursor_plain: serde_json::Value =
         serde_json::from_str(&fixture.read("home/.cursor/mcp.json")).unwrap();
     assert!(cursor_plain["mcpServers"]["vlie"].get("env").is_none());
-    let opencode_plain: serde_json::Value =
-        serde_json::from_str(&fixture.read("home/.config/opencode/opencode.json")).unwrap();
+    let opencode_plain: serde_json::Value = serde_json::from_str(
+        &fixture.read_config("opencode/opencode.json", "opencode/opencode.json"),
+    )
+    .unwrap();
     assert!(opencode_plain["mcp"]["vlie"].get("environment").is_none());
-    let goose_plain = fixture.read("home/.config/goose/config.yaml");
+    let goose_plain = fixture.read_config("goose/config.yaml", "Block/goose/config/config.yaml");
     assert!(!goose_plain.contains("envs:"), "{goose_plain}");
 
     // With VLIE_DAEMON_ADDRESS taking precedence over VLIE_DAEMON_ADDR, update
@@ -193,15 +205,17 @@ fn setup_and_update_pass_daemon_env_into_each_shape_and_never_write_token() {
     );
 
     // CommandArrayLocal (`environment`)
-    let opencode: serde_json::Value =
-        serde_json::from_str(&fixture.read("home/.config/opencode/opencode.json")).unwrap();
+    let opencode: serde_json::Value = serde_json::from_str(
+        &fixture.read_config("opencode/opencode.json", "opencode/opencode.json"),
+    )
+    .unwrap();
     assert_eq!(
         opencode["mcp"]["vlie"]["environment"]["VLIE_DAEMON_ADDR"],
         "tcp://127.0.0.1:41234"
     );
 
     // GooseExtension (`envs`)
-    let goose = fixture.read("home/.config/goose/config.yaml");
+    let goose = fixture.read_config("goose/config.yaml", "Block/goose/config/config.yaml");
     assert!(goose.contains("envs:"), "{goose}");
     assert!(
         goose.contains("VLIE_DAEMON_ADDR: tcp://127.0.0.1:41234"),
@@ -275,13 +289,15 @@ fn setup_and_update_pass_daemon_env_into_each_shape_and_never_write_token() {
         cursor["mcpServers"]["vlie"]["env"]["VLIE_DAEMON_TOKEN_FILE"],
         expected_rel.display().to_string()
     );
-    let opencode: serde_json::Value =
-        serde_json::from_str(&fixture.read("home/.config/opencode/opencode.json")).unwrap();
+    let opencode: serde_json::Value = serde_json::from_str(
+        &fixture.read_config("opencode/opencode.json", "opencode/opencode.json"),
+    )
+    .unwrap();
     assert_eq!(
         opencode["mcp"]["vlie"]["environment"]["VLIE_DAEMON_ADDR"],
         "tcp://127.0.0.1:45678"
     );
-    let goose = fixture.read("home/.config/goose/config.yaml");
+    let goose = fixture.read_config("goose/config.yaml", "Block/goose/config/config.yaml");
     assert!(
         goose.contains("VLIE_DAEMON_ADDR: tcp://127.0.0.1:45678"),
         "{goose}"

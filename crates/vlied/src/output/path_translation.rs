@@ -4,6 +4,7 @@
 //! Presentation of CLI paths through the client's path map.
 
 use serde_json::Value;
+use vlie_common::{Backslash, RootSpelling};
 use vlie_project::path_map::PathMap;
 
 /// Translate path prefixes in CLI text, JSON and URI representations. Work on the original text
@@ -22,7 +23,7 @@ fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usiz
     if map.is_empty() {
         return (text.to_owned(), text.len());
     }
-    let prefixes = prefixes(map);
+    let roots = mapped_roots(map);
     let mut output = String::new();
     let mut consumed = 0;
     while consumed < text.len() {
@@ -46,7 +47,7 @@ fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usiz
                         if !finished && !whitespace.ends_with('\n') {
                             break;
                         }
-                        translate_value(&mut value, &prefixes);
+                        translate_value(&mut value, &roots);
                         if remaining[..end].contains('\n') {
                             output.push_str(
                                 &serde_json::to_string_pretty(&value)
@@ -64,7 +65,7 @@ fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usiz
                 _ => {}
             }
         }
-        output.push_str(&translate_text(line, &prefixes));
+        output.push_str(&translate_text(line, &roots));
         consumed += line_end;
     }
     (output, consumed)
@@ -73,45 +74,220 @@ fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usiz
 /// Translate path-bearing values before an enclosing protocol frame is serialized.
 pub fn translate_json(value: &mut Value, map: &PathMap) {
     if !map.is_empty() {
-        translate_value(value, &prefixes(map));
+        translate_value(value, &mapped_roots(map));
     }
 }
 
-/// Prepare the path-prefix substitutions shared by text and JSON rendering.
-pub(super) fn prefixes(map: &PathMap) -> Vec<(String, String)> {
-    let mut prefixes = Vec::new();
+/// One mapped directory in one of the forms in which output may name it.
+pub(super) struct MappedRoot {
+    /// The canonical directory of the daemon, or its URI. One of Unix is spelled as the text
+    /// spells it, since it has no other spelling there.
+    daemon: String,
+    /// The same directory as the client names it, spelled in the same way.
+    client: String,
+    /// How the text writes backslashes.
+    backslash: Backslash,
+}
+
+/// Where a text names a mapped directory.
+struct Named<'t> {
+    /// The client's name of the directory, up to the separator of `rest`.
+    client: String,
+    /// The text after the directory.
+    rest: &'t str,
+    /// Whether the backslashes in the rest of the path are separators that the
+    /// client doesn't know.
+    foreign: bool,
+}
+
+/// Prepare the substitutions shared by text and JSON rendering, the deepest directory first.
+pub(super) fn mapped_roots(map: &PathMap) -> Vec<MappedRoot> {
+    let mut roots = Vec::new();
     for (client, daemon) in map.prefixes() {
-        let client_text = client.to_string_lossy();
-        let daemon_text = daemon.to_string_lossy();
-        prefixes.push((daemon_text.to_string(), client_text.to_string()));
-        prefixes.push((
-            daemon_text.replace('\\', "/"),
-            client_text.replace('\\', "/"),
+        roots.extend(MappedRoot::of(
+            &daemon.to_string_lossy(),
+            &client.to_string_lossy(),
         ));
-        if let (Ok(daemon), Ok(client)) = (
-            serde_json::to_string(&daemon_text),
-            serde_json::to_string(&client_text),
-        ) {
-            prefixes.push((
-                daemon[1..daemon.len() - 1].to_owned(),
-                client[1..client.len() - 1].to_owned(),
-            ));
-        }
-        prefixes.push((
-            vlie_lsp::uri::from_path(daemon).0,
-            vlie_lsp::uri::from_path(client).0,
-        ));
+        roots.push(MappedRoot {
+            daemon: vlie_lsp::uri::from_path(daemon).0,
+            client: vlie_lsp::uri::from_path(client).0,
+            backslash: Backslash::Plain,
+        });
     }
-    prefixes.sort_by_key(|(daemon, _)| std::cmp::Reverse(daemon.len()));
-    prefixes
+    sort(&mut roots);
+    roots
 }
 
-fn translate_value(value: &mut Value, prefixes: &[(String, String)]) {
+fn sort(roots: &mut [MappedRoot]) {
+    roots.sort_by_key(|root| std::cmp::Reverse(root.daemon.len()));
+}
+
+impl MappedRoot {
+    /// The canonical root `daemon`, in text that escapes backslashes and in text that doesn't.
+    /// Escaped text comes first, as half of its separator is a plain one.
+    fn of(daemon: &str, client: &str) -> [Self; 2] {
+        let windows = RootSpelling::of(daemon).is_some_and(|root| root.is_windows());
+        [Backslash::Escaped, Backslash::Plain].map(|backslash| {
+            let spelled = |path: &str| {
+                if windows || backslash == Backslash::Plain {
+                    path.to_owned()
+                } else {
+                    escaped(path)
+                }
+            };
+            Self {
+                daemon: spelled(daemon),
+                client: spelled(client),
+                backslash,
+            }
+        })
+    }
+
+    /// The directory at the start of `text`, if that names it or a path below it.
+    fn named_by<'t>(&self, text: &'t str) -> Option<Named<'t>> {
+        let daemon = RootSpelling::of(&self.daemon)?;
+        if !daemon.is_windows() {
+            return self.named_by_unix(text);
+        }
+        let mut rest = daemon.strip(text, self.backslash)?;
+        let separated = |text: &'t str| {
+            text.strip_prefix('/')
+                .or_else(|| text.strip_prefix(self.backslash.text()))
+        };
+        if daemon.is_volume() {
+            let below = separated(rest)?;
+            if below.starts_with(['/', '\\']) {
+                return None;
+            }
+            if suffix_boundary(below) {
+                rest = below;
+            }
+        } else if !suffix_boundary(rest) {
+            return None;
+        }
+        // The first separator after the root counts too, as a drive has none of its own.
+        let first = rest.len() - separated(rest).map_or(rest.len(), str::len);
+        let written = &text[..text.len() - rest.len() + first];
+        if self.backslash == Backslash::Escaped && !written.contains(self.backslash.text()) {
+            return None;
+        }
+        let slashed = text[..text.len() - rest.len()].ends_with('/')
+            || written
+                .rfind(['/', '\\'])
+                .is_some_and(|at| written[at..].starts_with('/'));
+        let posix = self.client.starts_with('/') && !self.client.starts_with("//");
+        let client = if slashed {
+            self.client.replace('\\', "/")
+        } else {
+            self.client.clone()
+        };
+        let client = if first == 0 {
+            client.as_str()
+        } else {
+            client.strip_suffix(['/', '\\']).unwrap_or(&client)
+        };
+        Some(Named {
+            client: match self.backslash {
+                Backslash::Plain => client.to_owned(),
+                Backslash::Escaped => escaped(client),
+            },
+            rest,
+            foreign: posix,
+        })
+    }
+
+    /// A Unix directory or a URI has one name, and only `/` separates its parts.
+    fn named_by_unix<'t>(&self, text: &'t str) -> Option<Named<'t>> {
+        let parent = self.daemon.strip_suffix('/');
+        let mut rest = text.strip_prefix(parent.unwrap_or(&self.daemon))?;
+        if parent.is_some() {
+            let below = rest.strip_prefix('/')?;
+            if below.starts_with('/') {
+                return None;
+            }
+            if suffix_boundary(below) {
+                rest = below;
+            }
+        } else if !suffix_boundary(rest) {
+            return None;
+        }
+        let client = if rest.starts_with('/') {
+            self.client.strip_suffix('/').unwrap_or(&self.client)
+        } else {
+            &self.client
+        };
+        Some(Named {
+            client: client.to_owned(),
+            rest,
+            foreign: false,
+        })
+    }
+}
+
+/// `text` as the inside of a JSON string.
+fn escaped(text: &str) -> String {
+    let quoted = Value::from(text).to_string();
+    quoted[1..quoted.len() - 1].to_owned()
+}
+
+/// The rest of a Windows path that a POSIX client reads.
+struct ForeignPath {
+    backslash: Backslash,
+    /// What closes the quotes or brackets around the path.
+    closing: Option<char>,
+    /// Whether the word at hand has started. A backslash that starts one is no separator.
+    in_word: bool,
+}
+
+impl ForeignPath {
+    fn new(backslash: Backslash, before: Option<char>) -> Self {
+        let closing = match before {
+            Some(quote @ ('"' | '\'' | '`')) => Some(quote),
+            Some('(') => Some(')'),
+            Some('[') => Some(']'),
+            Some('{') => Some('}'),
+            _ => None,
+        };
+        Self {
+            backslash,
+            closing,
+            in_word: true,
+        }
+    }
+
+    /// The rest of `text` after a separator that it starts with.
+    fn separator<'t>(&self, text: &'t str) -> Option<&'t str> {
+        self.in_word
+            .then(|| text.strip_prefix(self.backslash.text()))
+            .flatten()
+    }
+
+    /// Whether the path goes on with `ch`, which `after` follows. A Windows name may hold spaces,
+    /// brackets and apostrophes.
+    fn goes_on(&mut self, ch: char, after: &str) -> bool {
+        if ch.is_control() || matches!(ch, '\\' | '"' | '<' | '>' | '|' | '*' | '?' | ':') {
+            return false;
+        }
+        if self.closing == Some(ch)
+            && !after.starts_with(|next: char| next.is_alphanumeric() || next == '\\')
+        {
+            return false;
+        }
+        if ch.is_whitespace() {
+            self.in_word = false;
+        } else if !matches!(ch, '\'' | '`' | '(' | '[' | '{') {
+            self.in_word = true;
+        }
+        true
+    }
+}
+
+fn translate_value(value: &mut Value, roots: &[MappedRoot]) {
     match value {
-        Value::String(text) => *text = translate_text(text, prefixes),
+        Value::String(text) => *text = translate_text(text, roots),
         Value::Array(values) => {
             for value in values {
-                translate_value(value, prefixes);
+                translate_value(value, roots);
             }
         }
         Value::Object(object) => {
@@ -123,9 +299,9 @@ fn translate_value(value: &mut Value, prefixes: &[(String, String)]) {
                     key.as_str(),
                     "text" | "newText" | "new_text" | "source" | "insertText" | "partial_ast"
                 ) {
-                    translate_value(&mut value, prefixes);
+                    translate_value(&mut value, roots);
                 }
-                object.insert(translate_text(&key, prefixes), value);
+                object.insert(translate_text(&key, roots), value);
             }
         }
         _ => {}
@@ -133,32 +309,53 @@ fn translate_value(value: &mut Value, prefixes: &[(String, String)]) {
 }
 
 /// Translate the contents of a single JSON string or plain-text record.
-pub(super) fn translate_text(text: &str, prefixes: &[(String, String)]) -> String {
+pub(super) fn translate_text(text: &str, roots: &[MappedRoot]) -> String {
     let mut output = String::new();
     let mut offset = 0;
     let mut boundary = true;
+    let mut foreign: Option<ForeignPath> = None;
     while offset < text.len() {
         let tail = &text[offset..];
         if let Some(length) = csi_length(tail) {
             output.push_str(&tail[..length]);
             offset += length;
             boundary = true;
+            foreign = None;
             continue;
         }
         let matched = boundary
             .then(|| {
-                prefixes
+                roots
                     .iter()
-                    .find(|(daemon, _)| tail.strip_prefix(daemon).is_some_and(suffix_boundary))
+                    .find_map(|root| Some((root, root.named_by(tail)?)))
             })
             .flatten();
-        if let Some((daemon, client)) = matched {
-            output.push_str(client);
-            offset += daemon.len();
+        if let Some((root, named)) = matched {
+            output.push_str(&named.client);
+            foreign = named
+                .foreign
+                .then(|| ForeignPath::new(root.backslash, text[..offset].chars().next_back()));
+            offset = text.len() - named.rest.len();
             boundary = false;
+        } else if let Some(rest) = foreign.as_ref().and_then(|path| path.separator(tail)) {
+            output.push('/');
+            offset = text.len() - rest.len();
+            boundary = false;
+        } else if let Some(escape) = escape_sequence(tail) {
+            // An escaped line break or tab separates words as the character itself does.
+            output.push_str(escape);
+            offset += escape.len();
+            boundary = escape != r"\\";
+            foreign = None;
         } else if let Some(ch) = tail.chars().next() {
             output.push(ch);
             offset += ch.len_utf8();
+            if foreign
+                .as_mut()
+                .is_some_and(|path| !path.goes_on(ch, &text[offset..]))
+            {
+                foreign = None;
+            }
             boundary = ch.is_whitespace()
                 || matches!(
                     ch,
@@ -167,6 +364,13 @@ pub(super) fn translate_text(text: &str, prefixes: &[(String, String)]) -> Strin
         }
     }
     output
+}
+
+/// The escaped backslash, line break or tab that `text` starts with.
+fn escape_sequence(text: &str) -> Option<&str> {
+    [r"\\", r"\n", r"\r", r"\t"]
+        .into_iter()
+        .find(|escape| text.starts_with(escape))
 }
 
 fn suffix_boundary(suffix: &str) -> bool {
@@ -263,17 +467,234 @@ mod tests {
         assert_eq!(decoded, [expected.clone(), expected]);
     }
 
+    fn roots(mappings: &[(&str, &str)]) -> Vec<MappedRoot> {
+        let mut roots: Vec<_> = mappings
+            .iter()
+            .flat_map(|(daemon, client)| MappedRoot::of(daemon, client))
+            .collect();
+        sort(&mut roots);
+        roots
+    }
+
+    /// Checks `cases` as a bare path, within text, within escaped text and as a JSON value.
+    fn check(daemon: &str, client: &str, cases: &[(&str, &str)]) {
+        let roots = roots(&[(daemon, client)]);
+        for (path, expected) in cases {
+            assert_eq!(translate_text(path, &roots), *expected, "{path}");
+            assert_eq!(
+                translate_text(&format!("can't read {path}: denied"), &roots),
+                format!("can't read {expected}: denied")
+            );
+            let quoted = |text: &str| format!("read {} twice\n", Value::from(text));
+            assert_eq!(translate_text(&quoted(path), &roots), quoted(expected));
+            let record = |path: &str| {
+                serde_json::json!({
+                    "file": path, "newText": path, "message": format!("in '{path}'"),
+                })
+            };
+            let mut value = record(path);
+            translate_value(&mut value, &roots);
+            let mut wanted = record(expected);
+            wanted["newText"] = Value::from(*path);
+            assert_eq!(value, wanted);
+        }
+    }
+
+    /// A Windows client gets its own root with the separators that the output has.
+    #[test]
+    fn translates_each_spelling_of_a_windows_root() {
+        check(
+            r"\\?\D:\work\a",
+            r"C:\ws",
+            &[
+                (r"\\?\D:\work\a\b\A.java", r"C:\ws\b\A.java"),
+                (r"\\?\D:/work/a/b/A.java", "C:/ws/b/A.java"),
+                ("//?/D:/work/a/b/A.java", "C:/ws/b/A.java"),
+                (r"D:\work\a\b\A.java", r"C:\ws\b\A.java"),
+                ("d:/Work/a/b/A.java", "C:/ws/b/A.java"),
+                (r"D:\work\a", r"C:\ws"),
+                (r"D:\work\a-2\A.java", r"D:\work\a-2\A.java"),
+                (r"E:\work\a\A.java", r"E:\work\a\A.java"),
+            ],
+        );
+        check(
+            r"\\?\UNC\host\share\a",
+            r"\\client\ws",
+            &[
+                (r"\\?\UNC\host\share\a\b\K.kt", r"\\client\ws\b\K.kt"),
+                (r"\\?\UNC\host\share/a/b/K.kt", "//client/ws/b/K.kt"),
+                ("//?/UNC/host/share/a/b/K.kt", "//client/ws/b/K.kt"),
+                (r"\\host\share\a\b\K.kt", r"\\client\ws\b\K.kt"),
+                ("//host/share/a/b/K.kt", "//client/ws/b/K.kt"),
+                (r"\\?\UNC\host\share/ab/K.kt", r"\\?\UNC\host\share/ab/K.kt"),
+            ],
+        );
+    }
+
+    /// On a POSIX client a backslash is part of a name, so no separator of the daemon stays.
+    #[test]
+    fn a_posix_client_gets_its_own_separators() {
+        check(
+            r"\\?\D:\work\a",
+            "/ws",
+            &[
+                (r"\\?\D:\work\a\b\A.java", "/ws/b/A.java"),
+                (r"\\?\D:/work/a/b/A.java", "/ws/b/A.java"),
+                (r"D:\work\a\b\A.java", "/ws/b/A.java"),
+                (r"D:/work/a\b\A.java", "/ws/b/A.java"),
+                (
+                    r"D:\work\a\My Dir (1)\it's\A.java",
+                    "/ws/My Dir (1)/it's/A.java",
+                ),
+                (r"D:\work\a", "/ws"),
+                (r"D:\work\ab\A.java", r"D:\work\ab\A.java"),
+            ],
+        );
+        check(
+            r"\\?\UNC\host\share\a",
+            "/ws",
+            &[
+                (r"\\?\UNC\host\share\a\b\K.kt", "/ws/b/K.kt"),
+                (r"\\?\UNC\host\share/a/b/K.kt", "/ws/b/K.kt"),
+                (r"\\host\share\a\b\K.kt", "/ws/b/K.kt"),
+            ],
+        );
+    }
+
+    /// The path ends before other text whose backslashes mean something else.
+    #[test]
+    fn a_posix_client_keeps_backslashes_outside_the_path() {
+        let roots = roots(&[(r"\\?\D:\w", "/ws"), (r"\\?\D:\lib", "/m2")]);
+        for (text, expected) in [
+            (r"D:\w\b\A.java:3: use '\n'", r"/ws/b/A.java:3: use '\n'"),
+            (r"`D:\w\b\A.java` has \u0041", r"`/ws/b/A.java` has \u0041"),
+            (r"D:\w\b\A.java holds '\t'", r"/ws/b/A.java holds '\t'"),
+            (r"D:\w\b.jar;D:\lib\c.jar", "/ws/b.jar;/m2/c.jar"),
+            (r"D:\w\b to E:\x\y", r"/ws/b to E:\x\y"),
+            (r"D:\w\b and \\host\s\y", r"/ws/b and \\host\s\y"),
+            (
+                r#"{"a":"D:\\w\\b\\A.java\nD:\\w","#,
+                r#"{"a":"/ws/b/A.java\n/ws","#,
+            ),
+            (r"E:\\nD:\\w", r"E:\\nD:\\w"),
+        ] {
+            assert_eq!(translate_text(text, &roots), expected);
+        }
+    }
+
+    /// The root of a drive ends in a separator, and the client's root may too.
+    #[test]
+    fn a_whole_drive_is_joined_with_one_separator() {
+        check(
+            r"\\?\D:\",
+            r"C:\ws",
+            &[
+                (r"\\?\D:\A.java", r"C:\ws\A.java"),
+                (r"\\?\D:/b/A.java", "C:/ws/b/A.java"),
+                (r"D:\b\A.java", r"C:\ws\b\A.java"),
+                ("D:/A.java", "C:/ws/A.java"),
+                (r"D:\", r"C:\ws"),
+                (r"E:\A.java", r"E:\A.java"),
+                ("D:A.java", "D:A.java"),
+            ],
+        );
+        check(
+            r"\\?\D:\",
+            "/ws",
+            &[
+                (r"\\?\D:\b\A.java", "/ws/b/A.java"),
+                (r"D:\A.java", "/ws/A.java"),
+                (r"\\?\D:/A.java", "/ws/A.java"),
+            ],
+        );
+        for (client, expected) in [("/", "/b/A.java"), (r"C:\", r"C:\b\A.java")] {
+            check(r"\\?\D:\work", client, &[(r"D:\work\b\A.java", expected)]);
+            check(r"\\?\D:\", client, &[(r"D:\b\A.java", expected)]);
+        }
+        check(
+            r"\\?\UNC\host\share\",
+            "/ws",
+            &[
+                (r"\\?\UNC\host\share\A.java", "/ws/A.java"),
+                (r"\\?\UNC\host\share/b/A.java", "/ws/b/A.java"),
+                (r"\\host\share2\A.java", r"\\host\share2\A.java"),
+            ],
+        );
+        let nested = roots(&[(r"\\?\D:\", "/ws"), (r"\\?\D:\lib", "/m2")]);
+        assert_eq!(translate_text(r"D:\lib\a.jar", &nested), "/m2/a.jar");
+        assert_eq!(translate_text(r"D:\libs\a.jar", &nested), "/ws/libs/a.jar");
+    }
+
+    /// A Unix daemon keeps the backslashes of its names, also below `/`.
+    #[test]
+    fn a_unix_root_keeps_its_names() {
+        check(
+            "/",
+            "/ws",
+            &[
+                ("/A.java", "/ws/A.java"),
+                (r"/b\c/A.java", r"/ws/b\c/A.java"),
+            ],
+        );
+        check("/w", "/", &[("/w/A.java", "/A.java"), ("/w2/A", "/w2/A")]);
+        check(r"/w\x", "/ws", &[(r"/w\x/b\c", r"/ws/b\c")]);
+        let whole = roots(&[("/", "/ws")]);
+        for text in ["see https://example.com/a", "int a; // note"] {
+            assert_eq!(translate_text(text, &whole), text);
+        }
+    }
+
+    /// The URI of a drive or of `/` ends in the separator that its paths go on with.
+    #[test]
+    fn a_whole_drive_is_translated_in_uris() {
+        let uri = |daemon: &str, client: &str| {
+            [MappedRoot {
+                daemon: daemon.into(),
+                client: client.into(),
+                backslash: Backslash::Plain,
+            }]
+        };
+        for (daemon, client, text, expected) in [
+            (
+                "file:///D:/",
+                "file:///ws",
+                "file:///D:/A.java",
+                "file:///ws/A.java",
+            ),
+            (
+                "file:///",
+                "file:///ws",
+                "file:///A.java",
+                "file:///ws/A.java",
+            ),
+            (
+                "file:///w",
+                "file:///",
+                "file:///w/A.java",
+                "file:///A.java",
+            ),
+            (
+                "file:///D:/",
+                "file:///ws",
+                "file:///E:/A.java",
+                "file:///E:/A.java",
+            ),
+        ] {
+            assert_eq!(translate_text(text, &uri(daemon, client)), expected);
+        }
+    }
+
     #[test]
     fn translates_colored_and_punctuated_paths_without_matching_longer_names() {
         let directory = tempfile::tempdir().unwrap();
         let daemon = directory.path().canonicalize().unwrap();
         let daemon = daemon.to_string_lossy().replace('\\', "/");
-        let prefixes = vec![(daemon.clone(), "/workspace".to_owned())];
+        let roots = MappedRoot::of(&daemon, "/workspace");
         let text = format!(
             "\x1b[31m{daemon}\x1b[0m {daemon}. {daemon}; {daemon}.more {daemon}/A.java `{daemon}` `{daemon}/A.java`"
         );
         assert_eq!(
-            translate_text(&text, &prefixes),
+            translate_text(&text, &roots),
             format!(
                 "\x1b[31m/workspace\x1b[0m /workspace. /workspace; {daemon}.more /workspace/A.java `/workspace` `/workspace/A.java`"
             )

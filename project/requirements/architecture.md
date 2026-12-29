@@ -358,7 +358,7 @@ duplicate import resolution or cyclic optional features.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/lsp_process/scheduling.rs,
-  crates/vlie-common/src/scheduler.rs,
+  crates/vlie-common/src/path.rs, crates/vlie-common/src/scheduler.rs,
   crates/vlie-analysis/src/driver/pool.rs,
   crates/vlied/src/daemon/host.rs, crates/vlied/src/daemon/reclaim.rs,
   crates/vlie-lsp/src/host_link.rs, tests/it/daemon/ends.rs,
@@ -368,6 +368,7 @@ duplicate import resolution or cyclic optional features.
   crates/vlie-ipc/tests/remote.rs, crates/vlie-config/src/lib.rs,
   crates/vlie-project/src/path_map.rs,
   crates/vlie-project/tests/confined_discovery.rs,
+  crates/vlie-project/tests/path_map.rs,
   crates/vlie-project/src/sync/model_file.rs,
   crates/vlie-vfs/tests/confined_reader.rs, crates/vlie-lsp/src/uri.rs,
   crates/vlied/src/daemon/path_stream.rs,

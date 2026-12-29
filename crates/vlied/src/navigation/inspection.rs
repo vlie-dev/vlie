@@ -107,8 +107,12 @@ pub(super) fn symbols(
         (SymbolScope::Deps, None) => SearchScope::WorkspaceAndDeps,
         (SymbolScope::SourceRoot, Some(directory)) => {
             let directory = workspace.logical(directory);
-            if !Path::new(&directory).is_dir() {
-                return usage(format!("source root {directory} is not a directory"));
+            let native = vlie_common::path_from_logical(&directory);
+            if !native.is_dir() {
+                return usage(format!(
+                    "source root {} is not a directory",
+                    native.display()
+                ));
             }
             SearchScope::SourceRoot(directory.into())
         }
@@ -280,7 +284,7 @@ pub(super) fn outline(
     let db = workspace.db;
     let logical = workspace.logical(path);
     let file = source_file(db, &logical).or_else(|| {
-        let canonical = vlie_vfs::Vfs::canonical_path(Path::new(&logical));
+        let canonical = vlie_vfs::Vfs::canonical_path(&vlie_common::path_from_logical(&logical));
         source_file(db, &vlie_common::logical_path(&canonical))
     });
     let Some(file) = file else {

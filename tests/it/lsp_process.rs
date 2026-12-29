@@ -21,12 +21,21 @@ mod scheduling;
 /// How long the server has to exit once its client is gone (REQ-9959).
 const EXIT_BOUND: Duration = Duration::from_secs(5);
 
+/// What serves the editors of a `vlie`.
+#[derive(Clone, Copy)]
+enum Server {
+    /// A process of its own for each.
+    Standalone,
+    /// The daemon that they share.
+    Daemon,
+}
+
 /// Runs `test` with a `vlie` that serves without a daemon, and with one that
 /// serves in a daemon.
-fn with_and_without_daemon(test: impl Fn(&dyn Fn() -> Command)) {
-    test(&crate::vlie_command);
+fn with_and_without_daemon(test: impl Fn(&dyn Fn() -> Command, Server)) {
+    test(&crate::vlie_command, Server::Standalone);
     let home = Home::new();
-    test(&|| home.vlie());
+    test(&|| home.vlie(), Server::Daemon);
     assert!(home.answered() > 0, "{}", home.log());
 }
 
@@ -39,7 +48,7 @@ fn workspace() -> tempfile::TempDir {
 /// REQ-3681: both server paths advertise the protocol reported by the binary.
 #[test]
 fn editor_protocol_matches_version_in_daemon_and_oneshot() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         let output = vlie().args(["version", "--json"]).output().unwrap();
         assert!(output.status.success());
         let version: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -81,12 +90,18 @@ fn editor_protocol_matches_version_in_daemon_and_oneshot() {
 /// REQ-8875: both LSP execution paths log the completed workspace scan.
 #[test]
 fn lsp_logs_bootstrap_stages() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, served_by| {
         let workspace = workspace();
         let root = workspace.path().canonicalize().unwrap();
-        // URI input keeps its logical path until discovery canonicalizes it.
+        // The editor names the workspace by another path than its canonical one.
         #[cfg(unix)]
-        let requested = workspace.path().to_path_buf();
+        let links = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        let requested = {
+            let link = links.path().join("workspace");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            link
+        };
         #[cfg(windows)]
         let requested =
             std::path::PathBuf::from(workspace.path().to_str().unwrap().replace('\\', "/"));
@@ -116,9 +131,15 @@ fn lsp_logs_bootstrap_stages() {
         server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
         assert_eq!(server.exit_code(), 0);
         let stderr = std::fs::read_to_string(log.path()).unwrap();
+        // The daemon opens a workspace that its clients share at the canonical
+        // root. A server of its own keeps the requested one until discovery.
+        let opened = match served_by {
+            Server::Daemon => &root,
+            Server::Standalone => &requested,
+        };
         for (name, stage, span_root, count) in [
-            ("detect_project", "project_detection", &requested, 0),
-            ("discover_workspace", "workspace_bootstrap", &requested, 1),
+            ("detect_project", "project_detection", opened, 0),
+            ("discover_workspace", "workspace_bootstrap", opened, 1),
             ("read_workspace", "workspace_bootstrap", &root, 1),
             ("apply_workspace_scan", "workspace_bootstrap", &root, 1),
             ("walk_source_files", "vfs_scan", &root, 1),
@@ -142,7 +163,7 @@ fn lsp_logs_bootstrap_stages() {
 /// carries only framed protocol messages.
 #[test]
 fn the_log_goes_to_stderr_and_never_to_stdout() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         for format in ["human", "json"] {
             let workspace = workspace();
             let root = file_uri(workspace.path());
@@ -211,7 +232,7 @@ fn the_log_goes_to_stderr_and_never_to_stdout() {
 /// where the client would label it an error.
 #[test]
 fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         let workspace = workspace();
         let root = file_uri(workspace.path());
         let frames = [
@@ -275,7 +296,7 @@ fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
 /// without `exit`, as it does when the editor crashes.
 #[test]
 fn the_server_exits_when_its_input_closes() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         let workspace = workspace();
         let mut server = LspClient::start(vlie());
         server.initialize(workspace.path(), &Value::Null);
@@ -290,7 +311,7 @@ fn the_server_exits_when_its_input_closes() {
 #[cfg(unix)]
 #[test]
 fn the_server_exits_when_its_client_process_dies() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         let workspace = workspace();
         let mut client = Command::new("sleep")
             .arg("60")
@@ -355,7 +376,7 @@ fn a_full_token_answer_has_its_computation_time_traced() {
 /// REQ-9899: the editor and batch checker share an environment.
 #[test]
 fn checking_during_an_editor_session_preserves_both_results() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         let dir = workspace();
         let root = dir.path().canonicalize().unwrap();
         std::fs::write(root.join("B.java"), "class B {").unwrap();
@@ -635,7 +656,7 @@ fn a_warning_of_a_worker_thread_reaches_its_own_editor_only() {
 /// REQ-8661: the workspace model's warning is sent once through the LSP log.
 #[test]
 fn an_incomplete_model_warning_reaches_the_editor_once() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         let workspace = workspace();
         let root = workspace.path();
         let model = json!({
@@ -689,7 +710,7 @@ fn an_incomplete_model_warning_reaches_the_editor_once() {
 /// it, whichever process serves it.
 #[test]
 fn an_invalid_stack_size_is_reported_to_the_client() {
-    with_and_without_daemon(|vlie| {
+    with_and_without_daemon(|vlie, _| {
         for _ in 0..2 {
             let output = vlie()
                 .arg("lsp")

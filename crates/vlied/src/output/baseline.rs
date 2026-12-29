@@ -19,18 +19,18 @@ pub fn suppress_baseline(
     diagnostics: &mut Vec<FileDiagnostic>,
     baseline: &vlie_workspace::Baseline,
 ) -> std::io::Result<()> {
-    let prefixes = vlie_project::path_map::SessionPaths::in_worker()?
-        .map(|session| path_translation::prefixes(session.map()))
+    let roots = vlie_project::path_map::SessionPaths::in_worker()?
+        .map(|session| path_translation::mapped_roots(session.map()))
         .unwrap_or_default();
     let mut remaining = baseline.clone();
     diagnostics.sort_by(limit::report_order);
     diagnostics.retain(|d| {
         let message = labelled_message(d);
-        if prefixes.is_empty() {
+        if roots.is_empty() {
             !remaining.suppress(&d.path, d.diagnostic.code(), &message)
         } else {
-            let file = path_translation::translate_text(&path_to_json_string(&d.path), &prefixes);
-            let message = path_translation::translate_text(&message, &prefixes);
+            let file = path_translation::translate_text(&path_to_json_string(&d.path), &roots);
+            let message = path_translation::translate_text(&message, &roots);
             !remaining.suppress(Path::new(&file), d.diagnostic.code(), &message)
         }
     });

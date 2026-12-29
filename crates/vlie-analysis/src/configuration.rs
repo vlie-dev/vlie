@@ -42,7 +42,7 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
             .and_then(|ma| {
                 ma.workspace_roots(db)
                     .iter()
-                    .filter(|root| Path::new(path.as_str()).starts_with(root.as_str()))
+                    .filter(|root| vlie_common::below_logical_root(path, root).is_some())
                     .max_by_key(|root| root.len())
                     .cloned()
             })
@@ -144,11 +144,12 @@ fn descriptor_module(db: &dyn Db, root: &SmolStr) -> Option<SmolStr> {
     if descriptors.contains_key(root) {
         return Some(root.clone());
     }
-    let root = Path::new(root.as_str());
+    let root = vlie_common::path_from_logical(root);
     descriptors
         .iter()
         .find(|(_, descriptor)| {
-            descriptor.parent() == Some(root) || **descriptor == root.join(".vlie/project.json")
+            descriptor.parent() == Some(root.as_path())
+                || **descriptor == root.join(".vlie/project.json")
         })
         .map(|(module, _)| module.clone())
 }
@@ -213,6 +214,88 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].diagnostic.args[0], "/two");
     }
+
+    /// Each root's advisory is shown on the descriptor of its own module. On
+    /// Windows a root is a logical path with a verbatim prefix, and its
+    /// descriptor a native one.
+    #[test]
+    fn a_root_advisory_names_the_module_of_its_descriptor() {
+        let base = if cfg!(windows) { r"\\?\C:" } else { "" };
+        let [one, two, off] = ["one", "two", "off"].map(|root| format!("{base}/ws/{root}"));
+        let mut fixture = TestDb::new();
+        let mut files = BTreeSet::new();
+        for root in [&one, &two, &off] {
+            for (name, text, language) in [
+                ("src/A.java", "class A {}", Language::Java),
+                ("src/B.kt", "class B", Language::Kotlin),
+            ] {
+                files.insert(
+                    fixture
+                        .add_file_at(&format!("{root}/{name}"), text, language)
+                        .1,
+                );
+            }
+        }
+        fixture.seal_workspace();
+        let db = fixture.db_mut();
+        let modules = ModuleAssignments::new(db, Default::default(), Default::default());
+        modules
+            .set_workspace_roots(db)
+            .to([&one, &two, &off].into_iter().map(SmolStr::new).collect());
+        db.set_module_assignments(modules);
+        let completeness = ClasspathCompleteness::new(db, files);
+        db.set_classpath_completeness(completeness);
+        let classpath = ClasspathInput::new(db, Vec::new().into());
+        db.set_classpath(classpath);
+        let descriptor = |root: &str, file: &str| {
+            vlie_common::path_from_logical(root).join(vlie_common::path_from_logical(file))
+        };
+        let options = vlie_salsa::CompilerOptions::new(
+            db,
+            BTreeMap::new(),
+            BTreeMap::new(),
+            Default::default(),
+            BTreeMap::from([
+                ("maven".into(), descriptor(&one, "pom.xml")),
+                ("nested".into(), descriptor(&one, "nested/pom.xml")),
+                ("synced".into(), descriptor(&two, ".vlie/project.json")),
+                ("quiet".into(), descriptor(&off, "pom.xml")),
+            ]),
+            Default::default(),
+        );
+        db.set_compiler_options(options);
+        let config = |db: &vlie_salsa::VlieDatabase, disabled: &[&str]| {
+            vlie_salsa::DiagnosticsConfig::new(
+                db,
+                disabled.iter().map(|code| (*code).to_owned()).collect(),
+                BTreeSet::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                true,
+                None,
+                None,
+            )
+        };
+        let (on, quiet) = (config(db, &[]), config(db, &["J33061"]));
+        db.set_diagnostics_configs(vec![
+            (one.as_str().into(), on),
+            (two.as_str().into(), on),
+            (off.as_str().into(), quiet),
+        ]);
+        let found: Vec<_> = configuration_diagnostics(db)
+            .into_iter()
+            .filter(|found| found.diagnostic.kind == DiagnosticKind::IncompleteClasspath)
+            .map(|found| (found.module, found.diagnostic.args.to_vec()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Some("maven".into()), vec![SmolStr::new(&one), "2".into()]),
+                (Some("synced".into()), vec![SmolStr::new(&two), "2".into()]),
+            ]
+        );
+    }
+
     #[test]
     fn platform_faults_follow_archives_and_workspace_membership() {
         let mut fixture = TestDb::new();

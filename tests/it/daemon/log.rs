@@ -247,12 +247,13 @@ fn the_log_relay_runs_as_long_as_the_daemon() {
 
     // A build tool that nothing ends with its call, as a build tool's own
     // daemon: it ignores what ends the worker's group on Unix, and has a
-    // console of its own on Windows.
+    // console of its own on Windows. The wrapper there runs another, so that
+    // the build doesn't end first.
     let mut sync = sync_running(
         &home,
         project.path(),
         "trap '' TERM\ntouch started\nsleep 600",
-        "start \"\" /min ping -n 600 127.0.0.1\necho started > started",
+        "start \"\" /min ping -n 600 127.0.0.1\necho started > started\nping -n 600 127.0.0.1 >nul",
     );
     let workers = children(daemon);
     let mut tools = descendants(daemon);

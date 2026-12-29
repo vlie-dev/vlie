@@ -14,7 +14,8 @@
 //! call ([`WorkerLink`]). A worker has a console of its own, without a window,
 //! which the build tools it runs share. It repeats an interrupt there, so they
 //! hear of it as in a terminal, and a build tool's daemon, which left the
-//! console, doesn't.
+//! console, doesn't. A process that is just starting would miss it, so the
+//! worker stays until the others have ended and interrupts each that joins.
 //!
 //! The few `kernel32` functions are declared here, because the client needs no
 //! more of the platform than these.
@@ -22,6 +23,7 @@
 use std::ffi::c_void;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::time::{Duration, Instant};
 
 use super::Handoff;
 
@@ -41,6 +43,10 @@ const STANDARD_STREAMS: [u32; 3] = [
     (-12_i32).cast_unsigned(),
 ];
 const WAIT_OBJECT_0: u32 = 0;
+
+/// How long a worker waits for the build tools on its console to end. The
+/// daemon kills a worker that takes five seconds.
+const TOOL_PATIENCE: Duration = Duration::from_secs(3);
 
 #[repr(C)]
 struct SecurityAttributes {
@@ -72,6 +78,7 @@ unsafe extern "system" {
     ) -> u32;
     fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
     fn GenerateConsoleCtrlEvent(event: u32, process_group: u32) -> i32;
+    fn GetConsoleProcessList(processes: *mut u32, count: u32) -> u32;
     fn GetCurrentProcess() -> *mut c_void;
     fn GetStdHandle(stream: u32) -> *mut c_void;
     fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
@@ -89,6 +96,10 @@ static EVENT: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 /// Set in the client by a console interrupt, and in the engine by the
 /// client's event.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+/// Set in a worker while it interrupts the processes on its console. It gets
+/// each of those interrupts too, and ends only after them.
+static INTERRUPTING: AtomicBool = AtomicBool::new(false);
 
 /// Records Ctrl+C and Ctrl+Break, so they don't end the client.
 unsafe extern "system" fn record_interrupt(event: u32) -> i32 {
@@ -248,7 +259,9 @@ unsafe extern "system" fn end_on_interrupt(event: u32) -> i32 {
     if event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT {
         return 0;
     }
-    end(INTERRUPTED_EXIT);
+    if !INTERRUPTING.load(Ordering::SeqCst) {
+        end(INTERRUPTED_EXIT);
+    }
     1
 }
 
@@ -259,7 +272,7 @@ unsafe extern "system" fn end_on_interrupt(event: u32) -> i32 {
 /// The engine ends at once when the client is gone. An interrupt ends it too,
 /// with [`INTERRUPTED_EXIT`], unless `survives_interrupt`: then it is only
 /// recorded for [`client_interrupted`]. A daemon's worker passes both on to
-/// the processes on its console.
+/// the processes on its console, and gives them time to end.
 ///
 /// # Errors
 ///
@@ -297,28 +310,64 @@ pub fn end(exit_code: i32) {
     unsafe { TerminateProcess(GetCurrentProcess(), exit_code.cast_unsigned()) };
 }
 
+/// The processes on this process's console, itself included.
+fn console_processes() -> Vec<u32> {
+    let mut processes = vec![0; 16];
+    loop {
+        let room = u32::try_from(processes.len()).unwrap_or(u32::MAX);
+        // SAFETY: `processes` has room for as many IDs as the call is told.
+        let count = unsafe { GetConsoleProcessList(processes.as_mut_ptr(), room) };
+        // A list that is too short is left as it is.
+        let filled = count <= room;
+        processes.resize(count as usize, 0);
+        if filled {
+            return processes;
+        }
+    }
+}
+
+/// Presses Ctrl+C on this console, which is a worker's own, and waits up to
+/// [`TOOL_PATIENCE`] for the other processes on it to end. One that was still
+/// starting didn't hear of it, so each that joins the console later is
+/// interrupted too.
+fn interrupt_console() {
+    INTERRUPTING.store(true, Ordering::SeqCst);
+    let deadline = Instant::now() + TOOL_PATIENCE;
+    let mut told = Vec::new();
+    loop {
+        let processes = console_processes();
+        if told.is_empty() || processes.iter().any(|process| !told.contains(process)) {
+            // SAFETY: the call takes no pointer. Group 0 is every process on
+            // the console.
+            unsafe { GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) };
+        }
+        if processes.len() <= 1 || Instant::now() >= deadline {
+            return;
+        }
+        told = processes;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// `client` and `event` are the values of the two handles this process
 /// inherited. A value that names no handle fails the wait, which ends the
 /// engine as a lost client does.
 fn wait_on_client(client: usize, event: usize, survives_interrupt: bool, worker: bool) {
-    let interrupt_console = || {
-        if worker {
-            // SAFETY: the call takes no pointer. Group 0 is every process on
-            // this console, which is the worker's own.
-            unsafe { GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) };
-        }
-    };
     let client = std::ptr::without_provenance_mut(client);
     let handles = [client, std::ptr::without_provenance_mut(event)];
     // SAFETY: `handles` holds the two values its length states, and the call
     // only fails on one that names no handle.
     let woke = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
     if woke != WAIT_OBJECT_0 + 1 {
-        interrupt_console();
+        if worker {
+            interrupt_console();
+        }
         return end(2);
     }
     INTERRUPTED.store(true, Ordering::SeqCst);
-    interrupt_console();
+    if worker {
+        interrupt_console();
+    }
     if !survives_interrupt {
         return end(INTERRUPTED_EXIT);
     }

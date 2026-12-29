@@ -690,6 +690,7 @@ fn maven_compiler_proc_property_and_execution_processor_paths_with_classifier() 
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn extra_compile_execution_and_same_reactor_source_processor() {
     let tmp = tempfile::TempDir::new().unwrap();

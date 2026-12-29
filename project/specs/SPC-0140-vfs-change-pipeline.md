@@ -104,10 +104,12 @@ workspace or a granted library directory; an edit must remain within the
 workspace. Symlink targets outside the scope return a filesystem error.
 The watcher operates on the native filesystem paths. The VFS stores
 native canonical paths, while `SourceFile::path` uses slash-separated
-logical paths from `vlie_common::logical_path`. Transaction boundaries
-use `vlie_common::path_from_logical` to recover native paths before
-filesystem resolution or VFS interning; on Windows, this restores the
-backslashes required by verbatim paths.
+logical paths from `vlie_common::logical_path`. Whether one is below a
+root is decided on that text (`vlie_common::below_logical_root`), as a
+native path reads `/` after a Windows verbatim prefix as part of a name.
+Transaction boundaries use `vlie_common::path_from_logical` to recover
+native paths before filesystem resolution or VFS interning; on Windows,
+this restores the backslashes required by verbatim paths.
 
 ### Content sources and multi-compilation views
 

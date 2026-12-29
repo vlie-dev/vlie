@@ -15,8 +15,8 @@ fn mapped_agent_mcp_entry() {
     let project = project();
     let other = tempfile::tempdir().unwrap();
     let fixture = crate::agent_daemon::AgentFixture::new();
-    let root = project.path().canonicalize().unwrap();
-    let client_root = fixture.project().canonicalize().unwrap();
+    let root = resolved(project.path());
+    let client_root = resolved(&fixture.project());
     std::fs::write(root.join("K.kt"), "class K {").unwrap();
     std::fs::write(other.path().join("A.java"), "class Outside {}").unwrap();
     #[cfg(unix)]
@@ -57,13 +57,10 @@ fn mapped_agent_mcp_entry() {
     assert!(
         diagnostics.iter().any(|diagnostic| diagnostic["message"]
             .as_str()
-            .is_some_and(|message| message.contains(client_root.to_str().unwrap()))),
+            .is_some_and(|message| names(message, &client_root))),
         "{answer}"
     );
-    assert!(
-        !answer.to_string().contains(root.to_str().unwrap()),
-        "{answer}"
-    );
+    assert!(!names(&answer.to_string(), &root), "{answer}");
     let path = client_root.join("B.java");
     let script = r#"ARGS = {"file": arg.path(doc = "Source file")}
 def main(args):
@@ -200,8 +197,8 @@ fn mapped_mcp_transaction_targets() {
     let project = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let container = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let root = resolved(project.path());
+    let client_root = resolved(container.path());
     std::fs::write(root.join("A.java"), "class A { int f() { return 1; } }\n").unwrap();
     std::fs::write(
         root.join("K.kt"),
