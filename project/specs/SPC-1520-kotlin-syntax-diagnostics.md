@@ -310,18 +310,17 @@ during `syntax_check_diagnostics`:
 Conditions and exclusions for codes with explicit condition lists
 (`REQ-3435`, `REQ-9433`):
 
-| Code     | Kind         | Condition                        | What the fixture shows / exclusion reason                                                                                                           |
-| -------- | ------------ | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `K01068` | `fires`      | `missing-expression-at-brace`    | `throw` followed by a line break and `}` (`ThrowMissingExpression.kt`)                                                                              |
-| `K01068` | `fires`      | `missing-expression-before-val`  | `throw` followed by a line break and a local `val` declaration (`ThrowMissingExpression.kt`)                                                        |
-| `K01068` | `fires`      | `missing-expression-before-else` | `throw` as an `if` branch followed by a line break and `else` (`ThrowMissingExpression.kt`)                                                         |
-| `K01068` | `near-miss`  | `operand-after-line-break`       | `throw` followed by a line break (or comment and line break) and a valid expression (`ThrowOperandAfterLineBreakIsClean.kt`)                        |
-| `K01068` | `recovery`   | `missing-expression-before-val`  | the `val` declaration and following statement after an empty `throw` still parse and analyze, and `K01068` fires once (`ThrowMissingExpression.kt`) |
-| `K01068` | `unknown`    | `-`                              | parser rule reads tokens only; no name, type, or constant resolution                                                                                |
-| `K01068` | `gate`       | `-`                              | unconditional across all Kotlin language versions                                                                                                   |
-| `K01068` | `binary`     | `-`                              | parser rule reads source tokens only, never class files                                                                                             |
-| `K01068` | `configured` | `-`                              | fixed `Error` severity; non-configurable                                                                                                            |
-| `K01068` | `suppressed` | `-`                              | fixed `Error` severity; non-suppressible                                                                                                            |
+| Code     | Condition                        | Kind                | What the fixture shows / exclusion reason                                                                                                               |
+| -------- | -------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K01068` | `missing-expression-at-brace`    | `fires`             | `throw` followed by a line break and `}` (`ThrowMissingExpression.kt`)                                                                                  |
+| `K01068` | `missing-expression-before-val`  | `fires`, `recovery` | `throw` followed by a line break and a local `val` declaration; the `val` and following statement still parse and analyze (`ThrowMissingExpression.kt`) |
+| `K01068` | `missing-expression-before-else` | `fires`             | `throw` as an `if` branch followed by a line break and `else` (`ThrowMissingExpression.kt`)                                                             |
+| `K01068` | `operand-after-line-break`       | `near-miss`         | `throw` followed by a line break (or comment and line break) and a valid expression (`ThrowOperandAfterLineBreakIsClean.kt`)                            |
+| `K01068` | -                                | `unknown`           | parser rule reads tokens only; no name, type, or constant resolution                                                                                    |
+| `K01068` | -                                | `gate`              | unconditional across all Kotlin language versions                                                                                                       |
+| `K01068` | -                                | `binary`            | parser rule reads source tokens only, never class files                                                                                                 |
+| `K01068` | -                                | `configured`        | fixed `Error` severity; non-configurable                                                                                                                |
+| `K01068` | -                                | `suppressed`        | fixed `Error` severity; non-suppressible                                                                                                                |
 
 ## Failure paths
 
