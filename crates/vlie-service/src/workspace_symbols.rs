@@ -138,47 +138,50 @@ pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols> {
     if let Some(symbols) = vlie_def::persist::stored::<OutlineIndex>(db, file) {
         return symbols;
     }
-    fn flatten(symbols: Vec<Symbol>, container: &SmolStr, file: FileId, out: &mut Vec<FileSymbol>) {
-        for symbol in symbols {
-            let Symbol {
+    let package = crate::navigation::file_package(db, file);
+    let file_id = file.file_id(db);
+    let mut out = Vec::new();
+    let mut stack: Vec<(Symbol, SmolStr)> = document_symbols(
+        db,
+        &crate::document::SyntaxDocument::File(file),
+    )
+    .into_iter()
+    .rev()
+    .map(|symbol| (symbol, package.clone()))
+    .collect();
+    while let Some((symbol, container)) = stack.pop() {
+        let Symbol {
+            name,
+            kind,
+            range,
+            selection_range,
+            deprecated,
+            children,
+        } = symbol;
+        let inner = (!children.is_empty()).then(|| {
+            if container.is_empty() {
+                name.clone()
+            } else {
+                format_smolstr!("{container}.{name}")
+            }
+        });
+        if kind != SymbolKind::Constructor {
+            out.push(FileSymbol {
                 name,
+                container,
                 kind,
+                file: file_id,
                 range,
                 selection_range,
                 deprecated,
-                children,
-            } = symbol;
-            let inner = (!children.is_empty()).then(|| {
-                if container.is_empty() {
-                    name.clone()
-                } else {
-                    format_smolstr!("{container}.{name}")
-                }
             });
-            if kind != SymbolKind::Constructor {
-                out.push(FileSymbol {
-                    name,
-                    container: container.clone(),
-                    kind,
-                    file,
-                    range,
-                    selection_range,
-                    deprecated,
-                });
-            }
-            if let Some(inner) = inner {
-                flatten(children, &inner, file, out);
+        }
+        if let Some(inner) = inner {
+            for child in children.into_iter().rev() {
+                stack.push((child, inner.clone()));
             }
         }
     }
-    let package = crate::navigation::file_package(db, file);
-    let mut out = Vec::new();
-    flatten(
-        document_symbols(db, &crate::document::SyntaxDocument::File(file)),
-        &package,
-        file.file_id(db),
-        &mut out,
-    );
     Arc::new(FileSymbols(out.into()))
 }
 
@@ -214,6 +217,7 @@ pub fn unit_index<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<UnitIndex>
     tests::REBUILT.with(|r| r.borrow_mut().push(unit.module(db).clone()));
     let mut symbols = Vec::new();
     for &file in unit_files(db, unit).iter() {
+        db.unwind_if_revision_cancelled();
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
@@ -275,6 +279,7 @@ pub(crate) fn declaring_files(db: &dyn Db, name: &str) -> Vec<FileId> {
     let mut files = Vec::new();
     let mut paths: FxHashSet<SmolStr> = FxHashSet::default();
     for &unit in symbol_units(db).iter() {
+        db.unwind_if_revision_cancelled();
         let index = unit_index(db, unit);
         let Some(run) = index.map.get(&key) else {
             continue;
@@ -320,6 +325,7 @@ pub(crate) fn workspace_types(db: &dyn Db) -> impl Iterator<Item = &FileSymbol> 
 fn unit_types<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Box<[FileSymbol]> {
     let mut out = Vec::new();
     for &file in unit_files(db, unit).iter() {
+        db.unwind_if_revision_cancelled();
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
@@ -621,7 +627,11 @@ fn rank(
         .then(|| Levenshtein::new(&lowered, 2).ok())
         .flatten();
     let mut best = Best::new(bound);
+    // Two compilation views of one physical file hold identical outlines, so
+    // each declaration is offered once at its first view.
+    let mut seen_workspace: FxHashSet<(&str, usize)> = FxHashSet::default();
     for (unit, index) in indexes.iter().enumerate() {
+        db.unwind_if_revision_cancelled();
         let mut runs: Vec<u64> = Vec::new();
         collect(&index.map, subsequence.clone(), &mut runs);
         if let Some(typo) = &typo {
@@ -629,11 +639,16 @@ fn rank(
         }
         runs.sort_unstable();
         runs.dedup();
+        let mut checked = 0usize;
         for run in runs {
             // A run packs its start and length into the halves of a `u64`,
             // as `unit_index` writes it, so each half fits a `u32`.
             let (start, len) = ((run >> 32) as usize, (run & 0xFFFF_FFFF) as usize);
             for position in start..start + len {
+                checked += 1;
+                if checked.is_multiple_of(1024) {
+                    db.unwind_if_revision_cancelled();
+                }
                 let (file, slot) = index.symbols[position];
                 if in_scope
                     .as_ref()
@@ -644,12 +659,16 @@ fn rank(
                 let Some(source) = db.lookup_file(file) else {
                     continue;
                 };
+                let path = source.path(db).as_str();
+                if !seen_workspace.insert((path, slot)) {
+                    continue;
+                }
                 let mut rank = |name: &str, start| {
                     best.offer(
                         name,
                         score(name, query, &lowered),
                         Candidate::Workspace {
-                            path: source.path(db),
+                            path,
                             start,
                             unit,
                             position,
@@ -680,7 +699,13 @@ fn rank(
     // whichever archive offers it.
     let mut seen: FxHashSet<&LibrarySymbolEntry> = FxHashSet::default();
     for archive in &archives {
+        db.unwind_if_revision_cancelled();
+        let mut checked = 0usize;
         for entry in archive.search(subsequence.clone()) {
+            checked += 1;
+            if checked.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
             if kind.is_none_or(|kind| SymbolKind::from(entry.kind) == kind) && seen.insert(entry) {
                 best.offer(
                     &entry.name,
@@ -783,26 +808,39 @@ fn contains_ascii_ci(hay: &[u8], lowered_needle: &[u8]) -> bool {
 /// Whether `query` spells a prefix of each of a run of `name`'s humps, from
 /// the first: `NPE` and `NuPoEx` both match `NullPointerException`.
 pub(crate) fn camel_case_matches(name: &str, query: &str) -> bool {
-    let humps = humps(name);
     let query: Vec<char> = query.chars().collect();
-    fn matches(humps: &[Vec<char>], query: &[char]) -> bool {
-        if query.is_empty() {
-            return true;
-        }
-        let Some((hump, rest)) = humps.split_first() else {
-            return false;
-        };
-        // Take one or more of this hump's leading letters, then move on.
-        (1..=hump.len().min(query.len()))
-            .take_while(|&n| {
-                hump[..n]
-                    .iter()
-                    .zip(&query[..n])
-                    .all(|(h, q)| h.eq_ignore_ascii_case(q))
-            })
-            .any(|n| matches(rest, &query[n..]))
+    if query.is_empty() {
+        return false;
     }
-    !query.is_empty() && matches(&humps, &query)
+    let humps = humps(name);
+    let mut reachable = vec![false; query.len() + 1];
+    let mut next = vec![false; query.len() + 1];
+    reachable[0] = true;
+    for hump in &humps {
+        next.fill(false);
+        let mut any = false;
+        for start in 0..query.len() {
+            if !reachable[start] {
+                continue;
+            }
+            for (offset, (h, q)) in hump.iter().zip(&query[start..]).enumerate() {
+                if !h.to_lowercase().eq(q.to_lowercase()) {
+                    break;
+                }
+                let end = start + offset + 1;
+                if end == query.len() {
+                    return true;
+                }
+                next[end] = true;
+                any = true;
+            }
+        }
+        if !any {
+            return false;
+        }
+        std::mem::swap(&mut reachable, &mut next);
+    }
+    false
 }
 
 /// Whether `query` starts with a capital and holds two or more, and each
@@ -1409,5 +1447,31 @@ mod tests {
         check("café", "CAFÉ", 1000);
         check("café", "café", 1001);
         check("kelvin", "\u{212A}", 800);
+    }
+
+    #[test]
+    fn camel_case_handles_adversarial_humps_without_backtracking() {
+        let name = format!("{}X", "Aa".repeat(30) + &"Bb".repeat(30));
+        let query = format!("{}x", "a".repeat(30));
+        assert!(!camel_case_matches(&name, &query));
+        assert!(camel_case_matches("ÜberÄpfel", "üä"));
+        assert!(!camel_case_matches("NullPointer", ""));
+    }
+
+    #[test]
+    fn shared_file_across_compilations_appears_once_in_workspace_symbols() {
+        let text = "package p\nclass SharedType\nfun sharedFun() {}\n";
+        let mut db = TestDb::new();
+        let (_, first) = db.add_file_at("shared/Shared.kt", text, vlie_salsa::Language::Kotlin);
+        let (_, second) = db.add_file_at("shared/Shared.kt", text, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        let by_file = BTreeMap::from([(first, SmolStr::new("a")), (second, SmolStr::new("b"))]);
+        let assignments = vlie_salsa::ModuleAssignments::new(db.db(), by_file, BTreeMap::new());
+        db.db_mut().set_module_assignments(assignments);
+        let found = symbol_matches(db.db(), "SharedType", &SearchScope::Workspace);
+        assert_eq!(found.total, 1);
+        assert_eq!(found.symbols.len(), 1);
+        let all = all_symbol_matches(db.db(), "sharedFun", &SearchScope::Workspace, None);
+        assert_eq!(all.len(), 1);
     }
 }

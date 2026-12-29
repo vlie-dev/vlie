@@ -215,11 +215,15 @@ fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
     };
     let dotted = qualify(&fqn.package, &fqn.class_path.join("."));
     let binary = qualify(&fqn.package, &fqn.class_path.join("$"));
-    let internal = format!(
-        "{}/{}",
-        fqn.package.replace('.', "/"),
+    let internal = if fqn.package.is_empty() {
         fqn.class_path.join("$")
-    );
+    } else {
+        format!(
+            "{}/{}",
+            fqn.package.replace('.', "/"),
+            fqn.class_path.join("$")
+        )
+    };
     if matches!(decl, DefKind::Type(_)) {
         return if source.is_some() {
             vec![dotted, binary]
@@ -612,6 +616,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
             .into_iter()
             .filter_map(|file| db.lookup_file(file))
         {
+            db.unwind_if_revision_cancelled();
             source_matches(db, file, &query, simple, &mut out);
         }
         library::matches(db, &query, simple, &mut out);

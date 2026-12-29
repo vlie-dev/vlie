@@ -47,10 +47,15 @@ pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destin
         return imported;
     }
     let from = Some(file.file_id(db));
-    lookup_symbols(db, file, offset, true)
-        .iter()
-        .filter_map(|symbol| destination(db, from, symbol))
-        .collect()
+    let mut out = Vec::new();
+    for symbol in lookup_symbols(db, file, offset, true) {
+        if let Some(found) = destination(db, from, &symbol)
+            && !out.contains(&found)
+        {
+            out.push(found);
+        }
+    }
+    out
 }
 
 /// Where `kind` is declared: its source declaration, or else its

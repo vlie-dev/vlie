@@ -613,3 +613,27 @@ fn widening_follows_member_declared_types_across_forms() {
         ]
     );
 }
+
+#[test]
+fn widening_follows_outer_class_type_parameter_bounds_for_inner_sam_method() {
+    let files = [
+        (
+            "p/Outer.java",
+            "package p; class Outer<T extends Sam> { class Inner { void invoke(T fn) {} } }",
+        ),
+        (
+            "p/Use.java",
+            "package p; class Use { void f(Outer<Sam>.Inner i) { i.invoke(() -> {}); } }",
+        ),
+        OTHER,
+    ];
+    assert_eq!(
+        edit(
+            "p/Sam.java",
+            "package p; interface Sam { void run(); }",
+            "package p; interface Sam { void run(); void extra(); }",
+            &files,
+        ),
+        ["p/Outer.java", "p/Use.java"]
+    );
+}

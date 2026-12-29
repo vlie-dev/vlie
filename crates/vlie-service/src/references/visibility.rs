@@ -50,6 +50,16 @@ fn declaring_file(db: &dyn Db, symbol: &DefKind<'_>) -> Option<FileId> {
 fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
     let declaring = match symbol {
         DefKind::Local { body_owner, .. } => return vec![body_owner.file(db)],
+        DefKind::TypeAlias(loc) => {
+            if let Some((file, alias)) = vlie_def::source_alias_item(db, *loc) {
+                let mut visibility = alias.visibility;
+                if let vlie_def::TypeAliasLoc::Member { owner, .. } = loc {
+                    visibility = narrower(visibility, enclosing_visibility(db, *owner));
+                }
+                return files_for_visibility(db, file, visibility);
+            }
+            None
+        }
         DefKind::Type(tid) => source_file(&tid.origin(db)).map(|f| (f, *tid, None)),
         DefKind::Function(member)
         | DefKind::Field(member)
@@ -59,13 +69,8 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
         }
         _ => None,
     };
-    let all = || {
-        db.workspace()
-            .map(|w| w.files(db).to_vec())
-            .unwrap_or_default()
-    };
     let Some((file, owner, member)) = declaring else {
-        return all();
+        return all_workspace_files(db);
     };
     // Body-local class declarations can only be named in their own file.
     // An override's named ancestors still contribute their wider scopes.
@@ -81,12 +86,22 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
         None => class_visibility,
         Some(index) => {
             let Some(found) = decl.member(db, index) else {
-                return all();
+                return all_workspace_files(db);
             };
             // A member is no more visible than its class.
             narrower(found.visibility, class_visibility)
         }
     };
+    files_for_visibility(db, file, visibility)
+}
+
+fn all_workspace_files(db: &dyn Db) -> Vec<FileId> {
+    db.workspace()
+        .map(|w| w.files(db).to_vec())
+        .unwrap_or_default()
+}
+
+fn files_for_visibility(db: &dyn Db, file: FileId, visibility: Visibility) -> Vec<FileId> {
     match visibility {
         Visibility::Private => {
             // A private member is visible in the whole top-level class,
@@ -98,7 +113,7 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
                 .lookup_file(file)
                 .map(|f| file_package(db, f))
                 .unwrap_or_default();
-            all()
+            all_workspace_files(db)
                 .into_iter()
                 .filter(|&f| {
                     db.lookup_file(f)
@@ -106,7 +121,7 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
                 })
                 .collect()
         }
-        Visibility::Internal => all()
+        Visibility::Internal => all_workspace_files(db)
             .into_iter()
             .filter(|&from| {
                 vlie_salsa::can_read_internal(db, from, file)
@@ -115,7 +130,7 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
                         .is_none_or(|modules| modules.module_of(db, from).is_none())
             })
             .collect(),
-        Visibility::Protected | Visibility::Public => all(),
+        Visibility::Protected | Visibility::Public => all_workspace_files(db),
     }
 }
 

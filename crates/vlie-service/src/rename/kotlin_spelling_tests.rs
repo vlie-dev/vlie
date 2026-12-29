@@ -364,3 +364,31 @@ class Again : Base {
         );
     }
 }
+
+#[test]
+fn kotlin_extension_property_renames_beside_different_receiver() {
+    let text = "package p\n\
+                class A\n\
+                class B\n\
+                val A.tag: Int get() = 1\n\
+                val B.label: Int get() = 2\n\
+                val B.other: Int get() = 3\n\
+                fun use(b: B) = b.label\n";
+    let (db, files) = kotlin(&[("src/p/Ext.kt", text)]);
+    assert_eq!(
+        renamed(&db, &files, 0, "label: Int", "tag"),
+        [text.replace("label", "tag")]
+    );
+    assert!(matches!(
+        rename(db.db(), files[0], at(text, "other: Int", 0), "label"),
+        Err(RenameError::Conflict { .. })
+    ));
+}
+
+#[test]
+fn kotlin_identifier_rejects_control_characters() {
+    assert!(!is_identifier("a\0b", Language::Kotlin));
+    assert!(!is_identifier("a\tb", Language::Kotlin));
+    assert!(!is_identifier("a\nb", Language::Kotlin));
+    assert!(is_identifier("a b", Language::Kotlin));
+}

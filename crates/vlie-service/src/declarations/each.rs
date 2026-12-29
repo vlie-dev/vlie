@@ -218,6 +218,10 @@ impl<'t> Declared<'t> {
                 add(&property.type_params);
                 true
             }
+            DeclaredItem::Constructor(constructor) => {
+                add(&constructor.type_params);
+                true
+            }
             DeclaredItem::Field(field) => !field.modifiers.contains(Modifiers::STATIC),
             DeclaredItem::Type(class) => {
                 add(&class.type_params);
@@ -267,7 +271,7 @@ impl<'t> Declared<'t> {
     /// The parameter types of a callable, including its type parameter bounds.
     /// A primary or canonical constructor can be represented by its class,
     /// and JVM accessors by the property or field they belong to.
-    pub(crate) fn parameter_types(&self) -> Vec<&TypeRef> {
+    pub(crate) fn parameter_types(&self, language: Language) -> Vec<&TypeRef> {
         let mut types: Vec<&TypeRef> = match self.item {
             DeclaredItem::Function(function) => function
                 .params
@@ -275,51 +279,42 @@ impl<'t> Declared<'t> {
                 .chain(function.context_params.iter())
                 .map(|p| &p.type_ref)
                 .chain(function.receiver_type.iter())
-                .chain(function.type_params.iter().flat_map(|p| p.bounds.iter()))
                 .collect(),
-            DeclaredItem::Constructor(constructor) => constructor
-                .params
-                .iter()
-                .map(|p| &p.type_ref)
-                .chain(constructor.type_params.iter().flat_map(|p| p.bounds.iter()))
-                .collect(),
+            DeclaredItem::Constructor(constructor) => {
+                constructor.params.iter().map(|p| &p.type_ref).collect()
+            }
             DeclaredItem::Property(property) => property
                 .type_ref
                 .iter()
                 .filter(|_| property.is_var)
                 .chain(property.receiver_type.iter())
                 .chain(property.context_params.iter().map(|p| &p.type_ref))
-                .chain(property.type_params.iter().flat_map(|p| p.bounds.iter()))
                 .collect(),
             DeclaredItem::Field(field) if self.may_generate_accessors(field) => {
                 vec![&field.type_ref]
             }
-            DeclaredItem::Type(class) => {
-                return class
-                    .record_components
-                    .iter()
-                    .map(|p| &p.type_ref)
-                    .chain(
-                        class
-                            .members
-                            .iter()
-                            .filter_map(|member| match member {
-                                MemberItem::Constructor(c) if c.ast_id == class.ast_id => Some(c),
-                                _ => None,
-                            })
-                            .flat_map(|c| c.params.iter().map(|p| &p.type_ref)),
-                    )
-                    .chain(class.type_params.iter().flat_map(|p| p.bounds.iter()))
-                    .collect();
-            }
+            DeclaredItem::Type(class) => class
+                .record_components
+                .iter()
+                .map(|p| &p.type_ref)
+                .chain(
+                    class
+                        .members
+                        .iter()
+                        .filter_map(|member| match member {
+                            MemberItem::Constructor(c) if c.ast_id == class.ast_id => Some(c),
+                            _ => None,
+                        })
+                        .flat_map(|c| c.params.iter().map(|p| &p.type_ref)),
+                )
+                .collect(),
             _ => return Vec::new(),
         };
-        // Every member callable can take a type variable bounded by the
-        // functional interface, including a projected property or field setter.
+        // Every callable can take a type variable bounded by the functional
+        // interface, including bounds inherited from enclosing classes.
         types.extend(
-            self.owner()
-                .iter()
-                .flat_map(|class| class.type_params.iter())
+            self.type_params(language)
+                .into_iter()
                 .flat_map(|p| p.bounds.iter()),
         );
         types

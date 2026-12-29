@@ -50,39 +50,47 @@ pub(super) fn rename_uses<'db>(
         }
         file_rename = class_file_rename(db, *tid, new_name);
     }
-    ranges.sort_by_key(|(f, r, _)| (*f, r.start()));
+    ranges.sort_by_key(|(f, r, _)| (*f, r.start(), r.end()));
     ranges.dedup_by_key(|(f, r, _)| (*f, *r));
     let shadowed = family
         .iter()
         .find(|m| matches!(m, DefKind::Property(_)))
         .unwrap_or(symbol);
-    let positions: Vec<_> = ranges
-        .iter()
-        .filter(|&&(file, range, member)| {
-            if !matches!(shadowed, DefKind::Property(_)) {
-                return true;
-            }
-            let Some(source) = db.lookup_file(file) else {
-                return false;
-            };
-            if source.language(db) == Language::Java {
-                return false;
-            }
+    let mut positions = Vec::new();
+    for group in ranges.chunk_by(|a, b| a.0 == b.0) {
+        db.unwind_if_revision_cancelled();
+        if !matches!(shadowed, DefKind::Property(_)) {
+            positions.extend(group.iter().map(|&(file, range, _)| (file, range)));
+            continue;
+        }
+        let file = group[0].0;
+        let Some(source) = db.lookup_file(file) else {
+            continue;
+        };
+        if source.language(db) == Language::Java {
+            continue;
+        }
+        let mut root = None;
+        for &(_, range, member) in group {
             if matches!(member, DefKind::Property(_)) {
-                return true;
+                positions.push((file, range));
+                continue;
             }
-            let root = vlie_parser::queries::full_cst(db, source).cst();
-            crate::navigation::identifier_at(&root, range.start())
+            let root = root.get_or_insert_with(|| vlie_parser::queries::full_cst(db, source).cst());
+            if crate::navigation::identifier_at(root, range.start())
                 .is_some_and(|token| use_site(db, source, &token) == UseSite::KotlinProperty)
-        })
-        .map(|&(file, range, _)| (file, range))
-        .collect();
+            {
+                positions.push((file, range));
+            }
+        }
+    }
     if let Some(existing) = shadowing(db, shadowed, names.after(shadowed), &positions) {
         return Err(RenameError::Conflict {
             conflicting_with: existing,
         });
     }
     for group in ranges.chunk_by(|a, b| a.0 == b.0) {
+        db.unwind_if_revision_cancelled();
         let id = group[0].0;
         if db.rename_options().rename_in_strings_and_comments
             && let Some(source) = db.lookup_file(id)
@@ -100,65 +108,69 @@ pub(super) fn rename_uses<'db>(
     }
     let getter = targets.first().ok_or(RenameError::NoSymbol)?;
     let aliases = alias_uses(db, &ranges, family)?;
-    for (file, range, resolved) in ranges {
-        if aliases.contains(&(file, range)) {
-            continue;
-        }
-        if !edited.insert((file, range)) {
-            continue;
-        }
+    for group in ranges.chunk_by(|a, b| a.0 == b.0) {
+        db.unwind_if_revision_cancelled();
+        let file = group[0].0;
         // A reference in a file the workspace no longer has refuses the
         // whole rename, which a skipped file would leave half done.
         let source = db
             .lookup_file(file)
             .ok_or(RenameError::Edit(TransactionError::MissingFile(file)))?;
-        let spelled = source
-            .content(db)
-            .get(usize::from(range.start())..usize::from(range.end()))
-            .unwrap_or_default()
-            .to_owned();
         let root = vlie_parser::SyntaxNode::new_root(
             vlie_parser::queries::full_cst(db, source).green().clone(),
         );
-        let site = match crate::navigation::identifier_at(&root, range.start()) {
-            Some(token) => use_site(db, source, &token),
-            None if source.language(db) == Language::Java => UseSite::Java,
-            // The Kotlin short-template reference has a name range but no
-            // identifier token; it reads the value of the property.
-            None => UseSite::KotlinProperty,
-        };
-        let member_spellings;
-        let use_spellings = if resolved == *symbol {
-            spellings
-        } else {
-            member_spellings = Spellings::of(db, &resolved).ok_or(RenameError::NoSymbol)?;
-            &member_spellings
-        };
-        // Both accessors spell a property, so it takes one name: that of the
-        // Kotlin property in the family, or else the one the getter gives.
-        let as_property = site == UseSite::KotlinProperty;
-        let renamed = if as_property
-            && use_spellings.names_property(&spelled)
-            && let Some(property) = names.property()
-        {
-            Ok(Some(property.clone()))
-        } else if as_property && getter.spellings.names_property(&spelled) {
-            getter.spellings.after(&spelled, site, &getter.new_name)
-        } else {
-            use_spellings.after(&spelled, site, names.after(&resolved))
-        };
-        // A pinned JVM name keeps its text, so its range gets no edit.
-        let Some(text) = renamed.map_err(|reason| RenameError::NotRenamable { reason })? else {
-            continue;
-        };
-        let text = spelled_in(source.language(db), text)?;
-        let (range, text) = match kept_import(db, source, range, targets) {
-            Some(import) => import.beside(source.content(db), range, &text),
-            None => (range, text),
-        };
-        transaction
-            .edit(db, file, range, text)
-            .map_err(RenameError::Edit)?;
+        for &(_, range, resolved) in group {
+            if aliases.contains(&(file, range)) {
+                continue;
+            }
+            if !edited.insert((file, range)) {
+                continue;
+            }
+            let spelled = source
+                .content(db)
+                .get(usize::from(range.start())..usize::from(range.end()))
+                .unwrap_or_default()
+                .to_owned();
+            let site = match crate::navigation::identifier_at(&root, range.start()) {
+                Some(token) => use_site(db, source, &token),
+                None if source.language(db) == Language::Java => UseSite::Java,
+                // The Kotlin short-template reference has a name range but no
+                // identifier token; it reads the value of the property.
+                None => UseSite::KotlinProperty,
+            };
+            let member_spellings;
+            let use_spellings = if resolved == *symbol {
+                spellings
+            } else {
+                member_spellings = Spellings::of(db, &resolved).ok_or(RenameError::NoSymbol)?;
+                &member_spellings
+            };
+            // Both accessors spell a property, so it takes one name: that of the
+            // Kotlin property in the family, or else the one the getter gives.
+            let as_property = site == UseSite::KotlinProperty;
+            let renamed = if as_property
+                && use_spellings.names_property(&spelled)
+                && let Some(property) = names.property()
+            {
+                Ok(Some(property.clone()))
+            } else if as_property && getter.spellings.names_property(&spelled) {
+                getter.spellings.after(&spelled, site, &getter.new_name)
+            } else {
+                use_spellings.after(&spelled, site, names.after(&resolved))
+            };
+            // A pinned JVM name keeps its text, so its range gets no edit.
+            let Some(text) = renamed.map_err(|reason| RenameError::NotRenamable { reason })? else {
+                continue;
+            };
+            let text = spelled_in(source.language(db), text)?;
+            let (range, text) = match kept_import(db, source, &root, range, targets) {
+                Some(import) => import.beside(source.content(db), range, &text),
+                None => (range, text),
+            };
+            transaction
+                .edit(db, file, range, text)
+                .map_err(RenameError::Edit)?;
+        }
     }
     if let Some((file, name)) = file_rename {
         // The file's new name renames its facade class, which Java names.
@@ -206,6 +218,7 @@ fn alias_uses<'db>(
         .collect();
     let mut kept = FxHashSet::default();
     for group in ranges.chunk_by(|a, b| a.0 == b.0) {
+        db.unwind_if_revision_cancelled();
         let id = group[0].0;
         let source = db
             .lookup_file(id)
@@ -294,11 +307,11 @@ impl KeptImport {
 fn kept_import(
     db: &dyn Db,
     source: SourceFile,
+    root: &vlie_parser::SyntaxNode,
     range: TextRange,
     targets: &[Renamed<'_>],
 ) -> Option<KeptImport> {
-    let root = vlie_parser::queries::full_cst(db, source).cst();
-    let token = crate::navigation::identifier_at(&root, range.start())?;
+    let token = crate::navigation::identifier_at(root, range.start())?;
     let import = token.parent_ancestors().find(|n| {
         matches!(
             n.kind(),

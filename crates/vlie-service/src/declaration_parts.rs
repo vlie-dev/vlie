@@ -180,3 +180,78 @@ pub fn part_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<(DefKi
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    fn at(text: &str, needle: &str) -> TextSize {
+        TextSize::from(text.find(needle).unwrap() as u32)
+    }
+
+    #[test]
+    fn declaration_part_and_part_at_cover_java_headers_and_imports() {
+        let text = "package p;\n\
+                    import module java.base;\n\
+                    import java.util.List;\n\
+                    @interface Ann {}\n\
+                    @Ann class Box<T> {\n\
+                      void put(@Ann int count) {\n\
+                        Runnable r = (int ignored) -> {};\n\
+                      }\n\
+                    }\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java(text);
+        db.seal_workspace();
+        let db = db.db();
+
+        let box_sym = crate::symbol_at(db, file, at(text, "Box")).unwrap();
+        let tp = declaration_part(db, &box_sym, &[(PartKind::TypeParameter, 0)]).unwrap();
+        assert_eq!(&text[tp.focus_range], "T");
+        let ann = declaration_part(db, &box_sym, &[(PartKind::Annotation, 0)]).unwrap();
+        assert_eq!(&text[ann.focus_range], "Ann");
+        // Module import is excluded so index 0 is `import java.util.List;`.
+        let imp = declaration_part(db, &box_sym, &[(PartKind::Import, 0)]).unwrap();
+        assert_eq!(&text[imp.focus_range], "List");
+        assert!(declaration_part(db, &box_sym, &[]).is_none());
+        assert!(declaration_part(db, &box_sym, &[(PartKind::Parameter, 9)]).is_none());
+
+        let put_sym = crate::symbol_at(db, file, at(text, "put")).unwrap();
+        let param = declaration_part(db, &put_sym, &[(PartKind::Parameter, 0)]).unwrap();
+        assert_eq!(&text[param.focus_range], "count");
+        let param_ann = declaration_part(
+            db,
+            &put_sym,
+            &[(PartKind::Parameter, 0), (PartKind::Annotation, 0)],
+        )
+        .unwrap();
+        assert_eq!(&text[param_ann.focus_range], "Ann");
+
+        let (owner, part) = part_at(db, file, at(text, "count")).unwrap();
+        assert!(owner == put_sym);
+        assert_eq!(part, (PartKind::Parameter, 0));
+        let (owner, part) = part_at(db, file, at(text, "T>")).unwrap();
+        assert!(owner == box_sym);
+        assert_eq!(part, (PartKind::TypeParameter, 0));
+        assert!(part_at(db, file, at(text, "ignored")).is_none());
+    }
+
+    #[test]
+    fn declaration_part_splits_kotlin_class_parameter_annotation_roles() {
+        let text = "package p\n\
+                    annotation class PropAnn\n\
+                    annotation class ParamAnn\n\
+                    class Box(@property:PropAnn @param:ParamAnn val size: Int)\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_kotlin(text);
+        db.seal_workspace();
+        let db = db.db();
+
+        let prop = crate::symbol_at(db, file, at(text, "size")).unwrap();
+        let prop_ann = declaration_part(db, &prop, &[(PartKind::Annotation, 0)]).unwrap();
+        assert_eq!(&text[prop_ann.focus_range], "PropAnn");
+        assert!(declaration_part(db, &prop, &[(PartKind::Annotation, 1)]).is_none());
+    }
+}

@@ -96,7 +96,7 @@ impl PerFileIndex for TrigramIndex {
 /// One module's postings: each trigram to the bitmap of the positions, in
 /// `unit_files`, of the files that hold it.
 #[derive(Debug, Default, PartialEq)]
-pub struct UnitTrigrams {
+struct UnitTrigrams {
     postings: FxHashMap<u32, RoaringBitmap>,
 }
 
@@ -106,6 +106,7 @@ pub struct UnitTrigrams {
 fn unit_trigrams<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<UnitTrigrams> {
     let mut postings: FxHashMap<u32, RoaringBitmap> = FxHashMap::default();
     for (position, &file) in unit_files(db, unit).iter().enumerate() {
+        db.unwind_if_revision_cancelled();
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
@@ -185,10 +186,14 @@ impl Query {
                 let mut result: Option<RoaringBitmap> = None;
                 for part in parts {
                     if let Some(bits) = part.eval(postings) {
-                        result = Some(match result {
+                        let next = match result {
                             Some(acc) => acc & bits,
                             None => bits,
-                        });
+                        };
+                        if next.is_empty() {
+                            return Some(next);
+                        }
+                        result = Some(next);
                     }
                 }
                 result
@@ -445,6 +450,7 @@ pub fn text_search(
         .map(|w| w.files(db).to_vec())
         .unwrap_or_default();
     for file in files.into_iter().filter(|f| selected.contains(f)) {
+        db.unwind_if_revision_cancelled();
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
@@ -508,7 +514,8 @@ fn search_library_sources(
         return;
     };
     let mut read: FxHashSet<std::path::PathBuf> = FxHashSet::default();
-    for entry in classpath.jars(db).iter() {
+    for (jar_index, entry) in classpath.jars(db).iter().enumerate() {
+        db.unwind_if_revision_cancelled();
         let Some((sources, layout)) = crate::library::attached_sources(entry) else {
             continue;
         };
@@ -517,15 +524,21 @@ fn search_library_sources(
         if !read.insert(sources.clone()) {
             continue;
         }
+        let Ok(jar_index) = u32::try_from(jar_index) else {
+            continue;
+        };
+        let Some(archive) = crate::library::archive_hex(db, jar_index) else {
+            continue;
+        };
         let Ok(file) = std::fs::File::open(&sources) else {
             continue;
         };
         let Ok(mut zip) = zip::ZipArchive::new(file) else {
             continue;
         };
-        let archive: String = entry.hash.iter().map(|b| format!("{b:02x}")).collect();
         let classes = vlie_stubs::jar_class_index(db, entry.jar_id(db));
         for index in 0..zip.len() {
+            db.unwind_if_revision_cancelled();
             let Ok(mut source) = zip.by_index(index) else {
                 continue;
             };
@@ -784,5 +797,45 @@ mod tests {
             text_search(db.db(), "(unclosed", 10, &SearchScope::Workspace),
             Err(TextSearchError::Pattern(_))
         ));
+    }
+
+    #[test]
+    fn release_scoped_library_source_match_keeps_release_in_document_path() {
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().unwrap();
+        let jar = dir.path().join("lib.jar");
+        let sources = dir.path().join("lib-sources.jar");
+        let options = zip::write::SimpleFileOptions::default();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&sources).unwrap());
+        zip.start_file("api/Api.java", options).unwrap();
+        zip.write_all(b"package api;\npublic class Api { /* Clock */ }\n")
+            .unwrap();
+        zip.finish().unwrap();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        zip.start_file("api/Api.class", options).unwrap();
+        zip.write_all(include_bytes!(
+            "../../vlie-stubs/tests/fixtures/modules/classes-only/api/Api.class"
+        ))
+        .unwrap();
+        zip.finish().unwrap();
+
+        let mut db = TestDb::new();
+        db.add_java("class A {}");
+        db.seal_workspace();
+        let entry = vlie_salsa::JarEntry::at_release(jar, [0xcd; 16], 17);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+        db.db_mut().set_classpath(classpath);
+        let found = text_search(db.db(), "Clock", 2, &SearchScope::WorkspaceAndDeps).unwrap();
+        assert_eq!(found.library_matches.len(), 1);
+        let hit = &found.library_matches[0];
+        let expected_prefix = format!("{}-17/", "cd".repeat(16));
+        assert!(
+            hit.document.starts_with(&expected_prefix),
+            "expected release suffix in document path: {}",
+            hit.document
+        );
+        let doc = crate::library::library_document_at(db.db(), &hit.document).unwrap();
+        assert_eq!(&doc.text[hit.range], "Clock");
     }
 }

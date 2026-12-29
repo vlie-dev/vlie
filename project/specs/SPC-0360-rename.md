@@ -2,7 +2,7 @@
 id: SPC-0360
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-1440,
@@ -195,8 +195,9 @@ flowchart LR
   hard keywords).
 - For a Kotlin declaration, also accepts any other non-empty name
   backticks can write, a hard keyword included: one without a backtick,
-  `.`, `;`, `:`, `\`, `/`, `[`, `]`, `<`, `>` or a line break. Backticks
-  typed around the new name are not part of it.
+  `.`, `;`, `:`, `\`, `/`, `[`, `]`, `<`, `>`, or any control character
+  (including NUL, tab, and line breaks). Backticks typed around the new
+  name are not part of it.
 - Rejects `class` for a Kotlin property, whose getter would be
   `getClass`.
 
@@ -209,7 +210,10 @@ flowchart LR
   `ScopedTypeIndex` from the declaration file. Nested types check the
   enclosing type.
 - **Field or property**: refuses if the declaring type already has a
-  field or property named `new_name`.
+  field or property named `new_name`. Two Kotlin extension properties in
+  the same owner conflict only when their extension receivers erase
+  alike; an extension property and a non-extension property do not
+  conflict.
 - Every method in the override family checks its declaring type in that
   file's compilation for a method with its new declared spelling and the
   same erased parameter signature (JLS 8.4.2). The comparison uses

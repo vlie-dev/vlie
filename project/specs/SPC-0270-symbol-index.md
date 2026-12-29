@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-0734,
@@ -299,7 +299,8 @@ pub struct SymbolId {
   distance-2 Levenshtein automaton to `3..=16` scalar values avoids
   matching nearly every symbol within 2 edits on shorter queries and
   avoids inflating DFA size on longer queries. The search deduplicates
-  matching runs and scores declarations within scope. Library
+  matching runs and scores declarations within scope, reporting each
+  physical file's declaration once across compilation views. Library
   declarations must match the subsequence and take no typo match. A
   max-heap holds the best 256 matches across all sources, with the worst
   retained match at the root. Only the final results are cloned.
@@ -804,7 +805,9 @@ on them and not on what the store last persisted.
   compilation views. `WorkspaceAndDeps` then scans attached Java and
   Kotlin sources in classpath order, once per source archive.
   `TextSearch` reports `matches`, `library_matches` and `files_read`.
-  Both match lists share one limit.
+  Each library match carries the archive's full document prefix
+  (including `-<release>` and `.<source-set>` when present). Both match
+  lists share one limit.
 - **Whole-word literal search**: `whole_word_matches` reports byte
   offsets within text already selected by a semantic rename
   (`SPC-0360`). Letters, digits, underscores and dollar signs are word

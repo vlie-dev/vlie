@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-1334,
@@ -71,7 +71,7 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter>;
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileReferences<'db>>;
 
-#[salsa::tracked(returns(clone))]
+#[salsa::tracked(lru = 128, returns(clone))]
 pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages>;
 ```
 
@@ -152,10 +152,11 @@ flowchart TD
    rename. Static and private members do not traverse the override
    graph.
 4. **Visibility (`REQ-1335`)** combines the member's visibility with
-   every enclosing class before selecting candidate files. A body-local
-   or anonymous class and its members can only be named in their
-   declaring file. Named ancestors in an override family retain their
-   own visibility scopes.
+   every enclosing class before selecting candidate files. Source Kotlin
+   type aliases follow their own visibility, narrowed by enclosing class
+   visibility for nested aliases. A body-local or anonymous class and
+   its members can only be named in their declaring file. Named
+   ancestors in an override family retain their own visibility scopes.
 
 | Visibility                                                                    | Candidate files searched                                                               |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -191,7 +192,9 @@ flowchart TD
   stable usage key, and read by binary search. It contains only owned
   keys, ranges, and reference kinds. The per-file Salsa slot depends on
   the file's own text, language, path, target versions, and the
-  workspace declaration fingerprint. A comment or method-body edit in
+  workspace declaration fingerprint. Both `file_usages` (base LRU 128)
+  and the confirmed-reference slots (base LRU 4096) are LRU-bounded and
+  sized or flushed by `MemoBudget`. A comment or method-body edit in
   another file leaves its slot valid. A declaration change invalidates
   the slot conservatively, and persisted closure-stamped lists can still
   answer without resolution.

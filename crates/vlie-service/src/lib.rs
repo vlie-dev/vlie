@@ -153,6 +153,9 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
         library::set_memo_capacity(db, cap);
         inlay_hints::set_memo_capacity(db, cap);
         lenses::set_memo_capacity(db, cap);
+        if let Some(confirmed_cap) = budget.capacity(4096, 64) {
+            usages::set_memo_capacity(db, cap, confirmed_cap);
+        }
     }
     if let Some(cap) = budget.capacity(32, 2) {
         workspace_symbols::set_memo_capacity(db, cap);

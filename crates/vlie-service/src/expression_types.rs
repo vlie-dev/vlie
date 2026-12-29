@@ -51,15 +51,26 @@ pub(crate) fn inferred_property_type<'db>(
     let body = match member.owner.origin(db) {
         DeclOrigin::Source(file) => {
             let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-            let loc = vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
-            let class = vlie_def::navigate_class_item(tree, &loc)?;
-            let MemberItem::Property(p) = class.members.get(member.index as usize)? else {
-                return None;
-            };
-            if p.has_value() {
-                FunctionLoc::of_member(db, file, loc, member.index)
+            if let Some(loc) = vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path) {
+                let class = vlie_def::navigate_class_item(tree, &loc)?;
+                let MemberItem::Property(p) = class.members.get(member.index as usize)? else {
+                    return None;
+                };
+                if p.has_value() {
+                    FunctionLoc::of_member(db, file, loc, member.index)
+                } else {
+                    FunctionLoc::accessor(db, file, loc, member.index, false)
+                }
             } else {
-                FunctionLoc::accessor(db, file, loc, member.index, false)
+                let vlie_def::Item::Property(p) = tree.items.get(member.index as usize)? else {
+                    return None;
+                };
+                let loc = vlie_def::ItemLoc::top_level(member.index);
+                if p.has_value() {
+                    FunctionLoc::of_member(db, file, loc, 0)
+                } else {
+                    FunctionLoc::accessor(db, file, loc, 0, false)
+                }
             }
         }
         DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. } => {

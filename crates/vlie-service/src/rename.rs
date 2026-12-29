@@ -187,8 +187,12 @@ pub fn rename(
             spellings,
         });
     }
+    let first = targets.first().ok_or(RenameError::NoSymbol)?;
+    let first_language = declaring_language(db, &first.symbol).unwrap_or(file.language(db));
+    if !is_identifier(&first.new_name, first_language) {
+        return Err(RenameError::InvalidName(first.new_name.clone()));
+    }
     if db.rename_options().rename_accessors
-        && let Some(first) = targets.first()
         && let DefKind::Field(field) = first.symbol
     {
         let view = symbol_view(db, file);
@@ -583,32 +587,49 @@ fn shadowing<'db>(
                 .then(|| new_name.into())
         }
         DefKind::Field(_) | DefKind::Property(_) => {
-            for &(file, range) in ranges {
+            for group in ranges.chunk_by(|a, b| a.0 == b.0) {
+                db.unwind_if_revision_cancelled();
+                let file = group[0].0;
                 let Some(source) = db.lookup_file(file) else {
                     continue;
                 };
                 let root = vlie_parser::SyntaxNode::new_root(
                     vlie_parser::queries::full_cst(db, source).green().clone(),
                 );
-                if !crate::navigation::identifier_at(&root, range.start())
-                    .is_some_and(|token| is_simple_name(&token))
-                {
+                let simple: Vec<TextRange> = group
+                    .iter()
+                    .map(|&(_, range)| range)
+                    .filter(|range| {
+                        crate::navigation::identifier_at(&root, range.start())
+                            .is_some_and(|token| is_simple_name(&token))
+                    })
+                    .collect();
+                if simple.is_empty() {
                     continue;
                 }
-                let hidden = crate::navigation::file_bodies(db, source)
-                    .into_iter()
-                    .any(|func| {
-                        let body = vlie_hir::function_body(db, func);
-                        body.source_map.binding_map_back.iter().any(|(id, ptr)| {
-                            ptr.as_ref().is_some_and(|ptr| {
-                                body.body.bindings[id].name == new_name
-                                    && ptr.range.end() <= range.start()
-                                    && visible_in_expression(&body, id, range)
-                            })
+                for func in crate::navigation::file_bodies(db, source) {
+                    db.unwind_if_revision_cancelled();
+                    let body = vlie_hir::function_body(db, func);
+                    let matching_bindings: Vec<_> = body
+                        .source_map
+                        .binding_map_back
+                        .iter()
+                        .filter_map(|(id, ptr)| {
+                            let ptr = ptr.as_ref()?;
+                            (body.body.bindings[id].name == new_name)
+                                .then_some((id, ptr.range.end()))
                         })
-                    });
-                if hidden {
-                    return Some(new_name.into());
+                        .collect();
+                    if matching_bindings.is_empty() {
+                        continue;
+                    }
+                    for &range in &simple {
+                        if matching_bindings.iter().any(|&(id, end)| {
+                            end <= range.start() && visible_in_expression(&body, id, range)
+                        }) {
+                            return Some(new_name.into());
+                        }
+                    }
                 }
             }
             None
@@ -725,7 +746,7 @@ fn class_file_rename(
     }
     let source = db.lookup_file(file)?;
     let path = source.path(db);
-    let stem_start = path.rfind('/').map_or(0, |i| i + 1);
+    let stem_start = path.rfind(['/', '\\']).map_or(0, |i| i + 1);
     let (stem, extension) = path[stem_start..].rsplit_once('.')?;
     (stem == fqn.class_path[0].as_str()).then(|| (file, format!("{new_name}.{extension}")))
 }

@@ -167,6 +167,7 @@ pub fn indexed_declarations<'db>(db: &'db dyn Db, symbol: &LibrarySymbol) -> Vec
     owners.sort_unstable();
     let mut found = Vec::new();
     for binary in owners {
+        db.unwind_if_revision_cancelled();
         let owner = binary_owner(db, &binary);
         if !is_member {
             found.push(DefKind::Type(owner));
@@ -188,6 +189,11 @@ pub fn indexed_declarations<'db>(db: &'db dyn Db, symbol: &LibrarySymbol) -> Vec
     if found.is_empty() {
         found = matching(db, &symbol.fqn).unwrap_or_default();
         found.retain(|decl| matches!(decl, DefKind::Type(_) | DefKind::Package(_)) != is_member);
+        found.sort_by_cached_key(|decl| {
+            crate::symbol::SymbolId::of(db, decl)
+                .map(|id| (id.key, id.archive))
+                .unwrap_or_default()
+        });
     }
     let mut seen = FxHashSet::default();
     found.retain(|&decl| seen.insert(decl));
@@ -252,6 +258,7 @@ pub(super) fn matches<'db>(
         }
         let lowered = base.to_lowercase();
         for jar in classpath.jars(db).iter() {
+            db.unwind_if_revision_cancelled();
             let symbols = vlie_stubs::jar_symbol_index(db, jar.jar_id(db));
             for alias in symbols
                 .callables()
@@ -293,6 +300,7 @@ pub(super) fn matches<'db>(
         .collect();
     owners.extend(parts.into_iter().map(|part| part.to_string()));
     for binary in owners {
+        db.unwind_if_revision_cancelled();
         let owner = binary_owner(db, &binary);
         let decl = DefKind::Type(owner);
         if matches_name(db, decl, query, simple) {

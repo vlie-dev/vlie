@@ -27,7 +27,7 @@ struct KeyedReference {
 // SAFETY: `OnceLock<Box<[KeyedReference]>>` owns only stable keys, byte ranges,
 // and reference kinds, with no database-local handles or borrows. Filling it
 // memoizes the value for the tracked inputs after complete index computation.
-#[salsa::tracked(returns(clone), no_eq, unsafe(non_salsa_values))]
+#[salsa::tracked(lru = 4096, returns(clone), no_eq, unsafe(non_salsa_values))]
 fn confirmed_references(db: &dyn Db, file: SourceFile) -> Arc<OnceLock<Box<[KeyedReference]>>> {
     let _inputs = (
         file.content(db),
@@ -37,6 +37,10 @@ fn confirmed_references(db: &dyn Db, file: SourceFile) -> Arc<OnceLock<Box<[Keye
         workspace_declaration_fingerprint(db),
     );
     Arc::new(OnceLock::new())
+}
+
+pub(super) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    confirmed_references::set_lru_capacity(db, cap);
 }
 
 /// Search the file's confirmed references. The only cold work here is the

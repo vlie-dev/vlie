@@ -244,7 +244,7 @@ fn widen_file(
             && mentions_declared_type(&declaration, language, &type_headers);
         let takes_interface = !interfaces.is_empty()
             && declaration
-                .parameter_types()
+                .parameter_types(language)
                 .iter()
                 .any(|ty| mentions_type(ty, &interfaces));
         let inferred =

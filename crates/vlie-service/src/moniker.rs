@@ -12,6 +12,8 @@
 //! the variable and not its bound, so erasing to the bound in source would
 //! give the two sides different identifiers.
 
+use std::fmt::Write;
+
 use rowan::TextSize;
 use vlie_def::{MemberItem, PrimitiveType, TypeRef, Visibility};
 use vlie_hir::DefKind;
@@ -408,18 +410,29 @@ pub(crate) fn type_variable_erasure(
 
 /// Append the JVM field descriptor of `ty`, as it reads in `owner`'s scope.
 pub(crate) fn descriptor(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef, out: &mut String) {
+    descriptor_inner(db, owner, ty, false, out);
+}
+
+fn descriptor_inner(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef, boxed: bool, out: &mut String) {
     match ty {
-        TypeRef::Primitive(p) => out.push(primitive_letter(*p)),
+        TypeRef::Primitive(p) => {
+            if boxed {
+                out.push_str("Ljava/lang/");
+                out.push_str(primitive_box(*p));
+                out.push(';');
+            } else {
+                out.push(primitive_letter(*p));
+            }
+        }
         TypeRef::Array { element, .. } => {
             out.push('[');
-            descriptor(db, owner, element, out);
+            descriptor_inner(db, owner, element, false, out);
         }
         // A class file's type variable, which a `Named` one below also
         // writes as `Object` when nothing resolves it.
         TypeRef::TypeVariable { .. } => out.push_str("Ljava/lang/Object;"),
         TypeRef::Named {
-            qualifier,
-            name,
+            type_args,
             nullable,
             ..
         } => {
@@ -431,28 +444,64 @@ pub(crate) fn descriptor(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef, out: &mut
             };
             let fqn = tid.fqn(db);
             // A Kotlin primitive compiles to the JVM primitive, or to its
-            // box when it is nullable.
+            // box when nullable or inside `kotlin.Array<T>`. Reading the
+            // resolved FQN also covers Kotlin typealiases to primitives and arrays.
             if fqn.package == "kotlin"
-                && qualifier.len() <= 1
-                && let Some((letter, boxed)) = kotlin_primitive(name.as_str())
+                && let [simple] = fqn.class_path.as_ref()
             {
-                if *nullable == vlie_types::Nullability::NotNull {
-                    out.push(letter);
-                } else {
-                    out.push_str("Ljava/lang/");
-                    out.push_str(boxed);
-                    out.push(';');
+                if let Some((letter, boxed_name)) = kotlin_primitive(simple.as_str()) {
+                    if !boxed && *nullable == vlie_types::Nullability::NotNull {
+                        out.push(letter);
+                    } else {
+                        out.push_str("Ljava/lang/");
+                        out.push_str(boxed_name);
+                        out.push(';');
+                    }
+                    return;
                 }
-                return;
+                if let Some((letter, _)) = simple
+                    .as_str()
+                    .strip_suffix("Array")
+                    .and_then(kotlin_primitive)
+                {
+                    out.push('[');
+                    out.push(letter);
+                    return;
+                }
+                if simple.as_str() == "Array" {
+                    out.push('[');
+                    match type_args.first().map(TypeRef::unannotated) {
+                        Some(TypeRef::Wildcard {
+                            bound: Some((vlie_def::WildcardBound::Extends, inner)),
+                        }) => descriptor_inner(db, owner, inner, true, out),
+                        Some(TypeRef::Wildcard { .. }) | None => {
+                            out.push_str("Ljava/lang/Object;");
+                        }
+                        Some(inner) => descriptor_inner(db, owner, inner, true, out),
+                    }
+                    return;
+                }
             }
             out.push('L');
             out.push_str(&binary_name(db, tid));
             out.push(';');
         }
-        TypeRef::Function { .. } => out.push_str("Lkotlin/jvm/functions/Function;"),
+        TypeRef::Function {
+            context,
+            receiver,
+            params,
+            suspend,
+            ..
+        } => {
+            let arity = context.len()
+                + usize::from(receiver.is_some())
+                + params.len()
+                + usize::from(*suspend);
+            let _ = write!(out, "Lkotlin/jvm/functions/Function{arity};");
+        }
         // A type annotation and `T & Any` leave the erased descriptor alone.
         TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
-            descriptor(db, owner, inner, out);
+            descriptor_inner(db, owner, inner, boxed, out);
         }
         TypeRef::Wildcard { .. } | TypeRef::Intersection(_) | TypeRef::Error => {
             out.push_str("Ljava/lang/Object;");
@@ -504,6 +553,20 @@ pub(crate) fn primitive_letter(p: PrimitiveType) -> char {
         PrimitiveType::Double => 'D',
         PrimitiveType::Char => 'C',
         PrimitiveType::Void => 'V',
+    }
+}
+
+fn primitive_box(p: PrimitiveType) -> &'static str {
+    match p {
+        PrimitiveType::Boolean => "Boolean",
+        PrimitiveType::Byte => "Byte",
+        PrimitiveType::Short => "Short",
+        PrimitiveType::Int => "Integer",
+        PrimitiveType::Long => "Long",
+        PrimitiveType::Float => "Float",
+        PrimitiveType::Double => "Double",
+        PrimitiveType::Char => "Character",
+        PrimitiveType::Void => "Void",
     }
 }
 
@@ -597,5 +660,22 @@ mod tests {
         assert_eq!(box_shout.identifier, "k/ExtKt#shout(Lk/Box;I)");
         let bag_shout = moniker(db.db(), file, at(text, "shout", 1)).unwrap();
         assert_eq!(bag_shout.identifier, "k/ExtKt#shout(Lk/Bag;I)");
+    }
+
+    #[test]
+    fn kotlin_arrays_typealiases_and_function_arity_match_jvm_descriptors() {
+        let text = "package k\n\
+                    typealias Num = Int\n\
+                    class Box {\n\
+                      fun take(a: IntArray, b: Array<Int>, c: Num, d: Num?, f: (Int) -> Int, s: suspend (Int) -> Int) {}\n\
+                    }";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let found = moniker(db.db(), file, at(text, "take", 0)).unwrap();
+        assert_eq!(
+            found.identifier,
+            "k/Box#take([I[Ljava/lang/Integer;ILjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)"
+        );
     }
 }

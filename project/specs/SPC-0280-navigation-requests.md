@@ -2,7 +2,7 @@
 id: SPC-0280
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-1330,
@@ -218,8 +218,11 @@ one symbol and read `symbol_at`, its first:
   enclosing expression in `file_bodies` via `vlie_infer::inference`
   (unwrapping capture upper bounds and arrays via `class_of`), falling
   back on declarations to the type itself (`DefKind::Type`), the source
-  member's declared field/property/return type, or the local binding's
-  inferred type. Returns the target type's workspace or library
+  member's declared field/property/return type (unwrapping multi-
+  dimensional arrays and including top-level Kotlin declarations,
+  omitted-type Kotlin properties via inference, and local or anonymous
+  class members), or the local binding's inferred type. Returns the
+  target type's workspace or library
   destination. `declared_type` reads a bytecode member's signature from
   the requesting file's class view or the open library document's
   archive. The member index belongs to that copy (`REQ-6217`).
@@ -373,8 +376,10 @@ diagnostics.
   includes the uses that call a function, a constructor or a property by
   the rule of incoming calls, so an operator lists the function it calls
   and a write the accessors it calls in both directions. It groups
-  ranges by callee in source order, including library callees. A library
-  caller has no analyzed body and returns an empty list.
+  ranges by callee in source order, breaking ties by callee name,
+  detail and symbol key, including library callees. Top-level Kotlin
+  properties retain `SymbolKind::Property`. A library caller has no
+  analyzed body and returns an empty list.
 
 ### Monikers (`vlie_service::moniker`, `REQ-9852`)
 
@@ -389,8 +394,11 @@ diagnostics.
   boundary.
 - Type variables erase to `Ljava/lang/Object;` on both source and
   bytecode sides so producer and consumer identifiers match; Kotlin
-  built-ins map to their JVM binary names and Kotlin primitives to JVM
-  primitives (or boxed classes when nullable).
+  built-ins map to their JVM binary names, Kotlin primitives (through
+  typealiases as well) map to JVM primitives (or boxed classes when
+  nullable or inside `kotlin.Array`), primitive arrays (`IntArray`,
+  etc.) map to `[I`-style descriptors, and Kotlin function types emit
+  their JVM arity (`Lkotlin/jvm/functions/FunctionN;`).
 - Uniqueness is `MonikerUnique::Global` (sent as LSP
   `UniquenessLevel::Scheme`) for `Public` and `Protected` declarations,
   and `MonikerUnique::Document` otherwise. Kind is `Export` at a

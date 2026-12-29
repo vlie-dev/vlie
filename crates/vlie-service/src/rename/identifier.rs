@@ -96,9 +96,13 @@ const KOTLIN_KEYWORDS: &[&str] = &[
 /// it needs none, or holds a character that backticks don't allow either.
 pub(crate) fn kotlin_quoted(name: &str) -> Option<String> {
     let quotable = !name.is_empty()
-        && !name.contains([
-            '`', '.', ';', ':', '\\', '/', '[', ']', '<', '>', '\r', '\n',
-        ]);
+        && !name.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '`' | '.' | ';' | ':' | '\\' | '/' | '[' | ']' | '<' | '>'
+                )
+        });
     (quotable && !is_unquoted_identifier(name, Language::Kotlin)).then(|| format!("`{name}`"))
 }
 

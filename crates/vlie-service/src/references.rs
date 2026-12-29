@@ -342,7 +342,7 @@ pub(crate) fn find_references_with_members_in<'db>(
             }
         }
         let started = work.start();
-        batch.sort_by_key(|(r, _)| r.range.start());
+        batch.sort_by_key(|(r, _)| (r.range.start(), r.range.end(), r.kind as u8));
         let path = source.path(db);
         batch.retain(|(r, _)| seen.insert((path.clone(), r.range, r.kind)));
         if !batch.is_empty() {
@@ -366,6 +366,7 @@ pub(crate) fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(File
     let mut seen: FxHashSet<(SmolStr, TextRange)> = FxHashSet::default();
     let mut uses = Vec::new();
     for file in candidate_files(db, symbol) {
+        db.unwind_if_revision_cancelled();
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
@@ -487,6 +488,7 @@ fn reference_family<'db>(
     let mut expanded = FxHashSet::default();
     let mut next = 0;
     while next < family.len() {
+        db.unwind_if_revision_cancelled();
         let (member_view, member) = family[next];
         next += 1;
         let equivalents = members_in_views(db, &views, member_view, member);
@@ -1358,6 +1360,33 @@ pub(crate) mod tests {
         db.db_mut().set_module_assignments(modules);
         let symbol = symbol_at(db.db(), a_file, at(a, "helper", 0)).unwrap();
         assert_eq!(candidate_files(db.db(), &symbol), [a_id, b_id, loose]);
+    }
+
+    #[test]
+    fn private_and_internal_type_aliases_narrow_candidate_files() {
+        use std::collections::BTreeMap;
+
+        let a = "package p\nprivate typealias Hidden = Int\ninternal typealias Scoped = Int\n";
+        let mut db = TestDb::new();
+        let (a_file, a_id) = db.add_kotlin(a);
+        let (_, b_id) = db.add_kotlin("package p\nval x = 1\n");
+        let (_, c_id) = db.add_kotlin("package p\nval y = 2\n");
+        let (_, loose) = db.add_kotlin("package p\nval z = 3\n");
+        db.seal_workspace();
+        let by_file = BTreeMap::from([
+            (a_id, SmolStr::new("core")),
+            (b_id, SmolStr::new("core")),
+            (c_id, SmolStr::new("app")),
+        ]);
+        let modules = vlie_salsa::ModuleAssignments::new(db.db(), by_file, BTreeMap::new());
+        db.db_mut().set_module_assignments(modules);
+        let private_alias = symbol_at(db.db(), a_file, at(a, "Hidden", 0)).unwrap();
+        assert_eq!(candidate_files(db.db(), &private_alias), [a_id]);
+        let internal_alias = symbol_at(db.db(), a_file, at(a, "Scoped", 0)).unwrap();
+        assert_eq!(
+            candidate_files(db.db(), &internal_alias),
+            [a_id, b_id, loose]
+        );
     }
 
     /// Regression: in a synced compilation whose Java and Kotlin sources share

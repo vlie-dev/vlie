@@ -354,3 +354,14 @@ fn local_class_targets_round_trip_at_the_name() {
         assert!(crate::navigation::declaration_for_target(db, &nav) == Some(declaration));
     }
 }
+
+#[test]
+fn default_package_target_has_no_leading_slash_form() {
+    let mut db = TestDb::new();
+    db.add_java("class Solo { void run() {} }");
+    db.seal_workspace();
+    let db = db.db();
+    let decl = resolve_target(db, "Solo").unwrap();
+    assert!(forms(db, decl).iter().all(|form| !form.starts_with('/')));
+    assert_eq!(canonical_target(db, decl).unwrap(), "Solo");
+}

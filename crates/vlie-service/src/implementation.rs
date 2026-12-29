@@ -45,8 +45,12 @@ pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<D
         match symbol_at(db, file, offset)? {
             DefKind::Type(tid) => Some(tid),
             DefKind::TypeAlias(loc) => crate::navigation::alias_class(db, file, loc),
-            DefKind::Field(m) | DefKind::Property(m) | DefKind::Function(m) => {
+            DefKind::Field(m) | DefKind::Function(m) => {
                 declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
+            }
+            DefKind::Property(m) => {
+                declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
+                    .or_else(|| inferred_property_type(db, m).and_then(|ty| class_of(db, ty)))
             }
             // A local's or parameter's own name stands in no expression, so
             // its type is the one inference gave the binding.
@@ -75,11 +79,26 @@ pub(crate) fn declared_type<'db>(
     let ty = match member.owner.origin(db) {
         DeclOrigin::Source(file) => {
             let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-            let class = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db))?;
-            match class.members.get(member.index as usize)? {
-                MemberItem::Field(f) => f.type_ref.clone(),
-                MemberItem::Property(p) => p.type_ref.clone()?,
-                MemberItem::Method(f) => f.return_type.clone()?,
+            if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+                match class.members.get(member.index as usize)? {
+                    MemberItem::Field(f) => f.type_ref.clone(),
+                    MemberItem::Property(p) => p.type_ref.clone()?,
+                    MemberItem::Method(f) => f.return_type.clone()?,
+                    _ => return None,
+                }
+            } else {
+                match tree.items.get(member.index as usize)? {
+                    vlie_def::Item::Property(p) => p.type_ref.clone()?,
+                    vlie_def::Item::Function(f) => f.return_type.clone()?,
+                    _ => return None,
+                }
+            }
+        }
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+            match crate::navigation::body_member_item(db, member)? {
+                MemberItem::Field(f) => f.type_ref,
+                MemberItem::Property(p) => p.type_ref?,
+                MemberItem::Method(f) => f.return_type?,
                 _ => return None,
             }
         }
@@ -88,10 +107,7 @@ pub(crate) fn declared_type<'db>(
         DeclOrigin::Bytecode => declaration().member_type_ref(db, member.index)?,
         _ => return None,
     };
-    let ty = match ty.unannotated() {
-        vlie_def::TypeRef::Array { element, .. } => element,
-        ty => ty,
-    };
+    let (ty, _) = array_element(&ty);
     resolve_in(db, member.owner, ty)
 }
 
@@ -136,6 +152,7 @@ pub fn implementations<'db>(
         }
         let mut targets = Vec::new();
         for (reader, equivalent) in crate::references::members_in_views(db, &views, view, *symbol) {
+            db.unwind_if_revision_cancelled();
             let Some(owner) = crate::symbol::owner_of(&equivalent) else {
                 continue;
             };
@@ -163,7 +180,12 @@ pub fn implementations<'db>(
         _ => Vec::new(),
     };
     let mut targets = actuals(db, symbol);
-    targets.extend(symbols.iter().filter_map(|s| def_target(db, s)));
+    let mut seen: FxHashSet<NavTarget> = targets.iter().cloned().collect();
+    for target in symbols.iter().filter_map(|s| def_target(db, s)) {
+        if seen.insert(target.clone()) {
+            targets.push(target);
+        }
+    }
     targets
 }
 
@@ -194,10 +216,12 @@ fn actuals(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<NavTarget> {
     }) else {
         return Vec::new();
     };
+    let mut seen = FxHashSet::default();
     index
         .iter()
         .filter(|d| d.fulfills(expected))
         .filter_map(|d| location_target(db, d.file, d.ast_id))
+        .filter(|target| seen.insert(target.clone()))
         .collect()
 }
 
@@ -221,6 +245,7 @@ fn for_each_subtype<'db>(
     let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
     let mut queue = VecDeque::from([tid]);
     while let Some(next) = queue.pop_front() {
+        db.unwind_if_revision_cancelled();
         for sub in subtypes(db, next) {
             if seen.insert(sub) {
                 if visit(sub) {
@@ -569,22 +594,6 @@ fn body_class_overrides<'db>(
     if method.visibility == Visibility::Private || method.modifiers.contains(Modifiers::STATIC) {
         return false;
     }
-    let (DeclOrigin::Anonymous { file, .. } | DeclOrigin::Local { file, .. }) =
-        sub.owner.origin(db)
-    else {
-        return false;
-    };
-    let imports = db
-        .lookup_file(file)
-        .map(|source| vlie_resolve::file_import_map(db, source));
-    let enclosing = crate::hierarchy::body_class_target(db, sub.owner)
-        .and_then(|site| {
-            let tree = vlie_parser::queries::full_cst(db, db.lookup_file(file)?);
-            let root = SyntaxNode::new_root(tree.green().clone());
-            vlie_parser::positioning::token_at_offset(&root, site.full_range.start()).right_biased()
-        })
-        .map(|token| crate::navigation::enclosing_class_path(&token))
-        .unwrap_or_default();
     let theirs = param_erasures(db, view, sup.owner, sup.index);
     method.params.len() == theirs.len()
         && method
@@ -600,37 +609,11 @@ fn body_class_overrides<'db>(
                         None => return true,
                     },
                 };
-                match imports
-                    .as_ref()
-                    .and_then(|imports| written_erasure(db, imports, &param.type_ref, &enclosing))
-                {
+                match crate::moniker::open_parameter_erasure(db, sub.owner, &param.type_ref) {
                     Some(written) => written == expected,
                     None => written_matches(&param.type_ref, &expected),
                 }
             })
-}
-
-/// The erasure of the type `written` in source, resolved through `imports`,
-/// or `None` when they don't resolve it.
-fn written_erasure<'db>(
-    db: &'db dyn Db,
-    imports: &vlie_resolve::FileImportMap<'db>,
-    written: &vlie_def::TypeRef,
-    enclosing: &[smol_str::SmolStr],
-) -> Option<String> {
-    match written.unannotated() {
-        vlie_def::TypeRef::Named { .. } => {
-            let tid = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-                db, imports, written, enclosing,
-            )?;
-            Some(format!("L{};", binary_name(db, tid)))
-        }
-        vlie_def::TypeRef::Primitive(p) => Some(primitive_letter(*p).to_string()),
-        vlie_def::TypeRef::Array { element, .. } => {
-            written_erasure(db, imports, element, enclosing).map(|inner| format!("[{inner}"))
-        }
-        _ => None,
-    }
 }
 
 /// Whether the type `written` in source, by its simple name, is the one the
@@ -1021,5 +1004,64 @@ mod tests {
             starts(&implementation(db.db(), file, at(text, "put", 0))),
             [at(text, "put", 2)]
         );
+    }
+
+    #[test]
+    fn kotlin_body_class_overrides_methods_with_primitive_parameters() {
+        let text = "interface Adder { fun add(x: Int, ys: IntArray) }\n\
+                    fun f() {\n\
+                      val o = object : Adder { override fun add(x: Int, ys: IntArray) {} }\n\
+                      class Local : Adder { override fun add(x: Int, ys: IntArray) {} }\n\
+                    }\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(text, "add", 0))),
+            [at(text, "add", 1), at(text, "add", 2)]
+        );
+    }
+
+    #[test]
+    fn type_definition_handles_multidimensional_arrays_and_top_level_kotlin() {
+        let java = "class Box {}\nclass A { Box[][] grid; void f() { class L { Box item; Box read() { return item; } } } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(java).0;
+        db.seal_workspace();
+        let box_at = at(java, "Box", 0);
+        assert_eq!(
+            starts(&in_workspace(type_definition(
+                db.db(),
+                file,
+                at(java, "grid", 0)
+            ))),
+            [box_at]
+        );
+        let DefKind::Field(local_field) = symbol_at(db.db(), file, at(java, "item", 1)).unwrap()
+        else {
+            panic!("expected local class field");
+        };
+        let resolved = declared_type(db.db(), local_field, || {
+            type_decl(db.db(), symbol_view(db.db(), file), local_field.owner)
+        })
+        .unwrap();
+        assert_eq!(resolved.fqn(db.db()).class_path.as_ref(), ["Box"]);
+
+        let kt = "class Box\nfun make(): Box = Box()\nval declared: Box = Box()\nval inferred = Box()\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(kt).0;
+        db.seal_workspace();
+        let box_at = at(kt, "Box", 0);
+        for needle in ["make", "declared", "inferred"] {
+            assert_eq!(
+                starts(&in_workspace(type_definition(
+                    db.db(),
+                    file,
+                    at(kt, needle, 0)
+                ))),
+                [box_at],
+                "{needle}"
+            );
+        }
     }
 }
