@@ -108,10 +108,12 @@ pub(super) fn start(
     let trace = trace.clone();
     let (ended, outcome) = oneshot::channel();
     let scheduler = host.scheduler.clone();
+    // Register `slot_wait` before spawning so it is active before `call::answer`
+    // logs admission and before any trace cutoff can observe the request.
+    trace.begin_phase("slot_wait", None, None);
     tokio::spawn(async move {
         // Serialize calls for the same root before claiming any worker or
         // batch permit, so queued calls cannot starve independent sessions.
-        trace.begin_phase("slot_wait", None, None);
         let admission = async {
             let root = workspace.admission.lock().await;
             let permit = scheduler.batch().acquire_owned().await.ok()?;
