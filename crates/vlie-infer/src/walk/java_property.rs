@@ -380,6 +380,57 @@ fn has_accessor_shape(
         && !decl.member_declares_type_params(ctx.db, member.member_index)
 }
 
+/// Whether a Java method is itself named as a Kotlin property, as with
+/// record components or the properties of JVM-mapped Kotlin classes.
+pub(super) fn is_direct_read_accessor<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member: &vlie_def::MemberDecl,
+) -> bool {
+    use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
+    if !has_accessor_shape(ctx, owner, member, 0) || !super::call::owner_is_java(ctx, owner) {
+        return false;
+    }
+    let decl = ctx.type_decl(owner);
+    // A Java record cannot declare any instance fields besides its components.
+    if decl.kind(ctx.db) == DeclKind::Record
+        && decl
+            .members_named_in(ctx.db, vlie_common::Language::Java, &member.name)
+            .iter()
+            .any(|field| {
+                matches!(field.kind, MemberDeclKind::Field { .. })
+                    && !field.modifiers.contains(Modifiers::STATIC)
+            })
+    {
+        return true;
+    }
+    // A concrete Java override evicts the inherited accessor from ordinary
+    // member lookup, but keeps its mapped Kotlin property. Test the actual
+    // JVM method of the mapped ancestor as well as its Kotlin property:
+    // properties backed by differently named getters do not qualify here.
+    let receiver = super::resolve::identity_class_type(ctx, owner);
+    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
+    std::iter::once(owner)
+        .chain(supertypes.iter().filter_map(|ty| match ty.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        }))
+        .any(|mapped| {
+            let Some(kotlin) = kotlin_side_of_mapped(ctx, mapped) else {
+                return false;
+            };
+            ctx.type_decl(mapped)
+                .members_named_in(ctx.db, vlie_common::Language::Java, &member.name)
+                .iter()
+                .any(|candidate| has_accessor_shape(ctx, mapped, candidate, 0))
+                && ctx
+                    .type_decl(kotlin)
+                    .members_named_in(ctx.db, vlie_common::Language::Kotlin, &member.name)
+                    .iter()
+                    .any(|property| matches!(property.kind, MemberDeclKind::Property { .. }))
+        })
+}
+
 /// The names of the getters `receiver` has from a Java class that Kotlin
 /// reads as the property `name`. The property's name doesn't give back its
 /// getter's (`url` is read from `getURL` and `getUrl` alike), so the getters

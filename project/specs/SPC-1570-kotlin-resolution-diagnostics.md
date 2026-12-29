@@ -233,7 +233,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves
-  against the subject's sealed hierarchy as described under `K06016`.
+  against the subject's sealed hierarchy as described under `K06016`. A
+  Java synthetic property or an applicable extension property accessed
+  by bare name supplies its own type even beside a same-named method, so
+  subsequent member accesses resolve on that property type. Java record
+  accessors and methods exposed as mapped Kotlin properties supply their
+  value types. Ordinary member, local, and captured functions do not
+  hide values, classifiers, or package qualifiers (REQ-9716).
 - Property or field (`infer_field_access`): `recv.member` is absent from
   the effective receiver type and its resolved supertypes, including
   each component of a smart-cast intersection (`SPC-0560`), after

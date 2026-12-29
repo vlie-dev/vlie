@@ -315,7 +315,9 @@ impl<'db> Lookup<'_, 'db> {
             });
         }
         candidates.retain(|candidate| self.takes(candidate));
-        if self.mode.reads_variables() {
+        // A matching Kotlin read supplies its own declaration filter,
+        // including Java methods that represent Kotlin properties.
+        if self.mode.reads_variables() && self.accepts.is_none() {
             shared::without_functions(self.db, self.imports.file, candidates)
         } else if self.mode == Mode::JavaCallee {
             shared::filter_callable(self.db, self.imports.file, candidates)

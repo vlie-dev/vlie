@@ -346,14 +346,18 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 unknown-label inputs) (`crates/vlie-cfg/src/builder.rs`) lower HIR
 structurally (`REQ-8581`). `builder.rs` takes `BodyScopes` specifically
 because raw HIR lowers local reads and writes as `Expr::Path` rather
-than `Expr::LocalRef`. Although `crates/vlie-cfg/Cargo.toml` depends on
-`vlie-infer` for `flow_diagnostics` and exhaustiveness, module
-discipline keeps `builder.rs` free of `InferenceResult`, passing
-inference-derived facts (such as `expected_exhaustive`, the Kotlin
-compound-assignment rebinding predicate, the predicate for a lambda run
-in place and the set of non-returning calls) as explicit side inputs.
-`names_unknown_label`, the predicate for a jump to a label nothing has,
-comes from the body's source map.
+than `Expr::LocalRef`. Kotlin variable paths skip local function
+bindings using the body's source map, so a same-named property does not
+become a write to the function binding. Bare calls retain the local
+function binding for their read operation. Although
+`crates/vlie-cfg/Cargo.toml` depends on `vlie-infer` for
+`flow_diagnostics` and exhaustiveness, module discipline keeps
+`builder.rs` free of `InferenceResult`, passing inference-derived facts
+(such as `expected_exhaustive`, the Kotlin compound-assignment rebinding
+predicate, the predicate for a lambda run in place and the set of
+non-returning calls) as explicit side inputs. `names_unknown_label`, the
+predicate for a jump to a label nothing has, comes from the body's
+source map.
 
 `CfgBuilder` drives HIR lowering with one heap-backed LIFO worklist
 (`REQ-2903`, `REQ-9889`). Tasks carry arena IDs, operands to visit, and

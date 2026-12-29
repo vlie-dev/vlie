@@ -331,6 +331,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         inner.lambda_body = true;
         inner.enclosing_lambda = Some(lambda);
         inner.kotlin = self.kotlin.as_ref().map(|flow| super::KotlinFlow {
+            source_map: flow.source_map,
             finallys: Vec::new(),
             compound_assign_rebinds: flow.compound_assign_rebinds,
             called_in_place: flow.called_in_place,

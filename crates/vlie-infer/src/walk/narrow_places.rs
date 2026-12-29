@@ -43,21 +43,16 @@ pub(crate) fn resolve_narrow_target<'db>(
                     // A prepass can identify local writes directly in the
                     // scope tree. Only a member needs the receiver tower.
                     if let Some(local) = ctx.resolve_local(expr)
-                        && !super::call::is_local_function_declaration(
-                            ctx,
-                            &ResolvedName::Local(local),
-                        )
+                        && super::resolve::is_local_read(ctx, &ResolvedName::Local(local))
                     {
                         return Some(NarrowTarget::Local(local));
                     }
                     let candidates = path_candidates(ctx, path_scope(ctx, expr), name);
-                    resolved = if !matches!(
-                        candidates.first(),
-                        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
-                    ) && let Some(
-                        super::extension_property::ImplicitProperty::Declared(found, _),
-                    ) =
-                        super::extension_property::before(ctx, expr, name, &candidates)
+                    resolved = if !candidates
+                        .first()
+                        .is_some_and(|candidate| super::resolve::is_local_read(ctx, candidate))
+                        && let Some(super::extension_property::ImplicitProperty::Declared(found, _)) =
+                            super::extension_property::before(ctx, expr, name, &candidates)
                     {
                         found
                     } else {
@@ -66,6 +61,9 @@ pub(crate) fn resolve_narrow_target<'db>(
                     &resolved
                 }
             };
+            if !super::resolve::is_read_candidate(ctx, value) {
+                return None;
+            }
             match value {
                 ResolvedName::Local(local) => return Some(NarrowTarget::Local(*local)),
                 ResolvedName::Captured { owner, binding } => {

@@ -154,6 +154,12 @@ pub(super) fn before<'db>(
     name: &str,
     found: &[ResolvedName<'db>],
 ) -> Option<ImplicitProperty<'db>> {
+    // A recovery candidate that is a function cannot stop a property read
+    // at its implicit receiver. Only a declared value sets that boundary.
+    let found = found
+        .iter()
+        .position(|candidate| super::resolve::is_read_candidate(ctx, candidate))
+        .map_or(&[][..], |index| &found[index..]);
     let extends = in_scope(ctx, expr, name, &|_, _| true).is_some();
     let member = |receiver: Type<'db>| {
         super::receivers::member_property(
