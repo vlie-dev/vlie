@@ -321,8 +321,8 @@ category and `Counterpart::Kotlinc` in
 - **Trigger**: `DuplicateLabel`
   (`crates/vlie-parser/src/analysis/kotlin/label.rs`, configurable
   warning gated by `KDuplicateLabel`) walks each `KT_FUN_DECL` and
-  `KT_ANONYMOUS_FUN_EXPR`, maintaining active `KT_LABELED_EXPR` names
-  and stopping recursion at nested `KT_FUN_DECL`,
+  `KT_ANONYMOUS_FUN_EXPR` iteratively, counting active `KT_LABELED_EXPR`
+  names and skipping subtrees at nested `KT_FUN_DECL`,
   `KT_ANONYMOUS_FUN_EXPR`, `KT_LAMBDA_EXPR`, and labeled lambdas
   (`f@{ ... }`). When an inner non-lambda `KT_LABELED_EXPR` reuses a
   name already active in an enclosing scope, it reports `K19008` and

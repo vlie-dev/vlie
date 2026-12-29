@@ -231,10 +231,13 @@ impl SyntaxCheck for SwitchLabelStructure {
         // pattern, J22009, reads whether the group before completes
         // normally, which flow analysis judges.
         let has_statements: Vec<bool> = cases.iter().map(has_group_statements).collect();
-        for (i, labels) in case_labels.iter().enumerate() {
+        let Some(last_nonempty) = has_statements.iter().rposition(|has| *has) else {
+            return;
+        };
+        for (i, labels) in case_labels.iter().enumerate().take(last_nonempty) {
             let head_binds = matches!(labels.first(), Some(Label::Pattern(..)))
                 && (labels[0].binds() || guard_binds(&cases[i]));
-            if head_binds && !has_statements[i] && has_statements[i + 1..].contains(&true) {
+            if head_binds && !has_statements[i] {
                 out.push(Diagnostic::new(
                     DiagnosticKind::FallthroughFromPattern,
                     labels[0].element().text_range(),

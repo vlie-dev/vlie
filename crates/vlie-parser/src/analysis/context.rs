@@ -1,0 +1,424 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Per-file traversal state shared by syntax checks.
+
+use std::cell::RefCell;
+
+use rustc_hash::FxHashSet;
+use vlie_common::{JavaFeature, JavaVersion, KotlinVersion, SyntaxKind, TargetVersions};
+
+use super::java;
+use crate::parser::SyntaxNode;
+
+/// The statements a Java jump inside one method, lambda or class body can
+/// reach, innermost last, and whether `return` is allowed there.
+#[derive(Clone, Debug, Default)]
+struct JavaJumpFrame {
+    targets: Vec<JumpTarget>,
+    return_allowed: bool,
+    class_boundary: bool,
+}
+
+/// A statement enclosing a Java jump that the jump may target or must not
+/// cross (JLS 14.15, 14.16, 14.17).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum JumpTarget {
+    /// A `for`, enhanced `for`, `while` or `do` statement.
+    Loop,
+    /// A `switch` statement.
+    SwitchStatement,
+    /// A `switch` expression, which no `break`, `continue` or `return`
+    /// may leave.
+    SwitchExpression,
+    /// A labeled statement, with its label and whether the statement it
+    /// labels is a loop.
+    Labeled {
+        label: smol_str::SmolStr,
+        is_loop: bool,
+    },
+}
+
+fn is_java_loop(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::FOR_STMT
+            | SyntaxKind::FOR_EACH_STMT
+            | SyntaxKind::WHILE_STMT
+            | SyntaxKind::DO_WHILE_STMT
+    )
+}
+
+/// The jump target a labeled statement makes, or `None` when recovery left
+/// it without a label. Only a label written directly on a loop labels a
+/// loop: in `A: B: for (...)`, `A` labels the statement `B: for (...)`.
+fn labeled_target(node: &SyntaxNode) -> Option<JumpTarget> {
+    let label = java::label::label_name(node)?;
+    let is_loop = node
+        .children()
+        .find(|c| c.kind() != SyntaxKind::NAME)
+        .is_some_and(|inner| is_java_loop(inner.kind()));
+    Some(JumpTarget::Labeled { label, is_loop })
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+struct KotlinJumpFrame {
+    loop_depth: usize,
+    return_allowed: bool,
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+struct KotlinDeclFrame {
+    const_scope_valid: bool,
+    abstract_or_interface_scope: Option<bool>,
+    init_block_allowed: bool,
+}
+
+/// Stack-derived ancestor summaries for the current traversal position.
+pub struct SyntaxContext {
+    java_jump_stack: Vec<JavaJumpFrame>,
+    java_type_stack: Vec<SyntaxKind>,
+    kotlin_jump_stack: Vec<KotlinJumpFrame>,
+    kotlin_decl_stack: Vec<KotlinDeclFrame>,
+    target_versions: TargetVersions,
+    // One context belongs to one traversal on one thread. The borrow
+    // ends inside record_java_feature.
+    reported_java_features: RefCell<FxHashSet<JavaFeature>>,
+}
+
+impl SyntaxContext {
+    pub(crate) fn new(target_versions: TargetVersions) -> Self {
+        Self {
+            java_jump_stack: vec![JavaJumpFrame::default()],
+            java_type_stack: Vec::new(),
+            kotlin_jump_stack: vec![KotlinJumpFrame::default()],
+            kotlin_decl_stack: vec![KotlinDeclFrame {
+                const_scope_valid: true,
+                abstract_or_interface_scope: Some(false),
+                ..KotlinDeclFrame::default()
+            }],
+            target_versions,
+            reported_java_features: RefCell::default(),
+        }
+    }
+
+    /// Target Java version checks should gate against (see
+    /// `project/specs/SPC-0180-target-language-versions.md`).
+    pub(crate) fn java_version(&self) -> JavaVersion {
+        self.target_versions.java
+    }
+
+    /// Whether the module enables Java preview features.
+    pub(crate) fn java_preview(&self) -> bool {
+        self.target_versions.java_preview
+    }
+
+    /// The target versions checks gate against, `-XDforcePreview` included.
+    pub(crate) fn target_versions(&self) -> &vlie_common::TargetVersions {
+        &self.target_versions
+    }
+
+    /// Records a rejected Java feature once in this file's traversal.
+    pub(crate) fn record_java_feature(&self, feature: JavaFeature) -> bool {
+        self.reported_java_features.borrow_mut().insert(feature)
+    }
+
+    /// Target Kotlin version checks should gate against.
+    pub(crate) fn kotlin_version(&self) -> KotlinVersion {
+        self.target_versions.kotlin
+    }
+
+    pub(super) fn enter(&mut self, node: &SyntaxNode) -> TraversalFrame {
+        let mut frame = TraversalFrame::default();
+        match node.kind() {
+            SyntaxKind::CLASS_DECL
+            | SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+            | SyntaxKind::ANNOTATION_DECL => {
+                self.java_type_stack.push(node.kind());
+                frame.pushed_java_type = true;
+            }
+            // Anonymous class bodies (new Foo() { ... }) act as a type boundary:
+            // members inside them must not be diagnosed as annotation/record members.
+            SyntaxKind::CLASS_BODY
+                if node.parent().is_some_and(|p| {
+                    matches!(p.kind(), SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT)
+                }) =>
+            {
+                self.java_type_stack.push(SyntaxKind::CLASS_DECL);
+                frame.pushed_java_type = true;
+            }
+            _ => {}
+        }
+
+        frame.java_jump = match node.kind() {
+            SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::LAMBDA_EXPR => {
+                self.java_jump_stack.push(JavaJumpFrame {
+                    return_allowed: true,
+                    ..JavaJumpFrame::default()
+                });
+                JavaJumpAction::Pushed
+            }
+            // A class body starts afresh: no jump leaves it, and its
+            // initializers allow no `return`.
+            _ if frame.pushed_java_type => {
+                self.java_jump_stack.push(JavaJumpFrame {
+                    class_boundary: true,
+                    ..JavaJumpFrame::default()
+                });
+                JavaJumpAction::Pushed
+            }
+            kind => {
+                let target = match kind {
+                    _ if is_java_loop(kind) => Some(JumpTarget::Loop),
+                    SyntaxKind::SWITCH_STMT => Some(JumpTarget::SwitchStatement),
+                    // Groups whose `switch` is missing (`ERROR`) still take
+                    // the `break` that ends them.
+                    SyntaxKind::SWITCH_CASE | SyntaxKind::SWITCH_RULE
+                        if node.parent().is_some_and(|p| p.kind() == SyntaxKind::ERROR) =>
+                    {
+                        Some(JumpTarget::SwitchStatement)
+                    }
+                    SyntaxKind::SWITCH_EXPR => Some(JumpTarget::SwitchExpression),
+                    SyntaxKind::LABELED_STMT => labeled_target(node),
+                    _ => None,
+                };
+                match target {
+                    Some(target) => {
+                        self.current_java_jump_mut().targets.push(target);
+                        JavaJumpAction::Target
+                    }
+                    None => JavaJumpAction::None,
+                }
+            }
+        };
+
+        frame.kotlin_jump = match node.kind() {
+            SyntaxKind::KT_FUN_DECL
+            | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+            | SyntaxKind::KT_GETTER
+            | SyntaxKind::KT_SETTER
+            | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
+                self.kotlin_jump_stack.push(KotlinJumpFrame {
+                    return_allowed: true,
+                    ..KotlinJumpFrame::default()
+                });
+                KotlinJumpAction::Pushed
+            }
+            SyntaxKind::KT_CLASS_DECL
+            | SyntaxKind::KT_OBJECT_DECL
+            | SyntaxKind::KT_OBJECT_LITERAL => {
+                self.kotlin_jump_stack.push(KotlinJumpFrame::default());
+                KotlinJumpAction::Pushed
+            }
+            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT => {
+                self.current_kotlin_jump_mut().loop_depth += 1;
+                KotlinJumpAction::Loop
+            }
+            _ => KotlinJumpAction::None,
+        };
+
+        match node.kind() {
+            SyntaxKind::KT_CLASS_DECL => {
+                let is_interface = kotlin_has_token(node, SyntaxKind::KT_INTERFACE_KW);
+                let is_abstract = kotlin_has_modifier(node, "abstract");
+                // Enum classes allow abstract members (entries must override them)
+                let is_enum = kotlin_has_modifier(node, "enum");
+                // Sealed classes are implicitly abstract
+                let is_sealed = kotlin_has_modifier(node, "sealed");
+                self.kotlin_decl_stack.push(KotlinDeclFrame {
+                    const_scope_valid: false,
+                    abstract_or_interface_scope: Some(
+                        is_interface || is_abstract || is_enum || is_sealed,
+                    ),
+                    init_block_allowed: !is_interface,
+                });
+                frame.pushed_kotlin_decl = true;
+            }
+            SyntaxKind::KT_OBJECT_DECL => {
+                self.kotlin_decl_stack.push(KotlinDeclFrame {
+                    const_scope_valid: true,
+                    abstract_or_interface_scope: Some(false),
+                    init_block_allowed: true,
+                });
+                frame.pushed_kotlin_decl = true;
+            }
+            SyntaxKind::KT_OBJECT_LITERAL => {
+                self.kotlin_decl_stack.push(KotlinDeclFrame {
+                    const_scope_valid: false,
+                    abstract_or_interface_scope: Some(false),
+                    init_block_allowed: true,
+                });
+                frame.pushed_kotlin_decl = true;
+            }
+            SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR => {
+                self.kotlin_decl_stack.push(KotlinDeclFrame::default());
+                frame.pushed_kotlin_decl = true;
+            }
+            _ => {}
+        }
+        frame
+    }
+
+    pub(super) fn exit(&mut self, frame: TraversalFrame) {
+        match frame.kotlin_jump {
+            KotlinJumpAction::None => {}
+            KotlinJumpAction::Pushed => {
+                self.kotlin_jump_stack.pop();
+            }
+            KotlinJumpAction::Loop => self.current_kotlin_jump_mut().loop_depth -= 1,
+        }
+        if frame.pushed_kotlin_decl {
+            self.kotlin_decl_stack.pop();
+        }
+        match frame.java_jump {
+            JavaJumpAction::None => {}
+            JavaJumpAction::Pushed => {
+                self.java_jump_stack.pop();
+            }
+            JavaJumpAction::Target => {
+                self.current_java_jump_mut().targets.pop();
+            }
+        }
+        if frame.pushed_java_type {
+            self.java_type_stack.pop();
+        }
+    }
+
+    fn current_java_jump(&self) -> &JavaJumpFrame {
+        self.java_jump_stack
+            .last()
+            .expect("invariant: Java jump stack always has a root frame")
+    }
+
+    fn current_java_jump_mut(&mut self) -> &mut JavaJumpFrame {
+        self.java_jump_stack
+            .last_mut()
+            .expect("invariant: Java jump stack always has a root frame")
+    }
+
+    fn current_kotlin_jump(&self) -> &KotlinJumpFrame {
+        self.kotlin_jump_stack
+            .last()
+            .expect("invariant: Kotlin jump stack always has a root frame")
+    }
+
+    fn current_kotlin_jump_mut(&mut self) -> &mut KotlinJumpFrame {
+        self.kotlin_jump_stack
+            .last_mut()
+            .expect("invariant: Kotlin jump stack always has a root frame")
+    }
+
+    /// The statements a Java jump at this position may target or must not
+    /// cross, innermost first, up to the enclosing method, lambda or class
+    /// body.
+    pub(crate) fn java_jump_targets(&self) -> impl Iterator<Item = &JumpTarget> {
+        self.current_java_jump().targets.iter().rev()
+    }
+
+    /// JLS 14.7: declaration conflicts continue through lambda frames,
+    /// stopping at a class boundary. The current label is already pushed.
+    pub(crate) fn java_duplicate_label(&self, name: &str) -> bool {
+        for (index, frame) in self.java_jump_stack.iter().rev().enumerate() {
+            if frame.targets.iter().rev().skip(usize::from(index == 0)).any(|target| {
+                matches!(target, JumpTarget::Labeled { label, .. } if label.as_str() == name)
+            }) {
+                return true;
+            }
+            if frame.class_boundary {
+                break;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn java_has_switch_expression(&self) -> bool {
+        self.java_jump_targets()
+            .any(|t| *t == JumpTarget::SwitchExpression)
+    }
+
+    pub(crate) fn java_return_allowed(&self) -> bool {
+        self.current_java_jump().return_allowed
+    }
+
+    pub(crate) fn java_enclosing_type(&self) -> Option<SyntaxKind> {
+        self.java_type_stack.last().copied()
+    }
+
+    pub(crate) fn kotlin_has_loop(&self) -> bool {
+        self.current_kotlin_jump().loop_depth > 0
+    }
+
+    pub(crate) fn kotlin_return_allowed(&self) -> bool {
+        self.current_kotlin_jump().return_allowed
+    }
+
+    fn current_kotlin_decl(&self) -> &KotlinDeclFrame {
+        self.kotlin_decl_stack
+            .last()
+            .expect("invariant: Kotlin declaration stack always has a root frame")
+    }
+
+    pub(crate) fn kotlin_const_scope_valid(&self) -> bool {
+        self.current_kotlin_decl().const_scope_valid
+    }
+
+    pub(crate) fn kotlin_abstract_or_interface_scope(&self) -> bool {
+        self.kotlin_decl_stack
+            .iter()
+            .rev()
+            .find_map(|frame| frame.abstract_or_interface_scope)
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn kotlin_init_block_allowed(&self) -> bool {
+        self.current_kotlin_decl().init_block_allowed
+    }
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+pub(super) struct TraversalFrame {
+    java_jump: JavaJumpAction,
+    kotlin_jump: KotlinJumpAction,
+    pushed_java_type: bool,
+    pushed_kotlin_decl: bool,
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+enum JavaJumpAction {
+    #[default]
+    None,
+    Pushed,
+    Target,
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+enum KotlinJumpAction {
+    #[default]
+    None,
+    Pushed,
+    Loop,
+}
+
+fn kotlin_has_token(node: &SyntaxNode, kind: SyntaxKind) -> bool {
+    node.children_with_tokens().any(|element| {
+        element
+            .into_token()
+            .map(|token| token.kind() == kind)
+            .unwrap_or(false)
+    })
+}
+
+fn kotlin_has_modifier(node: &SyntaxNode, keyword: &str) -> bool {
+    node.children()
+        .filter(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        .any(|modifier_list| {
+            modifier_list.children_with_tokens().any(|element| {
+                element
+                    .into_token()
+                    .map(|token| token.kind() == SyntaxKind::IDENT && token.text() == keyword)
+                    .unwrap_or(false)
+            })
+        })
+}

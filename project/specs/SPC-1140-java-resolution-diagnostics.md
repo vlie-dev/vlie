@@ -165,8 +165,9 @@ names in annotation element values (REQ-6821).
 Emitted by syntax analysis (`UndefinedLabel` in
 `vlie-parser/src/analysis/java/label.rs`). When a labeled `break` or
 `continue` targets an identifier that matches no enclosing labeled
-statement before the nearest method, constructor, or lambda boundary,
-`J06002` fires at the jump statement (REQ-4401).
+statement before the nearest method, constructor, lambda, or class body
+boundary, as read from the traversal context, `J06002` fires at the jump
+statement (REQ-4401).
 
 ### J06003 AmbiguousReference
 
@@ -552,6 +553,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06001` | `field-inherited-from-an-inner-class-by-an-anonymous-subclass`  | near miss: an anonymous subclass of an inner member class reads the field it inherits, its supertype resolving in the creating class's scope                                                                                                                                                                                                                      |
 | `J06002` | `undefined-break-label`                                         | a `break` names a label no enclosing statement has                                                                                                                                                                                                                                                                                                                |
 | `J06002` | `undefined-continue-label`                                      | a `continue` names a label no enclosing statement has                                                                                                                                                                                                                                                                                                             |
+| `J06002` | `label-outside-class-body`                                      | a jump in an inner class initializer names an outer label                                                                                                                                                                                                                                                                                                         |
 | `J06002` | `label-outside-lambda-body`                                     | a `break` in a lambda body names a label outside the lambda                                                                                                                                                                                                                                                                                                       |
 | `J06002` | `enclosing-label`                                               | near miss: a `break` and a `continue` name an enclosing label                                                                                                                                                                                                                                                                                                     |
 | `J06002` | `after-failed-parse`                                            | `break nowhere;` in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                                                                                                                           |

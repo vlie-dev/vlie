@@ -60,7 +60,7 @@ synthetic enclosing-instance field clashes with a superclass field.
 
 ## Boundary
 
-- `J05004` is a syntax-analysis check (`LabelCheck` in
+- `J05004` is a syntax-analysis check (`DuplicateLabel` in
   `crates/vlie-parser/src/analysis/java/label.rs`).
 - `J05001`, `J05003`, and `J05015` are cross-unit semantic-analysis
   checks (`CrossUnitDuplicateCheck` in
@@ -147,10 +147,12 @@ than per-compilation. javac ref:
 
 ### J05004 DuplicateLabel
 
-`LabelCheck` maintains a label scope stack; when a labeled statement
-reuses a label name already active in an enclosing statement, it fires
-(REQ-4353). Sequential sibling labeled statements may reuse the same
-label. javac ref: `compiler.err.label.already.in.use`. Message:
+`DuplicateLabel` reads the traversal context’s label targets up to the
+nearest class boundary. A labeled statement reusing an enclosing label
+reports once, including directly nested statements and labels across a
+lambda boundary (REQ-4353). Sequential siblings and labels in a local or
+anonymous class may reuse the same name. javac ref:
+`compiler.err.label.already.in.use`. Message:
 `"This label name is already used by an enclosing statement. Rename one of the labels."`
 
 ### J05005 VariableAlreadyDefined
@@ -356,6 +358,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05002` | `same-name-in-different-bodies`                     | near miss: member types of different classes share a simple name                                                                                                                                                                                                       |
 | `J05003` | `type-named-like-a-package`                         | a top-level type's fully-qualified name is also a package's                                                                                                                                                                                                            |
 | `J05004` | `nested-same-label`                                 | a labeled statement reuses the label of one that encloses it                                                                                                                                                                                                           |
+| `J05004` | `class-boundary`                                    | near miss: an inner class can reuse an enclosing label                                                                                                                                                                                                                 |
 | `J05004` | `sequential-same-label`                             | near miss: two labeled statements in a row reuse one label                                                                                                                                                                                                             |
 | `J05004` | `after-failed-parse`                                | a nested label reusing its enclosing label's name in a file whose parse failed, which javac reports past the parse error                                                                                                                                               |
 | `J05005` | `local-declared-twice-in-one-block`                 | `int count` declared twice in one block                                                                                                                                                                                                                                |

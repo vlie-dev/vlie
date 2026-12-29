@@ -104,8 +104,7 @@ single table defining every gated `JavaFeature`'s finalizing `release`,
   evaluates `feature.status_in(context.target_versions)` and suppresses
   duplicate reports of the same feature through a per-traversal set
   (matching `javac`'s once-per-file reporting, except
-  `StaticMembersOfInnerClasses`, which reports each member). The set
-  avoids rescanning diagnostics already emitted for unrelated checks:
+  `StaticMembersOfInnerClasses`, which reports each member):
 - `FeatureStatus::Final`: accepted with no diagnostic.
 - `FeatureStatus::Preview` at the compiling JDK’s feature version (or
   under `java_force_preview`): emits `J27011 JPreviewFeatureDisabled`

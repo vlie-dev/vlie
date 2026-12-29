@@ -637,9 +637,34 @@ fn module_info_trivia_only_edits_reuse_cached_tokens() {
 #[test]
 fn body_edit_with_stale_language_matches_fresh_parse() {
     for (id, original, switched, source, path) in [
-        (91, Language::Java, Language::Kotlin, "class Demo { void m() { int x = 1; } }", "Demo.java"),
-        (92, Language::Kotlin, Language::Java, "fun m() { val x = 1 }", "Demo.kt"),
-        (93, Language::KotlinScript, Language::Kotlin, "println(0)\nfun m() { val x = 1 }", "Demo.kts"),
+        (
+            91,
+            Language::Java,
+            Language::Kotlin,
+            "class Demo { void m() { int x = 1; } }",
+            "Demo.java",
+        ),
+        (
+            92,
+            Language::Kotlin,
+            Language::Java,
+            "fun m() { val x = 1 }",
+            "Demo.kt",
+        ),
+        (
+            93,
+            Language::KotlinScript,
+            Language::Kotlin,
+            "println(0)\nfun m() { val x = 1 }",
+            "Demo.kts",
+        ),
+        (
+            94,
+            Language::Kotlin,
+            Language::KotlinScript,
+            "println(0)\nfun m() { val x = 1 }",
+            "Demo.kt",
+        ),
     ] {
         let mut db = setup_db();
         let sf = add_file(&mut db, id, path, source, original);
@@ -649,4 +674,32 @@ fn body_edit_with_stale_language_matches_fresh_parse() {
         sf.set_language(&mut db).to(switched);
         assert_matches_fresh(&db, sf, path);
     }
+}
+
+#[test]
+#[should_panic(
+    expected = "open-document edit range must be within the current text on UTF-8 character boundaries"
+)]
+fn open_document_edit_rejects_split_character() {
+    let mut db = setup_db();
+    let sf = add_file(&mut db, 95, "Demo.java", "// é", Language::Java);
+    edit_open_document(
+        &mut db,
+        sf,
+        &TextEdit::new(TextRange::empty(TextSize::from(4)), "x"),
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "open-document edit range must be within the current text on UTF-8 character boundaries"
+)]
+fn open_document_edit_rejects_out_of_bounds() {
+    let mut db = setup_db();
+    let sf = add_file(&mut db, 96, "Demo.kt", "", Language::Kotlin);
+    edit_open_document(
+        &mut db,
+        sf,
+        &TextEdit::new(TextRange::empty(TextSize::from(1)), "x"),
+    );
 }

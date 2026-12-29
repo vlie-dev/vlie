@@ -38,7 +38,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                    |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 53 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 64 built-in Kotlin checks (including 9 version and feature checks) |
+| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 52 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 65 built-in Kotlin checks (including 9 version and feature checks) |
 | Owning crate   | `vlie-parser` (`crates/vlie-parser/src/analysis/mod.rs`, `analysis/java/`, `analysis/kotlin/`)                                                                                                                                                                   |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0470` (parse queries), `SPC-0180` (target language versions), `SPC-0240` (diagnostic composition), `SPC-1000` (Java diagnostics catalog), `SPC-1500` (Kotlin diagnostics catalog)                       |
 
@@ -94,11 +94,11 @@ pub fn builtin_syntax_checks(language: Language) -> &'static [Box<dyn SyntaxChec
   `analysis::kotlin::all_checks`) wrap every check with
   `kind_scoped_check` so each check declares its exact `SyntaxKind`
   triggers and is lazily initialized via `OnceLock`.
-- `builtin_syntax_checks` (`analysis/mod.rs:734-740`) returns the
-  built-in registry for `Language::Java`, one registry for
-  `Language::Kotlin` and `Language::KotlinScript`, and `&[]` for other
-  languages. In a script a statement's parent may be `KT_SOURCE_FILE`,
-  where its value isn't required.
+- `builtin_syntax_checks` (`analysis/mod.rs`) returns the built-in
+  registry for `Language::Java`, one registry for `Language::Kotlin` and
+  `Language::KotlinScript`, and `&[]` for other languages. In a script a
+  statement's parent may be `KT_SOURCE_FILE`, where its value isn't
+  required.
 - `ParentMap::ancestors(node)` wraps `node.ancestors.skip(1)` so callers
   never treat a node as its own ancestor.
 - `codes` lets `run_enabled_checks` skip checks when every diagnostic
@@ -109,8 +109,8 @@ pub fn builtin_syntax_checks(language: Language) -> &'static [Box<dyn SyntaxChec
 
 ### Single-pass walk and dispatch
 
-`run_enabled_checks` (`analysis/mod.rs:607-676`, with `run_checks`
-delegating via `&|_| true`):
+`run_enabled_checks` (`analysis/mod.rs`, with `run_checks` delegating
+via `&|_| true`):
 
 1. Filters `checks` to those whose `languages` contains `language` and
    whose `codes` includes at least one enabled diagnostic.
@@ -152,16 +152,17 @@ delegating via `&|_| true`):
 
 ### Traversal context (`SyntaxContext`)
 
-`SyntaxContext` (`analysis/mod.rs:259-520`) maintains per-language stack
+`SyntaxContext` (`analysis/context.rs`) maintains per-language stack
 summaries updated on `Enter` and restored on `Exit`:
 
 - **Java jump stack (`java_jump_stack`)**:
   per-method/constructor/lambda/type frame storing
-  `return_allowed: bool` and `targets: Vec<JumpTarget>` (`Loop`,
-  `SwitchStatement`, `SwitchExpression`, `Labeled { label, is_loop }`).
+  `return_allowed: bool`, a class-boundary marker, and
+  `targets: Vec<JumpTarget>` (`Loop`, `SwitchStatement`,
+  `SwitchExpression`, `Labeled { label, is_loop }`).
 - **Java type stack (`java_type_stack`)**: enclosing `CLASS_DECL`,
   `INTERFACE_DECL`, `ENUM_DECL`, `RECORD_DECL`, `ANNOTATION_DECL`, or
-  anonymous-class `NEW_EXPR` (pushed as `CLASS_DECL`).
+  anonymous or enum constant `CLASS_BODY` (pushed as `CLASS_DECL`).
 - **Kotlin jump stack (`kotlin_jump_stack`)**:
   per-function/accessor/constructor/type frame storing `loop_depth` and
   `return_allowed`.
@@ -171,6 +172,9 @@ summaries updated on `Enter` and restored on `Exit`:
   `init_block_allowed`.
 - **Target versions**: `target_versions: TargetVersions`
   (`java_version`, `java_preview`, `kotlin_version`, `target_versions`).
+- **Java rejected features**: `reported_java_features` records each
+  rejected feature once in a traversal. Its interior borrow ends within
+  `record_java_feature`.
 
 **Stack rationale and usage boundary**: Maintaining ancestor summaries
 on stacks during the single pre-order walk avoids repeated
@@ -184,11 +188,11 @@ parent or ancestor queries not tracked on the stacks.
 **Stack invariants and revisit conditions**: `SyntaxContext` is shared
 mutable walk state, so every `Enter` push pairs with a matching `Exit`
 pop via `TraversalFrame` (a missed `Exit` corrupts every subsequent
-check in the file) and root frames are never popped; four `.expect(...)`
-assertions at `analysis/mod.rs:447-469` guard the root-frame invariant.
-Replace stack summaries if checks move out of the single pre-order walk
-(for example, per-node parallel queries) or if stack-maintenance bugs
-repeatedly cause wrong corpus diagnostics that ancestor walks avoid.
+check in the file) and root frames are never popped; five `.expect(...)`
+assertions guard the root-frame invariant. Replace stack summaries if
+checks move out of the single pre-order walk (for example, per-node
+parallel queries) or if stack-maintenance bugs repeatedly cause wrong
+corpus diagnostics that ancestor walks avoid.
 
 ### Constraints
 

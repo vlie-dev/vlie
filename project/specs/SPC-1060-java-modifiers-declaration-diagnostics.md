@@ -153,6 +153,11 @@ an unnamed pattern's `_`, or a record pattern's first modifier. `J02015`
 records the catch parameter's name, and parser-emitted `J02016` records
 the method's name.
 
+`VarargNotLastParameter` locates the last fixed-arity parameter once,
+then examines the preceding parameters in source order. The pass is
+linear in the parameter list and reports each offending varargs
+parameter once.
+
 ### Messages
 
 - `J02001`:

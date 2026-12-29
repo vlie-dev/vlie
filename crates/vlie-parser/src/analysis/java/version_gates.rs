@@ -1284,32 +1284,3 @@ fn constructor_call_after_statements(node: &SyntaxNode) -> Option<rowan::TextRan
     // javac reports the invocation the statements precede, at its `(`.
     Some(stmt.constructor_invocation()?.syntax().text_range())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rowan::{TextRange, TextSize};
-    use vlie_common::{JavaVersion, TargetVersions};
-
-    #[test]
-    fn rejected_java_features_are_tracked_per_traversal() {
-        let versions = TargetVersions {
-            java: JavaVersion(8),
-            ..TargetVersions::default()
-        };
-        let context = SyntaxContext::new(versions);
-        let first = TextRange::at(TextSize::from(1), TextSize::from(1));
-        let later = TextRange::at(TextSize::from(2), TextSize::from(1));
-        let mut diagnostics = Vec::new();
-        assert!(gate(JavaFeature::PrivateInterfaceMethods, &context, first, &mut diagnostics));
-        assert!(gate(JavaFeature::DiamondWithAnonymousClass, &context, first, &mut diagnostics));
-        assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|d| d.kind == DiagnosticKind::JFeatureBelowMinVersion));
-        diagnostics.clear();
-        assert!(gate(JavaFeature::PrivateInterfaceMethods, &context, later, &mut diagnostics));
-        assert!(diagnostics.is_empty());
-        let next_file = SyntaxContext::new(versions);
-        assert!(gate(JavaFeature::PrivateInterfaceMethods, &next_file, later, &mut diagnostics));
-        assert_eq!(diagnostics.len(), 1);
-    }
-}

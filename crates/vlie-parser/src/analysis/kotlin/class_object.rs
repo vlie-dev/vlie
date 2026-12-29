@@ -1437,10 +1437,22 @@ impl SyntaxCheck for EnumEntryConstructorArityMismatch {
             ranges.push((0, 0));
         }
 
-        let matches_any = |count: usize| ranges.iter().any(|&(lo, hi)| count >= lo && count <= hi);
-        let mut display_ranges = ranges.clone();
-        display_ranges.sort_unstable();
-        display_ranges.dedup();
+        ranges.sort_unstable();
+        ranges.dedup();
+        let mut max_end = 0;
+        let prefix_maxima: Vec<usize> = ranges
+            .iter()
+            .map(|&(_, hi)| {
+                max_end = max_end.max(hi);
+                max_end
+            })
+            .collect();
+        let matches_any = |count: usize| {
+            let end = ranges.partition_point(|&(lo, _)| lo <= count);
+            end.checked_sub(1)
+                .is_some_and(|index| count <= prefix_maxima[index])
+        };
+        let display_ranges = &ranges;
         let expected_arity = SmolStr::new(
             display_ranges
                 .iter()

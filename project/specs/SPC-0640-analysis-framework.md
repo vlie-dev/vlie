@@ -135,7 +135,7 @@ as qualifiers (`REQ-2901`):
   `WalkEvent::{Enter(SyntaxNode), Exit(TraversalFrame)}` stack (matching
   `SPC-0480`), dispatching by `interested_kinds` to `SyntaxCheck::visit`
   / `visit_with_context` and skipping configurable checks disabled via
-  `gated_by`. `REQ-2913` is enforced at compile time:
+  `SyntaxCheck::codes`. `REQ-2913` is enforced at compile time:
   `crates/vlie-parser/Cargo.toml` depends only on `vlie-common` and
   `vlie-salsa` (no resolution, declaration, HIR, or inference crates)
   and `SyntaxCheck::visit`/`visit_with_context` receive no `&dyn Db`.

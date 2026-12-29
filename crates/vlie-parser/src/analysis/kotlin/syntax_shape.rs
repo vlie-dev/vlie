@@ -479,20 +479,23 @@ fn collect_returns(
     allow_local_property_returns: bool,
     out: &mut Vec<Diagnostic>,
 ) {
-    if allow_local_property_returns && node.kind() == SyntaxKind::KT_PROPERTY_DECL {
-        return;
-    }
-    if is_unlabeled_return(node) {
-        out.push(Diagnostic::new(
-            DiagnosticKind::KReturnInFunctionWithExpressionBody,
-            node.text_range(),
-        ));
-    }
-    for child in node.children() {
-        if is_return_frame_boundary(child.kind()) {
+    let mut walk = node.preorder();
+    while let Some(event) = walk.next() {
+        let rowan::WalkEvent::Enter(node) = event else {
+            continue;
+        };
+        if is_return_frame_boundary(node.kind())
+            || (allow_local_property_returns && node.kind() == SyntaxKind::KT_PROPERTY_DECL)
+        {
+            walk.skip_subtree();
             continue;
         }
-        collect_returns(&child, allow_local_property_returns, out);
+        if is_unlabeled_return(&node) {
+            out.push(Diagnostic::new(
+                DiagnosticKind::KReturnInFunctionWithExpressionBody,
+                node.text_range(),
+            ));
+        }
     }
 }
 
