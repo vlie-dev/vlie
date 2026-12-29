@@ -26,7 +26,7 @@ fn model(paths: &[&str]) -> String {
         r#"{"version": 2, "build_system": "gradle",
             "modules": [{"id": ":app", "path": "app", "source_roots": []}]}"#,
     )
-    .unwrap();
+    .expect("the Gradle model fixture must decode");
     config.modules[0].source_roots = paths
         .iter()
         .map(|path| SourceRootConfig {
@@ -38,7 +38,7 @@ fn model(paths: &[&str]) -> String {
             excludes: Vec::new(),
         })
         .collect();
-    serde_json::to_string(&config).unwrap()
+    serde_json::to_string(&config).expect("the Gradle model fixture must serialize")
 }
 
 /// A build at a new temporary root whose `gradlew` logs each call to
@@ -46,8 +46,11 @@ fn model(paths: &[&str]) -> String {
 /// task succeeds. The root it returns is canonical.
 #[cfg(unix)]
 fn build(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let tmp = tempfile::TempDir::new().expect("create temporary Gradle fixture");
+    let root = tmp
+        .path()
+        .canonicalize()
+        .expect("resolve temporary Gradle fixture root");
     let wrapper = root.join("gradlew");
     vlie_test_support::write_executable(
         &wrapper,
@@ -56,7 +59,7 @@ fn build(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
              case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n{body}\n"
         ),
     )
-    .unwrap();
+    .expect("write the executable Gradle fixture wrapper");
     (tmp, root)
 }
 
@@ -444,13 +447,14 @@ fn a_rejected_model_is_not_recovered_by_the_next_sync() {
 /// A model whose module `:app` the init script reports unresolved
 /// dependencies for, as its `failed_builds` entry for the root says.
 fn model_with_unresolved() -> String {
-    let mut config: ProjectConfig = serde_json::from_str(&model(&[])).unwrap();
+    let mut config: ProjectConfig =
+        serde_json::from_str(&model(&[])).expect("the generated Gradle model fixture must decode");
     config.failed_builds.push(FailedBuild {
         path: ".".into(),
         error: "module :app: 1 unresolved or skipped dependency: org.missing:lib:1.0 (main)".into(),
         unresolved_only: true,
     });
-    serde_json::to_string(&config).unwrap()
+    serde_json::to_string(&config).expect("the unresolved Gradle model fixture must serialize")
 }
 
 /// REQ-8661, REQ-1129: a Gradle that exits successfully with a model that
