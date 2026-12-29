@@ -137,9 +137,13 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
   dropped.
 - **Explicit maintenance**: `library_cache_status`,
   `clear_library_cache`, and `compact_library_cache` resolve the shared
-  library directory and delegate to the persistent store (SPC-0175).
-  Clear and compact release the library registry's handle before taking
-  the exclusive maintenance lease.
+  library directory and delegate to the persistent store (SPC-0175). The
+  readiness registry holds weak handles and discards expired entries.
+  Maintenance performs disk operations outside the readiness mutex.
+  Refused maintenance that closes an idle local environment restores its
+  readiness through the regular opener when the store is available.
+  Successful maintenance releases readiness for the closed environment;
+  the next regular open registers its table versions.
 - **Format versioning**: Each process registers `CACHE_FORMAT_VERSION`
   and `DECL_INDEX_FORMAT_VERSION` through `Store::use_table_version`.
   Keys are prefixed by their declared table version, so entries from

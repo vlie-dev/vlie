@@ -13,7 +13,10 @@ use heed::{CommitOrAbort, Env, EnvOpenOptions};
 use parking_lot::RwLock;
 
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
-use crate::{Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles, Table, Tables, sys};
+use crate::{
+    Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles, Table,
+    Tables, sys,
+};
 
 /// The map size an environment opens with.
 ///
@@ -168,7 +171,10 @@ impl Store {
     /// this open to fail on, with [`StoreError::ReadOnly`] (REQ-8634). A store
     /// whose tables exist opens from a read transaction, so a peer's
     /// transaction never delays it.
-    fn open_tables<'env>(env: &'env Env, locks: &WriteLocks) -> Result<(Tables<'env>, Db<'env>), StoreError> {
+    fn open_tables<'env>(
+        env: &'env Env,
+        locks: &WriteLocks,
+    ) -> Result<(Tables<'env>, Db<'env>), StoreError> {
         loop {
             match Store::existing_tables(env) {
                 Ok(Some(tables)) => return Ok(tables),

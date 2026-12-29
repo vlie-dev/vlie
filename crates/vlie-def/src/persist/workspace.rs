@@ -82,10 +82,50 @@ mod tests {
     fn workspace_cache_maintenance_leaves_missing_store_absent() {
         let root = tempfile::tempdir().unwrap();
         let dir = workspace_store_dir(root.path());
-        assert!(crate::persist::workspace_cache_status(root.path()).unwrap().missing);
-        assert!(crate::persist::compact_workspace_cache(root.path()).unwrap().missing);
+        assert!(
+            crate::persist::workspace_cache_status(root.path())
+                .unwrap()
+                .missing
+        );
+        assert!(
+            crate::persist::compact_workspace_cache(root.path())
+                .unwrap()
+                .missing
+        );
         crate::persist::clear_workspace_cache(root.path()).unwrap();
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn workspace_cache_maintenance_compacts_and_clears_populated_store() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = workspace_store_dir(root.path());
+        let store = Store::shared(&dir).unwrap();
+        store
+            .write(|w| w.put(Table::ItemTree, b"key", &42u32))
+            .unwrap();
+        assert_eq!(
+            crate::persist::workspace_cache_status(root.path())
+                .unwrap()
+                .tables["item_tree"]
+                .entries,
+            1
+        );
+        drop(store);
+        assert!(
+            !crate::persist::compact_workspace_cache(root.path())
+                .unwrap()
+                .missing
+        );
+        let status = crate::persist::workspace_cache_status(root.path()).unwrap();
+        assert!(status.last_compaction.is_some());
+        assert_eq!(status.tables["item_tree"].entries, 1);
+        crate::persist::clear_workspace_cache(root.path()).unwrap();
+        assert!(
+            crate::persist::workspace_cache_status(root.path())
+                .unwrap()
+                .missing
+        );
     }
 
     #[test]

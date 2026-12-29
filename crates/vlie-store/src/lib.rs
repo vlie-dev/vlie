@@ -45,6 +45,9 @@
 //! | Explicit maintenance preserves retained versions and refuses a live mapping. | concurrency or cancellation | REQ-8620 | `tests::maintenance_compacts_and_preserves_retained_versions` |
 //! | Inspection and compaction do not create a missing store. | error path | REQ-8622 | `tests::maintenance_missing_creates_nothing` |
 //! | Inspection and compaction report a held writer and preserve corrupt stores. | concurrency or cancellation | REQ-8622 | `tests::maintenance_reports_held_writer_and_corruption` |
+//! | Header-corrupt and empty data files report corruption and can be cleared. | error path | REQ-8622 | `tests::maintenance_handles_header_corrupt_and_empty_data_files` |
+//! | Inspection quarantines a truncated live mapping. | error path | REQ-8632 | `tests::maintenance_quarantines_truncated_live_mapping` |
+//! | Store file totals exclude symbolic links. | error path | REQ-8620 | `tests::maintenance_skips_symlinks_in_file_totals` |
 //! | Clear and compact preserve a peer's mapped environment. | concurrency or cancellation | REQ-8622 | `tests::maintenance_respects_a_peer_recovery_lease` |
 //! | Clearing a closed store removes all retained versions. | pure data structure or algorithm | REQ-8620 | `tests::maintenance_clear_respects_live_mapping_and_removes_all_versions` |
 //! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
@@ -79,7 +82,9 @@ use rkyv::rancor::Error;
 use rkyv::{Archive, Archived, Deserialize};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
-pub use self::maintenance::{CompactReport, StoreStatus, TableStatus, VersionStatus, clear, compact, inspect};
+pub use self::maintenance::{
+    CompactReport, StoreStatus, TableStatus, VersionStatus, clear, compact, inspect,
+};
 pub use self::reclaim::{RetireClaims, UNREFERENCED_RETENTION};
 pub use self::references::{Checkout, CheckoutId, FileReference};
 pub use self::table::{Keying, Table, archive_key, content_key, path_identity, path_key};

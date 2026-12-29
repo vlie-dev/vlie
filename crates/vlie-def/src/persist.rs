@@ -75,7 +75,9 @@ pub fn clear_workspace_cache(project_root: &Path) -> Result<(), StoreError> {
 ///
 /// # Errors
 /// Returns a store error when maintenance fails.
-pub fn compact_workspace_cache(project_root: &Path) -> Result<vlie_store::CompactReport, StoreError> {
+pub fn compact_workspace_cache(
+    project_root: &Path,
+) -> Result<vlie_store::CompactReport, StoreError> {
     vlie_store::compact(&workspace_store_dir(project_root))
 }
 

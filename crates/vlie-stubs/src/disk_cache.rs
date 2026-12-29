@@ -14,7 +14,7 @@
 
 use crate::queries::INDEX_SCHEMA_VERSION;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use rustc_hash::{FxBuildHasher, FxHashMap};
@@ -143,8 +143,8 @@ pub enum CacheError {
 
 /// The stores this process opened and brought to this build's table
 /// versions, by cache directory.
-fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Arc<Store>>> {
-    static READY: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
+fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Weak<Store>>> {
+    static READY: Mutex<FxHashMap<PathBuf, Weak<Store>>> =
         Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
     &READY
 }
@@ -155,16 +155,17 @@ fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Arc<Store>>> {
 /// query calls it: [`open_stub_cache`], the stub cache's writer thread, and
 /// the cache's maintenance calls (REQ-3114).
 pub(crate) fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
-    // The map holds only stores that finished their version checks, so a
-    // thread that unwinds during initialization leaves every entry valid.
-    let mut ready = ready_stores().lock();
-    if let Some(store) = ready.get(cache_dir) {
-        return Ok(store.clone());
+    if let Some(store) = opened_library_store(cache_dir) {
+        return Ok(store);
     }
     let store = Store::shared(cache_dir)?;
     store.use_table_version(Table::Stubs, CACHE_FORMAT_VERSION)?;
     store.use_table_version(Table::DeclIndex, DECL_INDEX_FORMAT_VERSION)?;
-    ready.insert(cache_dir.to_path_buf(), store.clone());
+    let key = cache_dir.canonicalize()?;
+    let mut ready = ready_stores().lock();
+    ready.retain(|_, store| store.strong_count() > 0);
+    ready.insert(key, Arc::downgrade(&store));
+    ready.insert(cache_dir.to_path_buf(), Arc::downgrade(&store));
     Ok(store)
 }
 
@@ -173,7 +174,21 @@ pub(crate) fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheEr
 /// opens nor writes the store; a store no one opened yet reads as empty, and
 /// the writer thread opens it with its first write.
 pub(crate) fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
-    ready_stores().lock().get(cache_dir).cloned()
+    {
+        let mut ready = ready_stores().lock();
+        ready.retain(|_, store| store.strong_count() > 0);
+        if let Some(store) = ready.get(cache_dir).and_then(Weak::upgrade) {
+            return Some(store);
+        }
+        if ready.is_empty() {
+            return None;
+        }
+    }
+    let key = cache_dir.canonicalize().ok()?;
+    let mut ready = ready_stores().lock();
+    let store = ready.get(&key).and_then(Weak::upgrade)?;
+    ready.insert(cache_dir.to_path_buf(), Arc::downgrade(&store));
+    Some(store)
 }
 
 /// Open the library cache under the default cache directory, outside every
@@ -242,11 +257,36 @@ pub fn invalidate_stale_cache(cache_dir: &Path, valid_hashes: &[[u8; 16]]) -> st
         .map_err(std::io::Error::other)
 }
 
+/// Maintain the cache without holding the readiness registry across I/O.
+fn maintain_library<R>(
+    cache_dir: &Path,
+    operation: impl FnOnce(&Path) -> Result<R, vlie_store::StoreError>,
+) -> Result<R, vlie_store::StoreError> {
+    let ready_path = opened_library_store(cache_dir).map(|store| store.path().to_path_buf());
+    let result = operation(cache_dir);
+    if let Some(path) = ready_path
+        && result.is_err()
+        && !matches!(&result, Err(vlie_store::StoreError::Corrupt { .. }))
+        && opened_library_store(cache_dir).is_none()
+        && path.join("data.mdb").is_file()
+        && !path.join("corrupt").exists()
+    {
+        // A refused recovery lease can close an idle local environment.
+        // Restore its readiness outside query execution, without
+        // recreating a cleared cache or recovering a quarantined mapping.
+        if let Err(error) = open_library_store(cache_dir) {
+            tracing::debug!(%error, "could not restore library cache readiness");
+        }
+    }
+    result
+}
+
 /// Drop every cached stub and archive index.
+///
+/// # Errors
+/// Returns a store error when maintenance fails.
 pub fn clear_cache(cache_dir: &Path) -> Result<(), vlie_store::StoreError> {
-    let mut ready = ready_stores().lock();
-    ready.remove(cache_dir);
-    vlie_store::clear(cache_dir)
+    maintain_library(cache_dir, vlie_store::clear)
 }
 
 /// Inspect the shared library cache.
@@ -270,10 +310,7 @@ pub fn clear_library_cache() -> Result<(), vlie_store::StoreError> {
 /// # Errors
 /// Returns a store error when maintenance fails.
 pub fn compact_library_cache() -> Result<vlie_store::CompactReport, vlie_store::StoreError> {
-    let dir = default_cache_dir(None);
-    let mut ready = ready_stores().lock();
-    ready.remove(&dir);
-    vlie_store::compact(&dir)
+    maintain_library(&default_cache_dir(None), vlie_store::compact)
 }
 
 /// The cached class index of the archive with this content and target release.
@@ -695,6 +732,112 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn library_maintenance_wrappers_preserve_reads_on_failure() {
+        let dir = default_cache_dir(None);
+        let hash = [19; 16];
+        write_class_stub_to_cache(
+            hash,
+            "Maintenance",
+            &ClassStub::new(SmolStr::from("Maintenance")),
+            &dir,
+        )
+        .unwrap();
+        let status = library_cache_status().unwrap();
+        assert_eq!(status.tables["stubs"].entries, 1);
+        let alias = dir.join("..").join(dir.file_name().unwrap());
+        let store = opened_library_store(&dir).unwrap();
+        assert!(matches!(
+            clear_cache(&alias),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(matches!(
+            clear_library_cache(),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(matches!(
+            compact_library_cache(),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(
+            read_class_stub_from_cache(hash, "Maintenance", &dir)
+                .unwrap()
+                .is_some()
+        );
+        let writer = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(store.path().join("writer.lock"))
+            .unwrap();
+        writer.try_lock().unwrap();
+        drop(store);
+        assert!(matches!(
+            library_cache_status(),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(matches!(
+            clear_library_cache(),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(matches!(
+            compact_library_cache(),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(
+            read_class_stub_from_cache(hash, "Maintenance", &dir)
+                .unwrap()
+                .is_some()
+        );
+        writer.unlock().unwrap();
+        let store = opened_library_store(&dir).unwrap();
+        let lease = std::fs::File::open(store.path().join("recovery.lock")).unwrap();
+        lease.try_lock_shared().unwrap();
+        drop(store);
+        assert!(matches!(
+            compact_library_cache(),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(
+            read_class_stub_from_cache(hash, "Maintenance", &dir)
+                .unwrap()
+                .is_some()
+        );
+        assert!(matches!(
+            clear_cache(&alias),
+            Err(vlie_store::StoreError::ReadOnly { .. })
+        ));
+        assert!(
+            read_class_stub_from_cache(hash, "Maintenance", &dir)
+                .unwrap()
+                .is_some()
+        );
+        lease.unlock().unwrap();
+        assert!(!compact_library_cache().unwrap().missing);
+        assert!(library_cache_status().unwrap().last_compaction.is_some());
+        open_library_store(&dir).unwrap();
+        assert!(
+            read_class_stub_from_cache(hash, "Maintenance", &dir)
+                .unwrap()
+                .is_some()
+        );
+        clear_library_cache().unwrap();
+        assert!(library_cache_status().unwrap().missing);
+        assert!(
+            read_class_stub_from_cache(hash, "Maintenance", &dir)
+                .unwrap()
+                .is_none()
+        );
+        write_class_stub_to_cache(
+            hash,
+            "Maintenance",
+            &ClassStub::new(SmolStr::from("Maintenance")),
+            &dir,
+        )
+        .unwrap();
+        clear_cache(&alias).unwrap();
+        assert!(library_cache_status().unwrap().missing);
     }
 
     #[test]
