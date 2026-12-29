@@ -3,6 +3,7 @@
 
 //! Type names, imports, and annotation references in source files.
 
+use crate::semantic::{is_header_type_parameter, scope_ancestors};
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_hir::DefKind;
@@ -437,6 +438,12 @@ pub fn resolve_segments<'db>(
     enclosing: &[smol_str::SmolStr],
 ) -> Option<TypeId<'db>> {
     let (name, qualifier) = segments.split_last()?;
+    let head = segments.first()?;
+    if head.parent().is_some_and(|node| {
+        is_header_type_parameter(&node, vlie_parser::identifier_name(head.text()))
+    }) {
+        return None;
+    }
     let type_ref = TypeRef::Named {
         qualifier: qualifier
             .iter()
@@ -452,10 +459,13 @@ pub fn resolve_segments<'db>(
     vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, &type_ref, enclosing)
 }
 
-/// The names of the classes around `token`, outermost first.
+/// The names of the classes around `token`, outermost first, leaving out
+/// those whose header holds it.
 pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
     let mut path: Vec<smol_str::SmolStr> = token
-        .parent_ancestors()
+        .parent()
+        .iter()
+        .flat_map(scope_ancestors)
         .filter(|n| is_type_declaration(n.kind()))
         .filter_map(|n| header_name(&n).map(|t| t.text().into()))
         .collect();

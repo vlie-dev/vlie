@@ -29,8 +29,10 @@ CyclicInheritance.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderTypesSkipNestedNamesakes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InterfaceInitializesSupertype.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/InvalidKindSupertype.kt]
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InvalidKindSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeHeaderChecksOuterNamesake.kt]
 
 When a Kotlin supertype list holds a nullable supertype, the semantic
 analysis MUST report K13013 KNullableSupertype; an object, K13014
@@ -57,6 +59,7 @@ a supertype, K13002 KSupertypeInitializedInInterface.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedSupertypesAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SameErasureOverrideIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeHeaderSkipsNestedNamesake.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersAreNotInherited.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersInTheSamePackage.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryPackagePrivateMember.kt,

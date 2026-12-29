@@ -574,7 +574,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
 
             // Resolve the supertype; the conditions below need its declaration.
             let type_ref = vlie_def::kotlin_type_ref(&ty);
-            let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+            let Some(tid) = cx.resolve_type_ref_at(&ty, &type_ref) else {
                 continue;
             };
             let name = || last_ident(&ty).unwrap_or_else(|| SmolStr::new(significant_text(&ty)));
@@ -829,7 +829,7 @@ impl SemanticVisitor for KotlinSealedSupertypeInLocalClassVisitor {
                 continue;
             };
             let type_ref = vlie_def::kotlin_type_ref(&ty);
-            let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+            let Some(tid) = cx.resolve_type_ref_at(&ty, &type_ref) else {
                 continue;
             };
             let decl = cx.type_decl(tid);

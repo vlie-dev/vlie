@@ -721,6 +721,11 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
         // Conflicting upper bounds: more than one non-type-parameter bound
         // resolves to a class declaration — at most one class bound is allowed,
         // the rest must be interfaces.
+        // The bounds are written in the declaration's header.
+        let written = node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
+            .unwrap_or_else(|| node.clone());
         for p in &params {
             let mut class_bound_names: Vec<SmolStr> = Vec::new();
             for bound in &p.bounds {
@@ -730,7 +735,7 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
                 let TypeRef::Named { name, .. } = bound else {
                     continue;
                 };
-                let Some(tid) = cx.resolve_type_ref_at(node, bound) else {
+                let Some(tid) = cx.resolve_type_ref_at(&written, bound) else {
                     continue;
                 };
                 if cx.type_decl(tid).kind(cx.db()).is_class_like() {

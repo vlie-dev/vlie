@@ -474,7 +474,10 @@ fn class_in_enclosing_body(cx: &SemanticContext<'_>, node: &SyntaxNode, name: &s
                             !supertype.text_range().contains_range(node.text_range())
                         })
                         .filter_map(|supertype| {
-                            cx.resolve_type_ref_at(&class, &vlie_def::kotlin_type_ref(&supertype))
+                            cx.resolve_type_ref_at(
+                                &supertype,
+                                &vlie_def::kotlin_type_ref(&supertype),
+                            )
                         })
                         .any(|class| {
                             vlie_resolve::resolve_nested_type_in(cx.db(), cx.view(), class, name)

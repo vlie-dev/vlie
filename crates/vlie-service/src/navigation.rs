@@ -383,6 +383,25 @@ pub(crate) mod tests {
         assert_eq!(focus_start(&targets), at(text, "B {}", 0));
     }
 
+    /// A class's member types are not in scope in its header, so a name
+    /// there goes past a nested namesake, or to the class's type parameter.
+    #[test]
+    fn a_supertype_goes_past_a_nested_namesake() {
+        let java = "interface N {}\nclass A implements N { enum N { X } }";
+        let kt = "interface N\nclass T\nopen class B<X>\n\
+                  class A<T> : B<T>(), N { enum class N { X } }";
+        let mut db = TestDb::new();
+        let (j, _) = db.add_java(java);
+        let (k, _) = db.add_file_at("src/K.kt", kt, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        for (file, text, used) in [(j, java, "N { enum"), (k, kt, "N { enum")] {
+            let targets = definition(db.db(), file, at(text, used, 0));
+            assert_eq!(focus_start(&targets), at(text, "N", 0), "{targets:?}");
+        }
+        let targets = definition(db.db(), k, at(kt, "T>()", 0));
+        assert_eq!(focus_start(&targets), at(kt, "T> :", 0), "{targets:?}");
+    }
+
     /// BUG-0906: a request over every declaration of a file, such as code
     /// lenses, finds the file's declarations once, not once per
     /// declaration.

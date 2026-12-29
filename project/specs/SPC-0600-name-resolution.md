@@ -1257,13 +1257,19 @@ arms.
   a simple member-type name inherited from two distinct supertypes (JLS
   8.5, `J06003`).
 - **`resolve_supertype_ref(db, owner, type_ref)`** and
-  **`SemanticContext::enclosing_class_path`**
-  (`crates/vlie-analysis/src/semantic.rs`): Strip `owner` itself from
-  `enclosing_class_path` for Java `extends` and `implements` clauses
-  (JLS 6.3, 8.1.4—a class's own member types are not in scope in its
-  header, so `class X extends D { class D {} }` resolves `D` outside
-  `X`), while keeping `owner` in scope for its `permits` clause and body
-  (`REQ-2518`).
+  **`SemanticContext::resolve_type_ref_at`**
+  (`crates/vlie-analysis/src/semantic.rs`): a class's own member types
+  are not in scope in its header, so `class X extends D { class D {} }`
+  and the Kotlin `class X : D { class D }` both name the `D` outside
+  `X`. `enclosing_class_path` leaves the class out for a name written in
+  its header. In Java that is the `extends` and `implements` clauses and
+  the type parameter section (JLS 6.3, 8.1.4), while the `permits`
+  clause sees the members (`REQ-2518`). In Kotlin it is the type
+  parameters, their `where` constraints and the types of the supertype
+  list with their type arguments, while constructor arguments and `by`
+  expressions there keep the class's scope. A type parameter of the
+  class hides every class of its name in the header. Go to definition
+  and the reference index read the same rule.
 - **Kotlin top-level and library type aliases
   (`vlie-def/src/type_aliases.rs`, `REQ-5854`)**: A simple name is
   looked up scope by scope in the order the file sees names: its named
