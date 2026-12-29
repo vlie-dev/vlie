@@ -350,7 +350,9 @@ pub fn apply_collected_extensions(
             input.set_imported(db).to(config.imported);
         }
     } else {
-        let input = ExtensionConfigFiles::new(db, config.root, config.files, config.imported);
+        let input = ExtensionConfigFiles::builder(config.root, config.files, config.imported)
+            .durability(vlie_salsa::Durability::MEDIUM)
+            .new(db);
         db.set_extension_config_files(input);
     }
     ExtensionReport { refused, skipped }

@@ -40,6 +40,7 @@ const REQUIRED: &[&str] = &[
     "vlie-mcp",
     "vlie-parser",
     "vlie-project",
+    "vlie-salsa",
     "vlie-script",
     "vlie-service",
     "vlie-store",

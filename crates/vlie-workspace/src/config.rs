@@ -47,6 +47,7 @@ pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
     db.set_language_versions(
         LanguageVersions::builder(overrides, default)
             .detected_compiler(Some(detected))
+            .durability(vlie_salsa::Durability::HIGH)
             .new(db),
     );
 }
@@ -132,6 +133,7 @@ pub fn diagnostics_config<D: Db>(
     .rule_params(config.lint.rule_params.clone())
     .group_overrides(group_overrides)
     .baseline(baseline)
+    .durability(vlie_salsa::Durability::MEDIUM)
     .new(db)
 }
 

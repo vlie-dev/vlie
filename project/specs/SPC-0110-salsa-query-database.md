@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28  |
-| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,text_source,vfs_bridge,test_db}.rs`) |
+| Dimension            | Current state                                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28                                                                                 |
+| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,db/rebuild,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,kotlinc_options,baseline,cancellation,parse_observations,text_source,vfs_bridge,well_known,test_db}.rs`) |
 
 ## Scope
 
@@ -113,12 +113,13 @@ database-backed parses must depend on `vlie-parser` rather than
 
 `VlieDatabase` holds per-file `SourceFile` handles in a shared
 `Arc<DashMap<FileId, SourceFile>>`, availability in an `Arc<AtomicU8>`,
-a shared `Arc<IncrementalParseCache>`, and all singleton input handles
-inside a private `HIGH`-durability `#[salsa::input] struct Handles`
-(`crates/vlie-salsa/src/db.rs`). Storing singleton handles inside
-`Handles` guarantees that any query reading a singleton — including
-observing `None` before workspace bootstrap — records a Salsa dependency
-and re-runs when the handle is set or updated (`REQ-0400`).
+observational `Arc<FullParseObservations>`, and all singleton input
+handles inside a private `HIGH`-durability
+`#[salsa::input] struct Handles` (`crates/vlie-salsa/src/db.rs`).
+Storing singleton handles inside `Handles` guarantees that any query
+reading a singleton — including observing `None` before workspace
+bootstrap — records a Salsa dependency and re-runs when the handle is
+set or updated (`REQ-0400`).
 
 - **Per-file input (`crates/vlie-salsa/src/inputs.rs`,
   `crates/vlie-salsa/src/text_source.rs`)**: `SourceFile` (`file_id`,
@@ -178,11 +179,13 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
   `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
   `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
-  `ActiveExtensions`, `ExtensionConfigFiles`, workspace-wide
-  `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`), and
-  `ProjectConfig` (defined in `inputs.rs` without a production
-  populator). `SourceRoot` is also defined in `inputs.rs` without a
-  production populator.
+  `ActiveExtensions`, `ExtensionConfigFiles`, and workspace-wide
+  `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`). Production
+  bootstrap and database rebuilds construct workspace, classpath, and
+  build-model singletons at `HIGH` durability, and `DiagnosticsConfig`,
+  `ExtensionConfigFiles`, and `CompletionStats` at `MEDIUM` durability,
+  so `LOW`-durability editor writes take Salsa's durability fast path
+  (`REQ-1033`).
 - **Folder diagnostic configuration and per-rule parameters**: `Handles`
   stores an ordered list of canonical slash-separated workspace folder
   paths and `DiagnosticsConfig` handles.
@@ -233,8 +236,8 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   including these fields, so `gc_sweep` preserves option checks and
   archive selection across analysis waves.
 - **Interned handles (`crates/vlie-salsa/src/interned.rs`)**: `Name`,
-  `InternedPath`, `JarId`, `TypeId`, and `ScopeId` (plus value struct
-  `MemberId`). `TypeId::new` names the declaring file of a shared Kotlin
+  `InternedPath`, `JarId`, and `TypeId` (plus value struct `MemberId`).
+  `TypeId::new` names the declaring file of a shared Kotlin
   multiplatform source in the origin it interns (`SPC-0700`), and
   `clippy.toml` bans the generated `TypeId::new_raw`.
 - **Thread-safe handles**: Input handles (`SourceFile`,
@@ -314,9 +317,11 @@ changes, and retain an incremental reparse base (see `SPC-0470`).
 `VfsChange::Create` and `VfsChange::Modify` apply the change's
 durability to each field they write (`REQ-1033`). A modification with
 the same hash and undecodable record, no explicit language, and no
-increase in recorded durability leaves the Salsa revision unchanged; a
-durability increase rewrites all fields, including `shared`, at the
-raised durability.
+increase in recorded durability leaves the Salsa revision unchanged;
+lowering `raw_undecodable` durability updates the recorded file
+durability, and a durability increase on either `Create` (for a held
+file) or `Modify` rewrites all fields, including `file_id`, `persisted`,
+`reparse_base`, and `shared`, at the raised durability.
 
 `VfsChange::Delete` empties the content, resets its hash to
 `ContentHash::UNKNOWN`, and clears the undecodable record, reparse base,
@@ -720,11 +725,14 @@ at a specified level for startup tests.
 
 `VlieDatabase::rebuild_into` copies every input from the current
 database into a caller-constructed empty database: every `SourceFile`
-under its `FileId` (with caller-supplied per-file durability), every
-singleton input (copied in one exhaustive call so adding a handle
-without copying fails to compile), with every folder configuration
-handle recreated in order and every field of each `DiagnosticsConfig`
-including `lint_generated` and `rule_params`, and the availability
+under its `FileId` (preserving its recorded per-file durability and
+editor text), every singleton input (copied in one exhaustive call so
+adding a handle without copying fails to compile, with `HIGH` durability
+for workspace/build-model/classpath inputs and `MEDIUM` durability for
+`DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats`),
+with every folder configuration handle recreated in order and every
+field of each `DiagnosticsConfig` including `lint_generated`,
+`rule_params`, `group_overrides`, and `baseline`, and the availability
 level. Dropping the old database releases intern tables and fixpoint
 memos that LRU eviction never frees.
 `VlieDatabase::outstanding_snapshots` reports live database clones so

@@ -102,7 +102,14 @@ impl KotlincOptions {
                     result.jdk_release = value().and_then(parse_jdk_release);
                 }
                 "-Xjvm-default" | "-jvm-default" => result.jvm_default = value().map(Into::into),
-                "-Xexplicit-api" => result.explicit_api = Some(inline.unwrap_or("strict").into()),
+                "-Xexplicit-api" => {
+                    let mode = inline
+                        .or_else(|| {
+                            words.next_if(|v| matches!(*v, "strict" | "warning" | "disable"))
+                        })
+                        .unwrap_or("strict");
+                    result.explicit_api = Some(mode.into());
+                }
                 "-progressive" => result.progressive = true,
                 "-Xjsr305" => result.jsr305.extend(value().map(SmolStr::new)),
                 "-Xjspecify-annotations" => {
@@ -129,10 +136,15 @@ impl KotlincOptions {
                     value()
                         .into_iter()
                         .flat_map(|v| v.split(','))
+                        .filter(|s| !s.is_empty())
                         .map(SmolStr::new),
                 ),
                 "-Xplugin" => {
-                    for path in value().into_iter().flat_map(|v| v.split(',')) {
+                    for path in value()
+                        .into_iter()
+                        .flat_map(|v| v.split(','))
+                        .filter(|p| !p.is_empty())
+                    {
                         result.plugin(path);
                     }
                 }
@@ -475,5 +487,140 @@ mod tests {
         assert_eq!(parse(&["-Xjdk-release=1.9"]), None);
         assert_eq!(parse(&["-Xjdk-release=1.11"]), None);
         assert_eq!(parse(&["-Xjdk-release=invalid"]), None);
+    }
+
+    #[test]
+    fn empty_comma_items_and_spaced_explicit_api_are_handled() {
+        let opts = KotlincOptions::parse(&[
+            "-opt-in=a.A,,b.B,".into(),
+            "-Xplugin=,foo.jar,".into(),
+            "-Xexplicit-api".into(),
+            "warning".into(),
+        ]);
+        assert_eq!(opts.opt_in, ["a.A", "b.B"]);
+        assert_eq!(opts.plugins.len(), 1);
+        assert_eq!(opts.plugins[0].id, "foo.jar");
+        assert_eq!(opts.explicit_api.as_deref(), Some("warning"));
+
+        let bare = KotlincOptions::parse(&["-Xexplicit-api".into(), "-progressive".into()]);
+        assert_eq!(bare.explicit_api.as_deref(), Some("strict"));
+        assert!(bare.progressive);
+    }
+
+    #[test]
+    fn can_read_internal_follows_friends_and_refinement_without_transitivity() {
+        use std::collections::BTreeMap;
+
+        let mut db = crate::TestDb::new();
+        let (_, f_common) = db.add_kotlin("internal class C");
+        let (_, f_main) = db.add_kotlin("internal class M");
+        let (_, f_test) = db.add_kotlin("class T");
+        let (_, f_other) = db.add_kotlin("class O");
+
+        // Without FileCompilations, falls back to ModuleAssignments (or true if unset).
+        assert!(can_read_internal(db.db(), f_test, f_main));
+        let assignments = crate::ModuleAssignments::new(
+            db.db(),
+            BTreeMap::from([(f_main, "m1".into()), (f_other, "m2".into())]),
+            BTreeMap::new(),
+        );
+        db.db_mut().set_module_assignments(assignments);
+        assert!(!can_read_internal(db.db(), f_main, f_other));
+
+        let cid = |name: &str| crate::CompilationId {
+            module: "app".into(),
+            name: name.into(),
+        };
+        let common = cid("commonMain");
+        let main = cid("jvmMain");
+        let test = cid("jvmTest");
+        let friend_of_friend = cid("extra");
+        let table = crate::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (f_common, common.clone()),
+                (f_main, main.clone()),
+                (f_test, test.clone()),
+                (f_other, friend_of_friend.clone()),
+            ]),
+            BTreeMap::from([
+                (common.clone(), crate::Compilation::default()),
+                (
+                    main.clone(),
+                    crate::Compilation {
+                        kmp_depends_on: vec![common.clone()],
+                        friend_compilations: vec![friend_of_friend.clone()],
+                        ..Default::default()
+                    },
+                ),
+                (
+                    test.clone(),
+                    crate::Compilation {
+                        friend_compilations: vec![main.clone()],
+                        ..Default::default()
+                    },
+                ),
+                (friend_of_friend.clone(), crate::Compilation::default()),
+            ]),
+        );
+        db.db_mut().set_file_compilations(table);
+
+        assert!(can_read_internal(db.db(), f_test, f_main));
+        assert!(
+            can_read_internal(db.db(), f_test, f_common),
+            "a friend grants access to source sets it refines"
+        );
+        assert!(
+            !can_read_internal(db.db(), f_test, f_other),
+            "friend access is not transitive to a friend's friend"
+        );
+        assert!(!can_read_internal(db.db(), f_main, f_test));
+    }
+
+    #[test]
+    fn target_platform_and_remaining_kotlinc_flags_are_parsed() {
+        use std::collections::BTreeMap;
+
+        let mut opts = KotlincOptions::parse(&[
+            "-api-version=2.1".into(),
+            "-module-name".into(),
+            "my-mod".into(),
+            "-jvm-target".into(),
+            "21".into(),
+            "-jvm-default=all".into(),
+            "-Xplugin=p.jar".into(),
+            "-P".into(),
+            "plugin:p.jar:k=v".into(),
+        ]);
+        opts.activate_plugin("extra.plugin");
+        assert_eq!(opts.api_version, Some(KotlinVersion::V2_1));
+        assert_eq!(opts.module_name.as_deref(), Some("my-mod"));
+        assert_eq!(opts.jvm_target.as_deref(), Some("21"));
+        assert_eq!(opts.jvm_default.as_deref(), Some("all"));
+        assert_eq!(opts.plugins.len(), 2);
+        assert_eq!(opts.plugins[0].id, "p.jar");
+        assert_eq!(opts.plugins[0].options, ["k=v"]);
+        assert_eq!(opts.plugins[1].id, "extra.plugin");
+
+        let mut db = crate::TestDb::new();
+        let (_, file) = db.add_kotlin("class A");
+        assert_eq!(target_platform_of(db.db(), file), TargetPlatform::Jvm);
+        let id = crate::CompilationId {
+            module: "m".into(),
+            name: "native".into(),
+        };
+        let table = crate::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(file, id.clone())]),
+            BTreeMap::from([(
+                id,
+                crate::Compilation {
+                    target_platform: TargetPlatform::Native,
+                    ..Default::default()
+                },
+            )]),
+        );
+        db.db_mut().set_file_compilations(table);
+        assert_eq!(target_platform_of(db.db(), file), TargetPlatform::Native);
     }
 }

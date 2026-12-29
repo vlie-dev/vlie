@@ -296,7 +296,7 @@ impl TypeId<'_> {
     /// Whether this type is the well-known type `ty`, whichever source or
     /// class file declares it.
     pub fn is(self, db: &dyn Db, ty: WellKnownType) -> bool {
-        self.fqn(db).is(ty)
+        self.fqn_ref(db).is(ty)
     }
 }
 
@@ -354,5 +354,21 @@ mod tests {
         let count = annotations.len();
         annotations.dedup();
         assert_eq!(annotations.len(), count);
+    }
+
+    #[test]
+    fn fq_name_and_type_id_match_well_known_types_and_annotations() {
+        let db = crate::VlieDatabase::new();
+        let override_fqn = FqName::from_segments("java.lang", &["Override"]);
+        assert!(override_fqn.is_annotation(WellKnownAnnotation::Override));
+        assert!(!override_fqn.is_annotation(WellKnownAnnotation::JavaDeprecated));
+
+        let tid = TypeId::new(
+            &db,
+            crate::DeclOrigin::Bytecode,
+            FqName::from_segments("java.lang", &["String"]),
+        );
+        assert!(tid.is(&db, WellKnownType::JavaLangString));
+        assert!(!tid.is(&db, WellKnownType::JavaLangObject));
     }
 }

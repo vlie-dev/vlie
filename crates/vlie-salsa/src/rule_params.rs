@@ -356,5 +356,17 @@ mod tests {
             rule_params(db.db(), id_b, DiagnosticKind::UnusedImport).get_str("pattern"),
             Some("^B")
         );
+
+        // Wrong-type getters return None, and an unregistered FileId falls back
+        // to folder 0.
+        let params_a = rule_params(db.db(), id_a, DiagnosticKind::UnusedImport);
+        assert_eq!(params_a.get_int("pattern"), None);
+        assert_eq!(params_a.get_bool("pattern"), None);
+        assert_eq!(params_a.get_list("pattern"), None);
+        assert_eq!(
+            rule_params(db.db(), vlie_common::FileId::new(999), DiagnosticKind::UnusedImport)
+                .get_str("pattern"),
+            Some("^A")
+        );
     }
 }

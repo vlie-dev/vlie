@@ -9,24 +9,61 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Disk reloads retain the durability fast path for fields they write. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::written_fields_keep_disk_durability_after_modify` |
-//! | A durability-only raise restores the fast path for every field. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::the_same_text_is_written_again_only_to_raise_its_durability` |
-//! | Reapplying equal rename options leaves cached queries verified. | incremental recomputation | — | `db::tests::equal_rename_options_do_not_revalidate_queries` |
-//! | Deletion clears the old input before recreation registers a fresh one. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
-//! | A cancelled task stops every clone its workers made of its handle. | concurrency or cancellation | REQ-0788 | `cancellation::tests::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
-//! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
-//! | A compilation reads its own source path, then its build module's, and the default only when no build module owns it. | pure data structure or algorithm | REQ-9509 | `inputs::tests::a_compilation_of_no_build_module_reads_the_default_source_path` |
-//! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
-//! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `rule_params::tests::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
-//! | A rebuilt database keeps every input, a compilation's explicitly absent source path included. | incremental recomputation | REQ-9509 | `db::rebuild::tests::a_rebuild_copies_every_singleton_handle` |
+//! | Reading an unset singleton handle records a dependency and re-runs once set or replaced. | incremental recomputation | REQ-0400 | `db::tests::a_query_follows_the_workspace_handle_it_read` |
+//! | Every singleton handle starts unset and stores handles written through its setter. | incremental recomputation | REQ-0400 | `db::tests::singleton_handles_start_none_and_store_values` |
+//! | Reapplying equal rename or extract-local options leaves cached queries verified without bumping the revision. | incremental recomputation | — | `db::tests::equal_rename_options_do_not_revalidate_queries` |
+//! | Updating the extension host writes `ActiveExtensions` at `HIGH` durability and skips equal writes. | incremental recomputation | REQ-1033 | `db::tests::set_extension_host_updates_at_high_durability_and_skips_equal_writes` |
+//! | Stale lazy-load tracking is scoped to the current Salsa revision and `gc_sweep` preserves query results. | incremental recomputation | REQ-9897 | `db::tests::stale_load_is_scoped_to_current_revision_and_gc_sweep_preserves_results` |
+//! | Availability level advances monotonically through all four levels and never regresses. | pure data structure or algorithm | REQ-1035 | `db::tests::set_availability_monotonic_rejects_regression` |
+//! | Database clones share live file maps and availability without duplicating state. | concurrency or cancellation | REQ-8302 | `db::tests::clone_shares_availability` |
+//! | Self-referential queries with `cycle_initial` converge via fixpoint iteration without panicking. | incremental recomputation | REQ-7921 | `db::tests::cycle_recovery_converges_without_panic` |
+//! | A rebuilt database preserves every file, its recorded durability, every singleton handle (including `DiagnosticsConfig::baseline`), and event callbacks. | incremental recomputation | REQ-9509 | `db::rebuild::tests::a_rebuild_copies_every_singleton_handle` |
+//! | Rebuilt singleton inputs keep `HIGH`/`MEDIUM` durability so `LOW` writes take the durability fast path. | incremental recomputation | REQ-1033 | `db::rebuild::tests::rebuilt_singleton_inputs_keep_durability_fast_path` |
+//! | Rebuilding after a query failure preserves open editor overlay text and `LOW` durability. | error path that no source file can reach | — | `db::rebuild::tests::a_rebuild_after_query_failure_preserves_editor_text` |
+//! | Database clones count as outstanding snapshots until dropped. | concurrency or cancellation | REQ-1031 | `db::rebuild::tests::clones_count_as_outstanding_snapshots` |
+//! | Creating a held `FileId` updates its single `SourceFile` in place without minting a second handle. | incremental recomputation | REQ-1032 | `vfs_bridge::tests::create_of_a_held_file_updates_its_input_in_place` |
+//! | Creating a held `FileId` at a higher durability restores the fast path across every field. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::create_of_a_held_file_at_higher_durability_restores_fast_path` |
+//! | Disk reloads retain the durability fast path for every field they write, including `shared`. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::written_fields_keep_disk_durability_after_modify` |
+//! | A durability-only raise restores the fast path for every field without changing unchanged lower-durability writes. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::the_same_text_is_written_again_only_to_raise_its_durability` |
+//! | Lowering `raw_undecodable` durability and raising it back restores the durability fast path. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::lowering_undecodable_durability_then_raising_restores_fast_path` |
+//! | Unrelated overlay edits keep saved-file memos on the durability fast path. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::successive_overlay_modifications_keep_unrelated_disk_memos_on_the_fast_path` |
+//! | Deletion clears the old input, reparse base, persisted reader, and shared handle before recreation registers a fresh input. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
+//! | `VfsChange::writes` reports true only when a change mutates database state, and `Debug` redacts source text. | incremental recomputation | — | `vfs_bridge::tests::a_change_writes_only_what_differs` |
+//! | A cancelled call interrupts all cloned and rebuilt handles without affecting unrelated databases or scheduler lanes. | concurrency or cancellation | REQ-0788 | `cancellation::tests::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
+//! | Attaching a database after cancellation interrupts it immediately, and `finish` clears registered tokens. | concurrency or cancellation | REQ-0788 | `cancellation::tests::attach_after_cancel_cancels_immediately_and_finish_clears_tokens` |
 //! | A lazy source file skips disk I/O for hash-only queries and loads at most once across concurrent readers and rebuilds. | incremental recomputation | REQ-1160 | `text_source::tests::lazy_file_loads_once_across_concurrent_readers_and_skips_disk_for_hash_only_queries` |
-//! | Replacing a lazy slot or transitioning an equal-hash lazy file to loaded text invalidates dependent queries. | incremental recomputation | REQ-8304 | `text_source::tests::new_lazy_slot_and_equal_hash_lazy_to_loaded_replacement_invalidate_queries` |
-//! | A lazy load hash mismatch or failure unwinds without caching and marks the revision stale. | an error path that no source file can reach | REQ-8304 | `text_source::tests::hash_mismatch_and_failures_unwind_without_caching_and_mark_stale_load` |
+//! | Replacing a lazy slot (`LazyText` hand-written `PartialEq`) or transitioning an equal-hash lazy file to loaded text invalidates dependent queries. | incremental recomputation | REQ-8304 | `text_source::tests::new_lazy_slot_and_equal_hash_lazy_to_loaded_replacement_invalidate_queries` |
+//! | A lazy load hash mismatch or failure unwinds without caching and marks the revision stale. | error path that no source file can reach | REQ-8304 | `text_source::tests::hash_mismatch_and_failures_unwind_without_caching_and_mark_stale_load` |
 //! | Cancellation during a lazy load leaves the source input consistent. | concurrency or cancellation | REQ-8304 | `text_source::tests::cancellation_during_lazy_load_leaves_input_consistent` |
+//! | Hand-written `PartialEq` proxies on `Persisted` and `SharedContent` compare keys plus pointer identity and guard corrupt/unknown inputs. | pure data structure or algorithm | REQ-8307 | `inputs::tests::persisted_and_shared_content_equality_and_guards` |
+//! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
+//! | A compilation reads its own source path, then its build module's, and the default only when no build module owns it. | pure data structure or algorithm | REQ-9509 | `inputs::tests::a_compilation_of_no_build_module_reads_the_default_source_path` |
+//! | Generated-source checks and declared roots follow `[lint].generated` while fixed errors always run. | configuration, project-model or command-line parsing | — | `inputs::tests::generated_files_run_configurable_checks_only_when_the_setting_is_on` |
+//! | `ClassOutputDirectory`, `is_test_source`, `is_source_path_file`, `compact_profile_of`, `CompilerOptions`, `JarEntry`, and placement inputs answer per compilation. | configuration, project-model or command-line parsing | — | `inputs::tests::class_output_directory_and_helper_queries` |
+//! | `check_enabled_by`, `check_enabled_in_compilation`, and `check_enabled` follow configuration overrides and javac/kotlinc compiler flags. | configuration, project-model or command-line parsing | REQ-3915 | `tests::check_enabled_by_respects_config_and_lint_predicate` |
+//! | `javac_reads_class_file` distinguishes bytecode and cross-compilation sources from same-compilation sources. | pure data structure or algorithm | — | `tests::javac_reads_class_file_distinguishes_bytecode_same_and_cross_compilation` |
+//! | `memo_usage` reports Salsa memo, byte, and struct counts across queries. | pure data structure or algorithm | REQ-3914 | `tests::memo_usage_counts_salsa_structs_and_memos` |
+//! | Folder diagnostic configuration picks the deepest matching workspace folder and falls back to the first. | configuration, project-model or command-line parsing | — | `tests::folder_config_selection_picks_deepest_folder_and_falls_back_to_first` |
+//! | `diagnostic_level`, `resolve_target_versions`, `source_origin`, `is_generated_path`, and `AvailabilityLevel::from_u8` handle feature gates and out-of-range bytes. | configuration, project-model or command-line parsing | — | `tests::diagnostic_level_and_resolve_target_versions_and_availability_fallback` |
+//! | `FqName::display` omits a leading dot for the default package, handles long segments, and `DeclOrigin` distinguishes variants. | pure data structure or algorithm | — | `core_types::tests::fq_name_display_omits_leading_dot_for_default_package` |
+//! | Interned handles (`Name`, `InternedPath`, `JarId`, `TypeId`) deduplicate by identity and release/source-set keys. | pure data structure or algorithm | — | `interned::tests::interned_handles_deduplicate_by_identity` |
+//! | Well-known type and annotation tables map every name uniquely and match `FqName` and `TypeId`. | pure data structure or algorithm | — | `well_known::tests::every_well_known_name_maps_back_to_its_variant` |
+//! | Baseline matching normalizes paths, tracks per-file counts, and stabilizes volatile sync/workspace messages. | pure data structure or algorithm | — | `baseline::tests::baseline_counts_normalize_paths_and_stabilize_volatile_messages` |
+//! | Observational slow-parse timings are shared across clones, preserved across rebuilds, and cleared on file removal. | pure data structure or algorithm | — | `parse_observations::tests::parse_observations_records_slow_parses_and_survives_fast_reparse` |
+//! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership across all `DeclOrigin` variants. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
+//! | The KMP refinement graph computes transitive ancestors, target coverage, and terminates on cyclic `kmp_depends_on` edges. | pure data structure or algorithm | REQ-9889 | `refinement::tests::cyclic_kmp_depends_on_terminates_and_empty_graph_stays_empty` |
+//! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `rule_params::tests::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
+//! | Javac option parsing covers inline/separate spellings, `-deprecation`/`-warnunchecked`, `-Xlint`, `-Xdoclint`, `-XD`, and rejects adversarial brace expansion without stack overflow. | configuration, project-model or command-line parsing | REQ-9889 | `javac_options::tests::adversarial_module_source_path_braces_are_rejected_without_overflow` |
+//! | Kotlinc option parsing covers split/inline flags, `-Wextra`/`-nowarn`, nullability invalidation, and friend/refinement internal visibility. | configuration, project-model or command-line parsing | — | `kotlinc_options::tests::can_read_internal_follows_friends_and_refinement_without_transitivity` |
+//! | `TestDb` clears transient input state on text edits and splits multi-file fixtures cleanly. | incremental recomputation | — | `test_db::tests::set_file_text_clears_transient_state_and_load_fixture_splits_files` |
+//! | Every specification names only the four `AvailabilityLevel` variants in rising order. | pure data structure or algorithm | REQ-9891 | `tests/it/availability_levels.rs::specifications_name_only_the_four_levels` |
+//! | Every hand-written `impl PartialEq` across the workspace is listed in `REVIEWED` with no stale entries. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::hand_written_partial_eq_impls_are_reviewed` |
+//! | Every `SalsaValue` opt-out carries a standalone `// SAFETY:` blocker comment and `vlie-common` stays free of `salsa`. | pure data structure or algorithm | REQ-1040 | `tests/it/salsa_value_guard.rs::every_salsa_value_opt_out_names_its_blocker` |
 
 use std::path::Path;
 
 use smol_str::SmolStr;
+use vlie_common::SourceOrigin;
 
 mod baseline;
 mod cancellation;
@@ -57,18 +94,17 @@ pub use core_types::{
 };
 pub use db::VlieDatabase;
 pub use declaring::{declaring_file, same_declaring_file};
-pub use inputs::SourceRootId;
 pub use inputs::{
     ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation, CompilationId,
     CompilerOptions, CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile,
     ExtensionConfigFiles, ExternalDiagnostic, ExternalDiagnostics, ExternalPosition,
-    FileCompilations, FileSet, GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates,
+    FileCompilations, GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates,
     ModuleAssignments, ModulePlacement, ModulePlacements, PatchArchive, Persisted, PersistedReader,
-    PlatformArchive, Producer, ProjectConfig, ProjectModel, ReparseBase, SharedArtifacts,
-    SharedContent, SourceFile, SourcePaths, SourceRoot, TokenCacheSnapshot, UsageCounts, Workspace,
+    PlatformArchive, Producer, ReparseBase, SharedArtifacts, SharedContent, SourceFile,
+    SourcePaths, TokenCacheSnapshot, UsageCounts, Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
-pub use interned::{InternedPath, JarId, MemberId, Name, ScopeId, TypeId};
+pub use interned::{InternedPath, JarId, MemberId, Name, TypeId};
 pub use javac_options::{
     AddExports, DiagsForm, HiddenOptions, JavacOptions, JavacPlugin, LintOptions, Profile,
     is_java_name,
@@ -76,7 +112,7 @@ pub use javac_options::{
 pub use parse_observations::FullParseObservations;
 pub use refinement::Refinement;
 pub use rule_params::{RuleParams, rule_params, rule_params_for_code};
-pub use salsa::Cancelled;
+pub use salsa::{Cancelled, Durability};
 pub use test_db::TestDb;
 pub use text_source::{LazyText, LazyTextError, SourceText, TextLoad, TextLoader};
 pub use vfs_bridge::{VfsChange, apply_vfs_changes};
@@ -84,6 +120,7 @@ pub use vlie_common::alloc_stats;
 pub use vlie_common::{
     Category, ContentHash, FileId, JvmString, Language, RuleParamValue, Severity,
 };
+pub use vlie_ext_abi::{ActiveExtensions, ExtensionHost};
 pub use well_known::{WellKnownAnnotation, WellKnownType};
 
 /// Database trait for the Vlie platform.
@@ -408,9 +445,10 @@ fn diagnostics_config_index_for_logical_path(db: &dyn Db, path: &str) -> Option<
         .enumerate()
         .rev()
         .filter(|(_, (root, _))| {
-            path.strip_prefix(root.as_str()).is_some_and(|suffix| {
-                suffix.is_empty() || root.ends_with('/') || suffix.starts_with('/')
-            })
+            !root.is_empty()
+                && path.strip_prefix(root.as_str()).is_some_and(|suffix| {
+                    suffix.is_empty() || root.ends_with('/') || suffix.starts_with('/')
+                })
         })
         .max_by_key(|(_, (root, _))| root.len())
         .map(|(index, _)| index)
@@ -543,9 +581,9 @@ fn check_enabled_at(
 
 /// Whether `kind` is enabled by default or by `javac`'s options at `versions`:
 /// for a descriptor with no javac lint category, its own
-/// [`DiagnosticKind::enabled_by_default`] decides; for `always`, Vlie's
-/// category for a key javac prints with no `-Xlint` option, `true`; and for a
-/// javac lint category or `-X*` option, `javac`'s parsed options decide.
+/// `vlie_common::DiagnosticKind::enabled_by_default` decides; for `always`,
+/// Vlie's category for a key javac prints with no `-Xlint` option, `true`; and
+/// for a javac lint category or `-X*` option, `javac`'s parsed options decide.
 fn javac_lint_on(
     kind: vlie_common::DiagnosticKind,
     javac: &JavacOptions,
@@ -644,14 +682,6 @@ pub fn resolve_target_versions(db: &dyn Db, file: FileId) -> vlie_common::Target
     versions
 }
 
-use dashmap::DashMap;
-use rowan::GreenNode;
-use std::sync::Arc;
-
-pub use salsa::Durability;
-use vlie_common::SourceOrigin;
-pub use vlie_ext_abi::{ActiveExtensions, ExtensionHost};
-
 /// How much of the workspace the database can answer about, in the four
 /// levels SPC-0100 names (REQ-9891). During startup the level only rises, in
 /// declaration order (REQ-9910), and a change of level invalidates no
@@ -693,30 +723,294 @@ impl AvailabilityLevel {
     }
 }
 
-/// Incremental parse cache shared across database clones (snapshots).
-///
-/// Uses [`DashMap`] for concurrent reads without a single global lock.
-#[derive(Debug, Default)]
-pub struct IncrementalParseCache {
-    cache: DashMap<FileId, Arc<GreenNode>>,
-}
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::PathBuf;
+    use std::sync::Arc;
 
-impl IncrementalParseCache {
-    pub fn new() -> Self {
-        Self {
-            cache: DashMap::new(),
-        }
+    use salsa::Setter as _;
+    use vlie_common::{DiagnosticKind, JavaVersion, KotlinVersion, TargetVersions};
+
+    use super::*;
+
+    fn empty_config(db: &VlieDatabase) -> DiagnosticsConfig {
+        DiagnosticsConfig::builder(
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        )
+        .durability(Durability::MEDIUM)
+        .new(db)
     }
 
-    pub fn get(&self, file: FileId) -> Option<Arc<GreenNode>> {
-        self.cache.get(&file).map(|entry| Arc::clone(&*entry))
+    #[test]
+    fn check_enabled_by_respects_config_and_lint_predicate() {
+        let mut db = TestDb::new();
+        let kind = DiagnosticKind::UnusedImport;
+        let hard = DiagnosticKind::TypeMismatch;
+
+        // Without config, non-configurable always runs; configurable defers to lint_on.
+        assert!(check_enabled_by(db.db(), None, hard, || false));
+        assert!(check_enabled_by(db.db(), None, kind, || true));
+        assert!(!check_enabled_by(db.db(), None, kind, || false));
+
+        // Disabling the rule turns it off even when lint_on returns true.
+        let cfg = DiagnosticsConfig::builder(
+            BTreeSet::from([kind.code().to_string()]),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        )
+        .new(db.db());
+        db.db_mut().set_diagnostics_config(cfg);
+        assert!(!check_enabled_by(db.db(), None, kind, || true));
+
+        // An explicit rule severity override enables it even when lint_on is false.
+        cfg.set_disabled_rules(db.db_mut()).to(BTreeSet::new());
+        cfg.set_severity_overrides(db.db_mut())
+            .to(BTreeMap::from([(kind.code().to_string(), Severity::Warning)]));
+        assert!(check_enabled_by(db.db(), None, kind, || false));
     }
 
-    pub fn insert(&self, file: FileId, node: Arc<GreenNode>) {
-        self.cache.insert(file, node);
+    #[test]
+    fn check_enabled_in_compilation_and_check_enabled_follow_compiler_flags() {
+        let mut db = TestDb::new();
+        let (_, file) = db.add_file_at("/ws/mod/A.java", "class A {}", Language::Java);
+        let (_, kt_file) = db.add_file_at("/ws/mod/B.kt", "fun b() {}", Language::Kotlin);
+
+        // Find one non-mandatory javac lint warning and one kotlinc extra warning.
+        let javac_lint_kind = DiagnosticKind::ALL
+            .iter()
+            .copied()
+            .find(|k| {
+                k.configurable()
+                    && k.javac_lint().is_some_and(|l| l == "serial")
+                    && !k.mandatory_javac_warning()
+            })
+            .expect("a serial javac lint warning exists");
+        let kotlinc_extra = DiagnosticKind::ALL
+            .iter()
+            .copied()
+            .find(|k| k.configurable() && k.kotlinc_extra_warning())
+            .expect("a kotlinc -Wextra warning exists");
+
+        let versions = TargetVersions::default();
+        let default_javac = JavacOptions::default();
+        let serial_on = JavacOptions::parse(&["-Xlint:serial".to_string()]);
+        let nowarn = JavacOptions::parse(&["-Xlint:serial".to_string(), "-nowarn".to_string()]);
+
+        assert!(!check_enabled_in_compilation(
+            db.db(),
+            None,
+            Some(file),
+            javac_lint_kind,
+            &default_javac,
+            &versions,
+        ));
+        assert!(check_enabled_in_compilation(
+            db.db(),
+            None,
+            Some(file),
+            javac_lint_kind,
+            &serial_on,
+            &versions,
+        ));
+        assert!(!check_enabled_in_compilation(
+            db.db(),
+            None,
+            Some(file),
+            javac_lint_kind,
+            &nowarn,
+            &versions,
+        ));
+
+        // Kotlinc `-Wextra` enables extra warnings on that compilation's files.
+        assert!(!check_enabled(db.db(), kt_file, kotlinc_extra));
+        let comp = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        let table = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(kt_file, comp.clone())]),
+            BTreeMap::from([(
+                comp,
+                Compilation {
+                    kotlinc: Some(Arc::new(KotlincOptions::parse(&["-Wextra".to_string()]))),
+                    ..Default::default()
+                },
+            )]),
+        );
+        db.db_mut().set_file_compilations(table);
+        assert!(check_enabled(db.db(), kt_file, kotlinc_extra));
     }
 
-    pub fn remove(&self, file: FileId) {
-        self.cache.remove(&file);
+    #[test]
+    fn javac_reads_class_file_distinguishes_bytecode_same_and_cross_compilation() {
+        let mut db = TestDb::new();
+        let (_, f1) = db.add_java("class A {}");
+        let (_, f2) = db.add_java("class B {}");
+        let (_, f3) = db.add_java("class C {}");
+
+        let main = CompilationId {
+            module: "app".into(),
+            name: "main".into(),
+        };
+        let test = CompilationId {
+            module: "app".into(),
+            name: "test".into(),
+        };
+        let table = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(f1, main.clone()), (f2, main), (f3, test)]),
+            BTreeMap::new(),
+        );
+        db.db_mut().set_file_compilations(table);
+
+        let fqn = FqName::from_segments("p", &["T"]);
+        let bytecode = TypeId::new(db.db(), DeclOrigin::Bytecode, fqn.clone());
+        let same_comp = TypeId::new(db.db(), DeclOrigin::Source(f2), fqn.clone());
+        let other_comp = TypeId::new(db.db(), DeclOrigin::Source(f3), fqn.clone());
+        let err = TypeId::new(db.db(), DeclOrigin::Error, fqn);
+
+        assert!(javac_reads_class_file(db.db(), bytecode, f1));
+        assert!(!javac_reads_class_file(db.db(), same_comp, f1));
+        assert!(javac_reads_class_file(db.db(), other_comp, f1));
+        assert!(!javac_reads_class_file(db.db(), err, f1));
+        // Unassigned caller file has unknown compilation, so source classes stay false.
+        assert!(!javac_reads_class_file(db.db(), other_comp, FileId::new(99)));
+    }
+
+    #[test]
+    fn memo_usage_counts_salsa_structs_and_memos() {
+        let mut db = VlieDatabase::new();
+        let before = memo_usage(&mut db);
+        let sf = SourceFile::new(
+            &db,
+            FileId::new(0),
+            SourceText::from("class A {}"),
+            ContentHash::of("class A {}"),
+            Language::Java,
+            SmolStr::new("A.java"),
+        );
+        db.insert_file(FileId::new(0), sf);
+        let _ = is_generated(&db, sf);
+        let after = memo_usage(&mut db);
+        assert!(after.structs > before.structs);
+        assert!(after.memos > before.memos);
+        assert!(after.bytes >= before.bytes);
+    }
+
+    #[test]
+    fn folder_config_selection_picks_deepest_folder_and_falls_back_to_first() {
+        let mut db = TestDb::new();
+        let cfg_root = empty_config(db.db());
+        let cfg_sub = empty_config(db.db());
+        let cfg_other = empty_config(db.db());
+
+        // Empty list returns None.
+        assert!(diagnostics_config_for_path(db.db(), Path::new("/ws/a.java")).is_none());
+
+        db.db_mut().set_diagnostics_configs(vec![
+            (SmolStr::new("/ws"), cfg_root),
+            (SmolStr::new("/ws/sub"), cfg_sub),
+            (SmolStr::new("/other"), cfg_other),
+        ]);
+
+        assert!(diagnostics_config_for_path(db.db(), Path::new("/ws/sub/A.java")) == Some(cfg_sub));
+        assert!(
+            diagnostics_config_for_path(db.db(), Path::new("/ws/sub2/A.java")) == Some(cfg_root),
+            "prefix match must respect path segment boundary"
+        );
+        assert!(
+            diagnostics_config_for_path(db.db(), Path::new("/outside/A.java")) == Some(cfg_root),
+            "outside paths fall back to the first folder"
+        );
+
+        // Compilation lookup uses module descriptor path first, then module file, then fallback.
+        let module = SmolStr::new("submod");
+        let opts = CompilerOptions::new(
+            db.db(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            Arc::default(),
+            BTreeMap::from([(module.clone(), PathBuf::from("/ws/sub/pom.xml"))]),
+            Arc::from([]),
+        );
+        db.db_mut().set_compiler_options(opts);
+        assert!(diagnostics_config_for_compilation(db.db(), Some(&module), None) == Some(cfg_sub));
+        assert!(diagnostics_config_for_compilation(db.db(), None, None) == Some(cfg_root));
+    }
+
+    #[test]
+    fn diagnostic_level_and_resolve_target_versions_and_availability_fallback() {
+        let mut db = TestDb::new();
+        let (_, file) = db.add_kotlin("fun f() {}");
+
+        let default_versions = resolve_target_versions(db.db(), file);
+        assert_eq!(default_versions, TargetVersions::default());
+
+        let lv = LanguageVersions::new(
+            db.db(),
+            BTreeMap::from([(
+                file,
+                TargetVersions {
+                    java: JavaVersion(17),
+                    kotlin: KotlinVersion::V2_0,
+                    ..TargetVersions::default()
+                },
+            )]),
+            TargetVersions::default(),
+        );
+        db.db_mut().set_language_versions(lv);
+        let resolved = resolve_target_versions(db.db(), file);
+        assert_eq!(resolved.java, JavaVersion(17));
+        assert_eq!(resolved.kotlin, KotlinVersion::V2_0);
+
+        // Kotlinc options override kotlin version and language features.
+        let comp = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        let fc = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(file, comp.clone())]),
+            BTreeMap::from([(
+                comp,
+                Compilation {
+                    kotlinc: Some(Arc::new(KotlincOptions::parse(&[
+                        "-language-version=2.2".to_string(),
+                        "-XXLanguage:+ForbidParenthesizedLhsInAssignments".to_string(),
+                    ]))),
+                    ..Default::default()
+                },
+            )]),
+        );
+        db.db_mut().set_file_compilations(fc);
+        let resolved = resolve_target_versions(db.db(), file);
+        assert_eq!(resolved.kotlin, KotlinVersion::V2_2);
+        assert_eq!(
+            diagnostic_level(db.db(), file, DiagnosticKind::KWrappedLhsInAssignment),
+            Severity::Error
+        );
+        assert_eq!(
+            diagnostic_level(db.db(), file, DiagnosticKind::TypeMismatch),
+            Severity::Error
+        );
+        assert_eq!(source_origin(db.db(), file), SourceOrigin::Written);
+        assert_eq!(source_origin(db.db(), FileId::new(999)), SourceOrigin::Written);
+        assert!(is_generated_path(db.db(), "target/generated-sources/A.java"));
+        assert!(!is_generated_path(db.db(), "src/main/java/A.java"));
+
+        // Unknown availability bytes saturate to FullSemantic without panicking.
+        assert_eq!(AvailabilityLevel::from_u8(99), AvailabilityLevel::FullSemantic);
     }
 }

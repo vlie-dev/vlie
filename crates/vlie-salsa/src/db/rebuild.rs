@@ -18,8 +18,7 @@ use super::{Handles, VlieDatabase};
 use crate::{
     ClasspathCompleteness, ClasspathInput, CompilerOptions, CompletionStats, DefaultBuild,
     DiagnosticsConfig, ExtensionConfigFiles, ExternalDiagnostics, FileCompilations,
-    LanguageVersions, ModuleAssignments, ModulePlacements, ProjectConfig, SourceFile, SourcePaths,
-    Workspace,
+    LanguageVersions, ModuleAssignments, ModulePlacements, SourceFile, SourcePaths, Workspace,
 };
 
 impl VlieDatabase {
@@ -78,23 +77,29 @@ impl VlieDatabase {
     /// The copies go into one [`Handles::builder`] call, which takes every
     /// handle by position, so a handle added to [`Handles`] and not copied
     /// here fails to compile rather than vanishing in a rebuild. Each copy
-    /// is created as the original was, with `new` and no durability, and
-    /// the handles take `HIGH`, as [`VlieDatabase::from_storage`] gives them.
+    /// carries the durability matching how often it changes (`HIGH` for
+    /// workspace/build-model/classpath inputs, `MEDIUM` for diagnostic
+    /// configuration, extension configuration files, and completion stats),
+    /// and the handles take `HIGH`, as [`VlieDatabase::from_storage`] gives
+    /// them.
     fn copy_singletons(&self, fresh: &mut VlieDatabase) {
         let db = &*fresh;
         let handles = Handles::builder(
-            self.classpath()
-                .map(|old| ClasspathInput::new(db, old.jars(self).clone())),
-            self.project_config()
-                .map(|old| ProjectConfig::new(db, old.config(self).clone())),
+            self.classpath().map(|old| {
+                ClasspathInput::builder(old.jars(self).clone())
+                    .durability(Durability::HIGH)
+                    .new(db)
+            }),
             self.workspace_handle().map(|old| {
                 Workspace::builder(old.files(self).clone())
                     .copy_keepers(old.copy_keepers(self).clone())
+                    .durability(Durability::HIGH)
                     .new(db)
             }),
             self.language_versions().map(|old| {
                 LanguageVersions::builder(old.overrides(self).clone(), old.default(self))
                     .detected_compiler(old.detected_compiler(self))
+                    .durability(Durability::HIGH)
                     .new(db)
             }),
             self.module_assignments().map(|old| {
@@ -105,22 +110,36 @@ impl VlieDatabase {
                 .declared_modules(old.declared_modules(self).clone())
                 .generated_roots(old.generated_roots(self).clone())
                 .workspace_roots(old.workspace_roots(self).clone())
+                .durability(Durability::HIGH)
                 .new(db)
             }),
             self.file_compilations().map(|old| {
                 FileCompilations::builder(old.by_file(self).clone(), old.compilations(self).clone())
                     .tests(old.tests(self).clone())
                     .jar_releases(old.jar_releases(self).clone())
+                    .durability(Durability::HIGH)
                     .new(db)
             }),
-            self.completion_stats()
-                .map(|old| CompletionStats::new(db, old.counts(self).clone())),
-            self.classpath_completeness()
-                .map(|old| ClasspathCompleteness::new(db, old.incomplete(self).clone())),
-            self.default_build()
-                .map(|old| DefaultBuild::new(db, old.unbuilt(self).clone())),
-            self.module_placements()
-                .map(|old| ModulePlacements::new(db, old.by_file(self).clone())),
+            self.completion_stats().map(|old| {
+                CompletionStats::builder(old.counts(self).clone())
+                    .durability(Durability::MEDIUM)
+                    .new(db)
+            }),
+            self.classpath_completeness().map(|old| {
+                ClasspathCompleteness::builder(old.incomplete(self).clone())
+                    .durability(Durability::HIGH)
+                    .new(db)
+            }),
+            self.default_build().map(|old| {
+                DefaultBuild::builder(old.unbuilt(self).clone())
+                    .durability(Durability::HIGH)
+                    .new(db)
+            }),
+            self.module_placements().map(|old| {
+                ModulePlacements::builder(old.by_file(self).clone())
+                    .durability(Durability::HIGH)
+                    .new(db)
+            }),
             self.source_paths().map(|old| {
                 SourcePaths::builder(
                     old.by_module(self).clone(),
@@ -128,6 +147,7 @@ impl VlieDatabase {
                     old.files(self).clone(),
                 )
                 .by_compilation(old.by_compilation(self).clone())
+                .durability(Durability::HIGH)
                 .new(db)
             }),
             self.compiler_options().map(|old| {
@@ -141,14 +161,16 @@ impl VlieDatabase {
                 .unpinned_compilations(old.unpinned_compilations(self).clone())
                 .unpinned_modules(old.unpinned_modules(self).clone())
                 .module_names(old.module_names(self).clone())
+                .durability(Durability::HIGH)
                 .new(db)
             }),
             self.external_diagnostics().map(|old| {
-                ExternalDiagnostics::new(
-                    db,
+                ExternalDiagnostics::builder(
                     old.entries(self).clone(),
                     old.generated_classes(self).clone(),
                 )
+                .durability(Durability::HIGH)
+                .new(db)
             }),
             self.diagnostics_configs()
                 .iter()
@@ -165,6 +187,8 @@ impl VlieDatabase {
                     .lint_generated(old.lint_generated(self))
                     .rule_params(old.rule_params(self).clone())
                     .group_overrides(old.group_overrides(self).clone())
+                    .baseline(old.baseline(self))
+                    .durability(Durability::MEDIUM)
                     .new(db);
                     (root.clone(), config)
                 })
@@ -180,12 +204,13 @@ impl VlieDatabase {
         // The extension configuration files are the one handle set at
         // `MEDIUM`, so it goes through its own setter.
         if let Some(old) = self.extension_config_files() {
-            let new = ExtensionConfigFiles::new(
-                &*fresh,
+            let new = ExtensionConfigFiles::builder(
                 old.root(self).clone(),
                 old.files(self).clone(),
                 old.imported(self).clone(),
-            );
+            )
+            .durability(Durability::MEDIUM)
+            .new(&*fresh);
             fresh.set_extension_config_files(new);
         }
     }
@@ -340,13 +365,6 @@ mod tests {
         };
         db.set_extract_local_options(extract_options);
         db.set_classpath(ClasspathInput::new(&db, Arc::from([])));
-        db.set_project_config(ProjectConfig::new(
-            &db,
-            crate::ProjectModel {
-                name: "p".into(),
-                ..Default::default()
-            },
-        ));
         db.set_language_versions(
             LanguageVersions::builder(BTreeMap::new(), vlie_common::TargetVersions::default())
                 .detected_compiler(Some(vlie_common::JavaVersion::V25))
@@ -405,10 +423,21 @@ mod tests {
             )
             .unpinned_compilations(BTreeSet::from([test.clone()]))
             .unpinned_modules(BTreeSet::from([module.clone()]))
+            .module_names(BTreeMap::from([(SmolStr::new("root::m"), module.clone())]))
             .new(&db),
         );
         db.set_external_diagnostics(ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([])));
         let unused_group = vlie_common::DiagnosticGroup::parse("unused").unwrap();
+        let mut baseline = crate::Baseline::new(
+            std::path::Path::new("/w"),
+            std::path::Path::new("/w"),
+        );
+        baseline.record(
+            std::path::Path::new("/w/src/A.java"),
+            "J03001".to_string(),
+            "unused import",
+        );
+        let baseline = Arc::new(baseline);
         db.set_diagnostics_config(
             DiagnosticsConfig::builder(
                 BTreeSet::from(["J03001".to_string()]),
@@ -425,6 +454,7 @@ mod tests {
                 BTreeMap::from([(SmolStr::new("max"), vlie_common::RuleParamValue::Int(120))]),
             )]))
             .group_overrides(BTreeMap::from([(unused_group, None)]))
+            .baseline(Some(Arc::clone(&baseline)))
             .new(&db),
         );
         db.set_extension_host(
@@ -442,7 +472,6 @@ mod tests {
         let new = db.rebuild_into(VlieDatabase::new());
         let n = &new;
         assert!(n.classpath().is_some());
-        assert_eq!(n.project_config().unwrap().config(n).name, "p");
         assert!(n.workspace_handle().is_some());
         assert_eq!(
             n.language_versions().unwrap().detected_compiler(n),
@@ -476,6 +505,7 @@ mod tests {
         let options = n.compiler_options().unwrap();
         assert!(options.unpinned_compilations(n).contains(&test));
         assert!(options.unpinned_modules(n).contains(&test.module));
+        assert_eq!(options.model_module_id(n, "root::m"), "m");
         assert_eq!(n.file_compilations().unwrap().jar_releases(n)[&test], 17);
         assert!(n.external_diagnostics().is_some());
         let config = n.diagnostics_config().unwrap();
@@ -490,6 +520,7 @@ mod tests {
             Some(&vlie_common::RuleParamValue::Int(120))
         );
         assert_eq!(config.group_overrides(n).get(&unused_group), Some(&None));
+        assert_eq!(config.baseline(n).as_deref(), Some(baseline.as_ref()));
         assert!(n.active_extensions().enable.contains(&module));
         assert_eq!(n.extension_config_files().unwrap().root(n), &module);
     }
@@ -504,5 +535,90 @@ mod tests {
         assert_eq!(db.outstanding_snapshots(), 1);
         drop(snapshot);
         assert_eq!(db.outstanding_snapshots(), 0);
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn read_rebuilt_singletons_inner(db: &dyn Db) -> usize {
+        let jars = db.classpath().map_or(0, |cp| cp.jars(db).len());
+        let files = db.workspace().map_or(0, |w| w.files(db).len());
+        let rules = db
+            .diagnostics_configs()
+            .first()
+            .map_or(0, |(_, cfg)| cfg.disabled_rules(db).len());
+        jars + files + rules
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn read_rebuilt_singletons(db: &dyn Db) -> usize {
+        read_rebuilt_singletons_inner(db)
+    }
+
+    /// Rebuilt singleton inputs keep HIGH/MEDIUM durability so LOW editor
+    /// writes take Salsa's durability fast path.
+    #[test]
+    fn rebuilt_singleton_inputs_keep_durability_fast_path() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use std::sync::atomic::AtomicUsize;
+
+        let mut db = database();
+        db.set_classpath(ClasspathInput::new(&db, Arc::from([])));
+        db.set_diagnostics_config(DiagnosticsConfig::new(
+            &db,
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        ));
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut rebuilt = db.rebuild_into(VlieDatabase::with_validation_count(validated.clone()));
+        assert_eq!(read_rebuilt_singletons(&rebuilt), 2);
+        let before = validated.load(Ordering::Relaxed);
+        salsa::Database::synthetic_write(&mut rebuilt, Durability::LOW);
+        assert_eq!(read_rebuilt_singletons(&rebuilt), 2);
+        assert_eq!(
+            validated.load(Ordering::Relaxed) - before,
+            1,
+            "outer query must verify via durability fast path without visiting inner memo"
+        );
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn panicking_query(db: &dyn Db, file: SourceFile) -> usize {
+        if file.content(db).contains("BOOM") {
+            panic!("simulated query failure");
+        }
+        file.content(db).len()
+    }
+
+    /// Rebuilding after a query panic preserves every open editor overlay's
+    /// text and `LOW` durability.
+    #[test]
+    fn a_rebuild_after_query_failure_preserves_editor_text() {
+        let mut db = VlieDatabase::new();
+        let editor_id = FileId::new(10);
+        let editor_text = "class Editor { /* BOOM unsaved text */ }";
+        crate::apply_vfs_changes(
+            &mut db,
+            &[crate::VfsChange::create(
+                editor_id,
+                Arc::from(editor_text),
+                Language::Java,
+                "src/Editor.java".into(),
+                Durability::LOW,
+            )],
+        );
+        let sf = db.lookup_file(editor_id).unwrap();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = panicking_query(&db, sf);
+        }));
+        assert!(panicked.is_err());
+
+        let rebuilt = db.rebuild_into(VlieDatabase::new());
+        let rebuilt_sf = rebuilt.lookup_file(editor_id).unwrap();
+        assert_eq!(rebuilt_sf.content(&rebuilt).as_ref(), editor_text);
+        assert_eq!(rebuilt.file_durability(editor_id), Some(Durability::LOW));
     }
 }

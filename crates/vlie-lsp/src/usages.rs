@@ -246,7 +246,9 @@ fn deliver(state: &mut ServerState, collected: UsageCollected) -> bool {
                 stats.set_counts(&mut state.workspace.db).to(counts);
             }
             None => {
-                let stats = CompletionStats::new(&state.workspace.db, counts);
+                let stats = CompletionStats::builder(counts)
+                    .durability(vlie_salsa::Durability::MEDIUM)
+                    .new(&state.workspace.db);
                 state.workspace.db.set_completion_stats(stats);
             }
         }

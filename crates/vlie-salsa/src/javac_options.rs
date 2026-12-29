@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 
 /// One `--add-exports module/package=target(,target)*` entry.
@@ -173,12 +174,11 @@ impl JavacOptions {
             .flatten();
         let mut missing = Vec::new();
         for elements in options {
-            let mut seen = Vec::new();
+            let mut seen = FxHashSet::default();
             for element in elements {
-                if element.as_os_str().is_empty() || seen.contains(&element) {
+                if element.as_os_str().is_empty() || !seen.insert(element.as_path()) {
                     continue;
                 }
-                seen.push(element);
                 if !base.join(element).exists() {
                     missing.push(element.clone());
                 }
@@ -622,6 +622,14 @@ impl JavacOptions {
                     options.xprint = true;
                     continue;
                 }
+                "-deprecation" => {
+                    options.lint.enabled.push(SmolStr::new("deprecation"));
+                    continue;
+                }
+                "-warnunchecked" => {
+                    options.lint.enabled.push(SmolStr::new("unchecked"));
+                    continue;
+                }
                 _ => {}
             }
             if !word.starts_with('-') && !word.starts_with('@') {
@@ -853,51 +861,71 @@ fn module_source_path_error(value: &str) -> Option<String> {
     None
 }
 
+/// Upper bound on brace-expanded segments of one `--module-source-path`
+/// option. Real projects expand a handful of source-root alternatives; a
+/// crafted `{a,b}{a,b}...` pattern would otherwise grow exponentially and
+/// exhaust memory (`REQ-9889`).
+const MAX_MODULE_SOURCE_PATH_EXPANSIONS: usize = 4096;
+
 /// Expands the `{a,b}` alternatives of one module source path segment into
-/// `out`, as javac's `expandBraces` does.
+/// `out`, as javac's `expandBraces` does, using an explicit worklist and a
+/// cap so adversarial input cannot overflow the stack or exhaust memory.
 fn expand_braces(value: &str, out: &mut Vec<String>) -> Result<(), String> {
     let mismatched = || "mismatched braces".to_string();
-    let Some(open) = value.find(['{', '}']) else {
-        out.push(value.to_string());
-        return Ok(());
-    };
-    if value[open..].starts_with('}') {
-        return Err(mismatched());
-    }
-    let mut depth = 0;
-    let mut close = None;
-    for (i, c) in value[open..].char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    close = Some(open + i);
-                    break;
+    let mut stack = vec![value.to_string()];
+    while let Some(current) = stack.pop() {
+        let Some(open) = current.find(['{', '}']) else {
+            if out.len() >= MAX_MODULE_SOURCE_PATH_EXPANSIONS {
+                return Err("module source path brace expansion exceeds limit".to_string());
+            }
+            out.push(current);
+            continue;
+        };
+        if current[open..].starts_with('}') {
+            return Err(mismatched());
+        }
+        let mut depth = 0usize;
+        let mut close = None;
+        for (i, c) in current[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + i);
+                        break;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
+        }
+        let close = close.ok_or_else(mismatched)?;
+        let (prefix, suffix) = (&current[..open], &current[close + 1..]);
+        let mut parts = Vec::new();
+        let mut depth = 0usize;
+        let mut start = open + 1;
+        for (i, c) in current[open + 1..close].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    parts.push(&current[start..open + 1 + i]);
+                    start = open + 2 + i;
+                }
+                _ => {}
+            }
+        }
+        parts.push(&current[start..close]);
+        if out.len().saturating_add(stack.len()).saturating_add(parts.len())
+            > MAX_MODULE_SOURCE_PATH_EXPANSIONS
+        {
+            return Err("module source path brace expansion exceeds limit".to_string());
+        }
+        for part in parts.into_iter().rev() {
+            stack.push(format!("{prefix}{part}{suffix}"));
         }
     }
-    let close = close.ok_or_else(mismatched)?;
-    let (prefix, suffix) = (&value[..open], &value[close + 1..]);
-    let mut depth = 0;
-    let mut start = open + 1;
-    for (i, c) in value[open + 1..close].char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            ',' if depth == 0 => {
-                expand_braces(
-                    &format!("{prefix}{}{suffix}", &value[start..open + 1 + i]),
-                    out,
-                )?;
-                start = open + 2 + i;
-            }
-            _ => {}
-        }
-    }
-    expand_braces(&format!("{prefix}{}{suffix}", &value[start..close]), out)
+    Ok(())
 }
 
 /// The non-empty entries of a path list, as javac splits one.
@@ -1308,5 +1336,92 @@ mod tests {
             options.patch_modules,
             [(SmolStr::new("java.base"), vec![base.join("libs/stub.jar")])]
         );
+    }
+
+    #[test]
+    fn deprecation_and_warnunchecked_enable_their_lint_categories() {
+        use vlie_common::JavaVersion;
+        let dep = parse(&["-Xlint:none", "-deprecation"]);
+        assert!(dep.lint.enables("deprecation", JavaVersion(25), false));
+        assert!(!dep.lint.enables("unchecked", JavaVersion(25), false));
+
+        let unchk = parse(&["-Xlint:none", "-warnunchecked"]);
+        assert!(unchk.lint.enables("unchecked", JavaVersion(25), false));
+        assert!(!unchk.lint.enables("deprecation", JavaVersion(25), false));
+    }
+
+    #[test]
+    fn adversarial_module_source_path_braces_are_rejected_without_overflow() {
+        // Exponential expansion: 2^15 = 32768 combinations would blow up
+        // without a cap.
+        let exponential = "{a,b}".repeat(15);
+        let parsed = parse(&["--module-source-path", &exponential]);
+        assert!(parsed.module_source_path.is_none());
+        assert!(!parsed.rejected.is_empty());
+
+        // Deeply nested braces must not overflow the stack.
+        let nested = format!("{}a{}", "{".repeat(500), "}".repeat(500));
+        let parsed = parse(&["--module-source-path", &nested]);
+        assert!(parsed.rejected.is_empty());
+        assert_eq!(parsed.module_source_path.as_deref(), Some(nested.as_str()));
+    }
+
+    #[test]
+    fn is_java_name_validates_identifiers_and_keywords() {
+        assert!(is_java_name("Foo"));
+        assert!(is_java_name("com.example._Inner$1"));
+        assert!(!is_java_name(""));
+        assert!(!is_java_name("123Bad"));
+        assert!(!is_java_name("com..Foo"));
+        assert!(!is_java_name("com.class.Foo"));
+        assert!(!is_java_name("_"));
+        assert!(!is_java_name("true"));
+        assert!(!is_java_name("false"));
+        assert!(!is_java_name("null"));
+    }
+
+    #[test]
+    fn malformed_and_trailing_options_do_not_panic() {
+        // Trailing options without values terminate cleanly.
+        let trailing = parse(&["-d"]);
+        assert_eq!(trailing.output_dir, None);
+        let trailing_exports = parse(&["--add-exports"]);
+        assert!(trailing_exports.add_exports.is_empty());
+
+        // Malformed structured options are ignored without panicking.
+        let malformed = parse(&[
+            "--add-exports=no_slash_or_eq",
+            "--add-reads=missing_eq",
+            "--patch-module==empty_module",
+            "-Xplugin:",
+            "-A",
+        ]);
+        assert!(malformed.add_exports.is_empty());
+        assert!(malformed.add_reads.is_empty());
+        assert!(malformed.patch_modules.is_empty());
+        assert!(malformed.plugins.is_empty());
+        assert!(malformed.processor_options.is_empty());
+
+        // Profile names and values round-trip.
+        for (profile, name, value) in [
+            (Profile::Compact1, "compact1", 1),
+            (Profile::Compact2, "compact2", 2),
+            (Profile::Compact3, "compact3", 3),
+        ] {
+            assert_eq!(Profile::from_name(name), Some(profile));
+            assert_eq!(profile.name(), name);
+            assert_eq!(profile.value(), value);
+        }
+
+        // Named target exports check.
+        let exports = parse(&["--add-exports=java.base/sun.misc=my.mod"]);
+        assert!(exports.exports_to("java.base", "sun.misc", "my.mod"));
+        assert!(!exports.exports_to("java.base", "sun.misc", "other.mod"));
+
+        // Duplicate missing classpath elements are reported once per option.
+        let dir = tempfile::tempdir().unwrap();
+        let mut dup = parse(&["-cp", "missing.jar:missing.jar"]);
+        dup.find_missing_path_elements(dir.path());
+        assert_eq!(dup.missing_path_elements, [PathBuf::from("missing.jar")]);
     }
 }

@@ -1203,7 +1203,9 @@ fn apply_captured<D: Db>(
             });
         }
     }
-    let input = vlie_salsa::ExternalDiagnostics::new(db, entries.into(), generated_classes.into());
+    let input = vlie_salsa::ExternalDiagnostics::builder(entries.into(), generated_classes.into())
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
     db.set_external_diagnostics(input);
 }
 
@@ -1695,7 +1697,10 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
             .filter(|&id| listed.insert(id))
             .collect()
     };
-    let workspace = Workspace::builder(all_files).copy_keepers(keepers).new(db);
+    let workspace = Workspace::builder(all_files)
+        .copy_keepers(keepers)
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
     db.set_workspace(workspace);
 
     let detected = default_versions.java_compiler;
@@ -1705,6 +1710,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     };
     let language_versions = LanguageVersions::builder(overrides, default_versions)
         .detected_compiler(Some(detected))
+        .durability(vlie_salsa::Durability::HIGH)
         .new(db);
     db.set_language_versions(language_versions);
 
@@ -1742,18 +1748,12 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         .map(|ma| ma.workspace_roots(db).clone())
         .unwrap_or_default();
     workspace_roots.insert(vlie_common::logical_path(workspace_root));
-    let module_assignments = vlie_salsa::ModuleAssignments::new(db, assignments, dependencies);
-    module_assignments
-        .set_workspace_roots(db)
-        .to(workspace_roots);
-    if !generated.is_empty() {
-        module_assignments.set_generated_roots(db).to(generated);
-    }
-    if !declared_modules.is_empty() {
-        module_assignments
-            .set_declared_modules(db)
-            .to(declared_modules);
-    }
+    let module_assignments = vlie_salsa::ModuleAssignments::builder(assignments, dependencies)
+        .workspace_roots(workspace_roots)
+        .generated_roots(generated)
+        .declared_modules(declared_modules)
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
     db.set_module_assignments(module_assignments);
 
     let (mut compilations, mut tests, mut jar_releases) = db
@@ -1856,6 +1856,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     .unpinned_compilations(unpinned_compilations)
     .unpinned_modules(unpinned_modules)
     .module_names(module_names)
+    .durability(vlie_salsa::Durability::HIGH)
     .new(db);
     db.set_compiler_options(compiler_options);
     if let Some(captured) = captured {
@@ -1864,16 +1865,23 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     let file_compilations = vlie_salsa::FileCompilations::builder(by_file, compilations)
         .tests(tests)
         .jar_releases(jar_releases)
+        .durability(vlie_salsa::Durability::HIGH)
         .new(db);
     db.set_file_compilations(file_compilations);
 
-    let classpath_completeness = ClasspathCompleteness::new(db, incomplete);
+    let classpath_completeness = ClasspathCompleteness::builder(incomplete)
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
     db.set_classpath_completeness(classpath_completeness);
 
-    let default_build = vlie_salsa::DefaultBuild::new(db, unbuilt);
+    let default_build = vlie_salsa::DefaultBuild::builder(unbuilt)
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
     db.set_default_build(default_build);
 
-    let module_placements = vlie_salsa::ModulePlacements::new(db, placements);
+    let module_placements = vlie_salsa::ModulePlacements::builder(placements)
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
     db.set_module_placements(module_placements);
 
     let (mut by_module, default_entries, mut by_compilation) = db
@@ -1895,6 +1903,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     by_compilation.extend(source_path_roots.by_compilation);
     let source_paths = vlie_salsa::SourcePaths::builder(by_module, default_entries, on_source_path)
         .by_compilation(by_compilation)
+        .durability(vlie_salsa::Durability::HIGH)
         .new(db);
     db.set_source_paths(source_paths);
 
@@ -1971,7 +1980,9 @@ impl ClasspathScan {
 #[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
 pub fn apply_classpath<D: Db>(db: &mut D, scan: ClasspathScan) -> Vec<ClasspathWarning> {
     let jars_arc: Arc<[JarEntry]> = Arc::from(scan.0);
-    let classpath = ClasspathInput::new(db, jars_arc);
+    let classpath = ClasspathInput::builder(jars_arc)
+        .durability(vlie_salsa::Durability::HIGH)
+        .new(db);
     db.set_classpath(classpath);
     db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
     scan.1

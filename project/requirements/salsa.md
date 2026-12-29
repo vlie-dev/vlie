@@ -49,6 +49,7 @@ that already has one; an existing input is updated through its setters.
 - verification: behavioural
 - tests: [crates/vlie-salsa/src/vfs_bridge.rs,
   crates/vlie-parser/tests/it/edit_durability.rs,
+  crates/vlie-salsa/src/db.rs, crates/vlie-salsa/src/db/rebuild.rs,
   crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
   crates/vlie-lsp/src/document/tests.rs]

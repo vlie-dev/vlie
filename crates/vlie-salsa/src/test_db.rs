@@ -117,6 +117,12 @@ impl TestDb {
         if file.raw_undecodable(&self.inner).is_some() {
             file.set_raw_undecodable(&mut self.inner).to(None);
         }
+        if file.reparse_base(&self.inner).is_some() {
+            file.set_reparse_base(&mut self.inner).to(None);
+        }
+        if file.shared(&self.inner).is_some() {
+            file.set_shared(&mut self.inner).to(None);
+        }
     }
 
     /// Give `file` the byte sequences its encoding couldn't map, as reading
@@ -270,5 +276,32 @@ mod tests {
         sf.set_content_hash(db.db_mut())
             .to(ContentHash::of(&new_content));
         assert_eq!(sf.content(db.db()).as_ref(), "class B {}");
+    }
+
+    #[test]
+    fn set_file_text_clears_transient_state_and_load_fixture_splits_files() {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_java("class A {}");
+        db.set_file_undecodable(
+            sf,
+            Some(Arc::new(vlie_common::Undecodable {
+                encoding: smol_str::SmolStr::new("UTF-8"),
+                sequences: Box::new([]),
+            })),
+        );
+        assert!(sf.undecodable(db.db()).is_some());
+        db.set_file_text(sf, "class B {}");
+        assert_eq!(sf.content(db.db()).as_ref(), "class B {}");
+        assert!(sf.undecodable(db.db()).is_none());
+
+        let fixture = "// ===== file: A.java =====\nclass A {}\n// ===== file: B.kt =====\nclass B\n";
+        let files = db.load_fixture(fixture, Language::Java);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path(db.db()), "A.java");
+        assert_eq!(files[0].language(db.db()), Language::Java);
+        assert_eq!(files[1].path(db.db()), "B.kt");
+        assert_eq!(files[1].language(db.db()), Language::Kotlin);
+        db.seal_workspace();
+        assert_eq!(db.db().workspace_handle().unwrap().files(db.db()).len(), 3);
     }
 }

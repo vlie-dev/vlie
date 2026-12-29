@@ -262,22 +262,21 @@ Salsa inputs from the resolved roots:
   deterministic discovery order, accessed through `Db::workspace` and
   installed via `Db::set_workspace`. Deterministic ordering ensures
   earlier declarations win within the same visibility rank.
-- **`ModuleAssignments`**: An additive standalone Salsa singleton
-  modeled on `LanguageVersions` rather than extending unpopulated
-  `vlie_salsa::SourceRoot` or `ProjectConfig` scaffolding. It maps each
-  `FileId` to its module ID (the synced module's `id` or a convention
-  module's root directory), records inter-module `dependencies` edges,
-  and stores `declared_modules` (REQ-6964). In `apply_workspace_scan`,
-  `path_modules` entries resolve through `vfs.lookup(path)` rather than
-  matching canonicalized `vfs.file_path(file_id)` so `ModuleAssignments`
-  never silently ends up empty and leaves cross-module checks inert.
-  Files discovered only by the catch-all remain unassigned (REQ-1111).
-  Sealed-type hierarchy checks use this map to verify same-module
-  inheritors (REQ-7904). Revisit this standalone singleton if a unified
-  project-model Salsa input supersedes the parallel per-concern
-  singletons (`ModuleAssignments`, `FileCompilations`,
-  `LanguageVersions`, `CompilerOptions`), or if cross-module analyses
-  need richer graph structure beyond file-to-module membership and
+- **`ModuleAssignments`**: A standalone Salsa singleton modeled on
+  `LanguageVersions`. It maps each `FileId` to its module ID (the synced
+  module's `id` or a convention module's root directory), records
+  inter-module `dependencies` edges, and stores `declared_modules`
+  (REQ-6964). In `apply_workspace_scan`, `path_modules` entries resolve
+  through `vfs.lookup(path)` rather than matching canonicalized
+  `vfs.file_path(file_id)` so `ModuleAssignments` never silently ends up
+  empty and leaves cross-module checks inert. Files discovered only by
+  the catch-all remain unassigned (REQ-1111). Sealed-type hierarchy
+  checks use this map to verify same-module inheritors (REQ-7904).
+  Revisit this standalone singleton if a unified project-model Salsa
+  input supersedes the parallel per-concern singletons
+  (`ModuleAssignments`, `FileCompilations`, `LanguageVersions`,
+  `CompilerOptions`), or if cross-module analyses need richer graph
+  structure beyond file-to-module membership and
   `dependencies`/`declared_modules` maps.
 - **Own-project dependency**: A module dependency on the module itself
   (a `module_deps` entry whose id is the module's) gives each

@@ -16,8 +16,8 @@ use vlie_common::FileId;
 
 use crate::{
     AvailabilityLevel, ClasspathCompleteness, ClasspathInput, CompilerOptions, CompletionStats,
-    DefaultBuild, DiagnosticsConfig, FileCompilations, IncrementalParseCache, LanguageVersions,
-    ModuleAssignments, ModulePlacements, ProjectConfig, SourceFile, SourcePaths, Workspace,
+    DefaultBuild, DiagnosticsConfig, FileCompilations, LanguageVersions, ModuleAssignments,
+    ModulePlacements, SourceFile, SourcePaths, Workspace,
 };
 
 /// A source file's input handle and the durability its text was last set
@@ -36,7 +36,6 @@ pub struct VlieDatabase {
     call: Option<Arc<crate::CallCancellation>>,
     files: Arc<DashMap<FileId, FileSlot>>,
     availability: Arc<AtomicU8>,
-    parse_cache: Arc<IncrementalParseCache>,
     full_parse_observations: Arc<crate::FullParseObservations>,
     /// The handles of the singleton inputs, which every database built by
     /// [`VlieDatabase::from_storage`] has.
@@ -60,8 +59,6 @@ pub struct VlieDatabase {
 struct Handles {
     #[returns(copy)]
     classpath: Option<ClasspathInput>,
-    #[returns(copy)]
-    project_config: Option<ProjectConfig>,
     #[returns(copy)]
     workspace: Option<Workspace>,
     #[returns(copy)]
@@ -97,10 +94,12 @@ struct Handles {
 }
 
 impl VlieDatabase {
+    /// Creates an empty database at [`AvailabilityLevel::Lexical`].
     pub fn new() -> Self {
         Self::from_storage(salsa::Storage::new(None))
     }
 
+    /// Creates a database that records each executed query event in `logs`.
     pub fn with_logs(logs: Arc<Mutex<Option<Vec<String>>>>) -> Self {
         Self::from_storage(salsa::Storage::new(Some(Box::new({
             move |event| {
@@ -143,14 +142,12 @@ impl VlieDatabase {
             call: None,
             files: Arc::new(DashMap::new()),
             availability: Arc::new(AtomicU8::new(AvailabilityLevel::Lexical as u8)),
-            parse_cache: Arc::new(IncrementalParseCache::new()),
             full_parse_observations: Arc::new(crate::FullParseObservations::default()),
             handles: None,
             extension_host: Arc::new(vlie_ext_abi::NoExtensions),
             stale_load_revision: Arc::new(Mutex::new(None)),
         };
         let handles = Handles::builder(
-            None,
             None,
             None,
             None,
@@ -189,10 +186,12 @@ impl VlieDatabase {
         self.handles
     }
 
+    /// Evicts LRU-bounded query memos beyond their configured capacities.
     pub fn gc_sweep(&mut self) {
         self.trigger_lru_eviction();
     }
 
+    /// Looks up the registered [`SourceFile`] input for `id`, if present.
     pub fn lookup_file(&self, id: FileId) -> Option<crate::SourceFile> {
         self.files.get(&id).map(|entry| entry.value().file)
     }
@@ -204,6 +203,7 @@ impl VlieDatabase {
         self.files.get(&id).map(|entry| entry.value().durability)
     }
 
+    /// Returns the current [`AvailabilityLevel`] of the database.
     pub fn availability(&self) -> AvailabilityLevel {
         AvailabilityLevel::from_u8(self.availability.load(Ordering::Acquire))
     }
@@ -229,6 +229,7 @@ impl VlieDatabase {
         }
     }
 
+    /// Removes `id` from the file map and discards its parse observations.
     pub fn remove_file(&mut self, id: &FileId) {
         self.files.remove(id);
         self.full_parse_observations.remove(*id);
@@ -236,8 +237,7 @@ impl VlieDatabase {
 
     /// Advance availability to `level`. Ignores the call if `level` is below the current value.
     ///
-    /// Availability is monotonic: it only ever increases. The spec invariant (#5 in
-    /// salsa-database.md §3) requires that availability never regresses, because request
+    /// Availability is monotonic: it only ever increases (`SPC-0110`), because request
     /// handlers gate features on the current level and assume it stays >= what they observed.
     pub fn set_availability(&mut self, level: AvailabilityLevel) {
         let new = level.as_u8();
@@ -258,11 +258,6 @@ impl VlieDatabase {
         }
     }
 
-    /// Returns the shared incremental parse cache used for open-file reparsing.
-    pub fn parse_cache(&self) -> &IncrementalParseCache {
-        &self.parse_cache
-    }
-
     /// Returns the stored classpath input, if one has been set.
     pub fn classpath(&self) -> Option<ClasspathInput> {
         self.handles()?.classpath(self)
@@ -275,21 +270,6 @@ impl VlieDatabase {
                 .set_classpath(self)
                 .with_durability(salsa::Durability::HIGH)
                 .to(Some(classpath));
-        }
-    }
-
-    /// Returns the stored project config input, if one has been set.
-    pub fn project_config(&self) -> Option<ProjectConfig> {
-        self.handles()?.project_config(self)
-    }
-
-    /// Store the project config input handle in the database.
-    pub fn set_project_config(&mut self, config: ProjectConfig) {
-        if let Some(handles) = self.handles() {
-            handles
-                .set_project_config(self)
-                .with_durability(salsa::Durability::HIGH)
-                .to(Some(config));
         }
     }
 
@@ -549,7 +529,10 @@ impl VlieDatabase {
                 disable,
             };
             if handles.active_extensions(self) != &active {
-                handles.set_active_extensions(self).to(active);
+                handles
+                    .set_active_extensions(self)
+                    .with_durability(salsa::Durability::HIGH)
+                    .to(active);
                 self.extension_host = host;
             }
         }
@@ -776,7 +759,6 @@ impl Clone for VlieDatabase {
             call: None,
             files: Arc::clone(&self.files),
             availability: Arc::clone(&self.availability),
-            parse_cache: Arc::clone(&self.parse_cache),
             full_parse_observations: Arc::clone(&self.full_parse_observations),
             handles: self.handles,
             extension_host: Arc::clone(&self.extension_host),
@@ -861,71 +843,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn database_new() {
-        let db = VlieDatabase::new();
-        assert_eq!(db.availability(), AvailabilityLevel::Lexical);
-    }
-
-    #[salsa::tracked(returns(copy))]
-    fn workspace_size(db: &dyn crate::Db) -> usize {
-        crate::Db::workspace(db).map_or(0, |w| w.files(db).len())
-    }
-
-    /// REQ-0400: a query that read the workspace handle, or its absence,
-    /// runs again when the handle is set or replaced, as an editor asks
-    /// before indexing ends and again after it.
-    #[test]
-    fn a_query_follows_the_workspace_handle_it_read() {
-        let mut db = VlieDatabase::new();
-        assert_eq!(workspace_size(&db), 0);
-        let first = crate::Workspace::new(&db, Arc::from([FileId::new(0)]));
-        crate::Db::set_workspace(&mut db, first);
-        assert_eq!(workspace_size(&db), 1);
-        let second = crate::Workspace::new(&db, Arc::from([FileId::new(0), FileId::new(1)]));
-        crate::Db::set_workspace(&mut db, second);
-        assert_eq!(workspace_size(&db), 2);
-    }
-
-    /// Reapplying workspace configuration must leave cached queries verified.
-    #[test]
-    fn equal_rename_options_do_not_revalidate_queries() {
-        use std::sync::atomic::AtomicUsize;
-        use vlie_common::config_defaults::RenameOptions;
-
-        let validated = Arc::new(AtomicUsize::new(0));
-        let mut db = VlieDatabase::with_validation_count(validated.clone());
-        for options in [
-            RenameOptions::default(),
-            RenameOptions {
-                rename_accessors: false,
-                rename_in_strings_and_comments: true,
-            },
-        ] {
-            db.set_rename_options(options);
-            assert_eq!(db.rename_options(), options);
-            assert_eq!(workspace_size(&db), 0);
-            let revision = salsa::plumbing::current_revision(&db);
-            let before = validated.load(Ordering::Relaxed);
-            db.set_rename_options(options);
-            assert_eq!(workspace_size(&db), 0);
-            assert_eq!(validated.load(Ordering::Relaxed), before);
-            assert_eq!(salsa::plumbing::current_revision(&db), revision);
-        }
-    }
-
-    #[test]
     fn lookup_file_empty() {
         let db = VlieDatabase::new();
         assert!(db.lookup_file(FileId::new(0)).is_none());
-    }
-
-    #[test]
-    fn availability_level_conversion() {
-        assert_eq!(AvailabilityLevel::from_u8(0), AvailabilityLevel::Lexical);
-        assert_eq!(
-            AvailabilityLevel::from_u8(3),
-            AvailabilityLevel::FullSemantic
-        );
     }
 
     #[test]
@@ -963,14 +883,6 @@ mod tests {
             AvailabilityLevel::FullSemantic,
             "availability must never regress"
         );
-    }
-
-    #[test]
-    fn availability_level_as_u8() {
-        assert_eq!(AvailabilityLevel::Lexical.as_u8(), 0);
-        assert_eq!(AvailabilityLevel::OpenFilesParsed.as_u8(), 1);
-        assert_eq!(AvailabilityLevel::FullyParsed.as_u8(), 2);
-        assert_eq!(AvailabilityLevel::FullSemantic.as_u8(), 3);
     }
 
     #[test]
@@ -1049,145 +961,100 @@ mod tests {
         assert_eq!(db2.availability(), AvailabilityLevel::FullSemantic);
     }
 
-    #[test]
-    fn clone_shares_parse_cache() {
-        let db = VlieDatabase::new();
-        let file_id = FileId::new(5);
-        let node: Arc<rowan::GreenNode> = Arc::new(rowan::GreenNode::new(
-            rowan::SyntaxKind(0),
-            std::iter::empty::<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>(),
-        ));
-
-        let db2 = db.clone();
-        db.parse_cache().insert(file_id, node.clone());
-
-        let retrieved = db2.parse_cache().get(file_id);
-        assert!(
-            retrieved.is_some(),
-            "a clone taken before the insert must see it through the shared parse cache"
-        );
-        assert!(Arc::ptr_eq(&retrieved.unwrap(), &node));
+    #[salsa::tracked(returns(copy))]
+    fn workspace_size(db: &dyn crate::Db) -> usize {
+        crate::Db::workspace(db).map_or(0, |w| w.files(db).len())
     }
 
+    /// REQ-0400: a query that read the workspace handle, or its absence,
+    /// runs again when the handle is set or replaced, as an editor asks
+    /// before indexing ends and again after it.
     #[test]
-    fn default_database() {
-        let db = VlieDatabase::default();
-        assert_eq!(db.availability(), AvailabilityLevel::Lexical);
-    }
-
-    #[test]
-    fn incremental_parse_cache_new() {
-        let cache = IncrementalParseCache::new();
-        assert!(cache.get(FileId::new(0)).is_none());
-    }
-
-    #[test]
-    fn incremental_parse_cache_insert_and_get() {
-        let cache = IncrementalParseCache::new();
-        let file_id = FileId::new(5);
-        let node: Arc<rowan::GreenNode> = Arc::new(rowan::GreenNode::new(
-            rowan::SyntaxKind(0),
-            std::iter::empty::<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>(),
-        ));
-
-        cache.insert(file_id, node.clone());
-        let retrieved = cache.get(file_id);
-        assert!(retrieved.is_some());
-        assert_eq!(retrieved.unwrap().as_ref(), node.as_ref());
-    }
-
-    #[test]
-    fn incremental_parse_cache_remove() {
-        let cache = IncrementalParseCache::new();
-        let file_id = FileId::new(7);
-        let node: Arc<rowan::GreenNode> = Arc::new(rowan::GreenNode::new(
-            rowan::SyntaxKind(0),
-            std::iter::empty::<rowan::NodeOrToken<rowan::GreenNode, rowan::GreenToken>>(),
-        ));
-
-        cache.insert(file_id, node);
-        assert!(cache.get(file_id).is_some());
-
-        cache.remove(file_id);
-        assert!(cache.get(file_id).is_none());
-    }
-
-    #[test]
-    fn classpath_starts_none() {
-        let db = VlieDatabase::new();
-        assert!(db.classpath().is_none());
-    }
-
-    #[test]
-    fn set_classpath_stores_handle() {
+    fn a_query_follows_the_workspace_handle_it_read() {
         let mut db = VlieDatabase::new();
-        use crate::ClasspathInput;
-        use std::sync::Arc;
-        let cp = ClasspathInput::new(&db, Arc::from(vec![].as_slice()));
+        assert_eq!(workspace_size(&db), 0);
+        let first = crate::Workspace::new(&db, Arc::from([FileId::new(0)]));
+        crate::Db::set_workspace(&mut db, first);
+        assert_eq!(workspace_size(&db), 1);
+        let second = crate::Workspace::new(&db, Arc::from([FileId::new(0), FileId::new(1)]));
+        crate::Db::set_workspace(&mut db, second);
+        assert_eq!(workspace_size(&db), 2);
+    }
+
+    /// Reapplying workspace configuration must leave cached queries verified.
+    #[test]
+    fn equal_rename_options_do_not_revalidate_queries() {
+        use std::sync::atomic::AtomicUsize;
+        use vlie_common::config_defaults::{ExtractLocalOptions, RenameOptions};
+
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
+        for options in [
+            RenameOptions::default(),
+            RenameOptions {
+                rename_accessors: false,
+                rename_in_strings_and_comments: true,
+            },
+        ] {
+            db.set_rename_options(options);
+            assert_eq!(db.rename_options(), options);
+            assert_eq!(workspace_size(&db), 0);
+            let revision = salsa::plumbing::current_revision(&db);
+            let before = validated.load(Ordering::Relaxed);
+            db.set_rename_options(options);
+            assert_eq!(workspace_size(&db), 0);
+            assert_eq!(validated.load(Ordering::Relaxed), before);
+            assert_eq!(salsa::plumbing::current_revision(&db), revision);
+        }
+
+        let extract = ExtractLocalOptions {
+            replace_all_occurrences: true,
+            declare_final: false,
+            use_var: false,
+        };
+        db.set_extract_local_options(extract);
+        assert_eq!(db.extract_local_options(), extract);
+        let revision = salsa::plumbing::current_revision(&db);
+        let before = validated.load(Ordering::Relaxed);
+        db.set_extract_local_options(extract);
+        assert_eq!(validated.load(Ordering::Relaxed), before);
+        assert_eq!(salsa::plumbing::current_revision(&db), revision);
+    }
+
+    #[test]
+    fn singleton_handles_start_none_and_store_values() {
+        use std::collections::BTreeMap;
+
+        let mut db = VlieDatabase::default();
+        assert!(db.classpath().is_none());
+        assert!(db.module_assignments().is_none());
+        assert!(db.language_versions().is_none());
+        assert!(db.file_compilations().is_none());
+        assert!(db.completion_stats().is_none());
+        assert!(db.classpath_completeness().is_none());
+        assert!(db.default_build().is_none());
+        assert!(db.module_placements().is_none());
+        assert!(db.source_paths().is_none());
+        assert!(db.compiler_options().is_none());
+        assert!(db.external_diagnostics().is_none());
+        assert!(db.extension_config_files().is_none());
+        assert!(db.diagnostics_config().is_none());
+
+        let cp = ClasspathInput::new(&db, Arc::from([]));
         db.set_classpath(cp);
         assert!(db.classpath().is_some());
-    }
 
-    #[test]
-    fn project_config_starts_none() {
-        let db = VlieDatabase::new();
-        assert!(db.project_config().is_none());
-    }
-
-    #[test]
-    fn set_project_config_stores_handle() {
-        let mut db = VlieDatabase::new();
-        use crate::{ProjectConfig, ProjectModel};
-        let cfg = ProjectConfig::new(&db, ProjectModel::default());
-        db.set_project_config(cfg);
-        assert!(db.project_config().is_some());
-    }
-
-    #[test]
-    fn module_assignments_starts_none() {
-        let db = VlieDatabase::new();
-        assert!(db.module_assignments().is_none());
-    }
-
-    #[test]
-    fn set_module_assignments_stores_handle() {
-        let mut db = VlieDatabase::new();
-        use crate::ModuleAssignments;
-        use std::collections::BTreeMap;
-        let assignments = ModuleAssignments::new(&db, BTreeMap::new(), BTreeMap::new());
-        db.set_module_assignments(assignments);
-        assert!(db.module_assignments().is_some());
-    }
-
-    #[test]
-    fn module_assignments_module_of() {
-        let mut db = VlieDatabase::new();
-        use crate::ModuleAssignments;
-        use std::collections::BTreeMap;
         let mut by_file = BTreeMap::new();
         by_file.insert(FileId::new(1), smol_str::SmolStr::new("shapes"));
         let assignments = ModuleAssignments::new(&db, by_file, BTreeMap::new());
         db.set_module_assignments(assignments);
-
         let stored = db.module_assignments().unwrap();
         assert_eq!(
             stored.module_of(&db, FileId::new(1)),
             Some(smol_str::SmolStr::new("shapes"))
         );
         assert_eq!(stored.module_of(&db, FileId::new(2)), None);
-    }
 
-    #[test]
-    fn language_versions_starts_none() {
-        let db = VlieDatabase::new();
-        assert!(db.language_versions().is_none());
-    }
-
-    #[test]
-    fn set_language_versions_stores_handle() {
-        let mut db = VlieDatabase::new();
-        use crate::LanguageVersions;
-        use std::collections::BTreeMap;
         let versions = LanguageVersions::new(&db, BTreeMap::new(), TargetVersions::default());
         db.set_language_versions(versions);
         assert!(db.language_versions().is_some());
@@ -1204,5 +1071,63 @@ mod tests {
         // Salsa fixpoint iteration converges to 3.
         let result = cycle_counter(&db, input);
         assert_eq!(result, 3, "cycle must converge to the cap value");
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn read_active_extensions_inner(db: &dyn crate::Db) -> usize {
+        db.active_extensions().enable.len()
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn read_active_extensions(db: &dyn crate::Db) -> usize {
+        read_active_extensions_inner(db)
+    }
+
+    #[test]
+    fn set_extension_host_updates_at_high_durability_and_skips_equal_writes() {
+        use std::collections::BTreeSet;
+        use std::sync::atomic::AtomicUsize;
+
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
+        let enable = BTreeSet::from([SmolStr::new("ext.a")]);
+        db.set_extension_host(
+            Arc::new(vlie_ext_abi::NoExtensions),
+            enable.clone(),
+            BTreeSet::new(),
+        );
+        assert_eq!(read_active_extensions(&db), 1);
+
+        // Reapplying equal ActiveExtensions does not bump revision.
+        let rev = salsa::plumbing::current_revision(&db);
+        db.set_extension_host(
+            Arc::new(vlie_ext_abi::NoExtensions),
+            enable,
+            BTreeSet::new(),
+        );
+        assert_eq!(salsa::plumbing::current_revision(&db), rev);
+
+        // LOW writes take the durability fast path for active_extensions readers.
+        let before = validated.load(Ordering::Relaxed);
+        salsa::Database::synthetic_write(&mut db, salsa::Durability::LOW);
+        assert_eq!(read_active_extensions(&db), 1);
+        assert_eq!(validated.load(Ordering::Relaxed) - before, 1);
+    }
+
+    #[test]
+    fn stale_load_is_scoped_to_current_revision_and_gc_sweep_preserves_results() {
+        use crate::Db as _;
+
+        let mut db = VlieDatabase::new();
+        assert!(!db.has_stale_load());
+        db.mark_stale_load();
+        assert!(db.has_stale_load());
+
+        salsa::Database::synthetic_write(&mut db, salsa::Durability::LOW);
+        assert!(!db.has_stale_load());
+
+        assert_eq!(workspace_size(&db), 0);
+        db.gc_sweep();
+        assert_eq!(workspace_size(&db), 0);
     }
 }

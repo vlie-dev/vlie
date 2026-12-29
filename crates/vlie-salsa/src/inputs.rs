@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Salsa inputs: SourceFile, SourceRoot, ProjectConfig, DiagnosticsConfig, ClasspathInput.
+//! Salsa inputs: SourceFile, DiagnosticsConfig, ClasspathInput, and workspace metadata.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 
 use vlie_common::{
@@ -301,59 +301,6 @@ pub struct ReparseBase {
     pub tokens: Option<Arc<TokenCacheSnapshot>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SourceRootId(pub u32);
-
-impl SourceRootId {
-    pub const INVALID: Self = Self(u32::MAX);
-    pub fn new(id: u32) -> Self {
-        Self(id)
-    }
-    pub fn index(self) -> u32 {
-        self.0
-    }
-}
-
-#[salsa::input]
-pub struct SourceRoot {
-    #[returns(clone)]
-    pub id: SourceRootId,
-    #[returns(ref)]
-    pub file_set: FileSet,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FileSet {
-    files: FxHashSet<FileId>,
-}
-
-impl FileSet {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn insert(&mut self, file: FileId) {
-        self.files.insert(file);
-    }
-
-    pub fn contains(&self, file: FileId) -> bool {
-        self.files.contains(&file)
-    }
-}
-
-#[salsa::input]
-pub struct ProjectConfig {
-    #[returns(ref)]
-    pub config: ProjectModel,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ProjectModel {
-    pub name: String,
-    pub version: String,
-    pub source_roots: Vec<SourceRootId>,
-}
-
 #[salsa::input]
 pub struct DiagnosticsConfig {
     #[returns(ref)]
@@ -420,13 +367,28 @@ impl DiagnosticsConfig {
                     .or_insert_with(|| kind.default_severity());
             }
         }
-        self.set_severity_overrides(db).to(overrides);
-        self.set_disabled_rules(db).to(BTreeSet::new());
-        self.set_disabled_categories(db).to(BTreeSet::new());
-        self.set_group_overrides(db).to(BTreeMap::new());
-        self.set_lint_enabled(db).to(true);
-        self.set_min_severity(db).to(None);
-        self.set_lint_generated(db).to(true);
+        let durability = salsa::Durability::MEDIUM;
+        self.set_severity_overrides(db)
+            .with_durability(durability)
+            .to(overrides);
+        self.set_disabled_rules(db)
+            .with_durability(durability)
+            .to(BTreeSet::new());
+        self.set_disabled_categories(db)
+            .with_durability(durability)
+            .to(BTreeSet::new());
+        self.set_group_overrides(db)
+            .with_durability(durability)
+            .to(BTreeMap::new());
+        self.set_lint_enabled(db)
+            .with_durability(durability)
+            .to(true);
+        self.set_min_severity(db)
+            .with_durability(durability)
+            .to(None);
+        self.set_lint_generated(db)
+            .with_durability(durability)
+            .to(true);
     }
 
     /// Whether the check that reports `kind` runs under this config, in a
@@ -541,8 +503,6 @@ impl LanguageVersions {
 
 /// Per-file Gradle/Maven build-module identity, when known.
 ///
-/// This is additive, standalone infrastructure: it does not replace or extend
-/// [`SourceRoot`]/[`ProjectConfig`], which have no production populator.
 /// `vlie_workspace::bootstrap_workspace` fills it from the synced or
 /// convention modules, one id per build module, and gold fixtures from their
 /// `// MODULE:` lines. A file with no entry, such as one only the workspace
@@ -1438,91 +1398,6 @@ mod tests {
     }
 
     #[test]
-    fn language_from_extension() {
-        assert_eq!(Language::from_extension("java"), Language::Java);
-        assert_eq!(Language::from_extension("kt"), Language::Kotlin);
-        assert_eq!(Language::from_extension("kts"), Language::KotlinScript);
-        assert_eq!(Language::from_extension("groovy"), Language::Groovy);
-        assert_eq!(Language::from_extension("gradle"), Language::Groovy);
-        assert_eq!(Language::from_extension("unknown"), Language::Unknown);
-    }
-
-    #[test]
-    fn language_default() {
-        let lang = Language::default();
-        assert_eq!(lang, Language::Unknown);
-    }
-
-    #[test]
-    fn language_copy() {
-        let lang = Language::Java;
-        let copy = lang;
-        assert_eq!(lang, copy);
-    }
-
-    #[test]
-    fn file_set_operations() {
-        let mut fs = FileSet::new();
-        let id = FileId::new(42);
-        fs.insert(id);
-        assert!(fs.contains(id));
-        assert!(!fs.contains(FileId::new(99)));
-    }
-
-    #[test]
-    fn file_set_default() {
-        let fs = FileSet::default();
-        assert!(!fs.contains(FileId::new(0)));
-    }
-
-    #[test]
-    fn file_set_multiple_inserts() {
-        let mut fs = FileSet::new();
-        let id1 = FileId::new(1);
-        let id2 = FileId::new(2);
-        let id3 = FileId::new(3);
-
-        fs.insert(id1);
-        fs.insert(id2);
-        fs.insert(id3);
-
-        assert!(fs.contains(id1));
-        assert!(fs.contains(id2));
-        assert!(fs.contains(id3));
-        assert!(!fs.contains(FileId::new(4)));
-    }
-
-    #[test]
-    fn source_root_id_new() {
-        let id = SourceRootId::new(1);
-        let index = id.index();
-        assert_eq!(index, 1);
-        assert_ne!(id, SourceRootId::INVALID);
-    }
-
-    #[test]
-    fn source_root_id_invalid() {
-        assert_eq!(SourceRootId::INVALID, SourceRootId(u32::MAX));
-    }
-
-    #[test]
-    fn source_root_id_copy() {
-        let id = SourceRootId::new(42);
-        let copy = id;
-        assert_eq!(id.index(), copy.index());
-    }
-
-    #[test]
-    fn source_root_id_partial_eq() {
-        let id1 = SourceRootId::new(10);
-        let id2 = SourceRootId::new(10);
-        let id3 = SourceRootId::new(20);
-
-        assert_eq!(id1, id2);
-        assert_ne!(id1, id3);
-    }
-
-    #[test]
     fn jar_entry_new() {
         let path = std::path::PathBuf::from("/path/to/jar.jar");
         let hash = [1u8; 16];
@@ -1530,20 +1405,6 @@ mod tests {
 
         assert_eq!(entry.path, path);
         assert_eq!(entry.hash, hash);
-    }
-
-    #[test]
-    fn severity_ordering() {
-        assert!(Severity::Error < Severity::Warning);
-        assert!(Severity::Warning < Severity::Information);
-        assert!(Severity::Information < Severity::Hint);
-    }
-
-    #[test]
-    fn severity_copy() {
-        let sev = Severity::Warning;
-        let copy = sev;
-        assert_eq!(sev, copy);
     }
 
     /// REQ-6227: a code whose level a Kotlin feature turns into an error is
@@ -1824,22 +1685,207 @@ mod tests {
     }
 
     #[test]
-    fn project_model_default() {
-        let model = ProjectModel::default();
-        assert!(model.name.is_empty());
-        assert!(model.version.is_empty());
-        assert!(model.source_roots.is_empty());
+    fn persisted_and_shared_content_equality_and_guards() {
+        struct DummyReader(bool);
+        impl PersistedReader for DummyReader {
+            fn read_bytes(&self, _: &str, _: &[u8], _: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+                false
+            }
+            fn identity(&self, _: &str, _: Option<&CompilationId>) -> [u8; 16] {
+                [0; 16]
+            }
+            fn is_corrupt(&self) -> bool {
+                self.0
+            }
+        }
+        struct DummyArtifacts;
+        impl SharedArtifacts for DummyArtifacts {
+            fn item_tree(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+                None
+            }
+            fn set_item_tree(&self, _: Arc<dyn std::any::Any + Send + Sync>) {}
+            fn word_filter(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+                None
+            }
+            fn set_word_filter(&self, _: Arc<dyn std::any::Any + Send + Sync>) {}
+        }
+
+        let hash = ContentHash::of("class A {}");
+        let r1: Arc<dyn PersistedReader> = Arc::new(DummyReader(false));
+        let r2: Arc<dyn PersistedReader> = Arc::new(DummyReader(false));
+        let corrupt: Arc<dyn PersistedReader> = Arc::new(DummyReader(true));
+
+        let p1 = Persisted {
+            content_hash: hash,
+            tables_mask: 0b01,
+            reader: Arc::clone(&r1),
+        };
+        let p1_same = Persisted {
+            content_hash: hash,
+            tables_mask: 0b01,
+            reader: r1,
+        };
+        let p2_diff_reader = Persisted {
+            content_hash: hash,
+            tables_mask: 0b01,
+            reader: r2,
+        };
+        let p_corrupt = Persisted {
+            content_hash: hash,
+            tables_mask: 0b01,
+            reader: corrupt,
+        };
+        assert_eq!(p1, p1_same);
+        assert_ne!(p1, p2_diff_reader);
+        assert!(p1.has_table(0b01));
+        assert!(!p1.has_table(0b10));
+        assert!(!p_corrupt.has_table(0b01));
+
+        let a1: Arc<dyn SharedArtifacts> = Arc::new(DummyArtifacts);
+        let a2: Arc<dyn SharedArtifacts> = Arc::new(DummyArtifacts);
+        let s1 = SharedContent {
+            content_hash: hash,
+            language: Language::Java,
+            artifacts: Arc::clone(&a1),
+        };
+        let s1_same = SharedContent {
+            content_hash: hash,
+            language: Language::Java,
+            artifacts: a1,
+        };
+        let s2_diff_arc = SharedContent {
+            content_hash: hash,
+            language: Language::Java,
+            artifacts: a2,
+        };
+        assert_eq!(s1, s1_same);
+        assert_ne!(s1, s2_diff_arc);
+        assert!(s1.matching(hash, Language::Java).is_some());
+        assert!(s1.matching(ContentHash::UNKNOWN, Language::Java).is_none());
+        assert!(s1.matching(hash, Language::Kotlin).is_none());
     }
 
     #[test]
-    fn project_model_with_values() {
-        let model = ProjectModel {
-            name: "test-project".to_string(),
-            version: "1.0.0".to_string(),
-            ..Default::default()
-        };
+    fn class_output_directory_and_helper_queries() {
+        use std::path::{Path, PathBuf};
 
-        assert_eq!(model.name, "test-project");
-        assert_eq!(model.version, "1.0.0");
+        assert_eq!(ClassOutputDirectory::Unknown.presence(), None);
+        assert_eq!(ClassOutputDirectory::Absent.presence(), Some(false));
+        assert_eq!(
+            ClassOutputDirectory::from(None),
+            ClassOutputDirectory::Absent
+        );
+        assert_eq!(
+            ClassOutputDirectory::from(Some(PathBuf::new())).as_deref(),
+            Some(Path::new("."))
+        );
+        let present = ClassOutputDirectory::from(Some(PathBuf::from("out")));
+        assert_eq!(present.presence(), Some(true));
+        assert_eq!(present.as_deref(), Some(Path::new("out")));
+
+        let mut db = crate::TestDb::new();
+        let (_, f_main) = db.add_java("class M {}");
+        let (_, f_test) = db.add_java("class T {}");
+        let main_id = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        let test_id = CompilationId {
+            module: "m".into(),
+            name: "test".into(),
+        };
+        let fc = FileCompilations::builder(
+            BTreeMap::from([(f_main, main_id.clone()), (f_test, test_id.clone())]),
+            BTreeMap::new(),
+        )
+        .tests(BTreeSet::from([test_id.clone()]))
+        .new(db.db());
+        db.db_mut().set_file_compilations(fc);
+        assert!(!is_test_source(db.db(), f_main));
+        assert!(is_test_source(db.db(), f_test));
+
+        let sp = SourcePaths::new(db.db(), BTreeMap::new(), None, BTreeSet::from([f_test]));
+        db.db_mut().set_source_paths(sp);
+        assert!(!is_source_path_file(db.db(), f_main));
+        assert!(is_source_path_file(db.db(), f_test));
+
+        // compact_profile_of applies only at Java <= 8.
+        let jar = JarEntry::new(PathBuf::from("/proc.jar"), [2; 16])
+            .with_sources(Some(PathBuf::from("/proc-sources.jar")));
+        assert_eq!(jar.sources.as_deref(), Some(Path::new("/proc-sources.jar")));
+        let kmp_jar = JarEntry::source_set_of(PathBuf::from("/k.jar"), [3; 16], "commonMain".into());
+        assert_eq!(
+            kmp_jar.jar_id(db.db()).source_set(db.db()).as_deref(),
+            Some("commonMain")
+        );
+
+        let javac_with_profile = Arc::new(crate::JavacOptions::parse(&[
+            "-profile".into(),
+            "compact1".into(),
+            "-processorpath".into(),
+            "/proc.jar".into(),
+        ]));
+        let co = CompilerOptions::new(
+            db.db(),
+            BTreeMap::new(),
+            BTreeMap::from([(main_id, Arc::clone(&javac_with_profile))]),
+            Arc::default(),
+            BTreeMap::new(),
+            Arc::from([jar]),
+        );
+        db.db_mut().set_compiler_options(co);
+        assert_eq!(
+            co.processor_path_archives(db.db(), &javac_with_profile)
+                .map(|v| v.len()),
+            Some(1)
+        );
+        // Default target is latest (> 8), so compact_profile_of is None.
+        assert_eq!(compact_profile_of(db.db(), f_main), None);
+        let lv8 = LanguageVersions::new(
+            db.db(),
+            BTreeMap::from([(
+                f_main,
+                TargetVersions {
+                    java: vlie_common::JavaVersion(8),
+                    ..Default::default()
+                },
+            )]),
+            TargetVersions::default(),
+        );
+        db.db_mut().set_language_versions(lv8);
+        assert_eq!(
+            compact_profile_of(db.db(), f_main),
+            Some(crate::Profile::Compact1)
+        );
+
+        let ext_cfg = ExtensionConfigFile {
+            dir: SmolStr::new("sub"),
+            name: SmolStr::new("lombok.config"),
+            text: Arc::from(""),
+            imports: Box::new([]),
+        };
+        assert_eq!(ext_cfg.path(), "sub/lombok.config");
+        let root_cfg = ExtensionConfigFile {
+            dir: SmolStr::default(),
+            name: SmolStr::new("lombok.config"),
+            text: Arc::from(""),
+            imports: Box::new([]),
+        };
+        assert_eq!(root_cfg.path(), "lombok.config");
+
+        let cc = ClasspathCompleteness::new(db.db(), BTreeSet::from([f_test]));
+        assert!(!cc.is_incomplete(db.db(), f_main));
+        assert!(cc.is_incomplete(db.db(), f_test));
+
+        let def_build = DefaultBuild::new(db.db(), BTreeSet::from([f_test]));
+        assert!(def_build.builds(db.db(), f_main));
+        assert!(!def_build.builds(db.db(), f_test));
+
+        let placement = ModulePlacement::Patch {
+            name: SmolStr::new("java.base"),
+        };
+        let mp = ModulePlacements::new(db.db(), BTreeMap::from([(f_main, placement.clone())]));
+        assert_eq!(mp.placement_of(db.db(), f_main), Some(placement));
+        assert_eq!(mp.placement_of(db.db(), f_test), None);
     }
 }

@@ -919,12 +919,13 @@ pub(crate) fn reload_extension_config(state: &mut ServerState) {
         None => {
             state.internal_change();
             state.before_db_mutation(crate::guard::Update::Configuration);
-            let input = vlie_salsa::ExtensionConfigFiles::new(
-                &state.workspace.db,
+            let input = vlie_salsa::ExtensionConfigFiles::builder(
                 config.root,
                 config.files,
                 config.imported,
-            );
+            )
+            .durability(vlie_salsa::Durability::MEDIUM)
+            .new(&state.workspace.db);
             state.workspace.db.set_extension_config_files(input);
         }
     }

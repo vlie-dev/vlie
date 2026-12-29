@@ -33,12 +33,7 @@ impl<'a> ValueClasses<'a> {
         let tid = crate::declaration_resolver::class_named(self.db, self.file, &[], ty)?;
         let view = crate::ClassViewKey::of_file(self.db, self.file).declared();
         let inner = crate::type_decl_in(self.db, view, tid).value_class_representation(self.db)?;
-        let fqn = tid.fqn(self.db);
-        let name = if fqn.package.is_empty() {
-            fqn.class_path.join(".")
-        } else {
-            fqn.display()
-        };
+        let name = tid.fqn_ref(self.db).display();
         Some((name, inner, *nullable == Nullability::Nullable))
     }
 

@@ -282,4 +282,78 @@ mod tests {
             .to(sets(&[("common", &[]), ("jvm", &[])]));
         assert!(!same(fixture.db()));
     }
+
+    #[test]
+    fn decl_origin_in_declaring_file_rewrites_every_source_variant() {
+        let (fixture, files, _) = views(&["common", "jvm"], DIAMOND);
+        let db = fixture.db();
+        let common = files[0];
+        let jvm = files[1];
+
+        let anon = DeclOrigin::Anonymous {
+            file: jvm,
+            top_level: Some(0),
+            nesting: Box::new([]),
+            owner: crate::BodyOwner::Member(0),
+            inner: Box::new([]),
+            anon_index: 1,
+        };
+        assert_eq!(
+            anon.clone().in_declaring_file(db),
+            DeclOrigin::Anonymous {
+                file: common,
+                top_level: Some(0),
+                nesting: Box::new([]),
+                owner: crate::BodyOwner::Member(0),
+                inner: Box::new([]),
+                anon_index: 1,
+            }
+        );
+
+        let local = DeclOrigin::Local {
+            file: jvm,
+            top_level: None,
+            nesting: Box::new([]),
+            owner: crate::BodyOwner::Script,
+            inner: Box::new([]),
+            local_index: 0,
+        };
+        let inner_tp = DeclOrigin::InnerMethodTypeParams {
+            class_origin: Box::new(local),
+            member_index: 2,
+        };
+        assert_eq!(
+            inner_tp.in_declaring_file(db),
+            DeclOrigin::InnerMethodTypeParams {
+                class_origin: Box::new(DeclOrigin::Local {
+                    file: common,
+                    top_level: None,
+                    nesting: Box::new([]),
+                    owner: crate::BodyOwner::Script,
+                    inner: Box::new([]),
+                    local_index: 0,
+                }),
+                member_index: 2,
+            }
+        );
+
+        let mtp = DeclOrigin::MethodTypeParams {
+            file: jvm,
+            top_level: 0,
+            nesting: Box::new([]),
+            member_index: 3,
+        };
+        assert_eq!(
+            mtp.in_declaring_file(db),
+            DeclOrigin::MethodTypeParams {
+                file: common,
+                top_level: 0,
+                nesting: Box::new([]),
+                member_index: 3,
+            }
+        );
+
+        assert_eq!(DeclOrigin::Bytecode.in_declaring_file(db), DeclOrigin::Bytecode);
+        assert_eq!(DeclOrigin::Error.in_declaring_file(db), DeclOrigin::Error);
+    }
 }
