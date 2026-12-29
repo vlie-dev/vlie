@@ -188,9 +188,9 @@ fn matches_discarded_hidden(func: &KotlinFunction, discarded: &[DiscardedJvmMeth
 }
 
 /// Whether `annotations` carry `@kotlin.Deprecated(..., level = HIDDEN)`.
-/// `kotlinc` emits such functions as `ACC_SYNTHETIC` for binary compatibility
-/// only, hiding them from both Kotlin and Java source callers.
-fn is_hidden_deprecated(annotations: &[KotlinAnnotation]) -> bool {
+/// Such declarations remain in metadata for binary compatibility but are
+/// hidden from source callers. On the JVM, hidden functions are synthetic.
+pub(crate) fn is_hidden_deprecated(annotations: &[KotlinAnnotation]) -> bool {
     annotations.iter().any(|ann| {
         ann.class == "kotlin.Deprecated"
             && ann.arguments.iter().any(|(name, value)| {
@@ -553,7 +553,8 @@ fn metadata_function_member(func: KotlinFunction, is_static: bool) -> MemberStub
 
 /// The members a fragment declaration with no class file — a
 /// `.kotlin_builtins` or klib class or package — has: one per function,
-/// constructor and property, typed from Kotlin metadata alone.
+/// constructor and property visible to source callers, typed from Kotlin
+/// metadata alone. Hidden-deprecated declarations provide no candidates.
 pub(crate) fn fragment_members(
     functions: Vec<KotlinFunction>,
     properties: Vec<KotlinProperty>,
@@ -561,7 +562,10 @@ pub(crate) fn fragment_members(
     is_static: bool,
 ) -> Vec<MemberStub> {
     let mut members = Vec::new();
-    for ctor in constructors {
+    for ctor in constructors
+        .into_iter()
+        .filter(|ctor| !is_hidden_deprecated(&ctor.annotations))
+    {
         members.push(MemberStub {
             name: SmolStr::new("<init>"),
             kind: MemberKind::Constructor {
@@ -584,10 +588,16 @@ pub(crate) fn fragment_members(
             ..MemberStub::default()
         });
     }
-    for func in functions {
+    for func in functions
+        .into_iter()
+        .filter(|func| !is_hidden_deprecated(&func.annotations))
+    {
         members.push(metadata_function_member(func, is_static));
     }
-    for prop in properties {
+    for prop in properties
+        .into_iter()
+        .filter(|prop| !is_hidden_deprecated(&prop.annotations))
+    {
         members.push(MemberStub {
             name: prop.name.clone(),
             kind: MemberKind::Property {

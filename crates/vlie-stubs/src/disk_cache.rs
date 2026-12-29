@@ -117,7 +117,8 @@ use crate::jdk_modules::ModuleDescriptor;
 //        functions with no visible JVM method, while preserving non-deprecated
 //        synthetic `reified inline` functions for Kotlin callers.
 // 71: Kotlin property metadata includes the getter contract.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 71;
+// 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 72;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -447,7 +448,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (71, 58, 6_219_366_150_813_927_696)
+            (72, 58, 6_219_366_150_813_927_696)
         );
     }
 

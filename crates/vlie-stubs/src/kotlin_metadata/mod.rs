@@ -467,7 +467,8 @@ pub(crate) fn enrich_class_stub_with_kotlin_metadata_with_discarded(
 
 mod reconcile;
 pub(crate) use reconcile::{
-    DiscardedJvmMethod, fragment_members, jvm_accessor_names, stub_modality, type_nullability,
+    DiscardedJvmMethod, fragment_members, is_hidden_deprecated, jvm_accessor_names, stub_modality,
+    type_nullability,
 };
 use reconcile::{enrich_constructors, enrich_members};
 

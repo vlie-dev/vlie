@@ -1103,6 +1103,19 @@ receiver in a compilation without a standard library (REQ-9716).
 `ExplicitJavaGenericCallback.kt` and `ExplicitGenericCallbackTower.kt`
 exercise callback attribution across Java overloads, receiver and
 bare-call scope levels, and constructors.
+`KtorEmbeddedServerReceiverIsClean.kt`,
+`KtorParametersBuilderReceiverIsClean.kt`,
+`KtorRouteHandlerReceiverIsClean.kt`, and
+`KtorTestApplicationReceiverIsClean.kt` in the same resolution theme
+exercise Kotlin library metadata for generic factory, companion builder,
+overloaded extension, and inherited member callbacks. They cover nested
+and labeled receiver scopes, suspend function types with ordinary
+parameters, and calls through the declared receivers (REQ-7341,
+REQ-9716). `crates/vlie-testsuite/tests/ktor_dsl_receivers.rs` also
+checks the inferred receiver types and labels, and that every call
+resolves. It exercises the common compilation view with a standalone
+metadata klib and a composite metadata archive, where hidden-deprecated
+overloads are excluded by fragment reconciliation (`SPC-0730`).
 `tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt`
 records the result types of explicit and implicit property calls and
 competing candidates. The dispatch-tower diagnostics and type golds

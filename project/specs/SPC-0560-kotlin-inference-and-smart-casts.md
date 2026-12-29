@@ -92,6 +92,15 @@ mechanics to `SPC-0570` and `SPC-0580`.
   lambda scope, since they have those receivers and labels too, and
   which name completion reads (`SPC-0300`). A receiver that still holds
   an inference variable is left out.
+- Compiled Kotlin metadata (JVM bytecode and metadata fragments)
+  supplies callback parameters' declared extension receivers separately
+  from their ordinary parameter types and suspend status (`SPC-0730`).
+  After argument mapping and type substitution, the selected library
+  signature supplies these inputs to the lambda scope binder. This
+  applies to top-level generic factories with omitted defaults,
+  companion-object builders, inherited members, and overloaded extension
+  calls. Nested receiver lambdas retain their own receiver types and the
+  effective labels of their enclosing receiver scopes.
 - The DSL-marker restriction covers every implicit receiver at a use,
   those of function literals included (`REQ-2525`). `check_dsl_scopes`
   (`walk/dsl_scope.rs`) runs after the walk over each bare name and
