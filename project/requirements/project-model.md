@@ -140,8 +140,8 @@ a separate grant managed by the editor client.
 - status: approved
 - revised: 2026-12-09
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/retry.rs,
-  crates/vlie-project/src/sync/gradle/wrapper_tests.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/retry.rs]
 
 When a Gradle model run writes no model and fails on a Java virtual
 machine (JVM) outside the Java versions the build's Gradle release runs
@@ -630,8 +630,8 @@ the build system.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/retry.rs,
-  crates/vlie-project/src/sync/gradle/wrapper_tests.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/retry.rs]
 
 When Gradle reports that the build requires a newer JVM runtime than the
 one running it, `vlie sync` MUST retry once with the smallest installed

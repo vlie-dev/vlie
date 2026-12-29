@@ -449,12 +449,14 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   `/usr/java` on Linux, and on Windows the `Java`, `Eclipse Adoptium`,
   `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, and `Semeru`
   directories under `%ProgramFiles%`, `%ProgramW6432%`, and
-  `%ProgramFiles(x86)%`. A directory of JDKs gives its newest, sorted by
-  the version numbers in each name. The `PATH` step takes the first
-  `java` or `java.exe` file, resolves its links, and uses the parent of
-  its `bin` directory as the home, so a package manager's shim reaches
-  the JDK it points to. No step starts a JVM or runs `java -version` (a
-  build's own JDK is found separately by the sync, `SPC-0160`).
+  `%ProgramFiles(x86)%`. The system roots and bundle layouts live in
+  `vlie-common::jdk` and are shared with Gradle sync. A directory of
+  JDKs gives its newest, sorted by the version numbers in each name. The
+  `PATH` step takes the first `java` or `java.exe` file, resolves its
+  links, and uses the parent of its `bin` directory as the home, so a
+  package manager's shim reaches the JDK it points to. No step starts a
+  JVM or runs `java -version` (a build's own JDK is found separately by
+  the sync, `SPC-0160`).
 
 `vlie doctor` reports the default analysis platform candidate from
 `JAVA_HOME`, standard installation directories, or `PATH`. It reads only

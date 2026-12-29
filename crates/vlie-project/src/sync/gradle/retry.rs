@@ -125,33 +125,35 @@ fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleReleas
 
 /// Only completed wrapper distributions can supply a Gradle 8 retry.
 pub(super) fn discover_gradle_installations() -> Vec<InstalledGradle> {
-    dirs::home_dir().map_or_else(Vec::new, |home| {
-        let mise = mise_data_dir_from(&home, |name| std::env::var_os(name));
-        discover_gradle_installations_under(&mise, &gradle_user_home(&home))
-    })
-}
-
-/// The directory `mise` keeps its installs in, or `None` without a home
-/// directory.
-pub(super) fn mise_data_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| mise_data_dir_from(&home, |name| std::env::var_os(name)))
+    dirs::home_dir()
+        .and_then(|home| {
+            let mise = mise_data_dir_from(Some(&home), |name| std::env::var_os(name))?;
+            Some(discover_gradle_installations_under(
+                &mise,
+                &gradle_user_home(&home),
+            ))
+        })
+        .unwrap_or_default()
 }
 
 /// `MISE_DATA_DIR`, else `mise` in `XDG_DATA_HOME`, in `LOCALAPPDATA` on
 /// Windows, or in `~/.local/share`: the order `mise` itself looks in.
-pub(super) fn mise_data_dir_from(home: &Path, var: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn mise_data_dir_from(
+    home: Option<&Path>,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
     let set = |name| {
         var(name)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
     if let Some(dir) = set("MISE_DATA_DIR") {
-        return dir;
+        return Some(dir);
     }
     set("XDG_DATA_HOME")
         .or_else(|| set("LOCALAPPDATA").filter(|_| cfg!(windows)))
-        .unwrap_or_else(|| home.join(".local/share"))
-        .join("mise")
+        .or_else(|| home.map(|home| home.join(".local/share")))
+        .map(|dir| dir.join("mise"))
 }
 
 fn discover_gradle_installations_under(mise: &Path, gradle: &Path) -> Vec<InstalledGradle> {

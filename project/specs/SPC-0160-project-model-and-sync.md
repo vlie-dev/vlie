@@ -1117,12 +1117,12 @@ drop):
   `-Dorg.gradle.isolated-projects=false`, and passes
   `--no-configuration-cache` for Gradle >= 6.6 (and whenever the Gradle
   release is unknown, such as when invoked from `PATH` or when
-  `distributionUrl` names no release). Advertises locally installed
-  `mise` JDKs through `org.gradle.java.installations.paths` so Gradle
-  compile tasks satisfy toolchain requests: as a system property (`-D`)
-  from Gradle 9.2, where the project property is deprecated and would
-  fail a build running with `org.gradle.warning.mode=fail`, and as a
-  project property (`-P`) on older releases and ones of unknown version.
+  `distributionUrl` names no release). Advertises locally installed JDKs
+  through `org.gradle.java.installations.paths` so Gradle compile tasks
+  satisfy toolchain requests: as a system property (`-D`) from Gradle
+  9.2, where the project property is deprecated and would fail a build
+  running with `org.gradle.warning.mode=fail`, and as a project property
+  (`-P`) on older releases and ones of unknown version.
 - **Process lifetime**. Generation, model extraction, retries, nested
   builds and `buildSrc` use `--no-daemon` and
   `-Pkotlin.compiler.execution.strategy=in-process`. Each sync directs
@@ -1162,10 +1162,21 @@ drop):
    because newer JDKs break the Groovy compiler bundled in older Gradle
    releases. Candidate JDK versions are read from `<home>/release`
    (`JAVA_VERSION="..."`, handling both `1.8.x` -> 8 and `N.x` -> N)
-   across canonicalized, deduplicated installs under
-   `~/.local/share/mise/installs/java/*`; when no installed JDK
-   satisfies `>= N`, no retry occurs and the original
-   `SyncError::GradleFailed` stands.
+   across canonicalized, deduplicated installed homes. Discovery shares
+   system installation roots and bundle layouts with analysis
+   (`SPC-0740`), including macOS `Contents/Home`, Linux install
+   directories, and Windows vendor directories. It also checks
+   `JAVA_HOME`, the first Java launcher on `PATH`, SDKMAN's
+   `~/.sdkman/candidates/java` and `SDKMAN_DIR/candidates/java`, and
+   mise's `installs/java` under `MISE_DATA_DIR`, `XDG_DATA_HOME/mise`,
+   Windows `LOCALAPPDATA/mise`, or `~/.local/share/mise` in that order.
+   Home discovery uses the platform home directory. A candidate must
+   have `bin/java` or `bin/java.exe`, `bin/javac` or `bin/javac.exe`,
+   and a readable `release` file naming its Java feature version. When
+   the launcher resolves to Java 8's nested `jre`, discovery uses its
+   enclosing JDK if that home satisfies these checks. Homes are sorted
+   by feature version and path. When no installed JDK satisfies `>= N`,
+   the original `SyncError::GradleFailed` stands without a retry.
 2. **Compatibility-table downward retry (`supported_java_home`)**: Fires
    when Gradle reports an unsupported class file major version or when
    the model run writes no `.vlie/sync-output.json` on a JVM outside
