@@ -1423,7 +1423,7 @@ pub(crate) mod tests {
             (
                 core_test,
                 vlie_salsa::Compilation {
-                    friend_compilations: vec![core].into(),
+                    friend_compilations: vec![core],
                     ..Default::default()
                 },
             ),
