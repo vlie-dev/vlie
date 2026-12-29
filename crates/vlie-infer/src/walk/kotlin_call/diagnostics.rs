@@ -196,10 +196,10 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
         )
     });
     if let Some(first) = mapped.next() {
-        // Generic inference owns the failure when one source generic candidate
-        // takes the mapped arguments. Classpath generic candidates skip
-        // K10003-K10009, so a cleanly resolved inapplicable callable-reference
-        // argument still reports K11003 here.
+        // Generic inference owns the failure for a single generic candidate
+        // with complete inference inputs. A class-file callback remains
+        // provisional in invocation inference, so a cleanly resolved
+        // inapplicable callable reference reports K11003 here.
         if first.signature.is_generic() && mapped.next().is_none() {
             let classpath_ref_mismatch = first.signature.declared_in_class_file(ctx)
                 && args

@@ -18,7 +18,6 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeKind};
 
-use crate::semantic::common::class_item_of;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
@@ -290,26 +289,19 @@ impl KotlinTypeArgBoundsVisitor {
         let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
-        let Some(item) = class_item_of(cx, tid) else {
-            return;
-        };
+        let type_params = vlie_hir::class_type_params(cx.db(), cx.view(), tid);
         // A count mismatch is K09002/K09003's concern; only bound-check aligned
         // arguments.
-        if item.type_params.len() != arg_nodes.len() {
+        if type_params.len() != arg_nodes.len() {
             return;
         }
 
         let mut checker = SubtypeChecker::new(cx.db(), cx.view());
-        for (i, tp) in item.type_params.iter().enumerate() {
-            // Flatten `T : A & B` (an intersection bound) into individual bounds.
-            let mut bound_refs: Vec<&TypeRef> = Vec::new();
-            for b in tp.bounds.iter() {
-                match b {
-                    TypeRef::Intersection(inner) => bound_refs.extend(inner.iter()),
-                    other => bound_refs.push(other),
-                }
-            }
-            if bound_refs.is_empty() {
+        for (i, tp) in type_params.iter().enumerate() {
+            // The declaration reader resolves nominal bounds in their own
+            // context, including class-file signatures and intersections.
+            let bounds = cx.type_decl(tid).type_param_bounds(cx.db(), i);
+            if bounds.is_empty() {
                 continue;
             }
             let Some(arg_node) = type_arg_inner(&arg_nodes[i]) else {
@@ -323,12 +315,7 @@ impl KotlinTypeArgBoundsVisitor {
                 continue;
             };
             let arg_ty = applied(cx.db(), arg_tid);
-            for bound_ref in bound_refs {
-                let Some(bound_tid) =
-                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, bound_ref)
-                else {
-                    continue;
-                };
+            for &bound_tid in bounds.iter() {
                 let bound_ty = applied(cx.db(), bound_tid);
                 if !checker.is_subtype(arg_ty, bound_ty) {
                     let bound_name = bound_tid
@@ -464,15 +451,13 @@ impl KotlinProjectionConflictVisitor {
         let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
-        let Some(item) = class_item_of(cx, tid) else {
-            return;
-        };
+        let type_params = vlie_hir::class_type_params(cx.db(), cx.view(), tid);
         // Only judge aligned arguments; a count mismatch is K09002/K09003's concern.
-        if item.type_params.len() != arg_nodes.len() {
+        if type_params.len() != arg_nodes.len() {
             return;
         }
 
-        for (i, tp) in item.type_params.iter().enumerate() {
+        for (i, tp) in type_params.iter().enumerate() {
             let Some(use_site) = projection_variance(&arg_nodes[i]) else {
                 continue;
             };

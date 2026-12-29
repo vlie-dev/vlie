@@ -867,7 +867,7 @@ pub(crate) struct InferenceContext<'db> {
     /// `TypeKind::Postponed` value consumed exactly the way builder
     /// inference expects). Populated alongside `postponed_bindings`
     /// (`type_selected_member`); consulted by
-    /// `check_postponed_receiver_escapes` (`K10008`) to tell that legitimate
+    /// the no-information check to tell that legitimate
     /// use apart from a postponed value escaping the lambda (passed to an
     /// unrelated call, or returned from the lambda) — anything containing
     /// `Postponed` that is *not* in this set is an escape.

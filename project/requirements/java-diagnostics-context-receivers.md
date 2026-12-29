@@ -89,7 +89,10 @@ interface's anonymous class is J07008's.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly.java]
+  [tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_lombok-delegation.java,
+  tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_kotlin-delegation.java,
+  tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_binary-abstract-member.java,
+  tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly.java]
 
 When `super.m()` or another direct access resolves to a member declared
 `abstract`, the inference MUST report J07005

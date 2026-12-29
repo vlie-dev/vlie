@@ -1,0 +1,238 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=8a8ee3805ca8f54c TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@12:17 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@14:31 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@17:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@19:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@22:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@24:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@26:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@28:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@31:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@31:23 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@31:28 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@36:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@38:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@42:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@44:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@48:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@50:5 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@50:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@53:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@57:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@59:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@59:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@64:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@66:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@68:5 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@73:21 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@75:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@79:18 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@84:23 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@89:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@91:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@91:24 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@94:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@94:23 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@94:25 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@98:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@98:22 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@98:33 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@102:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@102:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@105:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@105:29 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@105:32 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@109:12 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@109:27 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@114:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@116:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@118:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@118:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@121:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@121:14 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@124:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@124:24 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@127:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@127:17 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@127:30 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@131:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@134:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@136:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@138:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@138:21 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@138:23 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@142:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@146:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@146:26 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@149:17 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@149:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@153:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@155:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@155:24 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@158:17 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@158:19
+//! tests: K10001 call-into-cycle
+//! tests: K10001 convention-into-cycle
+//! tests: K10001 mutual-recursion
+//! tests: K10001 poisoned-local-read
+// A local without a declared type takes the type of its initializer, so each
+// read of one that holds a poisoned value reports too. A declared type stops
+// it, and so does an initializer that only contains the poisoned call. A
+// `when` reads its subject at each condition. The brace of a block reports its
+// value's type, which a smart cast replaces.
+class V {
+    fun mem() = a()
+             // ^^^ K10001 call-into-cycle
+    operator fun plus(o: V) = a()
+                           // ^^^ K10001 call-into-cycle
+}
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+fun read() {
+    val x = a()
+         // ^^^ K10001 call-into-cycle
+    println(x)
+         // ^ K10001 poisoned-local-read
+    val y = x
+         // ^ K10001 poisoned-local-read
+    println(y)
+         // ^ K10001 poisoned-local-read
+}
+fun value() { val x = a(); x }
+         // ^ K10001 poisoned-local-read
+                   // ^^^ K10001 call-into-cycle
+                        // ^ K10001 poisoned-local-read
+fun operator(v: V) {
+    val x = v + v
+         // ^^^^^ K10001 convention-into-cycle
+    println(x)
+         // ^ K10001 poisoned-local-read
+}
+fun safe(v: V?) {
+    val x = v?.mem()
+         // ^^^^^^^^ K10001 call-into-cycle
+    println(x)
+         // ^ K10001 poisoned-local-read
+}
+fun assigned() {
+    var x = a()
+         // ^^^ K10001 call-into-cycle
+    x = a()
+ // ^ K10001 poisoned-local-read
+     // ^^^ K10001 call-into-cycle
+    println(x)
+         // ^ K10001 poisoned-local-read
+}
+fun template() {
+    val x = a()
+         // ^^^ K10001 call-into-cycle
+    println("$x ${x}")
+           // ^ K10001 poisoned-local-read
+               // ^ K10001 poisoned-local-read
+}
+fun lambda() {
+    val f = { a() }
+           // ^^^ K10001 call-into-cycle
+    println(f)
+         // ^ K10001 poisoned-local-read
+    f()
+ // ^^^ K10001 poisoned-local-read
+    println(1)
+}
+fun functionExpression() {
+    val f = fun() = a()
+                 // ^^^ K10001 call-into-cycle
+    println(f())
+         // ^^^ K10001 poisoned-local-read
+}
+fun declared() {
+    val x: Any = a()
+              // ^^^ K10001 call-into-cycle
+    println(x)
+}
+fun contained(flag: Boolean) {
+    val x = if (flag) a() else 1
+                   // ^^^ K10001 call-into-cycle
+    println(x)
+}
+fun smartCasts() {
+    val x = a()
+         // ^^^ K10001 call-into-cycle
+    if (x is String) { x }
+     // ^ K10001 poisoned-local-read
+                    // ^ K10001 poisoned-local-read
+    if (x !is String) { x }
+     // ^ K10001 poisoned-local-read
+                   // ^ K10001 poisoned-local-read
+                     // ^ K10001 poisoned-local-read
+    if (x != null) { x } else { x }
+     // ^ K10001 poisoned-local-read
+                  // ^ K10001 poisoned-local-read
+                             // ^ K10001 poisoned-local-read
+    if (x == 1) { x }
+     // ^ K10001 poisoned-local-read
+               // ^ K10001 poisoned-local-read
+    if (x is Any) { val y = x; y }
+     // ^ K10001 poisoned-local-read
+                         // ^ K10001 poisoned-local-read
+                            // ^ K10001 poisoned-local-read
+    while (x is String) { x }
+        // ^ K10001 poisoned-local-read
+                       // ^ K10001 poisoned-local-read
+}
+fun smartCastInBranches() {
+    val x = a()
+         // ^^^ K10001 call-into-cycle
+    when (x) {
+       // ^ K10001 poisoned-local-read
+        null -> { x }
+     // ^^^^ K10001 poisoned-local-read
+               // ^ K10001 poisoned-local-read
+        2 -> x
+     // ^ K10001 poisoned-local-read
+          // ^ K10001 poisoned-local-read
+        is String -> { x }
+     // ^^^^^^^^^ K10001 poisoned-local-read
+                    // ^ K10001 poisoned-local-read
+        is Int, is Long -> { x }
+     // ^^^^^^ K10001 poisoned-local-read
+             // ^^^^^^^ K10001 poisoned-local-read
+                          // ^ K10001 poisoned-local-read
+        else -> { x }
+               // ^ K10001 poisoned-local-read
+    }
+    when (x) {
+       // ^ K10001 poisoned-local-read
+        is String -> 1
+     // ^^^^^^^^^ K10001 poisoned-local-read
+        !is Long -> { x }
+     // ^^^^^^^^ K10001 poisoned-local-read
+                 // ^ K10001 poisoned-local-read
+                   // ^ K10001 poisoned-local-read
+        else -> { x }
+               // ^ K10001 poisoned-local-read
+    }
+    when {
+        x is String -> { x }
+     // ^ K10001 poisoned-local-read
+                      // ^ K10001 poisoned-local-read
+        else -> { x }
+             // ^ K10001 poisoned-local-read
+               // ^ K10001 poisoned-local-read
+    }
+    when (val y = a()) {
+               // ^^^ K10001 call-into-cycle
+        is String -> { y }
+     // ^^^^^^^^^ K10001 poisoned-local-read
+                    // ^ K10001 poisoned-local-read
+        else -> { y }
+             // ^ K10001 poisoned-local-read
+               // ^ K10001 poisoned-local-read
+    }
+}
+
+## Diagnostics
+  (count: 72)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  12:17..12:20  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  14:31..14:34  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  17:9..17:14   "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  19:9..19:14   "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  22:13..22:16  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  24:13..24:14  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  26:13..26:14  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  28:13..28:14  "y"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  31:13..31:14  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  31:23..31:26  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  31:28..31:29  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  36:13..36:18  "v + v"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'plus' depends on itself. Declare an explicit return type.  38:13..38:14  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  42:13..42:21  "v?.mem()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'mem' depends on itself. Declare an explicit return type.  44:13..44:14  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  48:13..48:16  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  50:5..50:6    "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  50:9..50:12   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  53:13..53:14  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  57:13..57:16  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  59:15..59:16  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  59:19..59:20  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  64:15..64:18  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  66:13..66:14  "f"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'f' depends on itself. Declare an explicit return type.  68:5..68:8    "f()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  73:21..73:24  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'f' depends on itself. Declare an explicit return type.  75:13..75:16  "f()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  79:18..79:21  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  84:23..84:26  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  89:13..89:16  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  91:9..91:10   "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  91:24..91:25  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  94:9..94:10   "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  94:23..94:24  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  94:25..94:26  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  98:9..98:10   "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  98:22..98:23  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  98:33..98:34  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  102:9..102:10  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  102:19..102:20  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  105:9..105:10  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  105:29..105:30  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  105:32..105:33  "y"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  109:12..109:13  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  109:27..109:28  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  114:13..114:16  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  116:11..116:12  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  118:9..118:13  "null"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  118:19..118:20  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  121:9..121:10  "2"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  121:14..121:15  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  124:9..124:18  "is String"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  124:24..124:25  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  127:9..127:15  "is Int"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  127:17..127:24  "is Long"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  127:30..127:31  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  131:19..131:20  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  134:11..134:12  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  136:9..136:18  "is String"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  138:9..138:17  "!is Long"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  138:21..138:22  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  138:23..138:24  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  142:19..142:20  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  146:9..146:10  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  146:26..146:27  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  149:17..149:18  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  149:19..149:20  "x"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  153:19..153:22  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  155:9..155:18  "is String"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  155:24..155:25  "y"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  158:17..158:18  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  158:19..158:20  "y"

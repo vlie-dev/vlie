@@ -229,8 +229,8 @@ argument supplies a distinct parameter.
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_one_abstract_by_signature.java,
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_substituted_supertype.java,
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unreadable_abstract_parameter_negative.java,
-  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unresolved_supertype_argument_negative.java,
-  tests/diagnostics/kotlin/08-type-compatibility/FunInterfaceUnreadableAbstractParameterIsUnknown.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_unreadable-sam-signature.kt,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unresolved_supertype_argument_negative.java]
 
 When a class, interface, enum, or record C—including local types and
 anonymous classes (such as enum constant class bodies)—has as members

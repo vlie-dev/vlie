@@ -1,0 +1,19 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a5262aedf95a1b08 INTERFACE_AS_FUNCTION@12:13
+//! tests: K11002 java-interface-constructor
+// ===== file: J.java =====
+public class J {
+    public interface One { void on(String s); }
+    public interface Two { void a(); void b(); }
+}
+// ===== file: Use.kt =====
+import J.One
+val qualified: J.One = J.One { println(it.length) } //~ K46001
+val imported: One = One { println(it.length) } //~ K46001
+val two = J.Two { } //~ K14035
+
+## Diagnostics
+  (count: 3)
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  10:40..10:49  "it.length"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  11:35..11:44  "it.length"
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Two' directly.  12:11..12:20  "J.Two { }"

@@ -74,7 +74,7 @@ fn kotlin_properties_get_their_types() {
 fn kotlin_properties_only_hint_a_type_that_can_be_inferred() {
     let mut db = TestDb::new();
     let text = include_str!(
-        "../../../tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt"
+        "../../../tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_extension-receiver.kt"
     );
     let file = db.add_kotlin(text).0;
     db.seal_workspace();

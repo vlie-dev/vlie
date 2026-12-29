@@ -45,14 +45,24 @@ pub fn first_unimplemented_abstract<'db>(
     let set = closure_members(db, from, class)?;
     let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
     let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
-    // A method a delegate field gives the class, Lombok's `@Delegate`, is
-    // one the class declares (REQ-1495).
-    let delegated = crate::delegates::delegated_methods(db, from, class);
     // The superclass chain, `class` first and `Object` last.
     let chain: Vec<TypeId<'db>> = closure
         .iter()
         .copied()
         .filter(|t| shape_of(*t) != Some(Shape::Interface))
+        .collect();
+    // A generated implementation belongs to the class that delegates it,
+    // including a superclass inherited from Kotlin or Lombok (REQ-1495).
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let generated: Vec<_> = chain
+        .iter()
+        .map(|&owner| {
+            (
+                owner,
+                crate::super_members::delegated_interfaces(db, view, owner),
+                crate::delegates::delegated_methods(db, from, owner),
+            )
+        })
         .collect();
     // `d` overrides `m` when their parameters have the same erasures as
     // members of `class`, or as members of `d`'s own class, which may reach
@@ -127,16 +137,11 @@ pub fn first_unimplemented_abstract<'db>(
         let Some(erasures) = &m.erasures else {
             continue;
         };
-        if delegated
-            .iter()
-            .any(|d| d.name == m.name && d.erasures[..] == erasures[..])
-        {
-            continue;
-        }
         // javac's `implementation`: the first method of the superclass
         // chain, lowest first, that overrides `m`, abstract or not; `m`
         // itself when its own class comes first.
-        let in_class = chain.iter().find_map(|&c| {
+        let in_class = generated.iter().find_map(|(c, interfaces, delegated)| {
+            let c = *c;
             let implemented = methods.iter().any(|d| {
                 d.owner == c && (c != m.owner || !d.is_abstract) && overrides(d, m, erasures)
             });
@@ -144,6 +149,14 @@ pub fn first_unimplemented_abstract<'db>(
             // the abstract declaration in this instantiation (JLS 8.4.8).
             if implemented || c == m.owner {
                 Some(implemented)
+            } else if interfaces
+                .iter()
+                .any(|&interface| set.reaches(interface, m.owner))
+                || delegated
+                    .iter()
+                    .any(|d| d.name == m.name && d.erasures[..] == erasures[..])
+            {
+                Some(true)
             } else {
                 None
             }

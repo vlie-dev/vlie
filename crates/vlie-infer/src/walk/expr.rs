@@ -661,6 +661,13 @@ pub(super) fn post_expr<'db>(
                 })
                 .or_else(|| ctx.in_progress.path_resolutions.get(expr_id).cloned());
             if let Some(resolved) = resolved {
+                if let vlie_resolve::ResolvedName::Member {
+                    owner,
+                    member_index,
+                } = resolved
+                {
+                    super::call::report_abstract_super_call(ctx, expr_id, owner, member_index);
+                }
                 crate::java_nullability::check_enhanced_dispatch_receiver(
                     ctx,
                     expr_id,

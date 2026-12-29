@@ -96,7 +96,7 @@ large solver dependency into the hottest analysis path.
 | `walk/kotlin_call/postponed.rs` (`complete_kotlin_call`) / `generic_param_types` | Partial expected types for Kotlin postponed-atom completion                                           |
 | `walk::overload`                                                                 | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
 | `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001`   | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
-| `K10003`, `K10004`, `K10005`, `K10007`, `K10008`, `K10009`, `K90001`             | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
+| `K10003`, `K10004`, `K10005`, `K90001`                                           | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
 | `flow_diagnostics`, `vlie-analysis`                                              | Final expression types in `InferenceResult`                                                           |
 | Salsa (`inference(db, FunctionLoc)`)                                             | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
 

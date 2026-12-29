@@ -191,7 +191,7 @@ when a compiler reports the same condition from a later phase.
 - tests:
   [tests/diagnostics/kotlin/04-visibility-and-access/SyntaxErrorAfterReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/SyntaxErrorInTypePosition.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedArgumentListKeepsNextDeclaration.kt]
 
@@ -502,15 +502,15 @@ instead of being killed out of memory.
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
   tests/diagnostics/java/10-type-inference/MutuallyRecursiveVarInitializers.java,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_generic-self-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-indirect-recursive-implicit-returns-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_mutual-recursion-cross-file-mutually-recursive-implicit-returns-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_mutual-recursion-mutually-recursive-implicit-returns-are-flagged.kt,
   tests/diagnostics/java/10-type-inference/CrossFileMutuallyRecursiveVarInitializers.java,
   tests/diagnostics/java/10-type-inference/IndirectRecursiveVarInitializers.java,
-  tests/diagnostics/java/10-type-inference/CrossFileIndirectRecursiveVarInitializers.java,
-  tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt]
+  tests/diagnostics/java/10-type-inference/CrossFileIndirectRecursiveVarInitializers.java]
 
 Before parallel analysis becomes the default, a gold fixture set of
 mutually recursive Java and Kotlin bodies (direct and indirect, within
@@ -738,8 +738,9 @@ loops, `catch` clauses, try resources, `when` branches, and blocks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/source_nullability/tests.rs,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt]
+- tests:
+  [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
+  crates/vlie-def/src/source_nullability/tests.rs]
 
 The type system MUST normalize `org.jetbrains.annotations`, JSR-305,
 Lombok, and Spring nullability annotations to the same nullability
@@ -776,21 +777,21 @@ Kotlin references to Java declarations.
 - tests: [crates/vlie-infer/tests/kotlin_callable_refs.rs,
   crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceAmbiguityIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
-  tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/CallableReferenceInapplicableIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/CallableReferenceUnknownInputsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
-  tests/diagnostics/kotlin/08-type-mismatch/CallableReferenceReflectionMismatchIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CallableReferencePostponedAtomsAreClean.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_callable-reference-reflection.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_infer-scope-functions.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_scope-function-receiver-and-it-chain.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_postponed-atom-covariant-and-receiver-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_callable-reference-postponed-atoms-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_callable-ref-arity-mismatch.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_callable-ref-recovery.kt,
   tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
   tests/layers/types/kotlin/CallableReferencePostponed.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
-  tests/layers/types/kotlin/PostponedAtomReview.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt]
+  tests/layers/types/kotlin/PostponedAtomReview.kt]
 
 Kotlin name resolution MUST resolve `this` and unqualified member access
 through a priority tower of nested dispatch and extension receivers,
@@ -1140,12 +1141,12 @@ check narrows regardless of unrelated assignments in the loop.
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
   crates/vlie-infer/src/declared_bounds.rs,
   crates/vlie-infer/src/walk/entry/tests.rs,
-  tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaRecordAccessorNullability.kt,
-  tests/layers/items/java/AnnotatedRecord.java,
-  tests/diagnostics/kotlin/12-nullability/JSpecifyArrayElementNullability.kt,
-  tests/diagnostics/kotlin/12-nullability/AnnotatedArrayElementNullability.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_annotated-array-element-nullability.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_j-specify-array-element-nullability.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-nullable-bounds.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-record-accessor-nullability.kt,
+  tests/layers/items/java/AnnotatedRecord.java]
 
 A Java type with a recognized not-null annotation MUST resolve to
 not-null, and one with a recognized nullable annotation MUST resolve to
@@ -1339,15 +1340,15 @@ capability.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
-  tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_infer-scope-functions.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_scope-function-receiver-and-it-chain.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_postponed-atom-covariant-and-receiver-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
   tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
-  tests/layers/types/kotlin/PostponedAtomReview.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt]
+  tests/layers/types/kotlin/PostponedAtomReview.kt]
 
 Inside the lambda of `obj.let { }` or `obj.also { }`, `it` MUST have the
 type of `obj`, and inside `list.map { }` the element type of `list`, at
@@ -1452,8 +1453,8 @@ or item tree with synthetic members marked by origin.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetFires.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt,
-  tests/diagnostics/kotlin/11-call-application/ExplicitEmptyParameterListTakesNoParameter.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-empty-parameter-list-takes-no-parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt]
 
 The Kotlin analyzer MUST report unresolved references at callees, bare
 names, dotted qualifier segments, and member accesses, without flagging
@@ -1491,27 +1492,26 @@ extension called on the wrong receiver type.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt,
-  tests/diagnostics/kotlin/10-type-inference/ForkPointIntersectionCallIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/ForkPointSmartCastPreferenceIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PartialCompletionNestedCallIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallBesideLambdaIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferenceCauseNoInformationFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallNoInformationFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferenceCauseIncompatibleBoundsFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/IntegerLiteralApproximationInCallsIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/IntegerLiteralApproximationMismatchFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaComparableIntegerLiteralIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
-  tests/diagnostics/kotlin/11-call-application/NestedPartialCallOverloadMismatchFires.kt,
-  tests/layers/types/kotlin/ContravariantDirectionTypes.kt,
+- tests: [tests/layers/types/kotlin/ContravariantDirectionTypes.kt,
   tests/layers/types/kotlin/NestedPartialCallTypes.kt,
   crates/vlie-infer/src/infer/forks.rs,
-  tests/diagnostics/kotlin/10-type-inference/ContravariantDirectionResolvesFromUpperBoundsIsClean.kt,
   crates/vlie-infer/src/infer/kotlin/literal.rs,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_contravariant-direction-resolves-from-upper-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_fork-point-intersection-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_fork-point-intersection-clean.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_inference-cause-incompatible-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_inference-cause-violates-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nested-partial-call-satisfies-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_inference-cause-no-information.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_integer-literal-approximation-in-calls.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_integer-literal-approximation-mismatch.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-comparable-integer-literal.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-partial-call-beside-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-partial-call-expected-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_partial-completion-nested-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_declared-return-type-guides-generic-calls.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_nested-partial-call-match.kt,
   crates/vlie-infer/src/infer/kotlin/glb.rs,
   crates/vlie-infer/src/infer/kotlin/direction.rs,
   crates/vlie-infer/src/infer/kotlin/completion.rs]
@@ -1644,9 +1644,9 @@ the body that lowered the lambda.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/pipeline/kotlin/03-declarations/decl_bracket_destructuring_forms.kt,
-  tests/diagnostics/kotlin/10-type-inference/DestructuringLambdaComponentsMismatchFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/DestructuringLambdaComponentsAreTypedIsClean.kt]
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_destructuring-lambda-components-are-typed.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_destructuring-lambda-components-mismatch.kt,
+  tests/pipeline/kotlin/03-declarations/decl_bracket_destructuring_forms.kt]
 
 Every name bound by a Kotlin `[x, y] ->` bracket destructuring lambda
 MUST resolve to its component type, never to a platform-type fallback or
@@ -1795,8 +1795,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/vlie-cfg/tests/flow_depth.rs,
   crates/vlie-hir/src/lower/util.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
-  tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
   crates/vlie-infer/src/infer/forks.rs]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the

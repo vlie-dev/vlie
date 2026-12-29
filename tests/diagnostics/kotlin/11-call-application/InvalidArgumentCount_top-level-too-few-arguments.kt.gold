@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0c20cc0b1f557491 NO_VALUE_FOR_PARAMETER@5:11
+//! tests: K11002 top-level-too-few-arguments
+fun g(x: Int) {}
+
+fun f() { g() }
+       // ^^^ K11002
+
+## Diagnostics
+  (count: 1)
+K11002    KInvalidArgumentCount                'g' expects a value for parameter 'x', but none was supplied. Add or remove arguments to match 'g'.  5:11..5:14    "g()"

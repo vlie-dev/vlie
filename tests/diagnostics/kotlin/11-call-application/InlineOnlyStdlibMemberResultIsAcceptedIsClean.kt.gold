@@ -1,8 +1,0 @@
-## Source
-//! expect: none
-fun take(s: String?) {}
-
-fun g(r: Result<String>) = take(r.getOrNull())
-
-## Diagnostics
-  (count: 0)

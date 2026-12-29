@@ -1,3 +1,4 @@
+//! tests: K12004 repeat-unknown-kind
 fun stdlibRun(x: String?): Int {
     run { x!! }
     return x.length //~ K12004 run-assertion

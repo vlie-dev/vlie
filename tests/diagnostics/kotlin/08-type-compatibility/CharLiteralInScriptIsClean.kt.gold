@@ -1,7 +1,0 @@
-## Source
-//! expect: none
-// ===== file: code.kts =====
-fun f(): Int = 'c'.code
-
-## Diagnostics
-  (count: 0)

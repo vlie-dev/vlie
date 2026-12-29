@@ -245,7 +245,10 @@ overrides nothing.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
+  [tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda_fills_last.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda_fills_last.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_binary.kt,

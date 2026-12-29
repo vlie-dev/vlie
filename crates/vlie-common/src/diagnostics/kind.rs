@@ -575,7 +575,7 @@ diagnostics! {
     KTypeMismatch = "K08001" => kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"], "Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type.";
 
     // Kotlin Nullability — inference by-product
-    KNullabilityMismatch = "K12001" => kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"], "Null cannot be a value of the non-null type '{1}'. Declare the type as nullable ('{1}?'), or handle null with '?:' or '!!'.";
+    KNullabilityMismatch = "K12001" => kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH", "ARGUMENT_TYPE_MISMATCH"], "Null cannot be a value of the non-null type '{1}'. Declare the type as nullable ('{1}?'), or handle null with '?:' or '!!'.";
     /// A `null` literal is assigned where a non-null type is required.
     KNullForNonNullType = "K12002" => kotlinc["NULL_FOR_NONNULL_TYPE"], "Null cannot be a value of the non-null type '{0}'. Make the type nullable ('{0}?'), or provide a non-null value.";
     /// A safe call `?.` is used on a receiver that can never be null (`super`).
@@ -583,7 +583,7 @@ diagnostics! {
     /// A member is called on a nullable receiver without `?.` or `!!`.
     KUnsafeCall = "K12004" => kotlinc["UNSAFE_CALL"], "Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check.";
     /// An operator (`+`, `<`, `[]`, …) is applied to a nullable receiver.
-    KUnsafeOperatorCall = "K12005" => kotlinc["UNSAFE_OPERATOR_CALL"], "Operator call on a receiver of nullable type '{0}'. Guard with a null check, or assert non-null with '!!'.";
+    KUnsafeOperatorCall = "K12005" => kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"], "Operator call on a receiver of nullable type '{0}'. Guard with a null check, or assert non-null with '!!'.";
     /// A nullable functional value is invoked implicitly (`g()`).
     KUnsafeImplicitInvokeCall = "K12006" => kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"], "Implicit 'invoke' on a value of nullable function type '{0}'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.";
     /// A Java platform type (`T!`) is coerced to a non-null Kotlin type without
@@ -662,7 +662,7 @@ diagnostics! {
 
     // Kotlin Generics & type arguments — semantic-analysis
     KWrongNumberOfTypeArguments = "K09002" => kotlinc["WRONG_NUMBER_OF_TYPE_ARGUMENTS"], "{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments.";
-    KTypeArgumentsNotAllowed = "K09003" => kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED"], "Type arguments are not allowed here. Remove the angle-bracket arguments.";
+    KTypeArgumentsNotAllowed = "K09003" => kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED", "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED"], "Type arguments are not allowed here. Remove the angle-bracket arguments.";
 
     // Kotlin Type inference — inference by-product
     KRecursionInImplicitTypes = "K10001" => kotlinc["TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM", "RECURSION_IN_IMPLICIT_TYPES"], "The implicit return type of '{0}' depends on itself. Declare an explicit return type.";
@@ -670,30 +670,23 @@ diagnostics! {
     /// A generic call's type parameter has no binding at all to infer from.
     KNoInformationForTypeParameter = "K10003" => kotlinc["CANNOT_INFER_PARAMETER_TYPE"], "Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument.";
     /// An inference variable's accumulated bounds have no consistent instantiation.
-    KIncompatibleInferenceBounds = "K10004" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
+    KIncompatibleInferenceBounds = "K10004" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR", "ARGUMENT_TYPE_MISMATCH", "INAPPLICABLE_CANDIDATE"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
     /// An inferred type argument does not conform to its declared bound(s).
-    KInferredTypeViolatesBounds = "K10005" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
+    KInferredTypeViolatesBounds = "K10005" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR", "ARGUMENT_TYPE_MISMATCH", "CANNOT_INFER_PARAMETER_TYPE", "NONE_APPLICABLE"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
     /// A lambda parameter reaches inference fixup with no inferred or declared type.
-    KCannotInferParameterType = "K10006" => kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE"], "Cannot infer a type for parameter '{0}'. Declare it explicitly.";
-    /// A builder-inference call has more than one builder-shaped (postponed-receiver)
-    /// lambda argument for the same unresolved type parameter — kotlinc allows at
-    /// most one.
+    KCannotInferParameterType = "K10006" => kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE", "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE"], "Cannot infer a type for parameter '{0}'. Declare it explicitly.";
+    /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceMultiLambdaRestriction = "K10007" => kotlinc["BUILDER_INFERENCE_MULTI_LAMBDA_RESTRICTION"], "Builder inference allows only one builder lambda argument per call. Add an explicit type argument, or restructure the call to use a single builder lambda.";
-    /// A builder lambda's postponed (not-yet-solved) receiver value escapes the
-    /// lambda — passed to an unrelated call, or returned from the lambda —
-    /// instead of only ever being used as the receiver of a call back into its
-    /// own member set.
+    /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceStubReceiverEscapes = "K10008" => kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"], "Builder inference could not complete here: the receiver's type is not yet known at this point. Add an explicit type argument, or restructure the call so this value does not leave the builder lambda.";
-    /// A builder-inference type parameter solved to an anonymous or local
-    /// class type, which has no expressible name to substitute back at the
-    /// call site.
+    /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceAnonymousType = "K10009" => kotlinc["AMBIGUOUS_ANONYMOUS_TYPE_INFERRED"], "Builder inference could not complete here: the inferred type is an anonymous object, which has no name to write down. Add an explicit type argument.";
 
     // Kotlin Call application — inference by-product
     KRecursionInInline = "K11001" => kotlinc["RECURSION_IN_INLINE"], "An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion.";
     KInvalidArgumentCount = "K11002" => kotlinc["TOO_MANY_ARGUMENTS", "NO_VALUE_FOR_PARAMETER"], "'{0}' expects {1}, but {2} supplied. Add or remove arguments to match '{0}'.";
     /// None of a call's candidates is applicable to the argument types.
-    KInapplicableCandidate = "K11003" => kotlinc["INAPPLICABLE_CANDIDATE", "NONE_APPLICABLE"], "None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload.";
+    KInapplicableCandidate = "K11003" => kotlinc["INAPPLICABLE_CANDIDATE", "NONE_APPLICABLE", "ARGUMENT_TYPE_MISMATCH"], "None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload.";
     /// A named argument's name has no matching parameter on the callee.
     KUnknownNamedArgument = "K11004" => kotlinc["NAMED_PARAMETER_NOT_FOUND"], "No parameter named '{0}' found on '{1}'. Use the correct parameter name, or a positional argument.";
     /// A named argument binds a parameter that is already bound.
@@ -731,7 +724,7 @@ diagnostics! {
     /// no implementation to dispatch to. The Kotlin twin of
     /// `AbstractMemberAccessedDirectly` (`J07005`); both are emitted by the
     /// same shared, language-gated type-inference call walk.
-    KAbstractMemberAccessedDirectly = "K07005" => kotlinc["ABSTRACT_SUPER_CALL"], "Abstract function '{0}' cannot be called directly through 'super' — there is no implementation to call. Call a concrete implementation instead.";
+    KAbstractMemberAccessedDirectly = "K07005" => kotlinc["ABSTRACT_SUPER_CALL"], "Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead.";
 
     // Kotlin Overriding & inheritance — semantic-analysis structural subset
     KCyclicInheritance = "K13001" => kotlinc["CYCLIC_INHERITANCE_HIERARCHY"], "Cyclic inheritance: '{0}' is a supertype of itself. Break the cycle by removing one of the supertype relationships.";
@@ -1196,7 +1189,7 @@ diagnostics! {
         level = Warning, tag = Unnecessary;
     /// A type parameter's declared upper bounds include more than one class type
     /// (at most one class bound is allowed; the rest must be interfaces).
-    KConflictingUpperBounds = "K09008" => kotlinc["CONFLICTING_UPPER_BOUNDS"], "Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.";
+    KConflictingUpperBounds = "K09008" => kotlinc["CONFLICTING_UPPER_BOUNDS", "ONLY_ONE_CLASS_BOUND_ALLOWED"], "Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.";
     /// A type parameter's upper bound chain cycles back to the parameter itself
     /// through one or more sibling type parameters.
     KCyclicUpperBound = "K09009" => kotlinc["CYCLIC_GENERIC_UPPER_BOUND"], "Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain.";
@@ -1212,7 +1205,7 @@ diagnostics! {
     KUpperBoundIsExtensionFunctionType = "K09012" => kotlinc["UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE"], "Upper bound of type parameter '{0}' cannot be an extension function type. Use a plain function type or class bound.";
     /// A `KClass<T>` signature position's type argument `T` is nullable, which
     /// `KClass` never permits.
-    KNullableTypeParameterInKClassSignature = "K09013" => kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE"], "Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type.";
+    KNullableTypeParameterInKClassSignature = "K09013" => kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE", "UPPER_BOUND_VIOLATED"], "Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type.";
     /// A type parameter is used as a `catch` clause's exception type, which is
     /// never allowed — only a concrete `Throwable` subtype can be caught.
     KTypeParameterInCatchClause = "K09014" => kotlinc["TYPE_PARAMETER_IN_CATCH_CLAUSE"], "Type parameter '{0}' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype.";
@@ -1220,11 +1213,11 @@ diagnostics! {
     /// receiver type that is (or references) the outer class's own type
     /// parameter, which is never allowed — a companion object has no instance
     /// of the outer class to bind the type parameter to.
-    KCompanionExtensionReceiverIsTypeParameter = "K09015" => kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER"], "A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type.";
+    KCompanionExtensionReceiverIsTypeParameter = "K09015" => kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER", "UNRESOLVED_REFERENCE"], "A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type.";
     /// A type parameter is referenced in a value/expression position — as a
     /// bare expression or on the left-hand side of `.` — where only a value is
     /// permitted, not a type.
-    KTypeParameterNotAValue = "K09016" => kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT"], "Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration.";
+    KTypeParameterNotAValue = "K09016" => kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT", "TYPE_PARAMETER_AS_REIFIED"], "Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration.";
     /// A generic inheritance chain does not terminate: a class's own type
     /// parameter recurs, wrapped in ever-deeper type applications, through its
     /// supertype chain.

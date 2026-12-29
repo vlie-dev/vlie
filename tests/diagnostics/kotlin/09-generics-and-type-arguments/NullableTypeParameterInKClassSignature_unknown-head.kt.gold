@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=d324ef6eb271227b UNRESOLVED_REFERENCE@3:10
+//! tests: K09013 unknown-head
+fun f(x: Missing<String?>) {} //~ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  3:10..3:17    "Missing"

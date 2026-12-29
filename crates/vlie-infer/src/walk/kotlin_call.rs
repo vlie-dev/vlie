@@ -528,13 +528,13 @@ pub(super) fn type_receiver_call<'db>(
         && super::resolve::supertypes_fully_resolved(ctx, lookup.site)
         && super::mapped_members::java_receiver(ctx, lookup.site, call.method_name).is_none()
     {
-        diagnose_kt_mapping_errors(
+        diagnose_kt_call_application(
             ctx,
             call.expr_id,
             call.method_name,
             &selection,
             call.args,
-            call.arg_tys,
+            effective_arg_tys,
         );
     }
     let Some(candidate) = chosen.cloned() else {

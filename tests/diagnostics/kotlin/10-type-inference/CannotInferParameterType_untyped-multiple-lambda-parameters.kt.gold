@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=cab2757a4079de39 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@4:15 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@4:18
+//! tests: K10006 untyped-multiple-lambda-parameters
+fun useDeferredMulti() {
+    val g = { a, b -> a }
+           // ^ K10006
+              // ^ K10006
+}
+
+## Diagnostics
+  (count: 2)
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'a'. Declare it explicitly.  4:15..4:16    "a"
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'b'. Declare it explicitly.  4:18..4:19    "b"

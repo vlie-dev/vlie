@@ -608,6 +608,29 @@ impl<'db> Candidate<'db> {
         }
     }
 
+    /// Whether a class-file signature lacks its Kotlin declaration types.
+    /// A JVM signature alone can erase information Kotlin inference needs.
+    pub(super) fn has_erased_generic_signature(&self, ctx: &InferenceContext<'db>) -> bool {
+        let (owner, member_index) = match &self.name {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => (*owner, *member_index),
+            _ => return false,
+        };
+        if !matches!(owner.origin(ctx.db), DeclOrigin::Bytecode) {
+            return false;
+        }
+        let decl = ctx.type_decl(owner);
+        decl.kotlin_type_parameters(member_index).is_none()
+            || decl.kotlin_value_parameters(member_index).is_none()
+            || decl.kotlin_return_type(member_index).is_none()
+    }
+
     /// The owner of its own type parameters and how many it declares.
     pub(super) fn own_type_params(&self) -> Option<(TypeId<'db>, usize)> {
         self.type_params

@@ -31,7 +31,7 @@ with deterministic, validated workspace edits.
   tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt,
   tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
-  tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
   tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
@@ -52,8 +52,8 @@ with deterministic, validated workspace edits.
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt]
 
 When Vlie reports a Kotlin compiler-level error or warning, the report
 MUST agree with the Kotlin specification on whether the code is in

@@ -1,0 +1,27 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=78b9832c4e38f001 ITERATOR_ON_NULLABLE@4:15 INITIALIZER_TYPE_MISMATCH@20:20
+//! tests: K12009 recovery
+fun f(xs: IntBox?) {
+    for (x in xs) {
+           // ^^ K12009
+    }
+}
+
+class IntBox(private val value: Int) {
+    private var done = false
+    operator fun iterator(): IntBox = this
+    operator fun hasNext(): Boolean = !done
+    operator fun next(): Int {
+        done = true
+        return value
+    }
+}
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K12009    KIteratorOnNullable                  Cannot iterate over a nullable value of type 'IntBox?'. Use '?.let { for (x in it) ... }', or guard with a null check.  4:15..4:17    "xs"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  20:22..20:28  ""text""

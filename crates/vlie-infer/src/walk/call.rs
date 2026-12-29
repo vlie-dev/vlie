@@ -2495,38 +2495,6 @@ fn infer_call<'db>(
         return ctx.error_ty();
     }
 
-    // J07005 / K07005: `super.m()` that reaches an abstract method — there is
-    // no implementation to dispatch to. Flag it but let resolution proceed
-    // (the signature is known), matching the card's recovery contract. Java
-    // and Kotlin share this walk but keep fully separate codes (EJ.../EK...),
-    // so the emitted kind is chosen by the source file's language.
-    if let Some(r) = receiver
-        && matches!(ctx.bwsm.body.exprs[r], vlie_hir::Expr::Super { .. })
-        && let Some(InferTy::Resolved(recv_t)) = &receiver_ty
-        && let TypeKind::Applied { base, .. } = recv_t.kind(ctx.db)
-        && super::resolve::method_is_abstract(ctx, *base, method_name, args.len())
-    {
-        let kind = if matches!(
-            ctx.fim().language,
-            vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-        ) {
-            vlie_common::DiagnosticKind::KAbstractMemberAccessedDirectly
-        } else {
-            vlie_common::DiagnosticKind::AbstractMemberAccessedDirectly
-        };
-        let mut diagnostic = vlie_common::Diagnostic::with_args(
-            kind,
-            ctx.expr_diagnostic_range(expr_id),
-            [smol_str::SmolStr::new(method_name)],
-        );
-        // javac reports the abstract call at the selection dot, so the
-        // separate static-context error on `super` survives deduplication.
-        if super::flow::is_java(ctx) {
-            diagnostic = diagnostic.with_reported_at(ctx.invocation_range(expr_id).start());
-        }
-        ctx.in_progress.diagnostics.push(diagnostic);
-    }
-
     // J07019: `K.super.m()` whose method another direct supertype overrides.
     if let Some(r) = receiver
         && matches!(
@@ -3843,16 +3811,90 @@ fn infer_call<'db>(
 
 /// Record `function` as what the call `expr_id` resolves to. A top-level
 /// function is a member of its file's facade class, the one symbol Kotlin and
-/// Java uses both name (SPC-0600).
+/// Java uses both name (SPC-0600). A selected abstract method also determines
+/// whether a call through `super` can dispatch to an implementation.
 pub(super) fn record_call_resolution<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     function: &ResolvedName<'db>,
 ) {
     let member = called_member(ctx, function);
-    if member.is_some() {
+    if let Some((owner, member_index)) = member {
         ctx.in_progress.call_resolutions.insert(expr_id, member);
+        if matches!(function, ResolvedName::Member { .. }) {
+            report_abstract_super_call(ctx, expr_id, owner, member_index);
+        }
     }
+}
+
+/// A call through `super` has no implementation when its selected method is
+/// abstract (J07005 / K07005). Read the declaration of the selected member,
+/// including inherited and binary members, and keep typing its signature.
+pub(super) fn report_abstract_super_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) {
+    let (receiver, method_name, access) = match &ctx.bwsm.body.exprs[expr_id] {
+        Expr::Call {
+            receiver: Some(receiver),
+            method_name,
+            args,
+            ..
+        } => (
+            *receiver,
+            method_name,
+            crate::SuperAccess::Call {
+                arguments: args.len(),
+            },
+        ),
+        Expr::FieldAccess { receiver, name } if !super::flow::is_java(ctx) => {
+            (*receiver, name, crate::SuperAccess::Property)
+        }
+        _ => return,
+    };
+    if !matches!(ctx.bwsm.body.exprs[receiver], Expr::Super { .. })
+        || matches!(access, crate::SuperAccess::Call { .. })
+            && !ctx
+                .method_modifiers(owner, member_index)
+                .is_some_and(|modifiers| modifiers.contains(vlie_def::Modifiers::ABSTRACT))
+    {
+        return;
+    }
+    let InferTy::Resolved(site) = ctx.receiver_ty(receiver) else {
+        return;
+    };
+    let TypeKind::Applied { base, .. } = site.kind(ctx.db) else {
+        return;
+    };
+    if crate::super_members::super_member_implementation(
+        ctx,
+        *base,
+        owner,
+        member_index,
+        &vlie_def::Name::new(method_name.as_str()),
+        access,
+    ) != Some(false)
+    {
+        return;
+    }
+    let kind = if super::flow::is_java(ctx) {
+        vlie_common::DiagnosticKind::AbstractMemberAccessedDirectly
+    } else {
+        vlie_common::DiagnosticKind::KAbstractMemberAccessedDirectly
+    };
+    let mut diagnostic = vlie_common::Diagnostic::with_args(
+        kind,
+        ctx.expr_diagnostic_range(expr_id),
+        [smol_str::SmolStr::new(method_name.as_str())],
+    );
+    // javac reports at the selection dot, preserving a separate diagnostic
+    // for a receiver used in a static context.
+    if super::flow::is_java(ctx) {
+        diagnostic = diagnostic.with_reported_at(ctx.invocation_range(expr_id).start());
+    }
+    ctx.in_progress.diagnostics.push(diagnostic);
 }
 
 /// The class member that a call of `function` is recorded as: a top-level
@@ -4998,8 +5040,8 @@ fn resolve_generic_method<'db>(
 
     // A Kotlin function's declared return type can constrain the call through
     // this frame. The fallback return inference variable can leave the frame
-    // unresolved. K10003 and the builder-inference restrictions below are
-    // checked only when there is no frame.
+    // unresolved. K10003 is checked only when there is no frame or when
+    // nested completion supplies the necessary information.
     let has_expected_context = ctx.current_expected().is_some();
     let target = ctx
         .current_expected()
@@ -5128,9 +5170,15 @@ fn resolve_generic_method<'db>(
     let mut solved = sol.types_or_error(ctx.db);
     super::nullable_inference::widen_to_type_variables(ctx, own, ret_ty, &given, &mut solved);
 
-    // Library signatures can fall back to erased JVM types. Only a source
-    // declaration's inference decides K10003 to K10009.
-    if candidate.declared_in_class_file(ctx) {
+    // The metadata signature supplies declaration constraints. A JVM-only
+    // signature or a class-file call whose callback attribution remains
+    // provisional does not establish a complete Kotlin inference problem.
+    // Keep the solution for recovery; only complete problems reach the
+    // inference diagnostics below. Source callbacks have the dedicated
+    // body-attribution path.
+    let provisional_library_callback = candidate.declared_in_class_file(ctx)
+        && args.iter().any(|&arg| is_callback_argument(ctx, arg));
+    if candidate.has_erased_generic_signature(ctx) || provisional_library_callback {
         if !sol.inconsistent && !sol.completed_partially {
             ctx.in_progress
                 .method_type_args
@@ -5155,20 +5203,6 @@ fn resolve_generic_method<'db>(
         for (i, tp_name) in own.names.iter().enumerate() {
             if sol.informed[i] {
                 continue;
-            }
-            // K10007: kotlinc allows one builder lambda per postponed type
-            // parameter; every one past the first is flagged at its own range.
-            for &excess in builder_args[i]
-                .iter()
-                .skip(1)
-                .filter(|_| !has_expected_context && !sol.completed_partially)
-            {
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::new(
-                        vlie_common::DiagnosticKind::KBuilderInferenceMultiLambdaRestriction,
-                        ctx.expr_diagnostic_range(excess),
-                    ));
             }
             // K10003: neither the arguments, the target nor a lambda body say
             // anything. K2 reports it and gives the variable the error type.
@@ -5203,13 +5237,6 @@ fn resolve_generic_method<'db>(
                 if !has_expected_context {
                     solved[i] = Type::new_error(ctx.db);
                 }
-            }
-            // K10008 / K10009: the other two builder-inference restrictions,
-            // whether or not the body's calls solved the variable.
-            if !has_expected_context && !sol.completed_partially && !builder_args[i].is_empty() {
-                let id = InferVarId::new(mint_postponed_var_id(expr_id, i as u16));
-                check_postponed_receiver_escapes(ctx, id, &builder_args[i]);
-                check_postponed_anonymous_type(ctx, expr_id, solved[i]);
             }
         }
     }
@@ -5859,7 +5886,7 @@ pub(super) fn record_lambda_return_postponed_bindings<'db>(
 /// builder-shaped parameter type (`Function { receiver: Some(recv), .. }`
 /// where `recv` mentions `type_param_index`), in argument order. This is a
 /// purely structural read of the call's syntax — no body-driven solving
-/// involved — used both by the multi-lambda restriction (K10007) and by
+/// involved — used by
 /// `resolve_generic_method` to decide whether a type parameter is a PCLA
 /// postponed variable at all.
 pub(super) fn builder_lambda_args_for<'db>(
@@ -5999,7 +6026,7 @@ fn type_contains_postponed<'db>(
 /// no notion of "not yet known", so without this guard it happily recorded
 /// the postponed marker itself as a real upper bound and returned it as a
 /// solved type, silently bypassing the builder-inference construction path
-/// (and every diagnostic — K10003/K10007/K10008/K10009 — that path emits).
+/// and the no-information diagnostic K10003 that path emits.
 pub(super) fn type_contains_any_postponed<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     match ty.kind(ctx.db) {
         TypeKind::InferVar { .. } => true,
@@ -6026,8 +6053,7 @@ pub(super) fn type_contains_any_postponed<'db>(ctx: &InferenceContext<'db>, ty: 
 
 /// Every expression id reachable from `root` (inclusive), gathered via
 /// [`vlie_hir::each_child`]'s non-recursive child enumeration. Used to scope
-/// [`check_postponed_receiver_escapes`]'s scan to a single builder lambda's own
-/// body instead of the whole enclosing function.
+/// the scan of unresolved receiver uses to a single builder lambda's body.
 fn exprs_in_subtree<'db>(body: &vlie_hir::Body<'db>, root: ExprId<'db>) -> Vec<ExprId<'db>> {
     use vlie_hir::{HirNode, each_child};
     let mut out = vec![root];
@@ -6041,61 +6067,6 @@ fn exprs_in_subtree<'db>(body: &vlie_hir::Body<'db>, root: ExprId<'db>) -> Vec<E
         });
     }
     out
-}
-
-/// **K10008** `BUILDER_INFERENCE_STUB_RECEIVER`: a builder lambda's postponed
-/// receiver value (or a value structurally containing it, e.g. a class typed
-/// over it) used somewhere other than as a legitimate call back into the
-/// postponed type's own member set — the exact use
-/// [`extract_postponed_bindings`] already records into
-/// `ctx.postponed_consumed_args` when it feeds a member call's parameter on
-/// that same receiver. Two shapes are checked:
-///
-/// - **Passed to an unrelated call.** Any argument expression, anywhere in
-///   the builder lambda's own body, whose own type contains this postponed
-///   variable and was not recorded as a legitimate consuming use.
-/// - **Returned from the lambda.** The builder lambda's own tail expression
-///   (its result value) contains this postponed variable.
-///
-/// Every occurrence of `Postponed(id)` as an expression's own type exists
-/// only inside the one lambda body that variable was minted for (nothing
-/// outside that lambda's receiver-bound scope can ever produce it — see
-/// `bare_call::on_literal_receiver`/`type_selected_member`), so the first
-/// scan is restricted to each lambda's own body subtree (via
-/// [`exprs_in_subtree`]) rather than the whole enclosing function.
-pub(super) fn check_postponed_receiver_escapes<'db>(
-    ctx: &mut InferenceContext<'db>,
-    id: InferVarId,
-    builder_lambda_args: &[ExprId<'db>],
-) {
-    let mut escaping = postponed_uses(ctx, id, builder_lambda_args);
-
-    for &lam in builder_lambda_args {
-        let vlie_hir::Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lam].clone() else {
-            continue;
-        };
-        let tail = match ctx.bwsm.body.exprs[body].clone() {
-            vlie_hir::Expr::Block { tail: Some(t), .. } => t,
-            _ => body,
-        };
-        if !ctx.postponed_consumed_args.contains(&tail)
-            && let InferTy::Resolved(t) = ctx.expr_ty(tail)
-            && type_contains_postponed(ctx, t, id)
-        {
-            escaping.push(tail);
-        }
-    }
-
-    escaping.sort_by_key(|e| e.into_raw().into_u32());
-    escaping.dedup();
-    for e in escaping {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::new(
-                vlie_common::DiagnosticKind::KBuilderInferenceStubReceiverEscapes,
-                ctx.expr_diagnostic_range(e),
-            ));
-    }
 }
 
 /// The arguments of the calls inside the builder lambdas `builder_lambda_args`
@@ -6166,30 +6137,6 @@ fn uses_receiver_out_of_sight<'db>(
             _ => false,
         })
     })
-}
-
-/// **K10009** `AMBIGUOUS_ANONYMOUS_TYPE_INFERRED`: a builder-inference type
-/// parameter solved to an anonymous-object type (`DeclOrigin::Anonymous`),
-/// which has no expressible name to substitute back at the call site.
-/// Reuses the existing anonymous-class `DeclOrigin` variant
-/// (`vlie_salsa::DeclOrigin`) — the same discriminator
-/// `enclosing_class_type` already uses to tell an anonymous class's own
-/// `this` apart from an ordinary one — rather than a new predicate.
-pub(super) fn check_postponed_anonymous_type<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    solved: Type<'db>,
-) {
-    if let TypeKind::Applied { base, .. } = solved.kind(ctx.db)
-        && matches!(base.origin(ctx.db), DeclOrigin::Anonymous { .. })
-    {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::new(
-                vlie_common::DiagnosticKind::KBuilderInferenceAnonymousType,
-                ctx.expr_diagnostic_range(expr_id),
-            ));
-    }
 }
 
 /// Replace inference variables throughout `ty` with their solved bindings.
@@ -7344,9 +7291,7 @@ pub(super) fn type_selected_member<'db>(
     else {
         return None;
     };
-    ctx.in_progress
-        .call_resolutions
-        .insert(expr_id, Some((tid, member_index)));
+    record_call_resolution(ctx, expr_id, &candidate.name);
     super::resolve::check_member_visible(ctx, tid, member_index, expr_id);
     if let Some(ret) = erased_by_raw_site(ctx, tid, member_index, site) {
         return Some(InferTy::Resolved(ret));
@@ -7391,9 +7336,8 @@ pub(super) fn type_selected_member<'db>(
             let arg_concrete = ctx.table.resolve_completely(resolved_arg, None, ctx.db);
             let before = bindings.len();
             extract_postponed_bindings(ctx, expected, arg_concrete, &mut bindings);
-            // K10008: this argument legitimately fed the postponed
-            // receiver's own member set — not an escape, even though its
-            // own type contains `Postponed`.
+            // The argument supplied a constraint on the postponed receiver's
+            // own type; it is not an unread use in the no-information check.
             if bindings.len() > before {
                 ctx.postponed_consumed_args.insert(arg_expr);
             }

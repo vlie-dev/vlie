@@ -799,8 +799,8 @@ clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt]
 
 When a Kotlin super token stands alone as a value instead of being the
 receiver of a qualified access or of an operator that calls a member on

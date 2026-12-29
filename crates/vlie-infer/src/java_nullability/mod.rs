@@ -78,25 +78,35 @@ pub(crate) fn enhance_java_member_signature<'db>(
             let Some(member) = class_item.members.get(member_index as usize) else {
                 return;
             };
-            let (member_anns, param_anns): (&[Annotation], Vec<&[Annotation]>) = match member {
-                MemberItem::Method(m) => {
-                    let anns: &[Annotation] = if m.annotations.is_empty()
-                        && m.params.is_empty()
-                        && class_item.kind == vlie_def::ClassKind::Record
-                        && let Some(rc) = class_item
-                            .record_components
-                            .iter()
-                            .find(|c| c.name == m.name)
-                    {
-                        &rc.annotations
-                    } else {
-                        &m.annotations
-                    };
-                    (
-                        anns,
-                        m.params.iter().map(|p| p.annotations.as_ref()).collect(),
-                    )
+            // The component contributes type-use annotations to the implicit
+            // source accessor. Declaration annotations acquire an accessor
+            // target when javac writes the class-file signature.
+            let component_annotations: Vec<_> = match member {
+                MemberItem::Method(m)
+                    if class_item.kind == vlie_def::ClassKind::Record
+                        && m.ast_id == class_item.ast_id =>
+                {
+                    class_item
+                        .record_components
+                        .iter()
+                        .find(|c| c.name == m.name)
+                        .into_iter()
+                        .flat_map(|c| c.annotations.iter())
+                        .filter(|ann| source::is_type_use_annotation(ctx, &owner_fim, ann))
+                        .cloned()
+                        .collect()
                 }
+                _ => Vec::new(),
+            };
+            let (member_anns, param_anns): (&[Annotation], Vec<&[Annotation]>) = match member {
+                MemberItem::Method(m) => (
+                    if component_annotations.is_empty() {
+                        &m.annotations
+                    } else {
+                        &component_annotations
+                    },
+                    m.params.iter().map(|p| p.annotations.as_ref()).collect(),
+                ),
                 MemberItem::Constructor(c) => (
                     &c.annotations,
                     c.params.iter().map(|p| p.annotations.as_ref()).collect(),

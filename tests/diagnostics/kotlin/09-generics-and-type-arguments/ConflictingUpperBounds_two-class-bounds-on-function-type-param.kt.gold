@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b44b59d47f271ae0 ONLY_ONE_CLASS_BOUND_ALLOWED@6:30
+//! tests: K09008 two-class-bounds-on-function-type-param
+open class A
+open class B
+
+fun <T> f() where T : A, T : B = Unit
+  // ^ K09008
+
+## Diagnostics
+  (count: 1)
+K09008    KConflictingUpperBounds              Upper bounds 'A' and 'B' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.  6:6..6:7      "T"

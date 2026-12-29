@@ -253,14 +253,15 @@ return the property's type with receiver arguments substituted.
   `extract_postponed_bindings` (`walk/call.rs`) whenever a called
   method's parameter carries a `BuilderReceiver` variable, recording
   argument types into `ctx.postponed_bindings` (and tracking
-  `ctx.postponed_consumed_args` for
-  `K10008 KBuilderInferenceStubReceiverEscapes`).
+  `ctx.postponed_consumed_args` for the no-information check).
   `resolve_generic_method` feeds those bounds as `Problem.lower` into
   `KotlinPolicy` (`REQ-8466`).
 - `resolve_call_targets` resolves same-file top-level functions and
   receiver/enclosing-class members (not imported or stdlib classpath
-  facades such as `buildList`/`buildMap`), and `resolve_generic_method`
-  skips `K10003`–`K10009` for bytecode callees.
+  facades such as `buildList`/`buildMap`). `resolve_generic_method`
+  reads the Kotlin metadata signature for compiled callees. JVM fallback
+  signatures and provisional class-file callback attribution remain
+  conservative for Kotlin-specific inference diagnostics.
 - `InferenceContext::fixup` runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable

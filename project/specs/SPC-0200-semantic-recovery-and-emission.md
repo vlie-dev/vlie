@@ -288,7 +288,7 @@ rules apply to the stages that remain available.
   `K12008`–`K12011`. Every shipped sound-subset diagnostic carries
   clean-negative gold fixtures proving skipped or unmodeled forms stay
   silent (such as
-  `tests/diagnostics/kotlin/12-nullability/MemberValGuardedIsClean.kt`),
+  `tests/diagnostics/kotlin/12-nullability/UnsafeCall_member-val-guarded.kt`),
   and regenerating the full gold suite after adding a check produces
   zero collateral changes. When a blocking layer lands, reserved cards
   are re-audited; users receive no signal listing which cases a

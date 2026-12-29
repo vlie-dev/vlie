@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0c7fdf56132a04cd UNSAFE_CALL@7:26
+//! tests: K12004 unsafe-method-call-on-nullable
+class Box {
+    fun open(): Int = 0
+}
+
+fun use(b: Box?): Int = b.open()
+                     // ^ K12004
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Box?'. Use '?.', assert non-null with '!!', or guard with a null check.  7:25..7:26    "b"

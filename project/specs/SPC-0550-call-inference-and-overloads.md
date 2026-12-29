@@ -555,6 +555,14 @@ source function of another file is no candidate.
   supplies no instance. When that receiver is unavailable, inference
   reports `J07001` and retains the selected method and result type
   (`SPC-1160`).
+- A call through `super` checks the modifiers of its selected method
+  through the declaration reader, including inherited and binary
+  members. Both languages read the selected signature's effective member
+  scope, which includes implementations from Kotlin and processor
+  delegation. An incomplete scope cannot establish an absent
+  implementation. An abstract target without an implementation reports
+  `J07005` or `K07005` according to the caller's language, retaining the
+  selected signature and result type (`SPC-1160`, `SPC-1580`).
 - **Java record synthesis**: Record canonical constructors and component
   accessors are synthesized during ItemTree extraction, so
   `new Point(1, 2)` and `point.x` resolve with the component types
@@ -1200,7 +1208,7 @@ competing SAM overloads and declaration order.
 and `tests/layers/types/kotlin/SamPriorityGenericOverride.kt` verify the
 Java override exemption when inherited generic parameters specialize to
 Kotlin primitive or reference types.
-`tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt`
+`tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt`
 and `tests/layers/types/kotlin/SumOfCallbackInputs.kt` verify common
 callback input types and independently inferred results of library
 extension overloads.

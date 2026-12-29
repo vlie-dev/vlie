@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=c873385ed2facb9e NO_THIS@4:13
+//! tests: K07001 plain-function-block
+fun g() {
+    val y = this
+         // ^^^^ K07001
+}
+
+## Diagnostics
+  (count: 1)
+K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  4:13..4:17    "this"

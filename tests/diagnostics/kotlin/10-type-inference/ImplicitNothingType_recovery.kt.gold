@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=bc22220e60b331be IMPLICIT_NOTHING_RETURN_TYPE@3:5 INITIALIZER_TYPE_MISMATCH@7:20
+//! tests: K10002 recovery
+fun rethrow(e: RuntimeException) = throw e
+                              // ^^^^^^^^^ K10002
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K10002    KImplicitNothingType                 Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear.  3:34..3:43    "= throw e"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""

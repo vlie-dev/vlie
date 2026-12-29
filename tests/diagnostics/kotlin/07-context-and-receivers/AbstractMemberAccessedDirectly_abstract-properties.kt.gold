@@ -1,0 +1,23 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=cbd2cf0cfaf3249e ABSTRACT_SUPER_CALL@11:39 ABSTRACT_SUPER_CALL@14:28 ABSTRACT_SUPER_CALL@15:49
+//! tests: K07005 abstract-property-read
+//! tests: K07005 abstract-property-write
+abstract class Base {
+    abstract val p: Int
+    abstract var q: Int
+}
+abstract class Mid : Base()
+interface Contract { val r: Int }
+abstract class Derived : Mid(), Contract {
+    override val p: Int get() = super.p //~ K07005
+    override var q: Int
+        get() = 0
+        set(value) { super.q = value } //~ K07005
+    override val r: Int get() = super<Contract>.r //~ K07005
+}
+
+## Diagnostics
+  (count: 3)
+K07005    KAbstractMemberAccessedDirectly      Abstract member 'p' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead.  11:33..11:40  "super.p"
+K07005    KAbstractMemberAccessedDirectly      Abstract member 'q' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead.  14:22..14:29  "super.q"
+K07005    KAbstractMemberAccessedDirectly      Abstract member 'r' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead.  15:33..15:50  "super<Contract>.r"

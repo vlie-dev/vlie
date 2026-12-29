@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=590eff8eb1c5fea3 ARGUMENT_TYPE_MISMATCH@6:11
+//! tests: K11003 member-argument-type-mismatch
+class C {
+    fun f(n: Int) {}
+    fun g() {
+        f("text")
+     // ^^^^^^^^^ K11003
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11003    KInapplicableCandidate               None of the candidates for 'f' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  6:9..6:18     "f("text")"

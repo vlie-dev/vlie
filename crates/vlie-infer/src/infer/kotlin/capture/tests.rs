@@ -765,15 +765,15 @@ fn captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_l
 fn captured_type_gold_fixture_verdicts_match_source() {
     let fixtures = [
         (
-            "../../tests/diagnostics/kotlin/10-type-inference/StarProjectedReceiverCallIsClean.kt",
+            "../../tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_star-projected-receiver-satisfies-bound.kt",
             true,
         ),
         (
-            "../../tests/diagnostics/kotlin/10-type-inference/CapturedTypeViolatesBoundFires.kt",
+            "../../tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt",
             false,
         ),
         (
-            "../../tests/diagnostics/kotlin/10-type-inference/JoinedCapturedArgumentsContradictFires.kt",
+            "../../tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_joined-captured-arguments-distinct.kt",
             false,
         ),
     ];

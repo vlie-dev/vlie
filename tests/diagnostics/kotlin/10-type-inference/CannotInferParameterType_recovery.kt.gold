@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=9c6c9467e1de1b31 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@4:15 INITIALIZER_TYPE_MISMATCH@9:20
+//! tests: K10006 recovery
+fun useDeferred() {
+    val f = { x -> x }
+           // ^ K10006
+}
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'x'. Declare it explicitly.  4:15..4:16    "x"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:22..9:28    ""text""

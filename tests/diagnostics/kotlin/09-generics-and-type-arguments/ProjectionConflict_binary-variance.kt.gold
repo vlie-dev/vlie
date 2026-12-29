@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2539311ca2cef301 CONFLICTING_PROJECTION@3:15
+//! tests: K09007 binary-variance
+fun f(x: List<in String>) {} //~ K09007
+
+## Diagnostics
+  (count: 1)
+K09007    KProjectionConflict                  Use-site projection 'in' conflicts with the declaration-site variance 'out' of type parameter 'E'. Remove the projection.  3:15..3:24    "in String"

@@ -59,8 +59,9 @@ const TYPE_POSITION_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_PROPERTY_DECL,
     // `class C : Base(), Iface`, `object : T {}` — each supertype.
     SyntaxKind::KT_DELEGATION_SPECIFIER,
-    // `<T : Bound>` — type-parameter bound.
+    // `<T : Bound>` and `where T : Bound` — type-parameter bounds.
     SyntaxKind::KT_TYPE_PARAM,
+    SyntaxKind::KT_TYPE_CONSTRAINT,
     // `x as T` / `x as? T` — the cast target type (independent of `x`'s type).
     SyntaxKind::KT_AS_EXPR,
     // `x is T` — the checked type (independent of `x`'s type).

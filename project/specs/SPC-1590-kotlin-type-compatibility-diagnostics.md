@@ -11,8 +11,8 @@ states: [REQ-5951]
 ## Status
 
 - **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with
-  `Counterpart::Kotlinc`, and 64 gold fixtures under
-  `tests/diagnostics/kotlin/08-type-compatibility/`, 44 of which fire
+  `Counterpart::Kotlinc`, and 66 gold fixtures under
+  `tests/diagnostics/kotlin/08-type-compatibility/`, 47 of which fire
   `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in
@@ -126,6 +126,117 @@ Every descriptor in this theme has severity `Error` and carries
 - Emission: inference (`crates/vlie-infer/src/walk/flow.rs`); FIR
   `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with
   `isMismatchDueToNullability = false`).
+
+### Conditions
+
+The initializer rule has the following fixture coverage (`REQ-9433`).
+
+| Code     | Condition                                           | Kind      | What the fixture shows                                                                                |
+| -------- | --------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| `K08001` | -                                                   | gate      | The initializer assignability rule does not depend on a language level.                               |
+| `K08001` | `a-construction-has-its-written-type-arguments`     | fires     | Explicit constructor type arguments determine the constructed result type.                            |
+| `K08001` | `alias-subtyping`                                   | near-miss | Expanded type aliases participate in ordinary subtype checks.                                         |
+| `K08001` | `anonymous-fun-to-suspend-function-type`            | fires     | An anonymous nonsuspend function cannot initialize a suspend function type.                           |
+| `K08001` | `bare-this-of-object`                               | fires     | An object expression's bare this means the object itself.                                             |
+| `K08001` | `bare-type-test-substitution`                       | fires     | A bare generic type test or cast recovers the member type from its type arguments.                    |
+| `K08001` | `binary-index-result-compatible`                    | near-miss | A library index operator yields a value compatible with the target.                                   |
+| `K08001` | `callable-reference-reflection`                     | fires     | A callable reference's reflection kind and type arguments constrain assignment.                       |
+| `K08001` | `callable-reference-to-interface-without-fun`       | fires     | A callable reference cannot initialize an ordinary Kotlin interface.                                  |
+| `K08001` | `catch-parameter-is-its-caught-type`                | fires     | The catch parameter carries its declared exception type.                                              |
+| `K08001` | `class-reference-result`                            | fires     | A class literal preserves the type returned by a generic class-based factory.                         |
+| `K08001` | `common-property-type`                              | fires     | A common property read in a platform implementation retains its declared type.                        |
+| `K08001` | `companion-object-member`                           | fires     | A companion object member body contains an incompatible initializer.                                  |
+| `K08001` | `compatible-vararg-array`                           | near-miss | Vararg array elements and properties fit compatible declared types.                                   |
+| `K08001` | `constructor-shadows-companion-invoke`              | fires     | A constructor selected before a companion invoke has its constructed class as the result.             |
+| `K08001` | `declared-supertype`                                | near-miss | A subtype expression can initialize a variable of its supertype.                                      |
+| `K08001` | `definitely-non-null-type-variable`                 | fires     | A non-null type-variable result still retains its inferred class.                                     |
+| `K08001` | `elvis-results-fit`                                 | near-miss | Both results of an elvis initializer fit its declared type.                                           |
+| `K08001` | `error-subterms`                                    | unknown   | An unresolved generic type argument absorbs the mismatch.                                             |
+| `K08001` | `function-type-signature`                           | fires     | Function-type class arguments, variance, arity, receiver and result constrain assignment.             |
+| `K08001` | `generic-argument-nullability`                      | fires     | Invariant generic arguments with different nullability are incompatible.                              |
+| `K08001` | `if-results-fit`                                    | near-miss | Both branches of an if initializer fit its declared type.                                             |
+| `K08001` | `implicit-it-sam`                                   | near-miss | A lambda without a parameter list adapts to a one-parameter fun interface.                            |
+| `K08001` | `implicit-parameter-smart-cast`                     | fires     | The implicit lambda parameter keeps its smart-cast type in the branch.                                |
+| `K08001` | `implicitly-typed-lambda-to-interface-without-fun`  | fires     | A deferred lambda cannot unify with an ordinary Kotlin interface.                                     |
+| `K08001` | `implicitly-typed-lambda-to-java-non-sam-interface` | binary    | A JDK interface with no single abstract method rejects a deferred lambda conversion.                  |
+| `K08001` | `incompatible-branch-result`                        | fires     | An if or when result falls outside the declared type even when other results fit.                     |
+| `K08001` | `incompatible-initializer`                          | fires     | A String expression cannot initialize a Boolean or Int variable.                                      |
+| `K08001` | `independent-stages`                                | recovery  | An incompatible initializer and a later independent unresolved reference both report.                 |
+| `K08001` | `index-operator-gives-the-value-type`               | binary    | A library index operator yields its declared value type.                                              |
+| `K08001` | `inherited-interface-without-fun`                   | fires     | An interface inheriting its only abstract method still rejects a lambda unless declared fun.          |
+| `K08001` | `init-block-reads-constructor-parameter`            | fires     | A constructor parameter read from an init block retains its declared type.                            |
+| `K08001` | `initializer-type`                                  | fires     | An initializer with an incompatible resolved type reports a mismatch.                                 |
+| `K08001` | `inner-class-member`                                | fires     | An inner class member body contains an incompatible initializer.                                      |
+| `K08001` | `integer-argument-inference`                        | fires     | Generic and overloaded calls infer their result types from integer arguments.                         |
+| `K08001` | `integer-literal-fits`                              | near-miss | An untyped integer literal adapts to a representable target integral type.                            |
+| `K08001` | `integer-literal-out-of-range`                      | fires     | An integer literal cannot adapt outside its range or to an incompatible target type.                  |
+| `K08001` | `invoked-parameter-result`                          | fires     | Calling a function-valued parameter yields the declared function result.                              |
+| `K08001` | `invoked-property-result`                           | fires     | Calling a function-valued property yields the declared function result.                               |
+| `K08001` | `java-optional-result`                              | binary    | A JDK Optional call retains its inferred element type.                                                |
+| `K08001` | `java-primitive-result`                             | fires     | A Java primitive result retains its Kotlin builtin type without the stdlib.                           |
+| `K08001` | `java-raw-supertype-compatible`                     | near-miss | The Java raw-supertype member result fits a compatible target.                                        |
+| `K08001` | `java-raw-supertype-keeps-its-clause-arguments`     | fires     | A raw Java supertype preserves the written clause's arguments when selecting a member.                |
+| `K08001` | `kept-in-generated-source`                          | fires     | A generated source with an incompatible initializer still reports the compiler error.                 |
+| `K08001` | `labeled-this-of-enclosing-extension`               | fires     | A labeled this expression inside an object literal selects the enclosing extension receiver.          |
+| `K08001` | `lambda-literal-integer-result`                     | near-miss | A lambda literal adapts its constant result to the expected integral return type.                     |
+| `K08001` | `lambda-receiver-isolated-from-extension`           | fires     | A lambda receiver smart cast does not narrow the enclosing extension receiver.                        |
+| `K08001` | `lambda-skips-ordinary-interface`                   | near-miss | An ordinary Kotlin interface is excluded from lambda overload conversion.                             |
+| `K08001` | `lambda-to-interface-without-fun`                   | fires     | A lambda cannot initialize an ordinary Kotlin interface.                                              |
+| `K08001` | `lambda-unit-coercion`                              | near-miss | A lambda can discard its expression result when Unit is expected.                                     |
+| `K08001` | `legal-sam-conversion`                              | near-miss | A lambda converts to a Kotlin fun interface or a valid Java SAM.                                      |
+| `K08001` | `library-suspend-function-result`                   | binary    | A library suspend receiver function determines its sequence element type.                             |
+| `K08001` | `local-class-member-class-parameterized-supertype`  | fires     | A local nested class inherits the substituted member return type.                                     |
+| `K08001` | `local-function-result`                             | fires     | Recursive and overloaded local functions retain their inferred or declared return type.               |
+| `K08001` | `loop-and-range-result`                             | fires     | Iterator element, range and unary operator result types constrain the declared type.                  |
+| `K08001` | `mapped-java-property-is-nullable`                  | fires     | A Java property mapped from the caught exception retains its declared class.                          |
+| `K08001` | `matching-initializer`                              | near-miss | A matching initializer type is accepted.                                                              |
+| `K08001` | `nearer-member-wins`                                | fires     | A nearer implicit receiver member retains its declared type beside an outer smart cast.               |
+| `K08001` | `nested-class-init-block`                           | fires     | An initializer in a nested class init block reads its own constructor parameter type.                 |
+| `K08001` | `nested-class-member`                               | fires     | Incompatible initializers in nested member bodies are checked.                                        |
+| `K08001` | `nested-member-compatible`                          | near-miss | Compatible initializers in nested and anonymous member bodies produce no mismatch.                    |
+| `K08001` | `nested-object-member`                              | fires     | A nested object member body contains an incompatible initializer.                                     |
+| `K08001` | `null-and-int-resolve-to-int-or-null`               | fires     | A generic call constrained by null and an integer yields a nullable integral type.                    |
+| `K08001` | `nullability-only`                                  | near-miss | Nullability-only mismatches report the corresponding theme-12 code.                                   |
+| `K08001` | `object-expression-in-function-member`              | fires     | A member of an object expression in a function is checked for an incompatible initializer.            |
+| `K08001` | `object-expression-in-property-member`              | fires     | A member of an object expression in a property is checked for an incompatible initializer.            |
+| `K08001` | `object-expression-init-block`                      | fires     | An object expression's initialization body is checked.                                                |
+| `K08001` | `object-expression-member-type`                     | fires     | An object expression's property keeps its own declared type.                                          |
+| `K08001` | `object-function-implicit-return-type`              | fires     | A function of an anonymous object supplies its inferred return type.                                  |
+| `K08001` | `object-in-a-top-level-object-property`             | fires     | An object expression in a top-level object property initializer contains an incompatible initializer. |
+| `K08001` | `object-in-an-object-init-block`                    | fires     | An object expression in another object init block contains an incompatible initializer.               |
+| `K08001` | `object-in-an-object-property-initializer`          | fires     | An object expression in another object property initializer contains an incompatible initializer.     |
+| `K08001` | `object-init-block`                                 | fires     | An object init block contains an incompatible initializer.                                            |
+| `K08001` | `object-member-compatible`                          | near-miss | A property read from an object expression fits its declared type.                                     |
+| `K08001` | `other-lambda-receiver-not-narrowed`                | fires     | A smart cast on one lambda receiver leaves a different lambda receiver at its original type.          |
+| `K08001` | `own-parameter-shadows-enclosing`                   | fires     | An object member parameter shadows its enclosing namesake.                                            |
+| `K08001` | `package-qualified-construction`                    | fires     | A package-qualified constructor yields its declared class type.                                       |
+| `K08001` | `package-qualified-property`                        | fires     | A package-qualified source property supplies its declared type.                                       |
+| `K08001` | `primitive-array-type`                              | fires     | Primitive arrays retain their Kotlin array class in the mismatch.                                     |
+| `K08001` | `primitive-result-compatible`                       | near-miss | Primitive operator results fit matching builtin types.                                                |
+| `K08001` | `primitive-vararg-parameter-is-a-primitive-array`   | fires     | A primitive vararg parameter has the corresponding primitive array type.                              |
+| `K08001` | `primitive-vararg-property-is-a-primitive-array`    | fires     | A primitive vararg constructor property has its corresponding primitive array type.                   |
+| `K08001` | `qualified-construction`                            | fires     | A qualified nested-class constructor yields its declared class type.                                  |
+| `K08001` | `read-only-list`                                    | fires     | A read-only List cannot initialize a MutableList target.                                              |
+| `K08001` | `receiver-function-interchange`                     | fires     | Receiver and ordinary function types compare the complete signature.                                  |
+| `K08001` | `recovery-declared-type`                            | recovery  | A rejected initializer leaves the declared type available to later expressions.                       |
+| `K08001` | `safe-cast-alias`                                   | near-miss | A safe cast through a type alias retains the expanded nullable type.                                  |
+| `K08001` | `script-initializer`                                | fires     | A script variable's declared type constrains its initializer.                                         |
+| `K08001` | `script-template`                                   | fires     | A string template has String type in a script.                                                        |
+| `K08001` | `shadowing-method-type-parameter`                   | binary    | A generic method's own parameter shadows its owner's across source and binary declarations.           |
+| `K08001` | `the-written-type-argument-decides-the-result`      | fires     | An explicit function type argument determines the call result type.                                   |
+| `K08001` | `top-level-object-expression-member`                | fires     | A member of a top-level object expression contains an incompatible initializer.                       |
+| `K08001` | `try-results-fit`                                   | near-miss | The try and catch results both fit the declared type.                                                 |
+| `K08001` | `type-mismatch`                                     | fires     | An expanded type alias retains its type argument in an incompatible assignment.                       |
+| `K08001` | `unreadable-sam-signature`                          | unknown   | An unreadable abstract parameter type leaves the SAM conversion uncertain.                            |
+| `K08001` | `unsigned-companion-constants`                      | binary    | Unsigned constants from the stdlib retain their unsigned types.                                       |
+| `K08001` | `value-class-companion-property`                    | binary    | A stdlib value-class companion property retains its declared type.                                    |
+| `K08001` | `vararg-array-type`                                 | fires     | Vararg parameters and properties carry the corresponding array and element type.                      |
+| `K08001` | `when-entry-smart-cast`                             | fires     | A when entry supplies its own smart-cast type and the refinement ends with the entry.                 |
+| `K08001` | `when-results-fit`                                  | near-miss | Every completing when entry fits its declared type.                                                   |
+| `K08001` | `binary-enum-entries` | binary | A binary enum entries index retains its enum element type and rejects an incompatible initializer. |
+
+`K08001` has no evident automatic repair because the intended type or
+conversion depends on the initializer's purpose.
 
 ## Failure paths
 

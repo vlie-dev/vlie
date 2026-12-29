@@ -1874,62 +1874,6 @@ pub(super) fn report_inaccessible_type<'db>(
         ));
 }
 
-/// Whether `super.m(<arg_count args>)` can only resolve to an `abstract`
-/// declaration of `m` on `tid`. Used to flag `super.m()` calls that reach an
-/// unimplemented method.
-///
-/// JLS §15.12: `super.m(args)` picks its target via ordinary overload
-/// resolution among `m`'s overloads — by arity first, then by argument type
-/// — not by name alone. A same-named *sibling* overload's abstractness says
-/// nothing about the overload the call actually binds to:
-/// `MapperConfigBase` declares both an abstract `with(ContextAttributes)`
-/// and a concrete `with(DateFormat)`, and `super.with(df)` always resolves
-/// to the latter. This only narrows by arity (full type-based
-/// disambiguation is overload selection's job, not this abstractness
-/// pre-check's), so it flags a call only when *every* arity-compatible
-/// overload is abstract — the one case where the real target is provably
-/// abstract regardless of the finer disambiguation it skips.
-pub(super) fn method_is_abstract<'db>(
-    ctx: &InferenceContext<'db>,
-    tid: TypeId<'db>,
-    method_name: &str,
-    arg_count: usize,
-) -> bool {
-    use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
-    let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
-        return false;
-    };
-    let Some(sf) = ctx.db.lookup_file(file_id) else {
-        return false;
-    };
-    let tree = ctx.declarations(sf);
-    let owner_fqn = tid.fqn(ctx.db);
-    let Some(cls) = class_item_for_fqn(tree, &owner_fqn) else {
-        return false;
-    };
-    let mut any_matching = false;
-    cls.members
-        .iter()
-        .filter_map(|member| {
-            let MemberItem::Method(m) = member else {
-                return None;
-            };
-            if m.name.as_str() != method_name {
-                return None;
-            }
-            let is_vararg = m
-                .params
-                .last()
-                .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG));
-            let arity_matches =
-                m.params.len() == arg_count || (is_vararg && arg_count + 1 >= m.params.len());
-            arity_matches.then(|| m.modifiers.contains(Modifiers::ABSTRACT))
-        })
-        .inspect(|_| any_matching = true)
-        .all(|is_abstract| is_abstract)
-        && any_matching
-}
-
 /// Smart-cast stability of a member property: `Ok(())` when it can be narrowed,
 /// `Err(kind)` when it cannot (the specific `EK17xx` diagnostic to raise), or
 /// `None` when `(owner, member_index)` is not a property.

@@ -39,7 +39,7 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeInEachKindOfBody.kt,
   crates/vlie-cfg/tests/cfg.rs,
-  tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_extension-receiver.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
@@ -61,7 +61,7 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
-  tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_init-block-property-parameter-means-the-property.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterInfiniteLoop.kt,

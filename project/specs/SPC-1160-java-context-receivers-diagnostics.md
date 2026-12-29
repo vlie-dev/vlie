@@ -44,7 +44,7 @@ both in javac lint category `static`, off by default), matching
 | `J07002` | `EnclosingInstanceRequired`                 | Error   | —        | 8        | `vlie-analysis`               |
 | `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 7        | `vlie-analysis`, `vlie-infer` |
 | `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 6        | `vlie-infer`                  |
-| `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 4        | `vlie-infer`                  |
+| `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 6        | `vlie-infer`                  |
 | `J07006` | `RedundantSuperInterfaceQualifier`          | Error   | —        | 3        | `vlie-infer`                  |
 | `J07007` | `StaticAccessThroughInstance`               | Warning | `static` | 4        | `vlie-infer`                  |
 | `J07008` | `AnonymousInterfaceQualifiedNew`            | Error   | —        | 2        | `vlie-infer`                  |
@@ -208,11 +208,13 @@ entry for them.
   where `{0}` is the method name.
 
 Emitted by `vlie-infer` (`walk/call.rs`). Fires when `super.m(...)`
-resolves to a method declared `abstract` with no concrete implementation
-on the superclass chain (REQ-4454, JLS 15.12.3). The diagnostic
-highlights the call and records the method selection as its reporting
-position. This preserves a separate `J07001` on `super` in a static
-context.
+selects an abstract method without an implementation in the effective
+supertype scope (REQ-4454, JLS 15.12.3). The scope includes inherited
+and binary methods, Kotlin class delegation, and processor-generated
+delegate methods. An unreadable hierarchy or signature leaves the result
+unknown. The diagnostic highlights the call and records the method
+selection as its reporting position. This preserves a separate `J07001`
+on `super` in a static context.
 
 ### J07006 RedundantSuperInterfaceQualifier
 
@@ -482,6 +484,9 @@ it with `//! tests:` and expects nothing.
 | `J07004` | `member-of-the-outer-type`                                          | near miss: `new Box().new Item()` creates the inner `Box.Item`, though the enclosing class declares a static `Item` of its own                                                                                                                                                                                  |
 | `J07004` | `inner-member-class`                                                | near miss: `o.new Inner()` creates an inner member class                                                                                                                                                                                                                                                        |
 | `J07005` | `abstract-superclass-method`                                        | `super.m()` calls a method the direct superclass declares `abstract`                                                                                                                                                                                                                                            |
+| `J07005` | `binary-abstract-member`                                            | a super call selects an abstract method declared in a JDK class                                                                                                                                                                                                                                                 |
+| `J07005` | `kotlin-delegation`                                                 | near miss: Kotlin source delegation supplies a concrete JVM implementation                                                                                                                                                                                                                                      |
+| `J07005` | `lombok-delegation`                                                 | near miss: a delegate field supplies the selected method                                                                                                                                                                                                                                                        |
 | `J07005` | `concrete-overload`                                                 | near miss: `super.with(f)` selects the concrete overload beside an abstract one                                                                                                                                                                                                                                 |
 | `J07006` | `qualifier-extended-by-another-direct-supertype`                    | `Top.super.run()` in a class implementing `Top` and `Middle extends Top`                                                                                                                                                                                                                                        |
 | `J07006` | `qualifier-names-a-direct-supertype-no-other-extends`               | near miss: `Top.super` and `Side.super` where neither interface extends the other                                                                                                                                                                                                                               |

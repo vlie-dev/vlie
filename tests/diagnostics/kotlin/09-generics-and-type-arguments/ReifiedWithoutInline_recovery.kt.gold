@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a1c9e39afe0600d2 REIFIED_TYPE_PARAMETER_NO_INLINE@3:6 INITIALIZER_TYPE_MISMATCH@7:20
+//! tests: K09001 recovery
+fun <reified T> f(x: T) {}
+//   ^^^^^^^ K09001
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K09001    KReifiedWithoutInline                'reified' type parameter requires 'inline' function  3:6..3:13     "reified"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""

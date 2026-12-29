@@ -58,7 +58,7 @@ null pointer exception.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-def/src/source_nullability/tests.rs,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt]
 
 The analyzer MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, AndroidX,
@@ -188,9 +188,9 @@ never cascades into a second.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs,
-  crates/vlie-infer/src/subtype_checker/tests.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/NothingIsASubtypeOfEveryType.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/TypeAliasSubtypeChecks.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_alias-subtyping.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_initializer-type.kt,
+  crates/vlie-infer/src/subtype_checker/tests.rs]
 
 The subtype checker MUST apply its thirteen subtyping rules in the order
 identity, alias transparency, error absorption, bottom, top,
@@ -283,14 +283,14 @@ analyzer MUST report `TypeMismatch`.
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
-  tests/diagnostics/kotlin/08-type-compatibility/LambdaToKotlinInterfaceWithoutFunIsFlagged.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt,
   tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/kotlin/LambdaToLibraryKotlinInterface.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/ImplicitlyTypedLambdaToKotlinInterfaceWithoutFunIsFlagged.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/LambdaSkipsOverloadOfInterfaceWithoutFunIsClean.kt,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_legal-sam-conversion.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda-to-interface-without-fun.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda-skips-ordinary-interface.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_implicitly-typed-lambda-to-interface-without-fun.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_implicit-it-sam.kt,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_cross_view_sam_substituted_signatures.java]
 
 SAM conversion MUST accept any interface, Java `interface` or Kotlin
@@ -347,7 +347,7 @@ parameter such as `B extends MapperBuilder<M, B>` terminates.
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/LambdaParamOfMultiBoundTypeParam_negative.java,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/MembersThroughMultiBoundTypeParamAreClean.kt]
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_members-through-multi-bound-type-param-are.kt]
 
 Resolving the bound of an enclosing function's type parameter MUST use
 every declared bound, not only the first.
@@ -466,8 +466,9 @@ print `...` in place of the inner type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer/tests.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt]
+- tests:
+  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_primitive-array-type.kt,
+  crates/vlie-infer/src/type_printer/tests.rs]
 
 With short names on, the type printer MUST display an applied type by
 the last segment of its class path, and with short names off, by its
@@ -505,7 +506,7 @@ type table MUST answer with no members rather than inventing any.
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs,
   crates/vlie-infer/src/subtype_checker/tests.rs,
-  tests/diagnostics/kotlin/11-call-application/JavaCollectionOfCollectionsFitsKotlinParameter.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-collection-of-collections-fits-kotlin-parameter.kt]
 
 The analyzer MUST treat a Kotlin core type and its JVM mapped
 counterpart, such as `kotlin.collections.List<String>` and
@@ -674,8 +675,8 @@ the types' structure.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_provider/kotlin_builtins.rs,
-  crates/vlie-infer/src/kotlin_view.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/JavaPrimitiveWithoutStdlib.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_java-primitive-result.kt,
+  crates/vlie-infer/src/kotlin_view.rs]
 
 When no kotlin-stdlib JAR is on the classpath, Kotlin core types such as
 `Int`, `String`, and `Any` MUST still resolve with their supertype
@@ -689,16 +690,16 @@ chains.
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
   crates/vlie-infer/src/infer/constraints/tests.rs,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentIsClean.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentAgainstVarianceIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredOutVarianceInfersCommonSupertypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredInVarianceInfersCommonSubtypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceContradictionIsFlagged.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceOfMappedCollectionArgumentIsClean.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceOfMappedCollectionArgumentAgainstVarianceIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfMappedCollectionsInfersCommonSupertypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfJavaListResultsInfersCommonSupertypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/ProjectedArgumentAtDeclaredVarianceInfersItsArgument.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_declared-variance-argument.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_declared-variance-argument-against-variance.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_declared-out-variance-infers-common-supertype.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_declared-in-variance-infers-common-subtype.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_declared-variance-contradiction.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_declared-variance-of-mapped-collection-argument.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_declared-variance-of-mapped-collection-argument-against-variance.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_declared-variance-of-mapped-collections-infers-common-supertype.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_declared-variance-of-java-list-results-infers-common-supertype.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_projected-argument-at-declared-variance-infers-its-argument.kt,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance_negative.java]
 
@@ -712,8 +713,8 @@ declaration-site variance.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/JavaMembersOfMappedTypes.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/BuiltinsAreJavaSerializable.kt]
+  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_builtins-are-java-serializable.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaMembersOfMappedTypes.kt]
 
 In a JVM or Android compilation, a mapped Kotlin type MUST show Kotlin
 the members of its Java class that kotlinc shows, such as

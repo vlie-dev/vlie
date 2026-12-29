@@ -136,7 +136,7 @@ workspace.
   crates/vlie-parser/src/queries.rs,
   crates/vlie-analysis/src/incremental_property.rs,
   tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java,
-  tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt]
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt]
 
 After any input mutation, a query result computed incrementally MUST
 equal the result a fresh database computes on the post-mutation state.,

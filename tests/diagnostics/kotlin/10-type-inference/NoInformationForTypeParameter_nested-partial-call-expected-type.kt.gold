@@ -1,0 +1,33 @@
+## Source
+//! tests: K10003 nested-partial-call-unconstrained
+//! tests: K10003 nested-unknown-recovery
+//! verdict: kotlinc 2.4.20 reject h=f87b650da7b0302b CANNOT_INFER_PARAMETER_TYPE@16:5 CANNOT_INFER_PARAMETER_TYPE@16:13 CANNOT_INFER_PARAMETER_TYPE@19:5 CANNOT_INFER_PARAMETER_TYPE@19:8 CANNOT_INFER_PARAMETER_TYPE@22:5 CANNOT_INFER_PARAMETER_TYPE@22:13 UNRESOLVED_REFERENCE@22:19
+//! tests: K10003 nested-partial-call-expected-type
+//! tests: K10003 nested-partial-call-unknown-child
+class Box<T>
+
+fun <T> emptyBox(): Box<T> = Box()
+fun <T> boxOf(x: T): Box<T> = Box()
+fun <T> emptyValue(): T = TODO()
+
+fun <U> consume(b: Box<U>) {}
+fun <U> id(x: U): U = x
+
+fun test() {
+    consume(emptyBox())
+ // ^^^^^^^^^^^^^^^^^^^ K10003 nested-partial-call-unconstrained
+ //         ^^^^^^^^^^ K10003 nested-partial-call-unconstrained
+    id(emptyValue())
+ // ^^^^^^^^^^^^^^^^ K10003 nested-partial-call-unconstrained
+ //    ^^^^^^^^^^^^ K10003 nested-partial-call-unconstrained
+    consume(boxOf(missing)) //~ K06004
+    val known: String = id(emptyValue())
+}
+
+## Diagnostics
+  (count: 5)
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'U'. Specify it explicitly with a type argument.  16:5..16:24   "consume(emptyBox())"
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  16:13..16:23  "emptyBox()"
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'U'. Specify it explicitly with a type argument.  19:5..19:21   "id(emptyValue())"
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  19:8..19:20   "emptyValue()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  22:19..22:26  "missing"

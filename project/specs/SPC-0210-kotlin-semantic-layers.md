@@ -82,7 +82,7 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   (canonically `NotNull` and absorbing until solved). Builder lambdas
   bind their receiver `this` through
   `InferenceContext::lambda_receiver_scopes`, and method lookup records
-  constraints solved by LUB (`K10007`, `K10008`, `K10009`).
+  constraints solved by LUB (`K10003`–`K10005`).
 - **Member delegated-property contract (L3)**: the initialization body
   of a class (`function_body` at `FunctionLoc::class_init`) declares
   each delegated property as a `Stmt::Let` with its delegate, so
@@ -128,7 +128,7 @@ a sound structural or receiver-less use-site subset, that subset ships
 first while unmodeled facets stay silent (`REQ-1221`). Every shipped
 sound-subset diagnostic must carry clean-negative gold fixtures proving
 skipped or unmodeled forms stay silent (for example,
-`tests/diagnostics/kotlin/12-nullability/MemberValGuardedIsClean.kt`),
+`tests/diagnostics/kotlin/12-nullability/UnsafeCall_member-val-guarded.kt`),
 and regenerating the full gold suite after adding a check must produce
 zero collateral changes. Revisit this policy if users report that silent
 false-negative gaps in shipped sound-subset diagnostics cost more than

@@ -497,6 +497,39 @@ fn resolve_annotation_target<'db>(
     None
 }
 
+/// Whether an annotation applies in a Java type context (JLS 9.6.4.1).
+/// An annotation without an explicit target applies to declarations only.
+pub(super) fn is_type_use_annotation<'db>(
+    ctx: &InferenceContext<'db>,
+    owner_fim: &FileImportMap<'db>,
+    ann: &Annotation,
+) -> bool {
+    let Some((Some(tid), _)) = resolve_annotation_target(ctx, owner_fim, ann) else {
+        return false;
+    };
+    if let Some((fim, class)) = source_annotation_class(ctx, tid) {
+        return class.annotations.iter().any(|meta| {
+            resolve_annotation_target(ctx, &fim, meta)
+                .is_some_and(|(_, fqn)| fqn == "java.lang.annotation.Target")
+                && meta.arguments.iter().any(|arg| {
+                    let is_type_use = |arg: &vlie_def::AnnotationArgument| {
+                        arg.enum_constant
+                            .as_ref()
+                            .is_some_and(|name| name.as_str() == "TYPE_USE")
+                    };
+                    is_type_use(arg)
+                        || arg
+                            .elements
+                            .as_ref()
+                            .is_some_and(|items| items.iter().any(is_type_use))
+                })
+        });
+    }
+    ctx.type_decl(tid)
+        .class_file_targets(ctx.db)
+        .is_some_and(|targets| targets.iter().any(|target| target == "TYPE_USE"))
+}
+
 /// Resolve a Java source annotation usage into a nullability/mutability fact.
 fn resolve_java_annotation<'db>(
     ctx: &InferenceContext<'db>,

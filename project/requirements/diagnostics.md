@@ -185,9 +185,10 @@ diagnostic.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedOnDeclaration.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedForFile.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-on-declaration.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-for-file.kt,
+  crates/vlie-common/src/diagnostics/tests.rs]
 
 When a containing declaration carries `@Suppress("code")` in Kotlin or
 `@SuppressWarnings("code")` in Java, the service layer MUST NOT report a
@@ -205,9 +206,9 @@ Vlie diagnostics.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedByComment.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt,
-  tests/diagnostics/java/50-unused-code/UnusedLocalVariable_suppressed_by_foreign_names.java,
+  [tests/diagnostics/java/50-unused-code/UnusedLocalVariable_suppressed_by_foreign_names.java,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-declaration.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-by-comment.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_suppressed_by_foreign_names.kt,
   crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-analysis/src/suppression.rs]
@@ -325,8 +326,8 @@ card shows the pending marker.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/SafeCallForwardsBoundedCallbackInPlatformView.kt,
-  tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
+  [tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_safe-call-forwarded-bound.kt,
   crates/vlie-testsuite/tests/it/main.rs]
 
 A diagnostic's range MUST NOT be empty; a diagnostic on a desugared
@@ -578,18 +579,18 @@ reference compiler doesn't report as an error.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnExpression.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnAccessors.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnParameters.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_file_suppression.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_unsuppressed_sibling.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameForFile.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppressed.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_suppressed.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix_suppressed.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReferenceSuppressedByFileIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterSuppressedOnDeclaration.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-for-file.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-accessors.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-declaration.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-expression.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-parameters.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReferenceNotSuppressedByOtherNames.kt]
 
 When a Kotlin declaration, expression, accessor, parameter, or file
@@ -1104,9 +1105,10 @@ layer that does not yet exist.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-to-an-overload-with-declared-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 When a check cannot decide a case soundly, the check MUST NOT emit a
 diagnostic for that case.

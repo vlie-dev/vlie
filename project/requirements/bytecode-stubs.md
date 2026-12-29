@@ -317,9 +317,9 @@ cap.
 - tests: [crates/vlie-infer/src/lib.rs,
   crates/vlie-infer/src/walk/func.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
-  tests/diagnostics/kotlin/11-call-application/MetadataOnlyPropertyReadIsTypedByItsMetadataIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/MetadataOnlyPropertyReadOfOtherTypeIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/InlineOnlyStdlibMemberResultIsAcceptedIsClean.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-read-is-typed-by-its-metadata.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-of-other-type.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_inline-only-stdlib-member-result-is-accepted.kt]
 
 When a bytecode member carries no return type, the analyzer MUST treat
 its return type as unknown (`Error`), never as `Unit`.

@@ -60,6 +60,8 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 - tests:
   [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-object-argument-missing-member.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasDeclarationIdentityClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasExpressionIdentityClean.kt,
@@ -73,9 +75,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt,
   tests/diagnostics/kotlin/23-exceptions/CatchParameterResolvesInItsBlockIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomObjectArgumentMissingMember.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
 
 When a Kotlin callee, bare name, qualifier segment, or member access
 resolves to no value anywhere in the resolution tower, the type
@@ -165,6 +165,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt,
   tests/it/kotlin_source_sets.rs,
   tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
   tests/diagnostics/kotlin/06-resolution/StringContainsCharIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/StringContainsRegexIsClean.kt,
   crates/vlie-infer/src/lib.rs,
@@ -183,7 +184,6 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewCascade.kt,
-  tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
   tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt]
 

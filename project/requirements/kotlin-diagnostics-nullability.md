@@ -13,11 +13,13 @@ revised: 2026-12-20
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/NullableCallToNonNullIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableMemberCallToNonNullIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableResultIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaNotNullTypeVariable.kt]
+  [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-generic-nullable-result.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_java-not-null-type-variable.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-call-to-non-null.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-member-call-to-non-null.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_unknown-result.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
 to the non-null declared type except for nullability, the type inference
@@ -30,9 +32,11 @@ MUST report K12001 NullabilityMismatch.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/NullExpressionBodyForNonNullReturnTypeIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullLocalIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullPrimitiveIsFlagged.kt,
+  [tests/diagnostics/kotlin/12-nullability/NullForNonNullType_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-literal-for-non-null-primitive.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-literal-for-non-null-local.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-expression-body-for-non-null-return-type.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_binary-type.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeInSafeCast.kt]
 
 When a null literal is the initializer, returned value, or expression
@@ -46,8 +50,9 @@ MUST report K12002 NullForNonNullType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/SuperQualifiedSafeCallIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/SuperSafeCallIsFlagged.kt]
+  [tests/diagnostics/kotlin/12-nullability/UnexpectedSafeCall_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/UnexpectedSafeCall_super-qualified-safe-call.kt,
+  tests/diagnostics/kotlin/12-nullability/UnexpectedSafeCall_super-safe-call.kt]
 
 When a Kotlin safe call has super, plain or labeled, as its receiver,
 the type inference MUST report K12003 UnexpectedSafeCall.
@@ -59,15 +64,21 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
-  tests/diagnostics/kotlin/12-nullability/EnclosingBuiltinMemberDoesNotShadowExtensionIsClean.kt,
-  tests/diagnostics/kotlin/12-nullability/NonNullReceiverExtensionCallIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableReceiverExtensionCallIsClean.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
+  [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_enclosing-builtin-member-extension.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_binary-member.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_binary-record-accessor.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-nullable-bounds.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_non-null-receiver-extension-call.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-receiver-extension-call.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_on-nullable-param.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-extension-property-dispatch.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-method-call-on-nullable.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
@@ -77,9 +88,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionReassignmentIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt]
 
 When a Kotlin member call or property access without a safe call or
 non-null assertion has a local or parameter receiver whose flow-narrowed
@@ -97,10 +106,12 @@ declaration applies.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeArithmeticOnNullableIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeComparisonOnNullableIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeIndexOnNullableIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuiltInArithmeticFollowsKotlinPromotion.kt]
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_built-in-arithmetic-follows-kotlin-promotion.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_unsafe-arithmetic-on-nullable.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_unsafe-comparison-on-nullable.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeOperatorCall_unsafe-index-on-nullable.kt]
 
 When the left operand of a Kotlin arithmetic or ordering operator, or
 the base of an index, has a flow-narrowed nullable type and no operator
@@ -114,7 +125,9 @@ K12005 UnsafeOperatorCall.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeOnNullableIsFlagged.kt]
+  [tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_unsafe-implicit-invoke-on-nullable.kt]
 
 When Kotlin code invokes a local whose flow-narrowed type is a nullable
 function type without an explicit invoke, the type inference MUST report
@@ -127,10 +140,13 @@ K12006 UnsafeImplicitInvokeCall.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeInfixCallOnNullableLocalIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableReceiverExtensionCallIsClean.kt]
+  [tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-receiver-extension-call.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_on-nullable-param.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-method-call-on-nullable.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_binary-infix.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_on-nullable-local.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_recovery.kt]
 
 When a Kotlin infix call has a receiver whose flow-narrowed type is
 nullable, type inference MUST report K12008 UnsafeInfixCall instead of
@@ -144,9 +160,11 @@ nullable receiver.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/IteratorOnNullableParamIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/IteratorOnNullableVarIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/IteratorOnNullableWithLabelIsFlagged.kt]
+  [tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_param.kt,
+  tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_var.kt,
+  tests/diagnostics/kotlin/12-nullability/IteratorOnNullable_with-label.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt]
 
 When a Kotlin for loop iterates a local or parameter whose flow-narrowed
 type is nullable, the type inference MUST report K12009
@@ -159,9 +177,11 @@ IteratorOnNullable.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullableParamIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullableTripleIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullableVarIsFlagged.kt]
+  [tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_param.kt,
+  tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_triple.kt,
+  tests/diagnostics/kotlin/12-nullability/ComponentFunctionOnNullable_var.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt]
 
 When a Kotlin destructuring declaration destructures a local or
 parameter whose flow-narrowed type is nullable, the type inference MUST
@@ -174,9 +194,11 @@ report K12010 ComponentFunctionOnNullable once for the declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeCallableReferenceOnNullableParamIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeCallableReferenceOnNullableVarIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeCallableReferenceToMethodOnNullableParamIsFlagged.kt]
+  [tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCallableReference_on-nullable-param.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCallableReference_on-nullable-var.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCallableReference_recovery.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCallableReference_to-method-on-nullable-param.kt]
 
 When a Kotlin bound callable reference is taken on a local or parameter
 receiver whose flow-narrowed type is nullable, the type inference MUST
@@ -189,14 +211,16 @@ report K12011 UnsafeCallableReference.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/RedundantNullableSingleIsClean.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableDoubleIsWarned.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableTripleIsWarned.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableReceiverFunctionTypeIsWarned.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendParenIsWarned.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableDoesNotSuppressErrors.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableExtensionReceiverIsWarned.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendReceiverIsWarned.kt,
+  [tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_nowarn.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-does-not-suppress-errors.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-double.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-extension-receiver.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-receiver-function-type.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-single.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-suspend-paren.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-suspend-receiver.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_redundant-nullable-triple.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_suppressed.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt]
 
 When a Kotlin type carries more than one nullability marker, the parser
@@ -210,8 +234,7 @@ marker.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
-  tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_asserted_value.kt,
+  [tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_asserted_value.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_binary_return.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_call_receiver.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_disabled.kt,
@@ -232,9 +255,10 @@ marker.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_unresolved_value.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_warning_enhancement.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_when_platform_branches.kt,
-  tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_declared-return-type-guides-generic-calls.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt]
 
 When a Java platform-typed value flows into a non-null Kotlin receiver,
 initializer, reassignment, or return position, the type inference MUST

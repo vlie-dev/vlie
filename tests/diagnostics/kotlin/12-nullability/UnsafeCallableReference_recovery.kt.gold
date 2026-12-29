@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=778d09e5c69b88a0 UNSAFE_CALLABLE_REFERENCE@3:24 INITIALIZER_TYPE_MISMATCH@7:20
+//! tests: K12011 recovery
+fun f(s: String?) = s::length
+                 // ^ K12011
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K12011    KUnsafeCallableReference             Bound callable reference on a nullable receiver of type 'String?'. Assert non-null, or guard before '::'.  3:21..3:22    "s"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""
