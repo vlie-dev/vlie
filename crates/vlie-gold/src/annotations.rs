@@ -277,13 +277,16 @@ pub fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), String> {
 /// Names each stated diagnostic Vlie didn't report and each reported one the
 /// fixture doesn't state.
 pub fn expectation_mismatch(mismatch: &Mismatch) -> String {
+    use std::fmt::Write as _;
+
     let mut message = String::from("diagnostics differ from the fixture's expectations");
     if !mismatch.missing.is_empty() {
         let missing: Vec<String> = mismatch.missing.iter().map(ToString::to_string).collect();
-        message.push_str(&format!(
+        let _ = write!(
+            message,
             "\n  stated but not reported: {}",
             missing.join(", ")
-        ));
+        );
     }
     if !mismatch.unstated.is_empty() {
         let unstated: Vec<String> = mismatch
@@ -291,10 +294,11 @@ pub fn expectation_mismatch(mismatch: &Mismatch) -> String {
             .iter()
             .map(|(code, start)| format!("{code}@{start}"))
             .collect();
-        message.push_str(&format!(
+        let _ = write!(
+            message,
             "\n  reported but not stated: {}",
             unstated.join(", ")
-        ));
+        );
     }
     message
 }

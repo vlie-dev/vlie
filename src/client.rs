@@ -174,7 +174,7 @@ fn at_address(
         Ok(relay::relay(channel, &call, forwarding, &lost).await)
     });
     runtime.shutdown_background();
-    let end = end.map_err(|e: vlie_ipc::Error| format_connect_error(&address, e))?;
+    let end = end.map_err(|e: vlie_ipc::Error| format_connect_error(&address, &e))?;
     match end {
         End::Exited(code) => Ok(code),
         #[cfg(unix)]
@@ -187,7 +187,7 @@ fn at_address(
 }
 
 /// Formats a remote daemon connection failure with token guidance where relevant.
-fn format_connect_error(address: &Address, error: vlie_ipc::Error) -> String {
+fn format_connect_error(address: &Address, error: &vlie_ipc::Error) -> String {
     let detail = match error {
         vlie_ipc::Error::Closed => format!("{error}; is the token right?"),
         vlie_ipc::Error::NoToken => {
@@ -477,16 +477,16 @@ mod tests {
     #[test]
     fn remote_connect_errors_surface_token_and_address_guidance() {
         let addr: Address = "tcp://127.0.0.1:9999".parse().unwrap();
-        let closed = format_connect_error(&addr, vlie_ipc::Error::Closed);
+        let closed = format_connect_error(&addr, &vlie_ipc::Error::Closed);
         assert!(closed.contains("is the token right?"), "{closed}");
 
-        let no_token = format_connect_error(&addr, vlie_ipc::Error::NoToken);
+        let no_token = format_connect_error(&addr, &vlie_ipc::Error::NoToken);
         assert!(
             no_token.contains(vlie::daemon::TOKEN_VAR) && no_token.contains("--token-file"),
             "{no_token}"
         );
 
-        let invalid = format_connect_error(&addr, vlie_ipc::Error::InvalidFrame);
+        let invalid = format_connect_error(&addr, &vlie_ipc::Error::InvalidFrame);
         assert!(
             invalid.contains("cannot connect to the daemon"),
             "{invalid}"

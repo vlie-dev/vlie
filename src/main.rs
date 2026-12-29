@@ -81,7 +81,8 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
     if let Some(forwarding) = forwarding {
         let env_path_map;
         let path_map: &[String] = if cli.path_map.is_empty() {
-            env_path_map = match parse_env_path_map(std::env::var(vlie::daemon::PATH_MAP_VAR)) {
+            let raw = std::env::var_os(vlie::daemon::PATH_MAP_VAR);
+            env_path_map = match parse_env_path_map(raw.as_deref()) {
                 Ok(entries) => entries,
                 Err(message) => return vlie::cli::report_usage_error(args, message),
             };
@@ -173,13 +174,17 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
 }
 
 /// Parses `VLIE_PATH_MAP` into semicolon-separated client:daemon root mappings.
-fn parse_env_path_map(
-    raw: Result<String, std::env::VarError>,
-) -> Result<Vec<String>, &'static str> {
-    match raw {
-        Ok(value) if !value.is_empty() => Ok(value.split(';').map(str::to_owned).collect()),
-        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(Vec::new()),
-        Err(std::env::VarError::NotUnicode(_)) => Err("VLIE_PATH_MAP must be Unicode"),
+fn parse_env_path_map(raw: Option<&std::ffi::OsStr>) -> Result<Vec<String>, &'static str> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let Some(value) = raw.to_str() else {
+        return Err("VLIE_PATH_MAP must be Unicode");
+    };
+    if value.is_empty() {
+        Ok(Vec::new())
+    } else {
+        Ok(value.split(';').map(str::to_owned).collect())
     }
 }
 
@@ -258,20 +263,21 @@ mod tests {
 
     #[test]
     fn parse_env_path_map_splits_entries_and_rejects_non_unicode() {
-        assert!(
-            parse_env_path_map(Err(std::env::VarError::NotPresent))
-                .unwrap()
-                .is_empty()
-        );
-        assert!(parse_env_path_map(Ok(String::new())).unwrap().is_empty());
+        use std::ffi::OsStr;
+
+        assert!(parse_env_path_map(None).unwrap().is_empty());
+        assert!(parse_env_path_map(Some(OsStr::new(""))).unwrap().is_empty());
         assert_eq!(
-            parse_env_path_map(Ok("/a:/b;/c:/d".to_owned())).unwrap(),
+            parse_env_path_map(Some(OsStr::new("/a:/b;/c:/d"))).unwrap(),
             vec!["/a:/b".to_owned(), "/c:/d".to_owned()]
         );
-        assert_eq!(
-            parse_env_path_map(Err(std::env::VarError::NotUnicode(OsString::from("bad"))))
-                .unwrap_err(),
-            "VLIE_PATH_MAP must be Unicode"
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            assert_eq!(
+                parse_env_path_map(Some(OsStr::from_bytes(&[0xff]))).unwrap_err(),
+                "VLIE_PATH_MAP must be Unicode"
+            );
+        }
     }
 }

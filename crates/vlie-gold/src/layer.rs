@@ -303,7 +303,7 @@ pub fn discover_projects(root: &Path) -> Result<Vec<PathBuf>, Vec<String>> {
                     }
                 }
                 Err(error) => {
-                    errors.push(format!("cannot read entry in {}: {error}", dir.display()))
+                    errors.push(format!("cannot read entry in {}: {error}", dir.display()));
                 }
             }
         }
