@@ -383,6 +383,20 @@ fn the_build_directory_follows_the_recorded_class_output() {
     }
 }
 
+/// Where `b` of [`fake_reactor`] gets the sources its processor writes.
+const PROCESSOR_OUTPUT: &str = "b/target/generated-sources/annotations";
+
+/// Puts an annotation processor on the classpath of `b` in the
+/// [`fake_reactor`] at `root`, built without a sibling dependency.
+fn add_processor(root: &Path) {
+    let jar = archive(root, true);
+    let script = std::fs::read_to_string(root.join("mvnw")).unwrap().replace(
+        r"   none\n",
+        &format!(r"   x:p:jar:1:provided:{}\n", jar.display()),
+    );
+    std::fs::write(root.join("mvnw"), script).unwrap();
+}
+
 /// REQ-9511, REQ-9512, REQ-9523: a module listed by a POM file of another
 /// name changes with that file, for generation and for the compile an
 /// annotation processor needs.
@@ -397,12 +411,8 @@ fn a_changed_custom_pom_file_generates_and_compiles() {
         .replace("../b", "../b/other-pom.xml");
     std::fs::write(&aggregator, listed).unwrap();
     age(&aggregator);
-    let jar = archive(&root, true);
-    let script = std::fs::read_to_string(root.join("mvnw")).unwrap().replace(
-        r"   none\n",
-        &format!(r"   x:p:jar:1:provided:{}\n", jar.display()),
-    );
-    std::fs::write(root.join("mvnw"), script).unwrap();
+    add_processor(&root);
+    std::fs::create_dir_all(root.join(PROCESSOR_OUTPUT)).unwrap();
     first_sync(&dir);
     assert_eq!(next_lifecycle(&dir), ModelLifecycle::Skip);
     change(&root.join("b/other-pom.xml"), "<project/>");
@@ -410,6 +420,17 @@ fn a_changed_custom_pom_file_generates_and_compiles() {
     let options = SyncOptions::new(dir.path().to_path_buf());
     sync_maven(dir.path(), &options).unwrap();
     assert!(ran_test_compile(&dir), "{}", calls(&dir));
+}
+
+/// REQ-9523: a fresh compile record doesn't vouch for a module whose
+/// processor output is missing.
+#[test]
+fn a_built_module_without_its_processor_output_generates() {
+    let dir = fake_reactor(false);
+    add_processor(&dir.path().canonicalize().unwrap());
+    let model = first_sync(&dir);
+    assert!(!model.is_complete(), "{model:?}");
+    assert_eq!(next_lifecycle(&dir), ModelLifecycle::Generate);
 }
 
 /// REQ-9504: once a model shows a module has no tests, the main compile
