@@ -1,0 +1,102 @@
+## Source
+fun f() {
+    val v = fun h() {
+    iter@ for (i in 1..3) {}
+    iter@ for (j in 4..6) {}
+}
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_FUN_DECL
+          WHITESPACE " "
+          KT_FUN_KW "fun"
+          WHITESPACE " "
+          IDENT "h"
+          KT_PARAM_LIST
+            L_PAREN "("
+            R_PAREN ")"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            KT_LABELED_EXPR
+              KT_NAME
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "iter"
+              AT "@"
+              KT_FOR_STMT
+                WHITESPACE " "
+                KT_FOR_KW "for"
+                WHITESPACE " "
+                L_PAREN "("
+                KT_PARAM
+                  KT_NAME
+                    IDENT "i"
+                WHITESPACE " "
+                KT_IN_KW "in"
+                KT_RANGE_EXPR
+                  KT_LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                  RANGE ".."
+                  KT_LITERAL_EXPR
+                    INT_LITERAL "3"
+                R_PAREN ")"
+                KT_BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  R_BRACE "}"
+            KT_LABELED_EXPR
+              KT_NAME
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "iter"
+              AT "@"
+              KT_FOR_STMT
+                WHITESPACE " "
+                KT_FOR_KW "for"
+                WHITESPACE " "
+                L_PAREN "("
+                KT_PARAM
+                  KT_NAME
+                    IDENT "j"
+                WHITESPACE " "
+                KT_IN_KW "in"
+                KT_RANGE_EXPR
+                  KT_LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "4"
+                  RANGE ".."
+                  KT_LITERAL_EXPR
+                    INT_LITERAL "6"
+                R_PAREN ")"
+                KT_BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  R_BRACE "}"
+            NEWLINE "\n"
+            R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

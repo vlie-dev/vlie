@@ -1,0 +1,10 @@
+## Source
+fun f() {
+    val v = a < b
+}
+
+## Inference: f
+  21..23      " a"                  Path                <error>
+  25..27      " b"                  Path                <error>
+  21..27      " a < b"              BinaryOp            Boolean
+  7..29       " {"                  Block               Unit

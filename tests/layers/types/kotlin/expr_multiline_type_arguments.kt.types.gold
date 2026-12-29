@@ -1,0 +1,27 @@
+## Source
+fun f() {
+    val v = fun g(body: suspend () -> Unit) {}
+
+inline fun f(crossinline body: suspend () -> Unit) =
+    g<
+        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,
+        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,
+    >(body)
+
+fun h() = listOf<
+    String
+>(1, 2, 3)
+}
+
+## Inference: f
+  53..56      " {}"                 Block               Unit
+  21..56      " fun g(body: suspend () -> Unit) {}"  Lambda              (suspend () -> Unit) -> Unit
+  240..244    "body"                Path                suspend () -> Unit
+  110..245    ""                    Call                <error>
+  56..245     ""                    Lambda              (suspend () -> Unit) -> <error>
+  278..279    "1"                   Literal             Int
+  280..282    " 2"                  Literal             Int
+  283..285    " 3"                  Literal             Int
+  256..286    " listOf<"            Call                List<String>
+  245..286    ""                    Lambda              () -> List<String>
+  7..288      " {"                  Block               Unit

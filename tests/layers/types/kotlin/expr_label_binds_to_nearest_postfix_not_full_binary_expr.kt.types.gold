@@ -1,0 +1,16 @@
+## Source
+fun f() {
+    val v = fun f(x: Any) {
+    if (foo@ null == x) {}
+}
+}
+
+## Inference: f
+  50..55      " null"               Literal             Nothing?
+  58..60      " x"                  Path                Any
+  46..60      "foo@ null == x"      BinaryOp            Boolean
+  61..64      " {}"                 Block               Unit
+  37..64      ""                    If                  Unit
+  35..66      " {"                  Block               Unit
+  21..66      " fun f(x: Any) {"    Lambda              (Any) -> Unit
+  7..68       " {"                  Block               Unit

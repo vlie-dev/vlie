@@ -1,0 +1,11 @@
+## Source
+fun length(s: String?): Int? {
+    return s?.length
+}
+
+## Inference: length
+  41..43      " s"                  Path                String?
+  <no range>  <?>                   FieldAccess         Int
+  41..51      " s?.length"          SafeCall            Int?
+  30..51      ""                    Return              Nothing
+  28..53      " {"                  Block               Nothing

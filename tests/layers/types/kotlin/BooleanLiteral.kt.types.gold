@@ -1,0 +1,15 @@
+## Source
+fun box(): Boolean {
+    val a = true
+    val b = false
+    return a && b
+}
+
+## Inference: box
+  32..37      " true"               Literal             Boolean
+  49..55      " false"              Literal             Boolean
+  66..68      " a"                  Path                Boolean
+  71..73      " b"                  Path                Boolean
+  66..73      " a && b"             BinaryOp            Boolean
+  55..73      ""                    Return              Nothing
+  18..75      " {"                  Block               Nothing

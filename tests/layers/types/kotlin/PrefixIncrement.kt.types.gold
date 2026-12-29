@@ -1,0 +1,20 @@
+## Source
+fun prefixOps(x: Int, y: Float): Int {
+    var a = x
+    ++a
+    --a
+    val b = +y
+    return a
+}
+
+## Inference: prefixOps
+  50..52      " x"                  Path                Int
+  59..60      "a"                   Path                Int
+  52..60      ""                    PreIncrement        Int
+  67..68      "a"                   Path                Int
+  60..68      ""                    PreDecrement        Int
+  82..83      "y"                   Path                Float
+  80..83      " +y"                 UnaryOp             Float
+  94..96      " a"                  Path                Int
+  83..96      ""                    Return              Nothing
+  36..98      " {"                  Block               Nothing

@@ -1,0 +1,87 @@
+## Source
+fun add(a: Int, b: Int): Int = a + b
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "add",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "a",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Int",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ParamItem {
+                        name: Name(
+                            "b",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Int",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Int",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: true,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

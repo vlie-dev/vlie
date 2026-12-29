@@ -1,0 +1,42 @@
+## Source
+fun f() {
+    val v = fun h() {
+    iter@ for (i in 1..3) {}
+    iter@ for (j in 4..6) {}
+}
+}
+
+## Inference: f
+  51..53      " 1"                  Literal             Int
+  55..56      "3"                   Literal             Int
+  51..56      " 1..3"               Call                IntRange
+  <no range>  <?>                   Call                IntIterator
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  57..60      " {}"                 Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  41..60      " for (i in 1..3) {}"  Block               Unit
+  80..82      " 4"                  Literal             Int
+  84..85      "6"                   Literal             Int
+  80..85      " 4..6"               Call                IntRange
+  <no range>  <?>                   Call                IntIterator
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  86..89      " {}"                 Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  70..89      " for (j in 4..6) {}"  Block               Unit
+  29..91      " {"                  Block               Unit
+  21..91      " fun h() {"          Lambda              () -> Unit
+  7..93       " {"                  Block               Unit

@@ -1,0 +1,8 @@
+## Source
+fun f() {
+    val v = 42
+}
+
+## Inference: f
+  21..24      " 42"                 Literal             Int
+  7..26       " {"                  Block               Unit

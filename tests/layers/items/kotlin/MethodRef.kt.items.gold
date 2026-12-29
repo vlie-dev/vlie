@@ -1,0 +1,146 @@
+## Source
+fun isEven(x: Int): Boolean = x % 2 == 0
+
+fun filter(xs: List<Int>): List<Int> {
+    return xs.filter(::isEven)
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "isEven",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "x",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Int",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Boolean",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: true,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Name(
+                    "filter",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "xs",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "List",
+                            ),
+                            type_args: [
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "List",
+                        ),
+                        type_args: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Int",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

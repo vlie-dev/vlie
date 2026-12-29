@@ -1,0 +1,21 @@
+## Source
+fun f() {
+    val v = fun bar(block: (Int) -> Int) {}
+fun foo() {
+    bar @Ann @[Ann] { x -> x }
+    bar @Ann @[Ann] label@{ x -> x }
+}
+}
+
+## Inference: f
+  50..53      " {}"                 Block               Unit
+  21..53      " fun bar(block: (Int) -> Int) {}"  Lambda              ((Int) -> Int) -> Unit
+  85..96      " { x -> x }"         Lambda              <error>
+  73..96      " @Ann @[Ann] { x -> x }"  Annotated           <error>
+  65..96      ""                    Call                <error>
+  123..133    "{ x -> x }"          Lambda              <error>
+  104..133    " @Ann @[Ann] label@{ x -> x }"  Annotated           <error>
+  96..133     ""                    Call                <error>
+  63..135     " {"                  Block               <error>
+  53..135     ""                    Lambda              () -> Unit
+  7..137      " {"                  Block               Unit

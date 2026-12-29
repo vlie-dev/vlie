@@ -1,0 +1,13 @@
+## Source
+fun f() {
+    val v = fun f() {
+    ::class
+}
+}
+
+## Inference: f
+  31..43      ""                    Missing             <error>
+  31..43      ""                    ClassRef            <error>
+  29..45      " {"                  Block               <error>
+  21..45      " fun f() {"          Lambda              () -> Unit
+  7..47       " {"                  Block               Unit

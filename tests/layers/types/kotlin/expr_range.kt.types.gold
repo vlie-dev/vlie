@@ -1,0 +1,10 @@
+## Source
+fun f() {
+    val v = 1..10
+}
+
+## Inference: f
+  21..23      " 1"                  Literal             Int
+  25..27      "10"                  Literal             Int
+  21..27      " 1..10"              Call                IntRange
+  7..29       " {"                  Block               Unit

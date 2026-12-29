@@ -1,0 +1,13 @@
+## Source
+fun merge(a: IntArray, b: IntArray): IntArray {
+    return intArrayOf(*a, *b)
+}
+
+## Inference: merge
+  71..72      "a"                   Path                IntArray
+  70..72      "*a"                  Spread              IntArray
+  75..76      "b"                   Path                IntArray
+  73..76      " *b"                 Spread              IntArray
+  58..77      " intArrayOf(*a, *b)"  Call                IntArray
+  47..77      ""                    Return              Nothing
+  45..79      " {"                  Block               Nothing

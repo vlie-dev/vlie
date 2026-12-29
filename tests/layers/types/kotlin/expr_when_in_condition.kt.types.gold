@@ -1,0 +1,14 @@
+## Source
+fun f() {
+    val v = when (x) { in 1..5 -> a }
+}
+
+## Inference: f
+  28..29      "x"                   Path                <error>
+  35..37      " 1"                  Literal             Int
+  39..40      "5"                   Literal             Int
+  35..40      " 1..5"               Call                IntRange
+  32..40      " in 1..5"            WhenIn              Boolean
+  43..45      " a"                  Path                <error>
+  21..47      " when (x) { in 1..5 -> a }"  Match               <error>
+  7..49       " {"                  Block               Unit

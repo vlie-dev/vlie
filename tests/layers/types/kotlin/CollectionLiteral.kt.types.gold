@@ -1,0 +1,18 @@
+## Source
+// LANGUAGE: +CollectionLiterals
+fun intArray(): IntArray = [1, 2, 3]
+fun empty(): IntArray = []
+fun single(): IntArray = [42]
+
+## Inference: intArray
+  61..62      "1"                   Literal             Int
+  63..65      " 2"                  Literal             Int
+  66..68      " 3"                  Literal             Int
+  59..69      " [1, 2, 3]"          ArrayInit           IntArray
+
+## Inference: empty
+  93..96      " []"                 ArrayInit           IntArray
+
+## Inference: single
+  123..125    "42"                  Literal             Int
+  121..126    " [42]"               ArrayInit           IntArray

@@ -1,0 +1,15 @@
+## Source
+fun f() {
+    val v = fun f(x: Int) = when(x) { 1, 2, -> true
+else -> false }
+}
+
+## Inference: f
+  43..44      "x"                   Path                Int
+  47..49      " 1"                  Literal             Int
+  50..52      " 2"                  Literal             Int
+  56..61      " true"               Literal             Boolean
+  69..75      " false"              Literal             Boolean
+  37..77      " when(x) { 1, 2, -> true"  Match               Boolean
+  21..77      " fun f(x: Int) = when(x) { 1, 2, -> true"  Lambda              (Int) -> Boolean
+  7..79       " {"                  Block               Unit

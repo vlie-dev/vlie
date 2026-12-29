@@ -1,0 +1,8 @@
+## Source
+fun f() {
+    val v = break@outer
+}
+
+## Inference: f
+  21..33      " break@outer"        Break               Nothing
+  7..35       " {"                  Block               Unit

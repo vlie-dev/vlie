@@ -1,0 +1,30 @@
+## Source
+fun f() {
+    val v = fun foo1() = while (b()) {}
+fun foo2() = for (i in 10) {}
+}
+
+## Inference: f
+  42..45      "b()"                 Call                <error>
+  46..49      " {}"                 Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  34..49      " while (b()) {}"     Loop                Unit
+  21..49      " fun foo1() = while (b()) {}"  Lambda              () -> Unit
+  72..75      " 10"                 Literal             Int
+  <no range>  <?>                   Call                <error>
+  <no range>  <?>                   LocalRef            <error>
+  <no range>  <?>                   Call                <error>
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            <error>
+  <no range>  <?>                   Call                <error>
+  76..79      " {}"                 Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  62..79      " for (i in 10) {}"   Block               Unit
+  49..79      ""                    Lambda              () -> Unit
+  7..81       " {"                  Block               Unit

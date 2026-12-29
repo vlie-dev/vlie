@@ -1,0 +1,12 @@
+## Source
+fun f() {
+    val v = { x: Int, y: Int -> x + y }
+}
+
+## Inference: f
+  41..43      " x"                  Path                Int
+  45..47      " y"                  Path                Int
+  41..47      " x + y"              BinaryOp            Int
+  41..47      " x + y"              Block               Int
+  21..49      " { x: Int, y: Int -> x + y }"  Lambda              (Int, Int) -> Int
+  7..51       " {"                  Block               Unit

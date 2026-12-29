@@ -1,0 +1,9 @@
+## Source
+fun intLit(): Int = 42
+fun nullLit(): String? = null
+
+## Inference: intLit
+  19..22      " 42"                 Literal             Int
+
+## Inference: nullLit
+  47..52      " null"               Literal             Nothing?

@@ -1,0 +1,8 @@
+## Source
+fun f() {
+    val v = null
+}
+
+## Inference: f
+  21..26      " null"               Literal             Nothing?
+  7..28       " {"                  Block               Unit

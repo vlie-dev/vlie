@@ -1,0 +1,14 @@
+## Source
+fun f() {
+    val v = "${if (b) "yes" else "no"}"
+}
+
+## Inference: f
+  29..30      "b"                   Path                <error>
+  <no range>  <?>                   Literal             String
+  31..37      " \"yes\""            StringConcat        String
+  <no range>  <?>                   Literal             String
+  42..47      " \"no\""             StringConcat        String
+  25..47      "if (b) \"yes\" else \"no\""  If                  String
+  21..49      " \"${if (b) \"yes\" else \"no\"}\""  StringConcat        String
+  7..51       " {"                  Block               Unit

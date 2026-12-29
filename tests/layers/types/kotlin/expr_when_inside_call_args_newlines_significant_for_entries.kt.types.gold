@@ -1,0 +1,16 @@
+## Source
+fun f() {
+    val v = fun f(p: Any) = println(when (p) { is A -> "A"
+    is B -> "B" })
+}
+
+## Inference: f
+  52..53      "p"                   Path                Any
+  <no range>  <?>                   Literal             String
+  64..68      " \"A\""              StringConcat        String
+  <no range>  <?>                   Literal             String
+  80..84      " \"B\""              StringConcat        String
+  46..86      "when (p) { is A -> \"A\""  Match               String
+  37..87      " println(when (p) { is A -> \"A\""  Call                Unit
+  21..87      " fun f(p: Any) = println(when (p) { is A -> \"A\""  Lambda              (Any) -> Unit
+  7..89       " {"                  Block               Unit

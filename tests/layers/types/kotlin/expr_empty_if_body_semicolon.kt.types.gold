@@ -1,0 +1,10 @@
+## Source
+fun f() {
+    val v = if (true) ;
+}
+
+## Inference: f
+  26..30      "true"                Literal             Boolean
+  <no range>  <?>                   Block               Unit
+  21..31      " if (true)"          If                  Unit
+  7..35       " {"                  Block               Unit
