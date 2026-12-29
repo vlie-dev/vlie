@@ -49,12 +49,14 @@ pub(super) fn run(
         "help:effective-pom".to_string(),
         format!("-Doutput={}", output_path.display()),
     ];
-    // `process-test-sources` stops before `test-compile`, skipping only
-    // main javac: test source generators wired to `${maven.test.skip}` still
-    // execute, and running before `dependency:list` ensures `generate-sources`
-    // runs even when `dependency:list` fails on missing test-jars or zips.
     let phase = match lifecycle {
-        ModelLifecycle::Generate => Some("process-test-sources"),
+        ModelLifecycle::Generate => {
+            // Stop at `process-test-sources` (before `test-compile`), skipping only
+            // main javac: test source generators wired to `${maven.test.skip}` still
+            // execute, and running before `dependency:list` ensures `generate-sources`
+            // runs even when `dependency:list` fails on missing test-jars or zips.
+            Some("process-test-sources")
+        }
         ModelLifecycle::ResolveSiblings => Some("compile"),
         ModelLifecycle::Skip => None,
     };
