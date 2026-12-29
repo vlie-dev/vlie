@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-overriding
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Overriding requirements
@@ -150,6 +150,7 @@ implemented.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/JavaGenericMethodOverrideReturn.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AnyReturnTypeIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryReturnArgumentsAreFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,

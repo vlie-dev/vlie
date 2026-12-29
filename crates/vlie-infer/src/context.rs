@@ -47,10 +47,61 @@ pub(crate) fn substitute_owner_type_params<'db>(
     solved: &[Type<'db>],
     on_missing: Option<Type<'db>>,
 ) -> Type<'db> {
+    map_owner_type_params(db, owner, ty, &|param, index| {
+        match solved.get(index as usize).copied().or(on_missing) {
+            Some(t) if param.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+            Some(t)
+                if param.nullability(db) == Nullability::Unknown
+                    && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
+            {
+                t.with_top_nullability(db, Nullability::Unknown)
+            }
+            Some(t) => t,
+            None => param,
+        }
+    })
+}
+
+/// Alpha-rename every `TypeKind::TypeParam { owner: from_owner, index }` with
+/// `index < count` in `ty` to `to_owner`, preserving each occurrence's
+/// nullability (`T`, `T?`, `T!`), warning enhancements, and capture
+/// self-placeholders.
+pub(crate) fn rename_owner_type_params<'db>(
+    db: &'db dyn Db,
+    from_owner: vlie_salsa::TypeId<'db>,
+    to_owner: vlie_salsa::TypeId<'db>,
+    count: usize,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if from_owner == to_owner || count == 0 {
+        return ty;
+    }
+    map_owner_type_params(db, from_owner, ty, &|param, index| {
+        if usize::from(index) < count {
+            Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: to_owner,
+                    index,
+                },
+                param.nullability(db),
+            )
+        } else {
+            param
+        }
+    })
+}
+
+fn map_owner_type_params<'db>(
+    db: &'db dyn Db,
+    owner: vlie_salsa::TypeId<'db>,
+    ty: Type<'db>,
+    replace: &impl Fn(Type<'db>, u16) -> Type<'db>,
+) -> Type<'db> {
     if !ty.has_type_param(db) {
         return ty;
     }
-    let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
+    let recur = |t: Type<'db>| map_owner_type_params(db, owner, t, replace);
     let warning = ty
         .warning_enhancement(db)
         .map(|ew| vlie_types::WarningEnhancement {
@@ -61,17 +112,7 @@ pub(crate) fn substitute_owner_type_params<'db>(
         TypeKind::TypeParam { owner: o, index }
             if *o == owner && !ty.is_capture_placeholder_of(db, owner) =>
         {
-            let substituted = match solved.get(*index as usize).copied().or(on_missing) {
-                Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
-                Some(t)
-                    if ty.nullability(db) == Nullability::Unknown
-                        && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
-                {
-                    t.with_top_nullability(db, Nullability::Unknown)
-                }
-                Some(t) => t,
-                None => ty,
-            };
+            let substituted = replace(ty, *index);
             return match warning {
                 Some(ew) => substituted.with_warning_enhancement(db, ew.ty, ew.origin),
                 None => substituted,

@@ -426,6 +426,10 @@ parameter occurrence `T?` of a declared signature is nullable for every
 type argument (`substitute_owner_type_params`). An occurrence `T!`
 retains its platform nullability when the replacement is a fresh
 inference variable; a proper type argument retains its own nullability.
+Alpha-renaming one declaration's type parameters to another's
+(`rename_owner_type_params`) preserves each occurrence's nullability
+(`T`, `T?`, and `T!`), warning enhancements, and capture
+self-placeholders.
 
 ### Parameterized supertypes and raw types
 

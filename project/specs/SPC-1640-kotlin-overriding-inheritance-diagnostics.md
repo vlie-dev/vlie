@@ -90,12 +90,14 @@ call check read it, and none of them walks supertypes itself.
 - **Signatures.** Two members have one signature when they agree on
   name, kind (function or property), extension receiver, context and
   value parameter types, `vararg` and type parameter count. The other
-  member's type parameters are renamed to the first's. Kotlin types also
-  agree on nullability; a Java or platform type accepts either. Types
-  that differ in nullability, a classifier or an argument's classifier
-  make two signatures, also when their JVM erasures agree. Modeled
-  Kotlin builtin classifiers and their arguments are known for signature
-  comparisons even without a standard library in the reader's classpath.
+  member's type parameters are renamed to the first's, preserving each
+  occurrence's nullability so a Java member's platform type variable
+  stays flexible. Kotlin types also agree on nullability; a Java or
+  platform type accepts either. Types that differ in nullability, a
+  classifier or an argument's classifier make two signatures, also when
+  their JVM erasures agree. Modeled Kotlin builtin classifiers and their
+  arguments are known for signature comparisons even without a standard
+  library in the reader's classpath.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
   way the model can't decide, such as a projection alone. A failed
@@ -131,7 +133,7 @@ Every descriptor in theme `13` has severity `Error`.
 | `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
 | `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 13       |
 | `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
-| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 14       |
+| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 15       |
 | `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 12       |
 | `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 5        |
 | `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 6        |
@@ -400,6 +402,7 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13007` | `unresolved-supertype`                | an unresolved supertype                                                      |
 | `K13007` | `binary`                              | `Runnable.run` returning `Int`                                               |
 | `K13007` | `binary-mapped-arguments`             | Java collection returns with fitting and unfitting type arguments            |
+| `K13007` | `java-generic-method-return`          | nullable Kotlin return over a Java generic method returning `T`              |
 | `K13007` | `recovery`                            | one report, with the later classes still read                                |
 | `K13008` | `var-narrowed`                        | a `var` whose type is narrowed                                               |
 | `K13008` | `property-type`                       | a property type that is no subtype                                           |

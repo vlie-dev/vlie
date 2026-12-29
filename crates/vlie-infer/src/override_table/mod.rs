@@ -26,8 +26,8 @@ use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
-    resolve_classfile_type_ref, resolve_type_ref_with_type_params, substitute_owner_type_params,
-    type_args_as_types,
+    rename_owner_type_params, resolve_classfile_type_ref, resolve_type_ref_with_type_params,
+    substitute_owner_type_params, type_args_as_types,
 };
 use crate::member_parameters::{declared_signature, parameter_erasure_name};
 use crate::subtype_checker::SubtypeChecker;

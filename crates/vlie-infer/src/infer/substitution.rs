@@ -529,4 +529,115 @@ mod tests {
             expected
         );
     }
+
+    #[test]
+    fn rename_owner_type_params_preserves_nullability_and_captures() {
+        let db = TestDb::default();
+        let db = db.db();
+        let from_owner = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::new("".into(), Box::new(["From".into()])),
+        );
+        let to_owner = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::new("".into(), Box::new(["To".into()])),
+        );
+        for nullability in [
+            Nullability::NotNull,
+            Nullability::Nullable,
+            Nullability::Unknown,
+        ] {
+            let from_leaf = Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: from_owner,
+                    index: 0,
+                },
+                nullability,
+            );
+            let to_leaf = Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: to_owner,
+                    index: 0,
+                },
+                nullability,
+            );
+            assert_eq!(
+                crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, from_leaf),
+                to_leaf,
+                "{nullability:?}"
+            );
+            for (ty, expected) in compounds(db, from_owner, from_leaf)
+                .into_iter()
+                .zip(compounds(db, from_owner, to_leaf))
+            {
+                assert_eq!(
+                    crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, ty),
+                    expected,
+                    "{nullability:?} in {:?}",
+                    ty.kind(db)
+                );
+            }
+        }
+        // Indices at or beyond `count` stay untouched, and capture
+        // self-placeholders keep their identity.
+        let out_of_range = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 1,
+            },
+            Nullability::Unknown,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, out_of_range),
+            out_of_range
+        );
+        let self_param = Type::capture_self_placeholder(db, from_owner, 0);
+        let capture = Type::new(
+            db,
+            TypeKind::Captured {
+                owner: from_owner,
+                index: 0,
+                upper: self_param,
+                lower: Some(Type::new(
+                    db,
+                    TypeKind::TypeParam {
+                        owner: from_owner,
+                        index: 0,
+                    },
+                    Nullability::Unknown,
+                )),
+                site: CaptureSite::Receiver,
+                siblings: Box::default(),
+            },
+            Nullability::NotNull,
+        );
+        let expected_capture = Type::new(
+            db,
+            TypeKind::Captured {
+                owner: from_owner,
+                index: 0,
+                upper: self_param,
+                lower: Some(Type::new(
+                    db,
+                    TypeKind::TypeParam {
+                        owner: to_owner,
+                        index: 0,
+                    },
+                    Nullability::Unknown,
+                )),
+                site: CaptureSite::Receiver,
+                siblings: Box::default(),
+            },
+            Nullability::NotNull,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, capture),
+            expected_capture
+        );
+    }
 }

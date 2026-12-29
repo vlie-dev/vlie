@@ -11,7 +11,9 @@ use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
 
-use crate::context::{resolve_type_ref_with_type_params, substitute_owner_type_params};
+use crate::context::{
+    rename_owner_type_params, resolve_type_ref_with_type_params, substitute_owner_type_params,
+};
 use crate::subtype_checker::SubtypeChecker;
 
 mod java_enhancements;
@@ -201,19 +203,13 @@ pub fn adapt_member_type<'db>(
         let from_method_owner =
             vlie_hir::method_type_param_owner(db, from.file, from.owner, from.index)?;
         let to_method_owner = vlie_hir::method_type_param_owner(db, to.file, to.owner, to.index)?;
-        let mapped: Vec<Type<'db>> = (0..to_sig.type_params.len())
-            .map(|i| {
-                Type::new(
-                    db,
-                    TypeKind::TypeParam {
-                        owner: to_method_owner,
-                        index: i as u16,
-                    },
-                    Nullability::NotNull,
-                )
-            })
-            .collect();
-        ty = substitute_owner_type_params(db, from_method_owner, ty, &mapped, None);
+        ty = rename_owner_type_params(
+            db,
+            from_method_owner,
+            to_method_owner,
+            to_sig.type_params.len(),
+            ty,
+        );
     }
     Some(ty)
 }
@@ -1354,5 +1350,75 @@ fn erasure<'db>(
         }
         TypeKind::Primitive(_) => Some(ty.with_nullability_stripped(db)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn adapt_member_type_preserves_platform_nullability_on_method_type_params() {
+        let mut tdb = TestDb::new();
+        let (_, java_file) = tdb.add_java(
+            "package p;\npublic interface Readable {\n    <T> T get(int index);\n}\n",
+        );
+        let (_, kt_file) = tdb.add_kotlin(
+            "class Row : p.Readable {\n    override fun <U : Any?> get(index: Int): U? = null\n}\n",
+        );
+        tdb.seal_workspace();
+
+        let db = tdb.db();
+        let view = vlie_def::ClassViewKey::of_file(db, kt_file);
+        let java_owner =
+            vlie_def::resolve_type_id_in_view(db, view, "p", "Readable").expect("p.Readable");
+        let kt_owner = vlie_def::resolve_type_id_in_view(db, view, "", "Row").expect("Row");
+        let from_method_owner =
+            vlie_hir::method_type_param_owner(db, java_file, java_owner, 0).expect("from method");
+        let to_method_owner =
+            vlie_hir::method_type_param_owner(db, kt_file, kt_owner, 0).expect("to method");
+
+        for nullability in [
+            Nullability::Unknown,
+            Nullability::NotNull,
+            Nullability::Nullable,
+        ] {
+            let ty = Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: from_method_owner,
+                    index: 0,
+                },
+                nullability,
+            );
+            let adapted = adapt_member_type(
+                db,
+                MemberRef {
+                    file: java_file,
+                    owner: java_owner,
+                    index: 0,
+                },
+                MemberRef {
+                    file: kt_file,
+                    owner: kt_owner,
+                    index: 0,
+                },
+                ty,
+            )
+            .expect("adapted type");
+            assert_eq!(
+                adapted,
+                Type::new(
+                    db,
+                    TypeKind::TypeParam {
+                        owner: to_method_owner,
+                        index: 0,
+                    },
+                    nullability,
+                ),
+                "{nullability:?}"
+            );
+        }
     }
 }

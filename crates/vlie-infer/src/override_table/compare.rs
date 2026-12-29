@@ -23,7 +23,7 @@ impl<'db> Comparer<'db> {
     }
 
     /// `ty`, a type `other` names, with `other`'s own type variables renamed
-    /// to `member`'s (JLS 8.4.4).
+    /// to `member`'s (JLS 8.4.4), preserving each occurrence's nullability.
     fn renamed(
         &self,
         member: &TableMember<'db>,
@@ -37,8 +37,13 @@ impl<'db> Comparer<'db> {
         else {
             return ty;
         };
-        let names = type_variables(self.db, member_owner, usize::from(member.type_parameters));
-        substitute_owner_type_params(self.db, other_owner, ty, &names, None)
+        rename_owner_type_params(
+            self.db,
+            other_owner,
+            member_owner,
+            usize::from(member.type_parameters),
+            ty,
+        )
     }
 
     /// Whether `member` and `other` have one signature: name, kind,
