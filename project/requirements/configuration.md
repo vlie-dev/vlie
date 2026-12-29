@@ -21,13 +21,13 @@ the checked project directory.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-common/src/counters.rs, tests/it/smoke.rs]
 
-When no `.vlie.toml` is found, `vlie check` MUST run with permissive
-built-in defaults (nothing disabled, no overrides, latest language
-versions) and report no error.
+When neither an ancestor `.vlie.toml` nor a user configuration file is
+found, `vlie check` MUST run with permissive built-in defaults (nothing
+disabled, no overrides, latest language versions) and report no error.
 
 ## REQ-3302
 

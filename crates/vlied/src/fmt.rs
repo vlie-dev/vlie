@@ -27,6 +27,8 @@ use vlie_vfs::{FileLanguage, Vfs};
 pub struct FmtOptions {
     /// Files, directories, or glob patterns to format (defaults to `[.]` when empty).
     pub paths: Vec<PathBuf>,
+    /// Configuration file to apply to every target, including stdin.
+    pub config: Option<PathBuf>,
     /// Exit `1` if any file would change, without modifying files on disk.
     pub check: bool,
     /// Print unified diffs of changes to stdout without modifying files on disk.
@@ -115,8 +117,9 @@ fn run_fmt_with<R: std::io::Read>(
         &vlie_formatter::FormatOptions,
     ) -> Result<Option<String>, organize::IncompleteAnalysis>,
 ) -> Result<FmtOutcome, FmtError> {
+    let configs = FormatConfigs::new(options.config.as_deref()).map_err(FmtError::Config)?;
     if options.stdin {
-        return run_stdin(options, &mut stdin_reader);
+        return run_stdin(options, &mut stdin_reader, &configs);
     }
     if options.language.is_some() {
         return Err(FmtError::Usage(
@@ -167,7 +170,6 @@ fn run_fmt_with<R: std::io::Read>(
         warnings.extend(organize::prepare(&mut db, &roots));
     }
 
-    let configs = FormatConfigs::default();
     let mut outcome = FmtOutcome {
         files_checked: targets.len(),
         warnings,
@@ -231,6 +233,7 @@ fn run_fmt_with<R: std::io::Read>(
 fn run_stdin<R: std::io::Read>(
     options: &FmtOptions,
     reader: &mut R,
+    configs: &FormatConfigs,
 ) -> Result<FmtOutcome, FmtError> {
     if !options.paths.is_empty() {
         return Err(FmtError::Usage(
@@ -286,8 +289,7 @@ fn run_stdin<R: std::io::Read>(
             }
         )),
     };
-    let configs = FormatConfigs::default();
-    let fmt_opts = options_for(&configs, &notional, language)?;
+    let fmt_opts = options_for(configs, &notional, language)?;
     let printed = vlie_formatter::format_source(&input, language, &fmt_opts)?;
     let changed = printed.code != input;
     let mut stdout = String::new();

@@ -115,7 +115,7 @@ impl ServerState {
                         window::show_once(
                             self,
                             &key,
-                            format!("Vlie ignores .vlie.toml until it is fixed: {e}"),
+                            format!("Vlie ignores {} until it is fixed: {e}", path.display()),
                         );
                         vlie_project::Config::default()
                     }

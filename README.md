@@ -705,7 +705,12 @@ workspace.
 `vlie fmt` and the editor format each file with the same settings. Set
 them in the `[format]` table of `.vlie.toml`, with `[format.java]` and
 `[format.kotlin]` for one language (`.kts` scripts follow Kotlin), or in
-`.editorconfig`; `.vlie.toml` wins. See the [configuration
+`.editorconfig`; `.vlie.toml` wins. When no project configuration is
+found, `vlie check`, `vlie fmt`, and the editor use personal defaults in
+`$XDG_CONFIG_HOME/vlie/config.toml` (or `~/.config/vlie/config.toml`).
+Pass `--config <PATH>` to `vlie check`, `vlie fmt`, `vlie fix`, or
+`vlie refactor` to select one file for the entire run, including the
+format settings used to lay out generated edits. See the [configuration
 reference][configuration]. `vlie fmt --organize-imports` also organizes
 each file's imports before formatting it: it removes duplicate and
 unused imports and orders the rest, and `--check` and `--diff` report

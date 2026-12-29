@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-6951,
@@ -125,22 +125,25 @@ configuration across a daemon restart (SPC-0755).
   unknown keys and wrong-typed values are ignored. Project settings in
   `.vlie.toml` govern analysis. The server loads the nearest
   `.vlie.toml` found upward from each workspace folder as named by the
-  client. Each file takes its diagnostic configuration from the deepest
+  client, falling back to the user configuration when no ancestor file
+  exists. Each file takes its diagnostic configuration from the deepest
   workspace folder containing its canonical path, using workspace order
   to break ties and falling back to the first folder for files outside
   all folders (`REQ-9944`). Language versions, extensions and analysis
   settings come from the first folder.
-- **Live `.vlie.toml` and extension-config reload (`REQ-9950`)**: A
+- **Live configuration and extension-config reload (`REQ-9950`)**: A
   watched `.vlie.toml` change reloads each workspace folder whose
-  ancestor chain reaches that file with no nearer configuration.
-  Creating, editing or deleting a configuration updates the affected
-  folder's settings in the existing database
+  ancestor chain reaches that file with no nearer configuration. A
+  watched user configuration change reloads folders with no ancestor
+  configuration, including when the user file is deleted. Creating,
+  editing or deleting a configuration updates the affected folder's
+  settings in the existing database
   (`ServerState::apply_project_config`); deleting it selects the next
-  applicable ancestor or defaults. When the first folder’s
-  workspace-wide settings change, the server installs the extension host
-  and its structural `ActiveExtensions` input together. When applicable
-  settings change, the server schedules push diagnostics (unchanged
-  result IDs suppress publications) and sends
+  applicable ancestor, user configuration, or built-in defaults. When
+  the first folder’s workspace-wide settings change, the server installs
+  the extension host and its structural `ActiveExtensions` input
+  together. When applicable settings change, the server schedules push
+  diagnostics (unchanged result IDs suppress publications) and sends
   `Cause::ConfigurationChanged` refreshes for diagnostics, semantic
   tokens, inlay hints, inline values and code lenses. A workspace reload
   clears the cached folder configurations. Indexing installs each
@@ -157,15 +160,15 @@ configuration across a daemon restart (SPC-0755).
   watcher events. A configuration event that reaches a folder before
   indexing installs settings initializes every folder in the same order.
   Format requests read the `[format]` tables of each document's nearest
-  `.vlie.toml` on demand (`FormatConfigs`, `SPC-0770`). Root
-  configuration, per-document formatting and import layout lookup share
-  a warning for an ignored workspace `[daemon]` table, once per
-  configuration file until the file or table is removed. A malformed
-  `.vlie.toml` is shown once per configuration file via
-  `window/showMessage`, including when several folders share it.
-  Defaults apply to the affected folders and a successful load clears
-  the notice. When client trust is unspecified, the server checks the
-  first folder’s per-user trust decision each second in a background
+  `.vlie.toml` or user configuration on demand (`FormatConfigs`,
+  `SPC-0770`). Root configuration, per-document formatting and import
+  layout lookup share a warning for an ignored workspace `[daemon]`
+  table, once per configuration file until the file or table is removed.
+  A malformed selected configuration is shown once per configuration
+  file via `window/showMessage`, including when several folders share
+  it. Defaults apply to the affected folders and a successful load
+  clears the notice. When client trust is unspecified, the server checks
+  the first folder’s per-user trust decision each second in a background
   task, waking the main loop only when the installed extension trust
   differs. A changed decision reloads extensions in place, refreshes
   configuration watchers and diagnostics, and warns once per folder and
@@ -181,15 +184,16 @@ configuration across a daemon restart (SPC-0755).
   names listed by the bundled host manifests at first.
   `refresh_config_watch` runs when indexing installs configurations and
   when indexing ends, when an interrupted first scan installs settings,
-  when an extension configuration import changes, on `.vlie.toml`
-  events, and when extension trust changes. It compares the extension
-  configuration names and files and the active external project
-  configuration files with the shared watch coverage. Folder globs cover
-  project configuration files inside workspace folders. A newly active
-  external project configuration gains explicit coverage that persists
-  for the watch generation, including when the file is deleted or
-  shadowed. Clients register again when the covered set changes, and
-  native watchers add newly covered external files in place.
+  when an extension configuration import changes, on project or selected
+  user configuration events, and when extension trust changes. It
+  compares the extension configuration names and files and the active
+  project and user configuration files with the shared watch coverage.
+  Folder globs cover `.vlie.toml` files inside workspace folders. A
+  newly active external project configuration or selected user file
+  gains explicit coverage using its filename, which persists for the
+  watch generation, including when the file is deleted or shadowed.
+  Clients register again when the covered set changes, and native
+  watchers add newly covered external files in place.
 - **Client dynamic watchers**: When the client declares
   `workspace.didChangeWatchedFiles.dynamicRegistration`, the server
   registers watchers (replacing any prior registration under

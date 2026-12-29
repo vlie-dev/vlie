@@ -793,7 +793,7 @@ pub(crate) fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
 
 /// The `edit` of the fix titled `title` on the first `A.java` diagnostic of
 /// `vlie check --format json` over `root`.
-fn fix_edit(root: &std::path::Path, title: &str) -> serde_json::Value {
+fn fix_edit(root: &std::path::Path, title: &str, extra: &[&str]) -> serde_json::Value {
     let output = crate::vlie_command()
         .args([
             "check",
@@ -803,6 +803,7 @@ fn fix_edit(root: &std::path::Path, title: &str) -> serde_json::Value {
             "--project",
             root.to_str().unwrap(),
         ])
+        .args(extra)
         .env("VLIE_STORE", "0")
         .output()
         .expect("failed to run vlie binary");
@@ -823,7 +824,7 @@ fn fix_edit(root: &std::path::Path, title: &str) -> serde_json::Value {
 #[test]
 fn check_json_fixes_follow_the_projects_format_settings() {
     let tmp = import_fix_project("[format]\nindent_width = 2\n");
-    let edit = fix_edit(tmp.path(), "Import 'p.Single'");
+    let edit = fix_edit(tmp.path(), "Import 'p.Single'", &[]);
     let text = edit.to_string();
     assert!(text.contains(r"import p.Single;\n\n"), "{text}");
 }
@@ -1092,12 +1093,92 @@ fn check_json_import_fix_follows_the_static_import_placement() {
             "import static p.Single.*;\n\nclass A { Single s; }\n",
         )
         .unwrap();
-        fix_edit(tmp.path(), "Import 'p.Single'").to_string()
+        fix_edit(tmp.path(), "Import 'p.Single'", &[]).to_string()
     };
     let last = place("");
     assert!(last.contains(r"import p.Single;\n\n"), "{last}");
     let first = place("[format.java]\nstatic_imports = \"first\"\n");
     assert!(first.contains(r"\n\nimport p.Single;"), "{first}");
+}
+
+/// REQ-8853: JSON fixes, check --fix, and standalone fix use the explicit
+/// format configuration. Import placement makes the selected layout observable.
+#[test]
+fn configuration_discovery_explicit_check_and_standalone_fixes() {
+    let tmp = import_fix_project("[format]\nindent_width = 2\nstatic_imports = \"last\"\n");
+    let root = tmp.path();
+    std::fs::write(
+        root.join("p/Single.java"),
+        "package p;\npublic class Single { public static final int VALUE = 1; }\n",
+    )
+    .unwrap();
+    let source = concat!(
+        "import static p.Single.VALUE;\n\n",
+        "class A { Single s; int n = VALUE; }\n",
+    );
+    let file = root.join("A.java");
+    std::fs::write(&file, source).unwrap();
+    let explicit = root.join("explicit.toml");
+    std::fs::write(
+        &explicit,
+        "[format]\nindent_width = 5\nstatic_imports = \"first\"\n",
+    )
+    .unwrap();
+    let config = explicit.to_str().unwrap();
+    let edit = fix_edit(root, "Import 'p.Single'", &["--config", config]).to_string();
+    assert!(edit.contains(r"\n\nimport p.Single;"), "{edit}");
+    let output = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            root.to_str().unwrap(),
+            "--config",
+            config,
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("import static p.Single.VALUE;\n\nimport p.Single;"),
+        "{after}"
+    );
+
+    std::fs::write(&file, source).unwrap();
+    let target = format!("{}:3:11", file.display());
+    let output = crate::vlie_command()
+        .args([
+            "fix",
+            &target,
+            "--fix",
+            "add-import:p.Single",
+            "--apply",
+            "--allow-dirty",
+            "--project-dir",
+            root.to_str().unwrap(),
+            "--config",
+            config,
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("import static p.Single.VALUE;\n\nimport p.Single;"),
+        "{after}"
+    );
 }
 
 /// REQ-3313, REQ-3314: `vlie check` stops on an invalid `[format]` value with
@@ -3584,6 +3665,147 @@ fn fmt_resolves_the_nearest_config_per_file() {
     assert_eq!(
         std::fs::read_to_string(root.join("pkg/B.java")).unwrap(),
         formatted("  ")
+    );
+}
+
+/// REQ-8853: configuration discovery and explicit selection apply to check.
+#[test]
+fn configuration_discovery_check_precedence() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let user = home.join(".config/vlie");
+    let root = tmp.path().join("project/src");
+    std::fs::create_dir_all(&user).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(user.join("config.toml"), "schema_version = 999\n").unwrap();
+    let check = |extra: &[&str]| {
+        crate::vlie_command()
+            .env("HOME", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .current_dir(&root)
+            .args(["check", "--all", "--project", "."])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let failure = check(&[]);
+    assert_eq!(failure.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("schema_version 999"));
+    let ancestor = tmp.path().join("project/.vlie.toml");
+    std::fs::write(&ancestor, "[project]\njava_version = 21\n").unwrap();
+    assert!(check(&[]).status.success());
+    std::fs::write(&ancestor, "schema_version = 999\n").unwrap();
+    let explicit = root.join("explicit.toml");
+    std::fs::write(&explicit, "[project]\njava_version = 21\n").unwrap();
+    assert!(check(&["--config", "explicit.toml"]).status.success());
+    assert_eq!(check(&["--config", "missing.toml"]).status.code(), Some(2));
+    std::fs::remove_file(ancestor).unwrap();
+    std::fs::remove_file(user.join("config.toml")).unwrap();
+    assert!(check(&[]).status.success());
+}
+
+/// REQ-8853: user defaults and an explicit file apply across languages,
+/// project boundaries, and logical stdin paths.
+#[test]
+fn configuration_discovery_fmt_precedence() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("project");
+    let home = tmp.path().join("home");
+    let xdg = tmp.path().join("xdg");
+    std::fs::create_dir_all(root.join("nested")).unwrap();
+    std::fs::create_dir_all(home.join(".config/vlie")).unwrap();
+    std::fs::create_dir_all(xdg.join("vlie")).unwrap();
+    std::fs::write(
+        home.join(".config/vlie/config.toml"),
+        "[format]\nindent_width = 7\n",
+    )
+    .unwrap();
+    std::fs::write(
+        xdg.join("vlie/config.toml"),
+        concat!(
+            "[daemon]\nenabled = false\n",
+            "[format]\nindent_width = 2\n",
+            "[format.kotlin]\nindent_width = 6\n",
+        ),
+    )
+    .unwrap();
+    let java = root.join("A.java");
+    let kotlin = root.join("nested/K.kt");
+    let command = || {
+        let mut cmd = crate::vlie_command();
+        cmd.env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &xdg)
+            .current_dir(&root)
+            .arg("fmt");
+        cmd
+    };
+    let format = |extra: &[&str], java_width: usize, kotlin_width: usize| {
+        std::fs::write(&java, "class A{int x;}\n").unwrap();
+        std::fs::write(&kotlin, "class K{val x=1}\n").unwrap();
+        let output = command()
+            .args(extra)
+            .args(["A.java", "nested/K.kt"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert!(!stderr.contains("ignoring the user configuration"));
+        assert!(!stderr.contains("[daemon] in workspace"));
+        assert_eq!(
+            std::fs::read_to_string(&java).unwrap(),
+            format!("class A {{\n{}int x;\n}}\n", " ".repeat(java_width))
+        );
+        assert_eq!(
+            std::fs::read_to_string(&kotlin).unwrap(),
+            format!("class K {{\n{}val x = 1\n}}\n", " ".repeat(kotlin_width))
+        );
+    };
+    format(&[], 2, 6);
+    std::fs::write(
+        root.join("nested/.vlie.toml"),
+        "[format]\nindent_width = 3\n",
+    )
+    .unwrap();
+    format(&[], 2, 3);
+    std::fs::write(root.join("explicit.toml"), "[format]\nindent_width = 5\n").unwrap();
+    format(&["--config", "explicit.toml"], 5, 5);
+    let missing = command()
+        .args(["--config", "missing.toml", "A.java"])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    let mut child = command()
+        .args([
+            "--config",
+            "explicit.toml",
+            "--stdin",
+            "--stdin-filepath",
+            "nested/K.kt",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"class K{val x=1}\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "class K {\n     val x = 1\n}\n"
     );
 }
 

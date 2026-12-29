@@ -1446,6 +1446,7 @@ impl WorkspaceSession {
             &mut loaded,
             LoadedCheckContext {
                 project_dir,
+                config_path,
                 scope,
                 reporting,
                 load_timings: &load_timings,
@@ -1581,6 +1582,7 @@ impl WorkspaceSession {
             loaded,
             LoadedCheckContext {
                 project_dir,
+                config_path,
                 scope,
                 reporting,
                 load_timings: &load_timings,
@@ -1598,6 +1600,7 @@ impl WorkspaceSession {
 /// Shared execution inputs for [`run_loaded_check`].
 struct LoadedCheckContext<'a> {
     project_dir: &'a Path,
+    config_path: Option<&'a Path>,
     scope: CheckScope<'a>,
     reporting: CheckReporting,
     load_timings: &'a LoadTimings,
@@ -1623,6 +1626,7 @@ fn run_loaded_check(
     ensure_complete_sources(&loaded.layout)?;
     let LoadedCheckContext {
         project_dir,
+        config_path,
         scope,
         reporting,
         load_timings,
@@ -1725,6 +1729,7 @@ fn run_loaded_check(
         stats.jar_bytes,
     );
     let waves = Waves {
+        formats: vlie_project::FormatConfigs::new(config_path)?,
         fixes: matches!(
             format,
             OutputFormat::Text | OutputFormat::Json | OutputFormat::Agent
@@ -2363,6 +2368,7 @@ impl RebuildCeiling {
 /// How a batch check splits its files into waves, and what it needs to give
 /// memory back between them.
 struct Waves<'a> {
+    formats: vlie_project::FormatConfigs,
     fixes: bool,
     /// The files of one wave, at most.
     size: usize,
@@ -2509,8 +2515,6 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
     } = input;
     let mut config = config;
     let mut completed = vlie_analysis::CompletedClassFiles::new();
-    let formats = vlie_project::FormatConfigs::default();
-
     // Files without a source in the database are not analyzed, and each
     // analyzed file keeps its place in `file_ids`: the waves run in cost
     // order, the report is in caller order. Only ids are kept across waves,
@@ -2549,7 +2553,7 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
             vfs,
             project_root,
             config,
-            formats: &formats,
+            formats: &waves.formats,
         };
         for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
             completed.record_report(db, report);
@@ -3183,6 +3187,7 @@ mod tests {
             } = loaded;
             files_indexed.sort_by_key(|&id| !vfs.file_path(id).ends_with("Use.java"));
             let waves = Waves {
+                formats: vlie_project::FormatConfigs::default(),
                 fixes: false,
                 size: 2,
                 store: None,
@@ -3312,6 +3317,7 @@ mod tests {
                 ..
             } = loaded;
             let waves = Waves {
+                formats: vlie_project::FormatConfigs::default(),
                 fixes: false,
                 size: 2,
                 store: None,
@@ -4189,6 +4195,7 @@ public class MyBundle {
         let mut db = db.rebuild_into(VlieDatabase::with_logs(logs.clone()));
         let config = db.diagnostics_config().unwrap();
         let waves = Waves {
+            formats: vlie_project::FormatConfigs::default(),
             fixes: false,
             size: Waves::CHECK_SIZE,
             store: None,
@@ -4241,6 +4248,7 @@ public class MyBundle {
         } = loaded;
         let writer = cancel_pending_write(&db);
         let waves = Waves {
+            formats: vlie_project::FormatConfigs::default(),
             fixes: false,
             size: Waves::CHECK_SIZE,
             store: None,

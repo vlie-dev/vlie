@@ -239,7 +239,7 @@ pub fn run_refactor(
 
     let text_range = resolve_text_range(file.content(&loaded.db), &spec, request.range)?;
 
-    let configs = FormatConfigs::default();
+    let configs = FormatConfigs::new(request.config_path)?;
     let format_options = match options_for(&configs, &canonical_file, file.language(&loaded.db)) {
         Ok(options) => options,
         Err(crate::fmt::FmtError::Config(err)) => return Err(RefactorError::Config(err)),
