@@ -1320,11 +1320,11 @@ pub(super) fn kotlin_member_hidden<'db>(
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum FieldScope {
     /// Both instance and static fields: Java member access and Kotlin
-    /// type-qualified static access (`Color.red`).
+    /// type-qualified static access (`Color.red`, `Color.RED`).
     Any,
-    /// Instance members only: Kotlin instance receivers never expose Java
-    /// `static` fields, so a synthetic property (`getRed()`) or extension
-    /// wins instead.
+    /// Instance members only: Kotlin instance and implicit receivers never
+    /// expose Java `static` fields or enum constants, so a synthetic property
+    /// (`getRed()`), extension, or enclosing enum scope wins instead.
     InstanceOnly,
 }
 
@@ -1373,8 +1373,9 @@ fn declared_value_member<'a>(
                         ..
                     }
             ) && (scope == FieldScope::Any
-                || !(matches!(m.kind, Kind::Field { .. })
-                    && m.modifiers.contains(Modifiers::STATIC)))
+                || !(matches!(m.kind, Kind::EnumConstant { .. })
+                    || matches!(m.kind, Kind::Field { .. })
+                        && m.modifiers.contains(Modifiers::STATIC)))
         })
         .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
 }
@@ -4175,7 +4176,7 @@ pub(super) fn lookup_field_in_type<'db>(
                 &p.name,
                 super::property::read_type_ref(ctx, Some(tid), file_id, p),
             ),
-            MemberItem::EnumConstant(ec) => {
+            MemberItem::EnumConstant(ec) if scope == FieldScope::Any => {
                 if ec.name.as_str() == field_name {
                     let enum_ty = Type::new(
                         ctx.db,
@@ -5817,7 +5818,20 @@ pub(super) fn resolve_when_shorthand<'db>(
     // Inside the enum the name reaches the constant itself; an ordinary
     // lookup reaching the same singleton likewise adds no competing value.
     let same = |candidate: &ResolvedName<'db>| match candidate {
-        ResolvedName::Member { owner, .. } => is_enum && owner == scrutinee_tid,
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => {
+            is_enum
+                && vlie_def::canonical_in_view(ctx.db, ctx.view, *owner)
+                    == vlie_def::canonical_in_view(ctx.db, ctx.view, *scrutinee_tid)
+                && ctx
+                    .type_decl(*owner)
+                    .member(ctx.db, *member_index)
+                    .is_some_and(|m| {
+                        matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
+                    })
+        }
         ResolvedName::Type(tid) => {
             leaves.contains(&vlie_def::canonical_in_view(ctx.db, ctx.view, *tid))
         }

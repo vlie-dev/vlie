@@ -551,6 +551,30 @@ fn step2_extension_receiver_private_member_across_files_is_invisible() {
 }
 
 #[test]
+fn extension_receiver_does_not_expose_enum_entries() {
+    let mut db = TestDb::new();
+    db.add_kotlin("package com.example\nenum class Lang { AUTO, UNKNOWN }");
+    let (sf, _) = db.add_kotlin("package com.example\nfun Lang.use() { val x = AUTO }");
+    db.seal_workspace();
+    let func = func_loc(&db, sf, 0);
+    let bws = function_body(db.db(), func);
+    let map = file_import_map(db.db(), sf);
+    let scope = innermost_block_scope(&bws);
+
+    let result = resolve_name_in_body(db.db(), &map, func, &bws, scope, "AUTO", Namespace::Value);
+    assert!(
+        result.is_empty(),
+        "enum entry must not resolve through an extension receiver, got {result:?}"
+    );
+
+    let visible = visible_names_at(db.db(), func, scope, Namespace::Value, None);
+    assert!(
+        !visible.iter().any(|c| c.name == "AUTO"),
+        "enum entry must not appear as an extension-receiver completion candidate, got {visible:?}"
+    );
+}
+
+#[test]
 fn cross_language_java_imports_kotlin_type() {
     let mut db = TestDb::new();
     db.add_kotlin("package com.example\nclass KType");

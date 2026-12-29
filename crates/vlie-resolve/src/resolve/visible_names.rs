@@ -381,6 +381,9 @@ fn collect_implicit_receiver_members<'db>(
                             continue;
                         }
                         for m in visible_members(db, file_import_map, owner, &package).iter() {
+                            if matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
+                                continue;
+                            }
                             let accessible = m.visibility != vlie_def::Visibility::Private
                                 || enclosing.contains(&owner);
                             let inherited = owner == receiver.type_id

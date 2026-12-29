@@ -634,10 +634,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   walk. A distinct ordinary value conflicts with an enum or sealed
   shorthand candidate. For sealed shorthand, when the value lookup is
   empty, a visible classifier that denotes an object or companion value
-  also competes. Classifier identities are compared in the current
-  compilation view, so an import of the same leaf is unambiguous.
-  Multiple matching sealed objects also conflict. The check applies to
-  single-segment conditions only. (REQ-5866)
+  also competes. Classifier and enum-owner identities are compared in
+  the current compilation view, so an import of the same leaf or an
+  enclosing enum's own entry (such as inside an enum companion
+  extension) is unambiguous. Multiple matching sealed objects also
+  conflict. The check applies to single-segment conditions only.
+  (REQ-5866)
 - Message:
   `"Context-sensitive resolution is ambiguous. Qualify the name explicitly, e.g. '{0}.{1}'."`
 - Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR

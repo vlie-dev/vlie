@@ -383,7 +383,11 @@ return the property's type with receiver arguments substituted.
   lambda can supply the dispatch receiver of an extension property with
   either an explicit or an implicit extension receiver. A local
   declaration that a bare call can invoke comes before every literal's
-  receiver.
+  receiver. Instance-only field and property lookup
+  (`FieldScope::InstanceOnly`, used for Kotlin instance and implicit
+  receivers) excludes enum constants alongside Java `static` fields,
+  while `FieldScope::Any` keeps them for Java member access and Kotlin
+  type-qualified static access.
 - **Scope functions (`walk/func.rs`, `walk/call.rs`, `REQ-8484`)**:
   Value-parameter scope functions (`let`, `also`, and user-defined
   equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve

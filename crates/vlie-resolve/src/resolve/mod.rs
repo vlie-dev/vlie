@@ -839,6 +839,7 @@ fn walk_implicit_receivers<'db>(
             let found: SmallVec<[ResolvedName<'db>; 1]> =
                 members_over_type_closure_instance(db, owner, name, from_file, enforce_visibility)
                     .into_iter()
+                    .filter(|member| !is_enum_constant_member(db, from_file, member))
                     .filter_map(|member| match member {
                         ResolvedName::Member {
                             owner,
@@ -3101,6 +3102,25 @@ pub(super) fn is_static_imported_member<'db>(
         }
         _ => true,
     }
+}
+
+/// Whether `candidate` is an enum constant. Enum entries are static members of
+/// their enum class and are not accessible through an extension receiver.
+fn is_enum_constant_member<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *candidate
+    else {
+        return false;
+    };
+    vlie_def::type_decl_from(db, from, owner)
+        .member(db, member_index)
+        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. }))
 }
 
 /// Whether `candidate` is a method member, so Java's single-static and
