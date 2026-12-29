@@ -914,7 +914,8 @@ its verdict from that one.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-5222]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/25-modules/ExportedApiTypeNotAccessible_generic_record_overload.java]
 
 When an exported record in a package exported without a `to` clause by a
 named module declares no explicit non-compact canonical constructor (a

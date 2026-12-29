@@ -26,7 +26,7 @@ use super::module_path::{ModulePath, path_modules};
 use super::{
     Descriptor, ModuleGraph, file_package, placement, visible_outside_package, warning_runs,
 };
-use crate::semantic::enclosing_class_path;
+use crate::semantic::{SemanticContext, enclosing_class_path};
 
 /// The four warnings, one per javac key.
 const LEAK_CODES: [DiagnosticKind; 4] = [
@@ -80,6 +80,7 @@ pub(super) fn emit_exports_leaks(
     );
     let mut check = LeakCheck {
         db,
+        semantic: SemanticContext::new(db, file),
         graph,
         module,
         descriptor,
@@ -155,6 +156,7 @@ struct ClientReads {
 
 struct LeakCheck<'a, 'db> {
     db: &'db dyn Db,
+    semantic: SemanticContext<'db>,
     graph: &'a ModuleGraph,
     /// The declaring module's index in the graph.
     module: usize,
@@ -317,7 +319,7 @@ impl<'db> LeakCheck<'_, 'db> {
     /// The erased type a parameter or record component declares
     /// (`declared_erasure`).
     fn shape_of(&self, declaration: &SyntaxNode) -> Option<String> {
-        crate::semantic::declared_erasure(self.db, &self.import_map, declaration)
+        crate::semantic::declared_erasure(&self.semantic, declaration)
     }
 
     /// The bounds of the type parameters `node` declares.

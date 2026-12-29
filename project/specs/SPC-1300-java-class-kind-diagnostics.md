@@ -304,7 +304,10 @@ invalid component is excluded from override diagnostics.
 ### J14012 CanonicalConstructorParameterTypes
 
 A canonical record constructor's parameter types differ from the
-components' types (`REQ-4810`, `REQ-6867`).
+components' types (`REQ-4810`, `REQ-6867`). A constructor with
+parameters whose resolved erasures match the components' erasures is
+canonical. The parameter types must then match exactly, including type
+arguments and type-variable declarations.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
@@ -383,9 +386,9 @@ Semantic analysis fires when a zero-parameter method in a record with
 the same name as a component has a different return type, is not
 `public`, is `static`, declares type parameters, or declares a `throws`
 clause (`REQ-4811`, JLS 8.10.3). Accessor return-type matching compares
-resolved type erasures (`vlie_analysis::semantic::declared_erasure`)
-rather than raw source text (`REQ-6867`), so qualified and imported
-spellings of the same type match.
+the resolved type, including type arguments and type-variable
+declarations (`REQ-6867`), so qualified and imported spellings of the
+same type match.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
@@ -583,8 +586,12 @@ resolved type erasures (`vlie_analysis::semantic::declared_erasure`)
 rather than raw source text (`REQ-6867`), so qualified and imported
 spellings of the same type (for example,
 `record Point(java.lang.String name)` with `Point(String name)`) are
-recognized as canonical. Records whose component types name the record's
-own type variables are skipped when parameter counts match.
+recognized as canonical. A type variable erases to the erasure of its
+leftmost bound, resolved at the bound's declaration, or to
+`java.lang.Object` when unbounded. Arrays preserve their dimensions, and
+parameterized class types erase to their resolved class. Matching
+erasures identify canonical constructors even when their written types
+differ; J14012 then enforces the exact component types.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)

@@ -137,8 +137,8 @@ fn is_public(node: &SyntaxNode) -> bool {
 
 /// J14012 (canonical constructor with `throws`) and J14013 (explicit accessor
 /// with a wrong return type, missing `public`, or a `throws`), checked
-/// structurally over the record body. Compact/canonical detection is by
-/// parameter-count match with the record header.
+/// structurally over the record body. Canonical constructors are compact
+/// or have the same erased parameter types as the record components.
 pub struct RecordMemberCheck;
 
 impl SemanticCheck for RecordMemberCheck {
@@ -173,7 +173,6 @@ impl SemanticVisitor for RecordMemberVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let import_map = cx.import_map();
         // Components: name, normalized type text and the type's erasure as
         // `declared_erasure` resolves it, in declaration order.
         let components: Vec<Component> = vlie_parser::ast::java::RecordDecl::cast(node.clone())
@@ -189,7 +188,7 @@ impl SemanticVisitor for RecordMemberVisitor {
                 {
                     ty.push_str("[]");
                 }
-                let erasure = crate::semantic::declared_erasure(cx.db(), &import_map, &rc);
+                let erasure = crate::semantic::declared_erasure(cx, &rc);
                 let canonical = canonical_type_signature(cx, &rc);
                 Some(Component {
                     name,
@@ -199,8 +198,7 @@ impl SemanticVisitor for RecordMemberVisitor {
                 })
             })
             .collect();
-        let erasure_of =
-            |n: &SyntaxNode| crate::semantic::declared_erasure(cx.db(), &import_map, n);
+        let erasure_of = |n: &SyntaxNode| crate::semantic::declared_erasure(cx, n);
         let canonical_of = |n: &SyntaxNode| canonical_type_signature(cx, n);
 
         let Some(body) = node.children().find(|c| c.kind() == SyntaxKind::CLASS_BODY) else {
@@ -325,6 +323,14 @@ fn canonical_type_signature(cx: &SemanticContext<'_>, declaration: &SyntaxNode) 
     {
         out.push_str("[]");
     }
+    let trailing_dims = declaration
+        .children()
+        .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
+        .into_iter()
+        .flat_map(|dims| dims.children_with_tokens())
+        .filter(|t| t.kind() == SyntaxKind::L_BRACKET)
+        .count();
+    out.push_str(&"[]".repeat(trailing_dims));
     Some(out)
 }
 
@@ -340,7 +346,10 @@ fn canonical_type_node(cx: &SemanticContext<'_>, node: &SyntaxNode) -> Option<St
             })?;
             let mut s = canonical_type_node(cx, &inner)?;
             let dims = node
-                .children_with_tokens()
+                .children()
+                .find(|c| c.kind() == SyntaxKind::DIMENSIONS)
+                .into_iter()
+                .flat_map(|dims| dims.children_with_tokens())
                 .filter(|t| t.kind() == SyntaxKind::L_BRACKET)
                 .count()
                 .max(1);
@@ -363,10 +372,24 @@ fn canonical_type_node(cx: &SemanticContext<'_>, node: &SyntaxNode) -> Option<St
                 match type_ref.unannotated() {
                     vlie_def::TypeRef::Named {
                         qualifier, name, ..
-                    } if qualifier.is_empty()
-                        && crate::semantic::type_parameter_in_scope(node, name.as_str()) =>
-                    {
-                        format!("<{}>", name.as_str())
+                    } if qualifier.is_empty() => {
+                        let crate::semantic::TypeNameAt::TypeVar(var) =
+                            crate::semantic::type_name_at(
+                                cx.db(),
+                                &cx.import_map(),
+                                node,
+                                name.as_str(),
+                            )
+                        else {
+                            return None;
+                        };
+                        // The declaration identifies the variable even when a
+                        // constructor declares a different one of the same name.
+                        format!(
+                            "<{}@{}>",
+                            name.as_str(),
+                            u32::from(var.declaration.text_range().start())
+                        )
                     }
                     _ => return None,
                 }
@@ -526,7 +549,7 @@ fn canonical_constructor_rules(
                 },
             );
         if !canonical {
-            non_canonical_constructor_rules(record, body.as_ref(), params, components, range, out);
+            non_canonical_constructor_rules(record, body.as_ref(), range, out);
             return;
         }
         mistyped = params
@@ -598,31 +621,13 @@ fn erased_text(written: &str) -> String {
 
 /// J14026 for a record constructor that isn't canonical: its body must
 /// begin by invoking another constructor with `this(...)` (JLS 8.10.4), so
-/// the canonical one initializes every component. A record whose component
-/// types name its type variables is left alone, because a parameter type
-/// written otherwise can still erase to the component's.
+/// the canonical one initializes every component.
 fn non_canonical_constructor_rules(
     record: &SyntaxNode,
     body: Option<&SyntaxNode>,
-    params: &[(Option<SmolStr>, Option<String>)],
-    components: &[Component],
     range: rowan::TextRange,
     out: &mut Vec<Diagnostic>,
 ) {
-    let type_vars: Vec<String> = record
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-        .flat_map(|l| l.children())
-        .filter(|p| p.kind() == SyntaxKind::TYPE_PARAM)
-        .filter_map(|p| decl_name(&p).map(|n| n.to_string()))
-        .collect();
-    let names_type_var = components.iter().any(|Component { ty, .. }| {
-        ty.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
-            .any(|word| type_vars.iter().any(|v| v == word))
-    });
-    if params.len() == components.len() && names_type_var {
-        return;
-    }
     let delegates = body.is_some_and(|b| {
         vlie_parser::ast::java::Block::cast(b.clone())
             .and_then(|b| b.explicit_constructor_invocation())
