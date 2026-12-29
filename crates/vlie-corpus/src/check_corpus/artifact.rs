@@ -40,6 +40,8 @@ pub(crate) struct RunArtifact {
     /// Whole-run wall time.
     pub(crate) duration_secs: f64,
     pub(crate) projects: Vec<ProjectArtifact>,
+    #[serde(default)]
+    pub(crate) observed_codes: std::collections::BTreeSet<String>,
 }
 
 /// Whether a project has a resolved project model, and therefore a classpath.
@@ -185,6 +187,10 @@ impl ProjectArtifact {
     }
 }
 
+pub(crate) fn observed_codes(projects: &[ProjectArtifact]) -> std::collections::BTreeSet<String> {
+    projects.iter().flat_map(|p| p.by_code.keys().cloned()).collect()
+}
+
 impl RunArtifact {
     /// Write this run under [`ARTIFACT_DIR`], keyed by commit, and update
     /// `latest.json` with this run's projects over `previous`.
@@ -222,6 +228,7 @@ impl RunArtifact {
                 .filter(|p| !checked.contains(p.name.as_str()))
                 .cloned(),
         );
+        merged.observed_codes = observed_codes(&merged.projects);
         merged
     }
 
@@ -236,6 +243,7 @@ impl RunArtifact {
                 project.commit.clone_from(&run.commit);
             }
         }
+        run.observed_codes = observed_codes(&run.projects);
         Some(run)
     }
 
@@ -248,6 +256,7 @@ impl RunArtifact {
         comparable
             .projects
             .retain(|p| Environment::compare(p.environment.as_ref(), current).is_comparable());
+        comparable.observed_codes = observed_codes(&comparable.projects);
         comparable
     }
 
@@ -287,6 +296,7 @@ pub(crate) mod tests {
             started_unix: 0,
             harness_jobs: 1,
             duration_secs: 0.0,
+            observed_codes: Default::default(),
             projects: projects
                 .iter()
                 .map(|(name, counted)| ProjectArtifact {

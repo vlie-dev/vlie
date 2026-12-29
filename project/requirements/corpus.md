@@ -355,10 +355,11 @@ not a corpus report MUST be rejected.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 When a change alters how `cargo xtask check-corpus` runs but not what it
 analyzes, the harness MUST produce identical per-project counted
-diagnostics, `new_unknown`, `stale_false_positives` and exit code before
+diagnostics, added entries, fixed entries and exit code before
 and after the change.
 
 ## REQ-7022
@@ -367,6 +368,7 @@ and after the change.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The product of concurrent harness projects and engine worker threads per
 project MUST NOT exceed the machine's core count.
@@ -377,10 +379,11 @@ project MUST NOT exceed the machine's core count.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 When projects run concurrently, the harness MUST emit each project's
 report whole and in project order, so that two runs of the same commit
-produce byte-identical logs.
+with identical inputs and history produce byte-identical stdout.
 
 ## REQ-7025
 
@@ -388,6 +391,7 @@ produce byte-identical logs.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 While projects run concurrently, the harness MUST show a live progress
 line on stderr giving projects done, projects in flight and elapsed
@@ -399,6 +403,7 @@ time.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 When any project crashes, the harness MUST exit with code 2, and when no
 project crashes but any project regresses, it exits with code 1,
@@ -488,6 +493,7 @@ codes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
 The harness report MUST name, for each project, the files carrying the
 most diagnostics.
@@ -498,6 +504,7 @@ most diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness MUST report the implemented diagnostic codes, the codes
 observed at least once across the corpus, and the implemented codes
@@ -529,6 +536,7 @@ and each project's lines per second and files per second.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness's default human output MUST lead with the difference against
 the most recent earlier run recorded in a run history keyed by commit
@@ -560,9 +568,10 @@ message and backtrace for that project in the run artifact.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
-The harness report SHOULD list regressions first, then new unknown codes
-with their files, per-code deltas, stale false positives, health signals
+The harness report SHOULD list regressions first, then added entries
+with their files, per-code deltas, fixed entries, health signals
 and timings, collapsing each unchanged project to one line.
 
 ## REQ-7044
@@ -571,6 +580,7 @@ and timings, collapsing each unchanged project to one line.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 When given `--language`, the harness MUST check only the corpus projects
 tagged with that language.
@@ -581,6 +591,7 @@ tagged with that language.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness SHOULD start projects in descending order of their last
 recorded duration.
@@ -591,6 +602,7 @@ recorded duration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness's default number of concurrent projects MUST be derived from
 measured per-project peak memory as well as from the core count.
@@ -601,6 +613,7 @@ measured per-project peak memory as well as from the core count.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/main.rs]
 
 When run detached, the harness MUST deliver on completion the exit code,
 the report and the difference against the most recent earlier run's

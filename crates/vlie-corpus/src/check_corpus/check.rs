@@ -568,7 +568,7 @@ pub(super) fn check_one(
             .as_ref()
             .map_or("NOT SYNCED — no classpath", super::sync::model_status)
     );
-    if !stats.top_files.is_empty() && result.counted.len() > 20 {
+    if !stats.top_files.is_empty() {
         let _ = writeln!(out, "  most affected files:");
         for (file, count) in &stats.top_files {
             let _ = writeln!(out, "    {count:>6}  {file}");

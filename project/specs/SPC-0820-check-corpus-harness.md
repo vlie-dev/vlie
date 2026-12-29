@@ -355,7 +355,9 @@ they mutate shared Git, Maven, and Gradle caches:
   `REQ-7046`, `REQ-7049`).** Projects are scheduled
   longest-processing-time first using durations from
   `tests/.cache/check-corpus/.artifacts/latest.json` (unmeasured
-  projects first). Default harness `--jobs` is
+  projects first, with declaration order when history is absent). Explicit
+  `--jobs` is clamped to available cores with a stderr note. Default
+  harness `--jobs` is
   `min(cores, max(1, (physical_memory / 2) / max_measured_peak_rss))`,
   falling back to core count when no prior RSS exists; bounding
   `memory_bounded_jobs` to half of physical memory preserves host
@@ -370,10 +372,10 @@ they mutate shared Git, Maven, and Gradle caches:
   cores instead of stalling single-threaded, backed by
   `--verify-determinism` and `check-jobs` to catch worker-count
   nondeterminism. Output is buffered per project and printed to stdout
-  in `projects::all` declaration order; stdout carries the deterministic
-  verdict and report while stderr carries progress
-  (`[done/total] <name> (<secs>s elapsed)`) and timing so merging
-  streams does not break byte stability.
+  in `projects::all` declaration order after the delta summary. Stdout
+  carries the deterministic verdict and report while stderr carries
+  progress (`[done/total] <name> (<n> in flight, <secs>s elapsed)`) and
+  timing.
 - With `VLIE_PHASES=1` and `--no-cache`, each project report records
   `escaped_solver_state=<count>` from the engine's inference phase row
   (SPC-0830). The count includes every type that fixup replaces with
@@ -602,13 +604,20 @@ load fails the update without being overwritten.
   `tests/.cache/check-corpus/.artifacts/<short-commit>.json` for that
   run's projects and merges into `latest.json` so partial runs retain
   every other project's last measurement (`REQ-7055`). Console output
-  finishes with `report_coverage` (observed vs.
-  `DiagnosticKind::ALL.len`) and `report_delta` against each project's
-  previous run.
+  leads with each project's delta against its last comparable run,
+  regressions first, including added and fixed entries, per-code movement
+  and health signals. Unchanged projects occupy one line in the default
+  report. Changed projects retain their full blocks in declaration order.
+  Baseline updates, determinism checks, and phase measurements retain all
+  detail blocks. Timing is
+  written to stderr. Affected files are shown even for one diagnostic.
+  Coverage lists sorted implemented, observed, and never-observed
+  codes, and the artifact records `observed_codes`.
 - **Detached mode (`mod.rs`).** `--detach` re-spawns the current
   executable without `--detach`, redirecting stdout and stderr to
   `tests/.cache/check-corpus/.artifacts/check-corpus.log` and printing
-  the PID and `tail -f` command.
+  the PID and `tail -f` command. The child appends
+  `check-corpus exit: <code>` after the report or error.
 
 ### CI workflows and merged reporting
 

@@ -1057,6 +1057,11 @@ Repeated invocations reuse the assembled sources and start with empty
 measurement caches. The default of 100,000 files is for memory
 measurements.
 
+The `check-corpus` report starts with the delta against each project's
+last comparable run and collapses unchanged projects. Explicit `--jobs`
+is capped at the available cores. With `--detach`, the log ends with
+`check-corpus exit: <code>`.
+
 Run
 `VLIE_PHASES=1 cargo run --release -p vlie-corpus -- check-corpus --no-cache`
 to report `escaped_solver_state` for each checked corpus project, the

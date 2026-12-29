@@ -82,6 +82,7 @@ fn check_with(
         no_cache: true,
         resync: false,
         detach: false,
+        detached_child: false,
         profile: "release".to_string(),
         vlie: None,
         jobs: None,
@@ -505,4 +506,20 @@ fn relativize_leaves_a_path_without_the_prefix_unchanged() {
     let dir = Path::new("/home/ci/tests/.cache/check-corpus/small-java-util");
     let file = "/somewhere/else/Foo.java";
     assert_eq!(relativize(file, dir), file);
+}
+
+#[test]
+#[cfg(unix)]
+fn one_error_prints_its_top_file() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let report = report_of(
+        dir.path(),
+        r#"printf '%s\n' '{"file":"A.java","code":"J06005","severity":"error","range":{"start":{"line":0}}}'
+exit 1"#,
+        false,
+        None,
+    );
+    assert!(report.stdout.contains("most affected files:"));
+    assert!(report.stdout.contains("1  A.java"));
+    assert_eq!(report.artifact.top_files, [("A.java".to_owned(), 1)]);
 }
