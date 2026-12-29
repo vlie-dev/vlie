@@ -355,14 +355,26 @@ fail silently).
   `constructor_resolutions` by its owning type and member index
   (SPC-0550). A call of an implicit default constructor records a class
   target in `path_resolutions`.
-- **Java getters by bare name** (`extension_property::before`): In
-  Kotlin a bare `name` reads the getter `getName()` of an implicit
-  receiver of a Java class, before any declaration outside that receiver
-  and before an extension property on it (REQ-9917). An assignment to
-  the bare `name` writes the same property (REQ-9971). Kotlin instance
-  receivers (explicit, implicit extension, implicit lambda, smart-cast,
-  and callable-property) exclude Java `static` fields
-  (`FieldScope::InstanceOnly`), so a static field never shadows a
+- **Java getters and member properties by bare name**
+  (`walk/resolve.rs`, `walk/receivers.rs`,
+  `extension_property::before`): In Kotlin, member-property selection
+  (`select_field`, `select_field_on_receiver`, `kotlin_property_hidden`,
+  `member_property`) prefers the first accessible member across the
+  receiver's member classes and supertypes and falls back to an
+  inaccessible member only when no accessible member exists across any
+  site. An inaccessible Java field (source or bytecode) never hides an
+  accessible inherited Kotlin property (`REQ-9716`), while a declared
+  Java instance field still hides an inherited Java field of its name.
+  In Kotlin a bare `name` reads an accessible member property on an
+  implicit receiver (including mapped Kotlin properties when name
+  resolution yields only a non-value member, without widening bare
+  function-call receiver lookup) or the getter `getName()` of an
+  implicit receiver of a Java class, before any declaration outside that
+  receiver and before an extension property on it (`REQ-9917`). An
+  assignment to the bare `name` writes the same property (`REQ-9971`).
+  Kotlin instance receivers (explicit, implicit extension, implicit
+  lambda, smart-cast, and callable-property) exclude Java `static`
+  fields (`FieldScope::InstanceOnly`), so a static field never shadows a
   synthetic or extension property; static type qualifiers still select
   the static field, and a bare name inside a Kotlin subclass of a Java
   class falls back to an inherited static field only after synthetic and

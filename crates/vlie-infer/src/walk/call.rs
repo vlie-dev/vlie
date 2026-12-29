@@ -1045,17 +1045,12 @@ fn property_of_receiver<'db>(
     if super::flow::is_java(ctx) {
         return None;
     }
-    super::receivers::member_classes(ctx, *ty)
-        .into_iter()
-        .find_map(|site| {
-            let field_scope = if ctx.in_progress.is_type_name(receiver) {
-                super::resolve::FieldScope::Any
-            } else {
-                super::resolve::FieldScope::InstanceOnly
-            };
-            let field_scope = super::receivers::narrow_field_scope(ctx, site, field_scope);
-            super::resolve::select_field(ctx, site, name, field_scope)
-        })
+    let field_scope = if ctx.in_progress.is_type_name(receiver) {
+        super::resolve::FieldScope::Any
+    } else {
+        super::resolve::FieldScope::InstanceOnly
+    };
+    super::resolve::select_field_on_receiver(ctx, *ty, name, field_scope)
 }
 
 /// Whether invoking a value of type `callee_t` is provably a `FunctionExpected`

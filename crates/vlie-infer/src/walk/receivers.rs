@@ -14,8 +14,8 @@ use crate::refinements::NarrowTarget;
 
 use super::resolve::{
     FieldScope, declared_enclosing_classes, enclosing_class_type_with_identity_args,
-    field_type_through_receiver, implicit_receiver_candidates, inner_class_type,
-    is_java_static_field, lookup_field_in_type, resolve_type_ref_in_body_scope,
+    implicit_receiver_candidates, inner_class_type, is_java_static_field, member_is_value,
+    resolve_type_ref_in_body_scope, select_field_on_receiver,
 };
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
@@ -289,18 +289,44 @@ pub(super) fn scoped_receivers_before<'db>(
     expr: ExprId<'db>,
     found: &[ResolvedName<'db>],
 ) -> Vec<ScopedReceiver<'db>> {
-    let (declaring, is_static_field) = match found.first() {
+    scoped_receivers_before_impl(ctx, expr, found, false)
+}
+
+/// Like [`scoped_receivers_before`], for bare property/value lookups: when
+/// `found` holds only a non-value member (such as `AbstractMap.values()`),
+/// includes the owning receiver so inference can still select an accessible
+/// mapped Kotlin property (`Map.values`) on it.
+pub(super) fn scoped_value_receivers_before<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    found: &[ResolvedName<'db>],
+) -> Vec<ScopedReceiver<'db>> {
+    scoped_receivers_before_impl(ctx, expr, found, true)
+}
+
+fn scoped_receivers_before_impl<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    found: &[ResolvedName<'db>],
+    include_non_value: bool,
+) -> Vec<ScopedReceiver<'db>> {
+    let (declaring, include_matching_owner) = match found.first() {
         Some(ResolvedName::Local(_) | ResolvedName::Captured { .. }) => return Vec::new(),
         Some(ResolvedName::Member {
             owner,
             member_index,
         }) => (
             Some(*owner),
-            is_java_static_field(ctx, *owner, *member_index),
+            is_java_static_field(ctx, *owner, *member_index)
+                || (include_non_value && !member_is_value(ctx, *owner, *member_index)),
         ),
         Some(ResolvedName::Extension {
-            receiver: owner, ..
-        }) => (Some(*owner), false),
+            receiver: owner,
+            member_index,
+        }) => (
+            Some(*owner),
+            include_non_value && !member_is_value(ctx, *owner, *member_index),
+        ),
         _ => (None, false),
     };
     let mut out = Vec::new();
@@ -309,7 +335,7 @@ pub(super) fn scoped_receivers_before<'db>(
             && declaring
                 .is_some_and(|owner| class_with_members_of(ctx, receiver.ty, owner).is_some());
         if matches_owner {
-            if is_static_field {
+            if include_matching_owner {
                 out.push(receiver);
             }
             break;
@@ -574,26 +600,12 @@ pub(super) fn member_property<'db>(
     name: &str,
     scope: FieldScope,
 ) -> Option<(ResolvedName<'db>, Type<'db>)> {
-    member_classes(ctx, receiver).into_iter().find_map(|site| {
-        std::iter::once(site)
-            .chain(
-                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site)
-                    .iter()
-                    .copied(),
-            )
-            .find_map(|owner_ty| {
-                let TypeKind::Applied { base, .. } = owner_ty.kind(ctx.db) else {
-                    return None;
-                };
-                let (ty, member_index) = lookup_field_in_type(ctx, *base, name, scope)?;
-                let ty = field_type_through_receiver(ctx, *base, member_index, ty, site, owner_ty);
-                let resolved = ResolvedName::Extension {
-                    receiver: *base,
-                    member_index,
-                };
-                Some((resolved, ty))
-            })
-    })
+    let field = select_field_on_receiver(ctx, receiver, name, scope)?;
+    let resolved = ResolvedName::Extension {
+        receiver: field.owner,
+        member_index: field.member_index,
+    };
+    Some((resolved, field.ty))
 }
 
 /// The labeled receiver around a local or anonymous class that `ctx.func`

@@ -1742,12 +1742,15 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
     // fields alone when a path that hides nothing reaches it later.
     let mut visited: rustc_hash::FxHashMap<TypeId<'db>, bool> = rustc_hash::FxHashMap::default();
     visited.insert(owner, false);
-    // Field hiding is Java's rule, read where Java code names the field.
-    let hiding = enforce_visibility
-        && db
-            .lookup_file(from_file)
-            .is_some_and(|sf| sf.language(db) == Language::Java);
-    let owner_hides = hiding && declares_field_named(db, from_file, owner, name);
+    // Field hiding: in Java (JLS 8.3) a declared field hides every supertype
+    // field of the same name; in Kotlin (FIR JavaClassUseSiteMemberScope),
+    // a declared instance field hides inherited Java fields of the same name
+    // while inherited Kotlin properties survive.
+    let is_java = db
+        .lookup_file(from_file)
+        .is_some_and(|sf| sf.language(db) == Language::Java);
+    let hiding = enforce_visibility;
+    let owner_hides = hiding && declares_field_named(db, from_file, owner, name, field_scope);
     let mut frontier: Vec<(TypeId<'db>, Substitution, bool)> =
         supertype_edges_of(db, from_file, owner, keys, &root_subst)
             .into_iter()
@@ -1767,8 +1770,8 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
             };
             visited.insert(tid, fields_hidden);
             let tid_is_interface = is_interface_type(db, tid);
-            let hides_supertypes =
-                fields_hidden || (hiding && declares_field_named(db, from_file, tid, name));
+            let hides_supertypes = fields_hidden
+                || (hiding && declares_field_named(db, from_file, tid, name, field_scope));
             for (ns, sig, r) in visible_members_of(
                 db,
                 tid,
@@ -1781,7 +1784,17 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 &subst,
             ) {
                 let walked = match ns {
-                    MemberNamespace::Value | MemberNamespace::ExtensionProperty => !fields_hidden,
+                    MemberNamespace::Value => {
+                        !fields_hidden
+                            || (!is_java
+                                && is_kotlin_property_member(
+                                    db,
+                                    from_file,
+                                    r.owner,
+                                    r.member_index,
+                                ))
+                    }
+                    MemberNamespace::ExtensionProperty => !fields_hidden || !is_java,
                     MemberNamespace::Method => !fields_only,
                 };
                 if !walked {
@@ -1840,7 +1853,8 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 let shadowed = match &sig {
                     // Field hiding follows each inheritance path independently (JLS 8.3).
                     // The path flag already removed declarations hidden on this path.
-                    _ if hiding && ns == MemberNamespace::Value => {
+                    // Kotlin property overrides still shadow supertype properties via `any_seen`.
+                    _ if is_java && hiding && ns == MemberNamespace::Value => {
                         out.iter().flatten().any(|seen| seen == &r)
                     }
                     Some(_) => claim.is_some_and(|c| c.seen[ns.idx()]) && !beside_unrelated,
@@ -2015,6 +2029,7 @@ fn declares_field_named<'db>(
     from_file: FileId,
     tid: TypeId<'db>,
     name: &str,
+    field_scope: ClosureFieldScope,
 ) -> bool {
     if matches!(
         tid.origin(db),
@@ -2022,7 +2037,11 @@ fn declares_field_named<'db>(
     ) {
         return vlie_hir::local_or_anon_members(db, tid).is_some_and(|members| {
             members.iter().any(|m| match m {
-                vlie_def::MemberItem::Field(f) => f.name.as_str() == name,
+                vlie_def::MemberItem::Field(f) => {
+                    f.name.as_str() == name
+                        && (field_scope == ClosureFieldScope::Any
+                            || !f.modifiers.contains(vlie_def::Modifiers::STATIC))
+                }
                 _ => false,
             })
         });
@@ -2033,8 +2052,36 @@ fn declares_field_named<'db>(
             vlie_def::type_decl_from(db, from_file, part)
                 .members_by_name(db, &Name::new(name))
                 .iter()
-                .any(|m| matches!(m.kind, vlie_def::MemberDeclKind::Field { .. }))
+                .any(|m| {
+                    matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
+                        && (field_scope == ClosureFieldScope::Any
+                            || !m.modifiers.contains(vlie_def::Modifiers::STATIC))
+                })
         })
+}
+
+/// Whether `member_index` of `owner` is a Kotlin property (as opposed to a
+/// Java field or enum constant).
+fn is_kotlin_property_member<'db>(
+    db: &'db dyn Db,
+    from_file: FileId,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    if matches!(
+        owner.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        return vlie_hir::local_or_anon_members(db, owner).is_some_and(|members| {
+            matches!(
+                members.get(member_index as usize),
+                Some(vlie_def::MemberItem::Property(_))
+            )
+        });
+    }
+    vlie_def::type_decl_from(db, from_file, owner)
+        .member(db, member_index)
+        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Property { .. }))
 }
 
 /// The member namespaces a bare name can occupy (JLS §6.5.6.1 plus Kotlin
