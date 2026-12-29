@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-7930,
@@ -1410,6 +1410,19 @@ instead):
   classpath processors without `-proc:full` still trigger a compile, and
   unrecognized custom processor flags require `vlie sync --build` (which
   forces captured `test-compile` across the entire project, REQ-9506).
+  Processor participation is evaluated separately for main, test, and
+  extra compiler executions using their own compiler settings and the
+  corresponding recovered classpath. The processor compilation records
+  which selected modules completed the main and test phases. A failed
+  `test-compile` or `package` followed by a successful `compile`
+  verifies main only. For an execution with Java inputs and an active
+  processor, an unverified phase with an absent processor output
+  directory marks that compilation `generated_sources_incomplete`. The
+  directory is the effective execution or plugin
+  `generatedSourcesDirectory` or `generatedTestSourcesDirectory`,
+  defaulting to `generated-sources/annotations` or
+  `generated-test-sources/test-annotations` under the build directory.
+  Existing output directories, including empty ones, remain available.
   Every Maven invocation emits `Maven run: <goals>, <seconds> s` and
   `Maven build phase: ...` through the `SyncOptions::with_progress`
   sink, or `tracing` when none is attached (written to stderr by
@@ -1510,7 +1523,11 @@ lifecycle-less run before the resolve run.
   that evidence, sync checks its declared generator outputs after all
   generation attempts. A missing output directory of an active generator
   marks its owning compilation `generated_sources_incomplete`
-  independently of classpath recovery. Existing output directories,
+  independently of classpath recovery. Generated roots declared by
+  build-helper and extra compiler executions are checked after model
+  root assembly. A missing output recovered by an unambiguous antrun
+  copy is represented by its existing input directory with the copy's
+  exclusions, so it remains complete. Existing output directories,
   including empty ones, and completed sibling lifecycles preserve
   compilation completeness. The common compilation dependency graph
   propagates missing generated declarations to dependent views.
@@ -1541,25 +1558,28 @@ lifecycle-less run before the resolve run.
   configured or default output directory
   (`generated-sources/groovy-stubs/test`) to the test compilation. Blank
   output-directory settings use the next applicable configuration or
-  default. The protobuf plugin's `compile` and `test-compile` goals
-  contribute the corresponding Java output directory. Custom goals use
-  the configured output, or the configured/default output base joined
-  with `pluginId`. Missing protobuf outputs count only for source sets
-  with schemas. Kotlin `kapt` and `test-kapt` contribute Java and Kotlin
-  outputs under `generated-sources/kapt` and
-  `generated-sources/kaptKotlin`, with `compile` or `test` respectively.
-  Disabled executions and Groovy registration-only goals reserve their
-  declared roots without requiring them to exist. Fallback discovery
-  resolves build and declared root paths through symlink aliases and
-  descends around nested declared roots to discover remaining generated
-  outputs. Its boundaries include declared generated directories even
-  when empty or absent, and the source roots of extra compiler
-  executions. Sync marks a build-helper directory as generated only when
-  it lies below the module's build directory, supports extra
-  `maven-compiler-plugin` executions (for example, multi-release
-  `Java21` compilations, see below), resolves Maven toolchains by
-  checking `maven-compiler-plugin` `jdkToolchain` on the
-  `default-compile`/`default-testCompile` execution first, then
+  default. Stub generation expects an output only when the configured
+  `sources` or `testSources` file sets contain admitted Groovy files
+  (default `src/main/groovy` or `src/test/groovy`), and test stub
+  generation honors `skipTests`. The protobuf plugin's `compile` and
+  `test-compile` goals contribute the corresponding Java output
+  directory. Custom goals use the configured output, or the
+  configured/default output base joined with `pluginId`. Missing
+  protobuf outputs count only for source sets with schemas. Kotlin
+  `kapt` and `test-kapt` contribute Java and Kotlin outputs under
+  `generated-sources/kapt` and `generated-sources/kaptKotlin`, with
+  `compile` or `test` respectively. Disabled executions and Groovy
+  registration-only goals reserve their declared roots without requiring
+  them to exist. Fallback discovery resolves build and declared root
+  paths through symlink aliases and descends around nested declared
+  roots to discover remaining generated outputs. Its boundaries include
+  declared generated directories even when empty or absent, and the
+  source roots of extra compiler executions. Sync marks a build-helper
+  directory as generated only when it lies below the module's build
+  directory, supports extra `maven-compiler-plugin` executions (for
+  example, multi-release `Java21` compilations, see below), resolves
+  Maven toolchains by checking `maven-compiler-plugin` `jdkToolchain` on
+  the `default-compile`/`default-testCompile` execution first, then
   plugin-level `jdkToolchain`, then `maven-toolchains-plugin`'s
   `<toolchains><jdk><version>` matched against `~/.m2/toolchains.xml` by
   exact version or Maven version range (for example, `[21,22)`,
@@ -1577,8 +1597,11 @@ lifecycle-less run before the resolve run.
   default compilations the roots they had, as Guava's `compile-java9`
   compiles only `module-info.java` of the root `main` compiles at its
   own release; a root only the execution names stays out of the default
-  compilations. A default compilation left with no root is dropped, and
-  the `depends_on` and `friend_compilations` of every compilation that
+  compilations. An extra execution owns its distinct processor output
+  root and checks missing generated roots among its own source roots. A
+  default compilation left with no root is dropped, its replacement
+  checks the corresponding shared lifecycle generator outputs, and the
+  `depends_on` and `friend_compilations` of every compilation that
   remains name only compilations of the module.
 - **Compiler selection**. When no explicit Maven toolchain resolves,
   sync prefers the host if it supports the requested level. A level

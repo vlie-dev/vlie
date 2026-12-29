@@ -1,0 +1,100 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Effective-POM and initial lifecycle model extraction.
+
+use std::path::Path;
+use std::process::Command;
+
+use super::super::options::{BuildTool, SyncError, SyncOptions};
+use super::super::tool;
+use super::pom::{ReactorProject, parse_reactor};
+use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, maven_run};
+
+/// A usable reactor and any failure Maven reported while producing it.
+pub(super) struct ModelRun {
+    pub(super) reactor: Vec<ReactorProject>,
+    pub(super) failure: Option<String>,
+}
+
+/// The reactor's modules, in reactor order, from the one Maven run at `root`
+/// that reads the model (REQ-9518): `help:effective-pom`, then, with
+/// `generate`, every plugin execution bound up to `process-test-sources`
+/// without javac (REQ-9511), then `dependency:tree` and `dependency:list`,
+/// which write each module's dependency tree and then its dependencies with
+/// their scope and file to one report. The tree resolves no archive, so it is
+/// written for a module whose list fails on an unbuilt reactor sibling. Maven
+/// runs every task one module at a time, so a phase that fails on a parent
+/// skips the reads of every module below it, and those modules write no
+/// report.
+///
+/// # Errors
+///
+/// What [`maven_run`] gives, and, when Maven can't describe the reactor, a
+/// network failure (REQ-1140) or [`SyncError::MavenFailed`] with the first
+/// relevant lines Maven reported (REQ-1142).
+pub(super) fn run(
+    mvn: &Path,
+    root: &Path,
+    generate: bool,
+    options: &SyncOptions,
+) -> Result<ModelRun, SyncError> {
+    let output_path = root.join(".vlie/effective-pom.xml");
+    if let Some(parent) = output_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::remove_file(&output_path).ok();
+    let mut args = vec![
+        "help:effective-pom".to_string(),
+        format!("-Doutput={}", output_path.display()),
+    ];
+    if generate {
+        // Stop at `process-test-sources` (before `test-compile`), skipping only
+        // main javac: test source generators wired to `${maven.test.skip}` still
+        // execute, and running before `dependency:list` ensures `generate-sources`
+        // runs even when `dependency:list` fails on missing test-jars or zips.
+        args.extend([
+            "process-test-sources".to_string(),
+            "-Dmaven.main.skip=true".to_string(),
+        ]);
+    }
+    args.extend([
+        "dependency:tree".to_string(),
+        "-Dscope=test".to_string(),
+        "-DoutputType=text".to_string(),
+        "dependency:list".to_string(),
+        "-DappendOutput=true".to_string(),
+        "-DincludeScope=test".to_string(),
+        "-DoutputAbsoluteArtifactFilename=true".to_string(),
+        format!("-DoutputFile={DEPENDENCY_LIST}"),
+    ]);
+    // `-fn` plus verification-plugin skips: a failing check or plugin on one
+    // module must not block downstream modules from generating sources.
+    args.extend(VERIFICATION_SKIPS.iter().map(|s| (*s).to_string()));
+    args.extend([
+        NO_BUILD_CACHE.to_string(),
+        "-fn".to_string(),
+        "-q".to_string(),
+    ]);
+    let output = maven_run(&mut Command::new(mvn), &args, root, options)?;
+    let xml = std::fs::read_to_string(&output_path).ok();
+    std::fs::remove_file(&output_path).ok();
+    let projects = xml.as_deref().map(parse_reactor).unwrap_or_default();
+    if projects.is_empty() {
+        return Err(
+            tool::network_failure(&output, options.offline).unwrap_or_else(|| {
+                SyncError::MavenFailed(tool::error_lines(BuildTool::Maven, &output))
+            }),
+        );
+    }
+    let failure = tool::maven_failure(&output);
+    if failure.is_some()
+        && let Some(network) = tool::network_failure(&output, options.offline)
+    {
+        tracing::warn!(root = %root.display(), error = %network, "the build needed the network");
+    }
+    Ok(ModelRun {
+        reactor: projects,
+        failure,
+    })
+}

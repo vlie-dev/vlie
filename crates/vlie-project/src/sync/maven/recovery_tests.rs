@@ -647,13 +647,28 @@ fn antrun_copy_recovers_missing_generated_root_with_exclusions() {
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::write(shared.join("Runtime.java"), "class Runtime {}").unwrap();
     std::fs::create_dir_all(root.join("md/src/main/java")).unwrap();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><modules><module>md</module><module>blocker</module></modules></project>",
+    )
+    .unwrap();
+    super::lifecycle_tests::archive(&root, false);
     let wrapper = root.join("mvnw");
     std::fs::write(
         &wrapper,
         r#"#!/bin/sh
-mkdir -p md/.vlie
-touch md/.vlie/dependencies.txt
-printf '%s' "<project><build>
+case "$*" in
+*fallback-reactor*)
+  touch fallback-ran
+  for d in .vlie/fallback-reactor/m*; do
+    echo "g:lib:jar:1:compile:$PWD/lib.jar" > "$d/deps.txt"
+  done
+  exit 0;;
+*help:effective-pom*)
+mkdir -p blocker/.vlie
+echo none > blocker/.vlie/dependencies.txt
+printf '%s' "<projects><project><groupId>g</groupId><artifactId>md</artifactId>
+<version>1</version><build>
   <directory>$PWD/md/target</directory>
   <sourceDirectory>$PWD/md/src/main/java</sourceDirectory>
   <plugins>
@@ -677,7 +692,14 @@ printf '%s' "<project><build>
       </execution>
     </executions></plugin>
   </plugins>
-</build></project>" > .vlie/effective-pom.xml
+</build><dependencies><dependency><groupId>g</groupId><artifactId>lib</artifactId>
+<version>1</version></dependency></dependencies></project>
+<project><groupId>g</groupId><artifactId>blocker</artifactId><version>1</version>
+<build><directory>$PWD/blocker/target</directory></build></project></projects>" \
+  > .vlie/effective-pom.xml
+echo '[ERROR] Reactor blocked before the copy'
+exit 1;;
+esac
 "#,
     )
     .unwrap();
@@ -686,9 +708,14 @@ printf '%s' "<project><build>
         sync_maven(&root, &SyncOptions::new(root.clone()))
             .unwrap()
             .modules
-            .remove(0)
+            .into_iter()
+            .find(|module| module.id == ":md")
+            .unwrap()
     };
     let module = sync();
+    assert!(root.join("fallback-ran").is_file());
+    assert!(!module.compilations[0].generated_sources_incomplete);
+    assert!(module.unresolved_dependencies.is_empty());
     let extra = &module.source_roots[1];
     assert_eq!(Path::new(&extra.path), shared);
     assert!(extra.excludes_path(Path::new("pkg/RuntimeEnv.java")));

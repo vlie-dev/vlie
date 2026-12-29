@@ -15,7 +15,7 @@ use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::{ensure_workspace_trusted, tool};
 use super::compiler::JavaLevel;
 use super::pom::{ReactorProject, reactor_member};
-use super::recovery::{reactor_plugin_coordinates, uses_reactor_plugin};
+use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
 use super::toolchain::{HostJdk, Toolchains, same_directory};
 use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
 
@@ -59,47 +59,70 @@ pub(super) fn build_phase_line(phase: &BuildPhase) -> String {
     }
 }
 
+/// Java processor participation and verified compile phases of one module.
+/// The test-compile fallback proves main compilation only.
+pub(super) struct ProcessorRun {
+    pub(super) defaults: [bool; 2],
+    pub(super) extras: Vec<bool>,
+    pub(super) verified: [bool; 2],
+}
+
 pub(super) fn compile_processors(
     mvn: &Path,
     root: &Path,
     reactor: &[ReactorProject],
-    classpaths: &[Option<Vec<String>>],
+    classpaths: &RecoveredClasspaths,
     host: &HostJdk,
     toolchains: &Toolchains,
     options: &SyncOptions,
-) -> Result<(), SyncError> {
+) -> Result<Vec<ProcessorRun>, SyncError> {
     let mut archives = FxHashMap::default();
     let reactor_plugin_coords = reactor_plugin_coordinates(reactor);
-    let processing: Vec<&ReactorProject> = reactor
+    let mut states: Vec<ProcessorRun> = reactor
         .iter()
-        .zip(classpaths)
-        .filter(|(project, classpath)| {
-            let mut extra_levels = project.extra_executions.iter().map(|e| &e.level);
-            let has_companion = !project.companion_compilers.is_empty();
-            has_companion
-                || uses_reactor_plugin(project, &reactor_plugin_coords)
-                || runs_processor_in_reactor(
-                    &project.level,
-                    classpath.as_deref(),
-                    reactor,
-                    &mut archives,
-                )
-                || runs_processor_in_reactor(
-                    &project.test_level,
-                    classpath.as_deref(),
-                    reactor,
-                    &mut archives,
-                )
-                || extra_levels.any(|level| {
-                    runs_processor_in_reactor(level, classpath.as_deref(), reactor, &mut archives)
-                })
+        .enumerate()
+        .map(|(index, project)| {
+            let mut processor = |level: &JavaLevel, test: bool| {
+                let entries = if test {
+                    &classpaths.test[index]
+                } else {
+                    &classpaths.compile[index]
+                };
+                runs_processor_in_reactor(level, entries.as_deref(), reactor, &mut archives)
+            };
+            ProcessorRun {
+                defaults: [
+                    processor(&project.level, false),
+                    processor(&project.test_level, true),
+                ],
+                extras: project
+                    .extra_executions
+                    .iter()
+                    .map(|extra| processor(&extra.level, extra.is_test))
+                    .collect(),
+                verified: [false; 2],
+            }
         })
-        .map(|(project, _)| project)
         .collect();
-    let unbuilt: Vec<&ReactorProject> = processing
+    let processing: Vec<usize> = reactor
+        .iter()
+        .zip(&states)
+        .enumerate()
+        .filter(|(_, (project, state))| {
+            !project.companion_compilers.is_empty()
+                || uses_reactor_plugin(project, &reactor_plugin_coords)
+                || state.defaults.contains(&true)
+                || state.extras.contains(&true)
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let unbuilt: Vec<usize> = processing
         .iter()
         .copied()
-        .filter(|p| !built_since_last_change(&p.dir, &p.build_dir, &input_roots(p)))
+        .filter(|&index| {
+            let project = &reactor[index];
+            !built_since_last_change(&project.dir, &project.build_dir, &input_roots(project))
+        })
         .collect();
     if !options.build && unbuilt.is_empty() {
         let reason = if processing.is_empty() {
@@ -108,13 +131,13 @@ pub(super) fn compile_processors(
             "built since the last change"
         };
         options.report_info(&build_phase_line(&BuildPhase::Skipped(reason)));
-        return Ok(());
+        return Ok(states);
     }
     let needs_package = reactor.iter().any(|p| p.shaded_or_plugin)
         && (reactor.iter().any(|p| p.declares_source_processor)
             || processing
                 .iter()
-                .any(|p| uses_reactor_plugin(p, &reactor_plugin_coords)));
+                .any(|&index| uses_reactor_plugin(&reactor[index], &reactor_plugin_coords)));
     let goal = if needs_package {
         "package"
     } else {
@@ -136,8 +159,8 @@ pub(super) fn compile_processors(
     if !options.build && reactor.len() > 1 {
         let dirs: Vec<String> = unbuilt
             .iter()
-            .map(|p| {
-                p.dir.strip_prefix(root).map_or_else(
+            .map(|&index| {
+                reactor[index].dir.strip_prefix(root).map_or_else(
                     |_| ".".into(),
                     |d| d.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"),
                 )
@@ -156,25 +179,19 @@ pub(super) fn compile_processors(
     };
     let started = std::time::Instant::now();
     let output = run(&args)?;
-    let failed = !output.status.success();
+    let failed = tool::maven_failure(&output).is_some();
     let fallback = (failed && reactor.len() > 1).then(|| {
         let mut fallback_args = args.clone();
         fallback_args[0] = "compile".to_string();
-        run(&fallback_args).and_then(|o| {
-            if o.status.success() {
-                Ok(())
-            } else {
-                Err(SyncError::MavenFailed(tool::error_lines(
-                    BuildTool::Maven,
-                    &o,
-                )))
-            }
+        run(&fallback_args).and_then(|o| match tool::maven_failure(&o) {
+            None => Ok(()),
+            Some(error) => Err(SyncError::MavenFailed(error)),
         })
     });
     if let Some(Err(error)) = &fallback
         && error.ends_sync()
     {
-        return fallback.transpose().map(|_| ());
+        return fallback.transpose().map(|_| states);
     }
     options.report_info(&build_phase_line(&BuildPhase::Ran {
         goal,
@@ -196,7 +213,20 @@ pub(super) fn compile_processors(
         };
         tracing::warn!(%ran, %stderr, "generated sources may be incomplete");
     }
-    Ok(())
+    let verified = [
+        !failed || fallback.as_ref().is_some_and(Result::is_ok),
+        !failed,
+    ];
+    if options.build || reactor.len() == 1 {
+        for state in &mut states {
+            state.verified = verified;
+        }
+    } else {
+        for index in unbuilt {
+            states[index].verified = verified;
+        }
+    }
+    Ok(states)
 }
 
 pub(super) fn runs_processor_in_reactor(

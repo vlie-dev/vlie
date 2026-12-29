@@ -21,18 +21,28 @@ pub(super) struct ExtraCompileExecution {
     pub(super) source_roots: Vec<String>,
     pub(super) level: JavaLevel,
     pub(super) output: Option<PathBuf>,
+    pub(super) processor_output: PathBuf,
     /// The files under its roots it compiles, where its `<includes>` or
     /// `<excludes>` select them; `None` when it compiles every file, which
     /// takes the roots from the default compilations.
     pub(super) filter: Option<SourceFilter>,
 }
 
+/// Output roots of the default compiler executions and extra executions,
+/// including custom directories contributed to source-root discovery.
+pub(super) struct CompilerExecutions {
+    pub(super) processor_outputs: [PathBuf; 2],
+    pub(super) custom_generated_dirs: Vec<(PathBuf, &'static str)>,
+    pub(super) extras: Vec<ExtraCompileExecution>,
+}
+
 pub(super) fn parse_compiler_extras(
     project: roxmltree::Node,
     build: roxmltree::Node,
     module_root: &Path,
+    build_dir: &Path,
     main_level: &JavaLevel,
-) -> (Vec<(PathBuf, &'static str)>, Vec<ExtraCompileExecution>) {
+) -> CompilerExecutions {
     let child_text = |parent: roxmltree::Node, name: &str| -> Option<String> {
         parent
             .children()
@@ -50,6 +60,10 @@ pub(super) fn parse_compiler_extras(
         };
         normalize_pom_path(&joined.to_string_lossy())
     };
+    let defaults = [
+        build_dir.join("generated-sources/annotations"),
+        build_dir.join("generated-test-sources/test-annotations"),
+    ];
     let Some(plugin) = build
         .children()
         .filter(|n| n.has_tag_name("plugins"))
@@ -57,9 +71,27 @@ pub(super) fn parse_compiler_extras(
         .filter(|n| n.has_tag_name("plugin"))
         .find(|p| child_text(*p, "artifactId").as_deref() == Some("maven-compiler-plugin"))
     else {
-        return (Vec::new(), Vec::new());
+        return CompilerExecutions {
+            processor_outputs: defaults,
+            custom_generated_dirs: Vec::new(),
+            extras: Vec::new(),
+        };
     };
     let plugin_config = plugin.children().find(|n| n.has_tag_name("configuration"));
+    let processor_output = |cfg: Option<roxmltree::Node>, is_test: bool| {
+        let tag = if is_test {
+            "generatedTestSourcesDirectory"
+        } else {
+            "generatedSourcesDirectory"
+        };
+        cfg.and_then(|cfg| child_text(cfg, tag))
+            .or_else(|| plugin_config.and_then(|cfg| child_text(cfg, tag)))
+            .map_or_else(
+                || defaults[usize::from(is_test)].clone(),
+                |raw| resolve_dir(&raw),
+            )
+    };
+    let mut processor_outputs = [processor_output(None, false), processor_output(None, true)];
     let mut custom_gen: Vec<(PathBuf, &'static str)> = Vec::new();
     let mut collect_gen = |config: roxmltree::Node| {
         for (tag, kind) in [
@@ -94,6 +126,8 @@ pub(super) fn parse_compiler_extras(
         collect_gen(cfg);
         let id = child_text(execution, "id").unwrap_or_default();
         if id == "default-compile" || id == "default-testCompile" {
+            let is_test = id == "default-testCompile";
+            processor_outputs[usize::from(is_test)] = processor_output(Some(cfg), is_test);
             continue;
         }
         let goals: Vec<&str> = execution
@@ -179,10 +213,15 @@ pub(super) fn parse_compiler_extras(
                 processor_path,
             },
             output,
+            processor_output: processor_output(Some(cfg), is_test && !is_compile),
             filter,
         });
     }
-    (custom_gen, extra_executions)
+    CompilerExecutions {
+        processor_outputs,
+        custom_generated_dirs: custom_gen,
+        extras: extra_executions,
+    }
 }
 
 #[cfg(test)]
@@ -212,11 +251,31 @@ mod tests {
             .children()
             .find(|n| n.has_tag_name("build"))
             .unwrap();
-        let (custom, extras) =
-            parse_compiler_extras(project, build, Path::new("/m"), &JavaLevel::default());
-        assert_eq!(custom, [(PathBuf::from("/m/target/custom-gen"), "source")]);
-        assert_eq!(extras.len(), 1);
-        assert_eq!(extras[0].name, "Java21");
-        assert_eq!(extras[0].level.release, Some(21));
+        let executions = parse_compiler_extras(
+            project,
+            build,
+            Path::new("/m"),
+            Path::new("/m/target"),
+            &JavaLevel::default(),
+        );
+        assert_eq!(
+            executions.custom_generated_dirs,
+            [(PathBuf::from("/m/target/custom-gen"), "source")]
+        );
+        assert_eq!(
+            executions.processor_outputs[0],
+            Path::new("/m/target/custom-gen")
+        );
+        assert_eq!(
+            executions.processor_outputs[1],
+            Path::new("/m/target/generated-test-sources/test-annotations")
+        );
+        assert_eq!(executions.extras.len(), 1);
+        assert_eq!(executions.extras[0].name, "Java21");
+        assert_eq!(executions.extras[0].level.release, Some(21));
+        assert_eq!(
+            executions.extras[0].processor_output,
+            Path::new("/m/target/custom-gen")
+        );
     }
 }
