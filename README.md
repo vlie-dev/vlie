@@ -603,7 +603,9 @@ toolchain-specific indexes so switching JDK or Kotlin versions can reuse
 a warm index when switching back. Entries that no worktree has needed
 for a week are removed. `vlie doctor` reports the discovered store
 location and size, marking the path unconfirmed when macOS system JDK
-discovery is unconfirmed.
+discovery is unconfirmed. The persistent-store maintenance API also
+reports retained table versions and last compaction, and physically
+compacts or clears a store once no live mapping holds it.
 
 Git worktrees of one repository share synced models and, inside `vlied`,
 unchanged source texts, item trees, and word filters through a

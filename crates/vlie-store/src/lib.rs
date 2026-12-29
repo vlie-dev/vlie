@@ -34,16 +34,29 @@
 //! that version's entries under their own key prefix, so no build clears or
 //! reads another's (REQ-1162).
 //!
+//! Explicit maintenance inspects retained versions without creating a
+//! missing store. Physical compaction and clearing hold exclusive writer
+//! and recovery locks; a process with a live mapping prevents replacement.
+//!
 //! # Testing
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Explicit maintenance preserves retained versions and refuses a live mapping. | concurrency or cancellation | REQ-8620 | `tests::maintenance_compacts_and_preserves_retained_versions` |
+//! | Inspection and compaction do not create a missing store. | error path | REQ-8622 | `tests::maintenance_missing_creates_nothing` |
+//! | Inspection and compaction report a held writer and preserve corrupt stores. | concurrency or cancellation | REQ-8622 | `tests::maintenance_reports_held_writer_and_corruption` |
+//! | Header-corrupt and empty data files report corruption and can be cleared. | error path | REQ-8622 | `tests::maintenance_handles_header_corrupt_and_empty_data_files` |
+//! | Inspection quarantines a truncated live mapping. | error path | REQ-8632 | `tests::maintenance_quarantines_truncated_live_mapping` |
+//! | Store file totals exclude symbolic links. | error path | REQ-8620 | `tests::maintenance_skips_symlinks_in_file_totals` |
+//! | Clear and compact preserve a peer's mapped environment. | concurrency or cancellation | REQ-8622 | `tests::maintenance_respects_a_peer_recovery_lease` |
+//! | Clearing a closed store removes all retained versions. | pure data structure or algorithm | REQ-8620 | `tests::maintenance_clear_respects_live_mapping_and_removes_all_versions` |
 //! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
 //! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
 //! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `sys::tests::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
 
 mod format_version;
 mod lock;
+mod maintenance;
 mod open;
 mod read;
 mod reclaim;
@@ -69,15 +82,22 @@ use rkyv::rancor::Error;
 use rkyv::{Archive, Archived, Deserialize};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
+pub use self::maintenance::{
+    CompactReport, StoreStatus, TableStatus, VersionStatus, clear, compact, inspect,
+};
 pub use self::reclaim::{RetireClaims, UNREFERENCED_RETENTION};
 pub use self::references::{Checkout, CheckoutId, FileReference};
 pub use self::table::{Keying, Table, archive_key, content_key, path_identity, path_key};
 pub use self::writer::Writer;
 
 /// One database per [`Table`], indexed by the table.
-type Tables = [Db; Table::ALL.len()];
+type Tables<'env> = [Db<'env>; Table::ALL.len()];
 
 pub use format_version::STORE_FORMAT_VERSION;
+
+fn format_path(dir: &Path) -> PathBuf {
+    dir.join(format!("format-{STORE_FORMAT_VERSION}"))
+}
 
 /// How many versions of one table a store keeps: the most recently declared
 /// ones, so a version no build uses any more is removed and a shared cache
@@ -103,10 +123,10 @@ pub enum StoreError {
     /// A value couldn't be encoded or decoded.
     #[error("store encoding error: {0}")]
     Encoding(String),
-    /// Another instance held the write lock past the time a write waits for
-    /// it, so this one runs in cache-read-only mode until a write finds the
+    /// A peer held the write lock, or a live mapping prevents maintenance.
+    /// A normal writer runs in cache-read-only mode until a write finds the
     /// lock free (REQ-8634).
-    #[error("store is read-only: another instance (process {holder}) holds the write lock")]
+    #[error("store is read-only: process {holder} holds a store lock or live mapping")]
     ReadOnly {
         /// The process that recorded itself in the lock file, or `unknown`.
         holder: String,
@@ -119,13 +139,23 @@ pub enum StoreError {
     },
 }
 
-type Db = Database<'static, Bytes, Bytes>;
+type Db<'env> = Database<'env, Bytes, Bytes>;
+
+/// The data handles borrow the environment for its entire life.
+#[derive(yoke::Yokeable)]
+struct StoreHandles<'env> {
+    tables: Tables<'env>,
+    meta: Db<'env>,
+}
+
+// Yoke checks covariance and drops its borrowing handles before the
+// boxed environment. Accessors reborrow the handles for the store lifetime.
+type StoreEnv = yoke::Yoke<StoreHandles<'static>, Box<Env>>;
 
 /// One open LMDB environment and its tables.
 pub struct Store {
-    env: &'static Env,
-    tables: Tables,
-    meta: Db,
+    // The environment and its handles close before the recovery lease.
+    environment: StoreEnv,
     /// Held shared by every transaction and exclusively by a map resize,
     /// because LMDB resizes the map only with no transaction active.
     gate: RwLock<sys::Mapping>,
@@ -161,6 +191,18 @@ static OPEN_STORES: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
     Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
 
 impl Store {
+    fn env(&self) -> &Env {
+        self.environment.backing_cart()
+    }
+
+    fn tables(&self) -> &Tables<'_> {
+        &self.environment.get().tables
+    }
+
+    fn meta(&self) -> Db<'_> {
+        self.environment.get().meta
+    }
+
     /// The directory the environment lives in.
     pub fn path(&self) -> &Path {
         &self.path
@@ -207,7 +249,7 @@ impl Store {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
         let recorded = self.write(|w| {
-            self.meta.put(w.txn, &used_key, &now.to_le_bytes())?;
+            self.meta().put(w.txn, &used_key, &now.to_le_bytes())?;
             self.prune_versions(w, table, &prefix)?;
             Ok(())
         });
@@ -233,7 +275,7 @@ impl Store {
     }
 
     fn compact(&self) -> Result<(), StoreError> {
-        self.env.clear_stale_readers()?;
+        self.env().clear_stale_readers()?;
         self.write(|writer| {
             for table in Table::ALL {
                 let prefix = format!("{META_USED}{}:", table.name());
@@ -243,7 +285,7 @@ impl Store {
         })?;
         self.reclaim(UNREFERENCED_RETENTION)?;
         let _gate = self.gate.read();
-        self.env.force_sync()?;
+        self.env().force_sync()?;
         Ok(())
     }
 
@@ -254,7 +296,7 @@ impl Store {
         prefix: &str,
     ) -> Result<(), StoreError> {
         let mut declared: Vec<(u64, Vec<u8>)> = self
-            .meta
+            .meta()
             .prefix_iter(w.txn, prefix.as_bytes())?
             .map(|entry| {
                 entry.map(|(key, at)| {
@@ -266,7 +308,7 @@ impl Store {
         declared.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         for (_, key) in declared.into_iter().skip(RETAINED_VERSIONS) {
             let old = &key[prefix.len()..];
-            let db = self.tables[table.index()];
+            let db = self.tables()[table.index()];
             let doomed: Vec<Vec<u8>> = db
                 .prefix_iter(w.txn, old)?
                 .map(|entry| entry.map(|(k, _)| k.to_vec()))
@@ -274,7 +316,7 @@ impl Store {
             for k in doomed {
                 db.delete(w.txn, &k)?;
             }
-            self.meta.delete(w.txn, &key)?;
+            self.meta().delete(w.txn, &key)?;
         }
         Ok(())
     }
@@ -360,7 +402,7 @@ impl Store {
                     buf.clear();
                     buf.extend_from_slice(&version_bytes);
                     buf.extend_from_slice(key);
-                    if self.db_get_exists(self.tables[table.index()], txn, &buf)? {
+                    if self.db_get_exists(self.tables()[table.index()], txn, &buf)? {
                         mask |= bit;
                     }
                 }
@@ -468,7 +510,7 @@ impl Store {
             // Held until the transaction ends, so the wait for LMDB's own
             // writer mutex is never the one that stalls.
             let _writer = self.lock_writer()?;
-            let mut txn = self.env.write_txn()?;
+            let mut txn = self.env().write_txn()?;
             let result = f(&mut Writer {
                 store: self,
                 txn: &mut txn,
@@ -524,12 +566,12 @@ impl Store {
         let mut gate = self.gate.write();
         self.guarded(*gate, || {
             self.check_extent()?;
-            let size = self.env.info().map_size * 2;
+            let size = self.env().info().map_size * 2;
             // SAFETY: the exclusive gate waits for every transaction this
             // process opened through the store to end, and no other code
             // opens one.
-            unsafe { self.env.resize(size)? };
-            *gate = self.guard.mapping(self.env);
+            unsafe { self.env().resize(size)? };
+            *gate = self.guard.mapping(self.env());
             Ok(())
         })
     }
@@ -548,8 +590,8 @@ impl Store {
             // process opened through the store to end, and no other code
             // opens one. A size of zero makes LMDB adopt the size in the
             // latest meta page.
-            unsafe { self.env.resize(0)? };
-            *gate = self.guard.mapping(self.env);
+            unsafe { self.env().resize(0)? };
+            *gate = self.guard.mapping(self.env());
             Ok(())
         })
     }
@@ -562,7 +604,7 @@ impl Store {
             let gate = self.gate.read();
             let begun = self.guarded(*gate, || {
                 self.check_extent()?;
-                let txn = self.env.read_txn()?;
+                let txn = self.env().read_txn()?;
                 // Re-check after `read_txn` so a peer's meta-page fault cannot
                 // hand back a transaction whose root page number is zero.
                 self.check_extent()?;
@@ -610,7 +652,7 @@ impl Store {
     /// Check, inside a guarded region, that the data file still holds the
     /// latest commit.
     fn check_extent(&self) -> Result<(), StoreError> {
-        if self.is_corrupt() || !self.guard.extent_intact(self.env) {
+        if self.is_corrupt() || !self.guard.extent_intact(self.env()) {
             return Err(self.corrupt_map());
         }
         Ok(())

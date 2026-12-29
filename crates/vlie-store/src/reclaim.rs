@@ -211,7 +211,7 @@ impl Store {
             let at = now();
             let due = self.pass_due(writer.txn, at)?;
             if due {
-                self.meta
+                self.meta()
                     .put(writer.txn, META_RECLAIMING, &at.to_le_bytes())?;
             }
             Ok(due.then_some(at))
@@ -222,9 +222,9 @@ impl Store {
         let result = pass();
         if result.is_err() {
             let released = self.write(|writer| {
-                let held = self.meta.get(writer.txn, META_RECLAIMING)?.and_then(time);
+                let held = self.meta().get(writer.txn, META_RECLAIMING)?.and_then(time);
                 if held == Some(claim) {
-                    self.meta.delete(writer.txn, META_RECLAIMING)?;
+                    self.meta().delete(writer.txn, META_RECLAIMING)?;
                 }
                 Ok(())
             });
@@ -243,7 +243,7 @@ impl Store {
             (META_RECLAIMED, RECLAIM_INTERVAL),
             (META_RECLAIMING, RECLAIM_LEASE),
         ] {
-            let since = self.db_get_u64_le(self.meta, txn, key)?;
+            let since = self.db_get_u64_le(self.meta(), txn, key)?;
             let age = since.and_then(|since| at.checked_sub(since));
             if age.is_some_and(|age| age < millis(interval)) {
                 return Ok(false);
@@ -256,7 +256,7 @@ impl Store {
     /// can't be looked at counts as there.
     fn gone_checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut gone = Vec::new();
-        let mut iter = self.prefix_cursor(self.meta, txn, META_CHECKOUT)?;
+        let mut iter = self.prefix_cursor(self.meta(), txn, META_CHECKOUT)?;
         while let Some((key, record)) = self.step_prefix(&mut iter)? {
             let id = self.last_chunk_16(key)?;
             let record = self.copy_mapped(record)?;
@@ -274,20 +274,20 @@ impl Store {
     /// records its files under the write lock this transaction holds.
     fn release_if_gone(&self, checkout: &CheckoutId) -> Result<(), StoreError> {
         self.write(|writer| {
-            let record = self.meta.get(writer.txn, &checkout_key(checkout))?;
+            let record = self.meta().get(writer.txn, &checkout_key(checkout))?;
             let Some(seen) = record.and_then(gone_since) else {
                 return Ok(());
             };
             let prefix = [META_REFERENCE, checkout].concat();
             let keys: Vec<Vec<u8>> = self
-                .meta
+                .meta()
                 .prefix_iter(writer.txn, &prefix)?
                 .map(|entry| entry.map(|(key, _)| key.to_vec()))
                 .collect::<Result<_, _>>()?;
             for key in keys {
                 writer.give_up(&key, seen)?;
             }
-            self.meta.delete(writer.txn, &checkout_key(checkout))?;
+            self.meta().delete(writer.txn, &checkout_key(checkout))?;
             Ok(())
         })
     }
@@ -297,7 +297,7 @@ impl Store {
         let live = self.live(txn)?;
         let checkouts = self.checkouts(txn)?;
         let mut touched = FxHashMap::default();
-        let mut touch_iter = self.prefix_cursor(self.meta, txn, META_TOUCH)?;
+        let mut touch_iter = self.prefix_cursor(self.meta(), txn, META_TOUCH)?;
         while let Some((key, at)) = self.step_prefix(&mut touch_iter)? {
             if let (Some(content), Some(at)) = (self.last_chunk_16(key)?, self.read_u64_le(at)?) {
                 touched.insert(content, at);
@@ -310,7 +310,7 @@ impl Store {
             }
             // Only a value that records claims is read, so the pass faults in
             // no other payload page.
-            let mut key_iter = self.key_cursor(self.tables[table.index()], txn)?;
+            let mut key_iter = self.key_cursor(self.tables()[table.index()], txn)?;
             while let Some(key) = self.step_keys(&mut key_iter)? {
                 let key = self.copy_mapped(key)?;
                 let Some((held, content)) = key
@@ -385,7 +385,7 @@ impl Store {
                     };
                     // Content taken up and given up again starts a new wait.
                     if limit.passed(writer.touched(&content)?) {
-                        let db = self.tables[table.index()];
+                        let db = self.tables()[table.index()];
                         removed += usize::from(db.delete(writer.txn, key)?);
                     }
                 }
@@ -399,15 +399,15 @@ impl Store {
             let live = self.live(writer.txn)?;
             for content in &found.stale {
                 if !live.contents.contains(content) && limit.passed(writer.touched(content)?) {
-                    self.meta.delete(writer.txn, &touch_key(content))?;
+                    self.meta().delete(writer.txn, &touch_key(content))?;
                 }
             }
             for content in &found.untimed {
                 writer.touch(content, limit.started)?;
             }
-            self.meta
+            self.meta()
                 .put(writer.txn, META_RECLAIMED, &limit.started.to_le_bytes())?;
-            self.meta.delete(writer.txn, META_RECLAIMING)?;
+            self.meta().delete(writer.txn, META_RECLAIMING)?;
             Ok(())
         })?;
         Ok(removed)
@@ -434,7 +434,7 @@ impl Store {
                 Claimed::All => {}
                 Claimed::Part(left) => writer.put_raw(*table, &key[VERSION_LEN..], &left)?,
                 Claimed::Nothing => {
-                    let db = self.tables[table.index()];
+                    let db = self.tables()[table.index()];
                     removed += usize::from(db.delete(writer.txn, key)?);
                 }
             }
@@ -444,7 +444,7 @@ impl Store {
 
     fn live(&self, txn: &RoTxn<'_>) -> Result<Live, StoreError> {
         let mut live = Live::default();
-        let mut iter = self.prefix_cursor(self.meta, txn, META_REFERENCE)?;
+        let mut iter = self.prefix_cursor(self.meta(), txn, META_REFERENCE)?;
         while let Some((key, content)) = self.step_prefix(&mut iter)? {
             let (Some(identity), Some(content)) =
                 (self.last_chunk_16(key)?, self.first_chunk_16(content)?)

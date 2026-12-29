@@ -206,7 +206,7 @@ fn compaction_prunes_obsolete_versions_without_discarding_current_entries() {
         store
             .write(|writer| {
                 store
-                    .meta
+                    .meta()
                     .put(writer.txn, &used, &u64::from(version).to_le_bytes())?;
                 writer.put(Table::Stubs, b"k", &version)
             })
@@ -262,7 +262,7 @@ fn a_write_larger_than_the_map_grows_it() {
             .write(|w| w.put_raw(Table::Stubs, &i.to_le_bytes(), &chunk))
             .unwrap();
     }
-    assert!(store.env.info().map_size > INITIAL_MAP_SIZE);
+    assert!(store.env().info().map_size > INITIAL_MAP_SIZE);
     assert_eq!(
         store.get_with(Table::Stubs, &7u32.to_le_bytes(), |b| b.len()),
         Some(chunk.len())
@@ -312,4 +312,206 @@ fn a_failed_update_keeps_the_stored_value() {
     assert!(!store.is_corrupt());
     append(false).unwrap();
     assert_eq!(stored(), Some(b"++".to_vec()));
+}
+
+#[test]
+fn maintenance_missing_creates_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("missing");
+    assert!(inspect(&dir).unwrap().missing);
+    assert!(compact(&dir).unwrap().missing);
+    assert!(!dir.exists());
+}
+
+#[test]
+fn maintenance_reports_held_writer_and_corruption() {
+    let (dir, store) = store();
+    let locked = store.write_lock.acquire(Duration::ZERO).ok().unwrap();
+    for result in [
+        inspect(dir.path()).map(|_| ()),
+        compact(dir.path()).map(|_| ()),
+    ] {
+        assert!(
+            matches!(result, Err(StoreError::ReadOnly { holder }) if holder == std::process::id().to_string())
+        );
+    }
+    drop(locked);
+    store.mark_corrupt("test");
+    assert!(inspect(dir.path()).unwrap().corrupt);
+    drop(store);
+    assert!(matches!(
+        compact(dir.path()),
+        Err(StoreError::Corrupt { .. })
+    ));
+    assert!(inspect(dir.path()).unwrap().corrupt);
+}
+
+#[test]
+fn maintenance_compacts_and_preserves_retained_versions() {
+    let (dir, store) = store();
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    store
+        .write(|w| w.put(Table::Stubs, b"old", &42u32))
+        .unwrap();
+    store.use_table_version(Table::Stubs, 2).unwrap();
+    store
+        .write(|w| {
+            for key in 0u32..256 {
+                w.put_raw(Table::Stubs, &key.to_be_bytes(), &[7; 4096])?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    store
+        .write(|w| {
+            for key in 1u32..256 {
+                w.delete(Table::Stubs, &key.to_be_bytes())?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let before = std::fs::read(store.path().join("data.mdb")).unwrap();
+    let status = inspect(dir.path()).unwrap();
+    assert_eq!(
+        std::fs::read(store.path().join("data.mdb")).unwrap(),
+        before
+    );
+    assert!(status.last_compaction.is_none());
+    assert!(status.size > 0 && status.file_count > 0);
+    assert_eq!(
+        status.writer_version.as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(status.tables["stubs"].entries, 2);
+    assert_eq!(status.tables["stubs"].versions[&1].entries, 1);
+    assert_eq!(status.tables["stubs"].versions[&2].entries, 1);
+    assert!(status.tables["stubs"].versions[&2].last_used.is_some());
+    assert!(matches!(
+        compact(dir.path()),
+        Err(StoreError::ReadOnly { .. })
+    ));
+    let old_mapping = Arc::downgrade(&store);
+    drop(store);
+    let report = compact(dir.path()).unwrap();
+    assert!(old_mapping.upgrade().is_none());
+    assert!(report.size_after < report.size_before);
+    let status = inspect(dir.path()).unwrap();
+    assert!(status.last_compaction.is_some());
+    assert_eq!(status.tables["stubs"].entries, 2);
+    assert_eq!(status.tables["stubs"].versions[&1].entries, 1);
+    assert_eq!(status.tables["stubs"].versions[&2].entries, 1);
+    let store = Store::shared(dir.path()).unwrap();
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    assert_eq!(store.get::<u32>(Table::Stubs, b"old"), Some(42));
+    store.use_table_version(Table::Stubs, 2).unwrap();
+    assert_eq!(
+        store.get_with(Table::Stubs, &0u32.to_be_bytes(), |v| v.to_vec()),
+        Some(vec![7; 4096])
+    );
+}
+
+#[test]
+fn maintenance_clear_respects_live_mapping_and_removes_all_versions() {
+    let (dir, store) = store();
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    store.write(|w| w.put(Table::Stubs, b"key", &1u32)).unwrap();
+    let old_mapping = Arc::downgrade(&store);
+    assert!(matches!(
+        clear(dir.path()),
+        Err(StoreError::ReadOnly { .. })
+    ));
+    assert!(Arc::ptr_eq(&store, &old_mapping.upgrade().unwrap()));
+    drop(store);
+    clear(dir.path()).unwrap();
+    assert!(old_mapping.upgrade().is_none());
+    assert!(inspect(dir.path()).unwrap().missing);
+    let store = Store::shared(dir.path()).unwrap();
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    assert_eq!(store.get::<u32>(Table::Stubs, b"key"), None);
+}
+
+#[test]
+fn maintenance_respects_a_peer_recovery_lease() {
+    let (dir, store) = store();
+    let lease = std::fs::File::open(store.path().join("recovery.lock")).unwrap();
+    lease.try_lock_shared().unwrap();
+    let before = std::fs::read(store.path().join("data.mdb")).unwrap();
+    drop(store);
+    assert!(matches!(
+        compact(dir.path()),
+        Err(StoreError::ReadOnly { .. })
+    ));
+    assert!(matches!(
+        clear(dir.path()),
+        Err(StoreError::ReadOnly { .. })
+    ));
+    assert_eq!(
+        std::fs::read(
+            dir.path()
+                .join(format!("format-{STORE_FORMAT_VERSION}"))
+                .join("data.mdb")
+        )
+        .unwrap(),
+        before
+    );
+    lease.unlock().unwrap();
+    assert!(!compact(dir.path()).unwrap().missing);
+}
+
+#[test]
+fn maintenance_handles_header_corrupt_and_empty_data_files() {
+    for (bytes, marked) in [
+        (b"invalid header".as_slice(), true),
+        (b"".as_slice(), false),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = format_path(root.path());
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("data.mdb"), bytes).unwrap();
+        std::fs::File::create(path.join("recovery.lock")).unwrap();
+        if marked {
+            std::fs::write(path.join("corrupt"), b"1").unwrap();
+        } else {
+            std::fs::File::create(path.join("writer.lock")).unwrap();
+        }
+        assert!(inspect(root.path()).unwrap().corrupt);
+        assert!(matches!(
+            compact(root.path()),
+            Err(StoreError::Corrupt { .. })
+        ));
+        assert_eq!(std::fs::read(path.join("data.mdb")).unwrap(), bytes);
+        clear(root.path()).unwrap();
+        assert!(inspect(root.path()).unwrap().missing);
+        assert!(!path.join("corrupt").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn maintenance_quarantines_truncated_live_mapping() {
+    let (dir, store) = store();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(store.path().join("data.mdb"))
+        .unwrap()
+        .set_len(1)
+        .unwrap();
+    assert!(inspect(dir.path()).unwrap().corrupt);
+    assert!(store.is_corrupt());
+    assert!(store.path().join("corrupt").exists());
+    drop(store);
+    clear(dir.path()).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn maintenance_skips_symlinks_in_file_totals() {
+    let (dir, store) = store();
+    let before = inspect(dir.path()).unwrap();
+    std::os::unix::fs::symlink(store.path().join("data.mdb"), store.path().join("alias")).unwrap();
+    let after = inspect(dir.path()).unwrap();
+    assert_eq!(
+        (after.size, after.file_count),
+        (before.size, before.file_count)
+    );
 }

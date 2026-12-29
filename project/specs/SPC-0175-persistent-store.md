@@ -7,6 +7,8 @@ states:
   [
     REQ-1162,
     REQ-6223,
+    REQ-8620,
+    REQ-8622,
     REQ-8628,
     REQ-8632,
     REQ-9895,
@@ -30,7 +32,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                                     |
+| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                   |
 | Related crates       | `vlie-def` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `portable.rs`, `usages.rs`), `vlie-resolve` (`word_filter.rs`, `subtype_edges.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
@@ -94,7 +96,10 @@ seconds to acquire the lock, then proceeds without the store. Pruning
 skips any directory whose format has an open recovery lease. Such a
 store counts toward no checkout's four, and a later opening prunes it
 once it is closed. The process-local shared-store registry keeps opened
-environments live for the process lifetime. The project-local
+environments live until explicit maintenance closes an environment with
+no outstanding handles or the process exits. Each registry entry owns
+the environment and its borrowing table handles together, so closing it
+releases the LMDB mapping before the recovery lease. The project-local
 `.vlie/cache/index` and the stores in `<cache>/index` keyed by a project
 directory are not read. A successful open removes the recognized unused
 LMDB format directories of both that belong to the project, and each
@@ -117,7 +122,7 @@ and, except the `body_cost` table's raw integers, serialized with
 
 | Table (`Table` variant)                | Key format                                                                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                              | Populated by                                                                        |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `meta`                                 | `format`, `writer`, `used:<table>:<ver>`, archive registry, `checkout:<id:16>`, `ref:<id:16><identity:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                                              | Format, writer, version timestamps, archive ownership and retirement, and the content each checkout holds                                                                                                                                                                                                                                          | `vlie-store`                                                                        |
+| `meta`                                 | `format`, `writer`, `last-compaction`, `used:<table>:<ver>`, archive registry, `checkout:<id:16>`, `ref:<id:16><identity:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                           | Format, writer, compaction and version timestamps, archive ownership and retirement, and the content each checkout holds                                                                                                                                                                                                                           | `vlie-store`                                                                        |
 | `item_tree` (`ItemTree`)               | `<ver:4><content_hash:16><reading:1>` (`content_key`)                                                                                                                                                                                                         | `ItemTree` (`FORMAT_VERSION = 24`)                                                                                                                                                                                                                                                                                                                 | `vlie-def::persist::ItemTreeIndex` (`content_indexes`)                              |
 | `word_index` (`WordIndex`)             | `content_key`                                                                                                                                                                                                                                                 | Per-file identifier `WordFilter`                                                                                                                                                                                                                                                                                                                   | `vlie-resolve::word_filter::WordFilterIndex` (`content_indexes`)                    |
 | `trigrams` (`Trigrams`)                | `content_key`                                                                                                                                                                                                                                                 | Per-file trigram set for text search                                                                                                                                                                                                                                                                                                               | `vlie-service::text_search::TrigramIndex` (`content_indexes`)                       |
@@ -354,6 +359,42 @@ eviction.
   A shared store therefore holds up to four versions of each table, plus
   4 bytes per key.
 
+### Explicit maintenance
+
+- `vlie_store::inspect` reports the current format directory, file count
+  and total file lengths, entry counts by table and retained version,
+  each version's last declaration time, the last writer version and the
+  last physical compaction time. An absent data file reports a missing
+  store without creating its directory or files. The probe takes a
+  shared recovery lease, probes the writer lock without waiting, and
+  releases the writer lock before scanning an LMDB read transaction. A
+  held writer lock returns `StoreError::ReadOnly` with its holder. Live
+  environments use the guarded store read path, including resize
+  adoption and corruption quarantine. Transient reads check the extent
+  before and after starting the transaction. Inspection skips symbolic
+  links and reports empty data files and corruption markers as corrupt,
+  without clearing the store or declaring a new writer or version.
+- `vlie_store::compact` takes the nonblocking exclusive writer and
+  recovery locks. It closes and evicts an idle process-local environment
+  from the registry. A live handle or peer lease prevents replacement
+  and returns a read-only error. The operation copies the environment
+  with LMDB copy-compaction into a temporary directory beside the format
+  directory, records `last-compaction` in the copy's `meta` as a
+  little-endian `u64` nanosecond timestamp since the Unix epoch,
+  synchronizes the copy, preserves the data file's permissions, and
+  atomically replaces `data.mdb`. The lock files retain their identity.
+  The report gives the old and new data file lengths. Every table and
+  retained version is preserved. A missing data file reports a missing
+  store and creates nothing.
+- `vlie_store::clear` takes the same exclusive locks and removes the
+  data file, LMDB lock file and corruption marker of the current format.
+  A missing store needs no action. The writer and recovery lock files
+  remain in place to coordinate future opens. A header-corrupt store can
+  lack a writer lock; maintenance still takes its recovery lease.
+- Workspace maintenance resolves `workspace_store_dir` in `vlie-def` and
+  library maintenance resolves `default_cache_dir(None)` in
+  `vlie-stubs`. Both delegate to the store's maintenance operations.
+
 ### Atomicity, checksums, and concurrency
 
 - **Crash atomicity (REQ-9898)**: Every `Store::write` runs inside an
@@ -369,9 +410,8 @@ eviction.
 - **Opening damaged files** (`REQ-8628`, `REQ-8632`). If LMDB rejects
   the header with `Invalid` or `Corrupted`, the opener writes the same
   marker and returns the error. It checks the mapping before retaining
-  the environment for the process lifetime. A failed extent check marks
-  the store and releases the environment, so the same process can retry
-  recovery.
+  the environment in the registry. A failed extent check marks the store
+  and releases the environment, so the same process can retry recovery.
 - **Unix mapping faults** (REQ-8632). The store checks the latest
   committed extent against the length of `data.mdb` before transactions,
   after opening a read transaction, after read callbacks, before commit
@@ -458,11 +498,12 @@ eviction.
   or other metadata. If a peer holds the write lock, the metadata update
   waits for a later opening. Corruption recovery uses the filesystem
   marker before LMDB opens. A long-lived process keeps its environment
-  and declared table versions until restart. Across processes, LMDB
-  allows non-blocking concurrent readers and serializes writers
-  automatically, and each process adopts a map size another process set,
-  so `vlie lsp` and `vlie check` safely share the same store however
-  either one grows it.
+  and declared table versions while handles remain live. Explicit
+  maintenance can close an idle environment before replacement. Across
+  processes, LMDB allows non-blocking concurrent readers and serializes
+  writers automatically, and each process adopts a map size another
+  process set, so `vlie lsp` and `vlie check` safely share the same
+  store however either one grows it.
 
 ## Failure paths
 

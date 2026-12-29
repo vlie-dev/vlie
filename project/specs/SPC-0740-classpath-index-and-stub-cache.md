@@ -543,10 +543,10 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   passes `path_str` (the entry path inside the archive, such as
   `java/lang/String.class` or `META-INF/versions/17/Foo.class`) as the
   second half of the stub key.
-- **Maintenance helpers.** `disk_cache::invalidate_stale_cache` and
-  `disk_cache::clear_cache` are defined in
-  `crates/vlie-stubs/src/disk_cache.rs` for pruning or clearing the
-  cache.
+- **Maintenance helpers.** `disk_cache::invalidate_stale_cache` prunes
+  obsolete archives. `library_cache_status`, `clear_library_cache`, and
+  `compact_library_cache` delegate explicit maintenance of the shared
+  library environment to `vlie-store` (SPC-0175).
 - A classpath scan updates the archive registry so writes for retired
   archive content are ignored.
 

@@ -44,7 +44,7 @@ const QUEUE_ENTRY_LEN: usize = 20;
 
 /// The file whose lock serializes the writers of every process sharing one
 /// store, and which names the process that holds it.
-const WRITE_LOCK_FILE: &str = "writer.lock";
+pub(super) const WRITE_LOCK_FILE: &str = "writer.lock";
 
 /// The file whose short-lived lock guards the FIFO queue of waiting writers.
 const TURNSTILE_FILE: &str = "turnstile.lock";
@@ -521,23 +521,31 @@ impl WriteLocks {
 
     /// The process that recorded itself as the holder, for a message.
     pub(crate) fn holder(&self) -> String {
-        std::fs::read_to_string(&self.writer_path)
-            .ok()
-            .map(|pid| pid.trim().to_owned())
-            .filter(|pid| !pid.is_empty())
-            .unwrap_or_else(|| "unknown".to_owned())
+        read_holder(&self.writer_path)
     }
+}
+
+/// The process named in a held lock file, if it has recorded its identity.
+pub(super) fn read_holder(path: &Path) -> String {
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|pid| pid.trim().to_owned())
+        .filter(|pid| !pid.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// Record the identity of the process that acquired the writer lock.
+pub(super) fn record_holder(mut file: &File) -> std::io::Result<()> {
+    file.set_len(0)?;
+    file.rewind()?;
+    write!(file, "{}", std::process::id())
 }
 
 impl WriterLock<'_> {
     /// Write this process's id into the lock file, for a peer that waits.
     /// A failure leaves the lock held and the file naming no one.
     fn record_holder(&self) {
-        let mut file: &File = &self.files.writer;
-        let recorded = file
-            .set_len(0)
-            .and_then(|()| std::io::Seek::rewind(&mut file))
-            .and_then(|()| write!(file, "{}", std::process::id()));
+        let recorded = record_holder(&self.files.writer);
         if let Err(error) = recorded {
             tracing::debug!(%error, "could not record the write lock's holder");
         }

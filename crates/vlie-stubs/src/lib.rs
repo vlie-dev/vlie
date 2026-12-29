@@ -126,7 +126,8 @@ pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 /// Disk cache for parsed stubs.
 pub use cache_writer::{drain_stub_cache, flush_stub_cache};
 pub use disk_cache::{
-    CacheError, default_cache_dir, invalidate_stale_cache, open_stub_cache, record_archives,
+    CacheError, clear_library_cache, compact_library_cache, default_cache_dir,
+    invalidate_stale_cache, library_cache_status, open_stub_cache, record_archives,
 };
 
 /// Error type for stub parsing failures.

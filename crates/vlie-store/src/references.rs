@@ -170,7 +170,7 @@ impl Store {
         let prefix = [META_REFERENCE, &checkout.id].concat();
         let mut taken = wanted.clone();
         let mut gone = Vec::new();
-        let mut iter = self.prefix_cursor(self.meta, txn, &prefix)?;
+        let mut iter = self.prefix_cursor(self.meta(), txn, &prefix)?;
         while let Some((key, content)) = self.step_prefix(&mut iter)? {
             let Some(identity) = self.last_chunk_16(key)? else {
                 continue;
@@ -203,7 +203,7 @@ impl Store {
         self.read(|txn| {
             for file in files {
                 let key = reference_key(&checkout.id, &file.identity);
-                if !self.db_get_eq(self.meta, txn, &key, &file.content)? {
+                if !self.db_get_eq(self.meta(), txn, &key, &file.content)? {
                     return Ok(false);
                 }
             }
@@ -214,7 +214,7 @@ impl Store {
     /// The id of every checkout the store records.
     pub(crate) fn checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut checkouts = Vec::new();
-        let mut iter = self.prefix_cursor(self.meta, txn, META_CHECKOUT)?;
+        let mut iter = self.prefix_cursor(self.meta(), txn, META_CHECKOUT)?;
         while let Some((key, _)) = self.step_prefix(&mut iter)? {
             checkouts.extend(self.last_chunk_16(key)?);
         }
@@ -231,7 +231,7 @@ impl Store {
         let mut holders = FxHashSet::default();
         for checkout in checkouts {
             let key = reference_key(checkout, &file.identity);
-            if self.db_get_eq(self.meta, txn, &key, &file.content)? {
+            if self.db_get_eq(self.meta(), txn, &key, &file.content)? {
                 holders.insert(*checkout);
             }
         }
@@ -243,7 +243,7 @@ impl Store {
         txn: &RoTxn<'_>,
         checkout: &Checkout,
     ) -> Result<Option<u64>, StoreError> {
-        self.db_get_u64_le(self.meta, txn, &checkout_key(&checkout.id))
+        self.db_get_u64_le(self.meta(), txn, &checkout_key(&checkout.id))
     }
 }
 
@@ -259,7 +259,7 @@ impl Writer<'_, '_> {
         checkout: &Checkout,
         files: &[FileReference],
     ) -> Result<(), StoreError> {
-        let meta = self.store.meta;
+        let meta = self.store.meta();
         let at = now();
         let mut record = at.to_le_bytes().to_vec();
         record.extend_from_slice(checkout.root.as_os_str().as_encoded_bytes());
@@ -288,7 +288,7 @@ impl Writer<'_, '_> {
 
     /// Delete the reference under `key`, if any, and touch its content.
     pub(crate) fn give_up(&mut self, key: &[u8], at: u64) -> Result<(), StoreError> {
-        let meta = self.store.meta;
+        let meta = self.store.meta();
         let held: Option<[u8; 16]> = meta
             .get(self.txn, key)?
             .and_then(|content| content.try_into().ok());
@@ -302,14 +302,14 @@ impl Writer<'_, '_> {
     /// Record that `content` was in use at `at`, unless it was later.
     pub(crate) fn touch(&mut self, content: &[u8; 16], at: u64) -> Result<(), StoreError> {
         if self.touched(content)?.is_none_or(|last| last < at) {
-            let meta = self.store.meta;
+            let meta = self.store.meta();
             meta.put(self.txn, &touch_key(content), &at.to_le_bytes())?;
         }
         Ok(())
     }
 
     pub(crate) fn touched(&self, content: &[u8; 16]) -> Result<Option<u64>, StoreError> {
-        let at = self.store.meta.get(self.txn, &touch_key(content))?;
+        let at = self.store.meta().get(self.txn, &touch_key(content))?;
         Ok(at.and_then(time))
     }
 }

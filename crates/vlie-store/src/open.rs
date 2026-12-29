@@ -13,7 +13,10 @@ use heed::{CommitOrAbort, Env, EnvOpenOptions};
 use parking_lot::RwLock;
 
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
-use crate::{Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreError, Table, Tables, sys};
+use crate::{
+    Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles, Table,
+    Tables, sys,
+};
 
 /// The map size an environment opens with.
 ///
@@ -26,12 +29,13 @@ pub(crate) const INITIAL_MAP_SIZE: usize = if cfg!(test) { 1 << 20 } else { 1 <<
 /// The meta key naming the store's format.
 const META_FORMAT: &[u8] = b"format";
 /// The meta key naming the Vlie version that last opened the store.
-const META_WRITER: &[u8] = b"writer";
+pub(super) const META_WRITER: &[u8] = b"writer";
 impl Store {
-    /// The store at `dir`, opened once per process and shared after that.
+    /// The store at `dir`, shared by every caller in this process.
     ///
     /// LMDB allows one open environment per path in a process, so every
-    /// caller naming the same directory gets the same store.
+    /// caller naming the same directory gets the same store. Explicit
+    /// maintenance can close an idle environment before replacement.
     ///
     /// # Errors
     ///
@@ -59,7 +63,7 @@ impl Store {
     fn shared_with_map_size(dir: &Path, map_size: usize) -> Result<Arc<Store>, StoreError> {
         // The registry holds only fully opened stores, so a thread that
         // unwinds while opening one leaves every entry valid.
-        let dir = dir.join(format!("format-{STORE_FORMAT_VERSION}"));
+        let dir = crate::format_path(dir);
         std::fs::create_dir_all(&dir)?;
         let key = dir.canonicalize()?;
         let mut open = OPEN_STORES.lock();
@@ -132,22 +136,22 @@ impl Store {
             std::fs::write(marker, b"1")?;
             return Err(StoreError::Corrupt { table: "data.mdb" });
         }
-        // The tables borrow the environment for the process lifetime. A
-        // rejected mapping must drop first so the same path can reopen.
-        let env: &'static Env = Box::leak(Box::new(env));
-        let (tables, meta) = match sys::guarded(mapping, || Store::open_tables(env, &write_lock)) {
-            Ok(created) => created?,
-            Err(sys::Faulted) => {
-                std::fs::write(marker, b"1")?;
-                return Err(StoreError::Corrupt { table: "data.mdb" });
+        let environment = StoreEnv::try_attach_to_cart(Box::new(env), |env| {
+            match sys::guarded(mapping, || Store::open_tables(env, &write_lock)) {
+                Ok(created) => {
+                    let (tables, meta) = created?;
+                    Ok(StoreHandles { tables, meta })
+                }
+                Err(sys::Faulted) => {
+                    std::fs::write(marker, b"1")?;
+                    Err(StoreError::Corrupt { table: "data.mdb" })
+                }
             }
-        };
-
+        })?;
+        let gate = RwLock::new(guard.mapping(environment.backing_cart()));
         let store = Store {
-            env,
-            tables,
-            meta,
-            gate: RwLock::new(guard.mapping(env)),
+            environment,
+            gate,
             corrupt: AtomicBool::new(false),
             guard,
             _lease: lease,
@@ -167,7 +171,10 @@ impl Store {
     /// this open to fail on, with [`StoreError::ReadOnly`] (REQ-8634). A store
     /// whose tables exist opens from a read transaction, so a peer's
     /// transaction never delays it.
-    fn open_tables(env: &'static Env, locks: &WriteLocks) -> Result<(Tables, Db), StoreError> {
+    fn open_tables<'env>(
+        env: &'env Env,
+        locks: &WriteLocks,
+    ) -> Result<(Tables<'env>, Db<'env>), StoreError> {
         loop {
             match Store::existing_tables(env) {
                 Ok(Some(tables)) => return Ok(tables),
@@ -195,7 +202,7 @@ impl Store {
     }
 
     /// The tables and the meta table when all of them exist.
-    fn existing_tables(env: &'static Env) -> Result<Option<(Tables, Db)>, heed::Error> {
+    fn existing_tables(env: &Env) -> Result<Option<(Tables<'_>, Db<'_>)>, heed::Error> {
         let opened = env.open_databases_and_commit(
             env.read_txn()?,
             |opener, rtxn| -> Result<_, heed::Error> {
@@ -227,7 +234,7 @@ impl Store {
     /// Another process may grow the map while this one opens, which the
     /// transaction reports as a stale or a full map. No transaction of this
     /// process outlives each attempt, so the map is resized here directly.
-    fn create_tables(env: &'static Env) -> Result<(Tables, Db), StoreError> {
+    fn create_tables(env: &Env) -> Result<(Tables<'_>, Db<'_>), StoreError> {
         loop {
             let attempt = env.write_txn().and_then(|wtxn| {
                 env.create_databases_and_commit(wtxn, |opener, wtxn| -> Result<_, heed::Error> {
@@ -274,8 +281,8 @@ impl Store {
         let current = STORE_FORMAT_VERSION.to_le_bytes();
         let writer = env!("CARGO_PKG_VERSION").as_bytes();
         let written = self.write(|w| {
-            self.meta.put(w.txn, META_FORMAT, &current)?;
-            self.meta.put(w.txn, META_WRITER, writer)?;
+            self.meta().put(w.txn, META_FORMAT, &current)?;
+            self.meta().put(w.txn, META_WRITER, writer)?;
             Ok(())
         });
         match written {

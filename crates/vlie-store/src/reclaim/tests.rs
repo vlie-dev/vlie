@@ -63,7 +63,7 @@ impl Fixture {
     /// Set the time under the meta key `key`.
     fn set_time(&self, key: &[u8], at: u64) {
         self.store
-            .write(|w| Ok(self.store.meta.put(w.txn, key, &at.to_le_bytes())?))
+            .write(|w| Ok(self.store.meta().put(w.txn, key, &at.to_le_bytes())?))
             .unwrap();
     }
 
@@ -74,14 +74,14 @@ impl Fixture {
                 for prefix in [META_TOUCH, META_CHECKOUT] {
                     let entries: Vec<(Vec<u8>, Vec<u8>)> = self
                         .store
-                        .meta
+                        .meta()
                         .prefix_iter(w.txn, prefix)?
                         .map(|entry| entry.map(|(k, v)| (k.to_vec(), v.to_vec())))
                         .collect::<Result<_, _>>()?;
                     for (key, mut value) in entries {
                         let at = time(&value).unwrap() - millis(age);
                         value[..8].copy_from_slice(&at.to_le_bytes());
-                        self.store.meta.put(w.txn, &key, &value)?;
+                        self.store.meta().put(w.txn, &key, &value)?;
                     }
                 }
                 Ok(())
