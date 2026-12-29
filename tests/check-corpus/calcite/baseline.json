@@ -2,37 +2,12 @@
   "entries": [
     {
       "file": "buildSrc/subprojects/fmpp/src/main/kotlin/org/apache/calcite/buildtools/fmpp/FmppPlugin.kt",
-      "line": 33,
-      "code": "K06004"
-    },
-    {
-      "file": "buildSrc/subprojects/fmpp/src/main/kotlin/org/apache/calcite/buildtools/fmpp/FmppPlugin.kt",
-      "line": 37,
-      "code": "K06004"
-    },
-    {
-      "file": "buildSrc/subprojects/fmpp/src/main/kotlin/org/apache/calcite/buildtools/fmpp/FmppPlugin.kt",
       "line": 37,
       "code": "K06004"
     },
     {
       "file": "buildSrc/subprojects/fmpp/src/main/kotlin/org/apache/calcite/buildtools/fmpp/FmppPlugin.kt",
       "line": 38,
-      "code": "K06004"
-    },
-    {
-      "file": "buildSrc/subprojects/fmpp/src/main/kotlin/org/apache/calcite/buildtools/fmpp/FmppPlugin.kt",
-      "line": 38,
-      "code": "K06004"
-    },
-    {
-      "file": "buildSrc/subprojects/javacc/src/main/kotlin/org/apache/calcite/buildtools/javacc/JavaCCPlugin.kt",
-      "line": 35,
-      "code": "K06004"
-    },
-    {
-      "file": "buildSrc/subprojects/javacc/src/main/kotlin/org/apache/calcite/buildtools/javacc/JavaCCPlugin.kt",
-      "line": 39,
       "code": "K06004"
     },
     {
@@ -49,11 +24,6 @@
       "file": "buildSrc/subprojects/javacc/src/main/kotlin/org/apache/calcite/buildtools/javacc/JavaCCTask.kt",
       "line": 68,
       "code": "K06004"
-    },
-    {
-      "file": "buildSrc/subprojects/javacc/src/main/kotlin/org/apache/calcite/buildtools/javacc/JavaCCTask.kt",
-      "line": 68,
-      "code": "K11002"
     },
     {
       "file": "buildSrc/subprojects/javacc/src/main/kotlin/org/apache/calcite/buildtools/javacc/JavaCCTask.kt",
@@ -74,16 +44,6 @@
       "file": "buildSrc/subprojects/javacc/src/main/kotlin/org/apache/calcite/buildtools/javacc/JavaCCTask.kt",
       "line": 72,
       "code": "K06004"
-    },
-    {
-      "file": "core/src/main/java/org/apache/calcite/util/ImmutableIntList.java",
-      "line": 185,
-      "code": "J08005"
-    },
-    {
-      "file": "testkit/src/main/java/org/apache/calcite/test/Matchers.java",
-      "line": 149,
-      "code": "J11003"
     }
   ],
   "excluded_paths": [],
