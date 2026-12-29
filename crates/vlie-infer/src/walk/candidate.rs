@@ -916,7 +916,9 @@ impl<'db> Declared<'db> {
         // with the platform classes this compilation reads in place of its
         // workspace names.
         let resolve = |r: &TypeRef| -> Type<'db> {
-            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, resolve_declared(r))
+            let declared = super::property::omitted_member_type(ctx, owner, member_index, r)
+                .unwrap_or_else(|| resolve_declared(r));
+            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, declared)
         };
         let result = match &signature.ret {
             Some(r) => CandidateResult::declared(resolve(r)),

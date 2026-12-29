@@ -151,6 +151,7 @@ NameClashSameErasure.
 - tests:
   [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsUnrelatedDefaults_one_parameterized_interface.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict_002.java]
 
 When a class or interface whose whole supertype closure resolves
@@ -196,6 +197,7 @@ instead.
   [tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_003.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_incompatible_return.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_top_level_dollar_kotlin_fun_interface_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_top_level_dollar_kotlin_interface_overload.java]
 

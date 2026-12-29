@@ -876,18 +876,18 @@ impl Projector<'_> {
             modifiers: accessor_modifiers(p, is_static),
             type_params: self.type_params(&p.type_params),
             params: self.accessor_params(p).into_boxed_slice(),
-            // A property whose type Kotlin infers has no type here, which
-            // reads as unknown and never as `void`.
-            return_type: Some(
-                p.type_ref
-                    .as_ref()
-                    .map_or(TypeRef::Error, |t| self.types.map(t, Position::Top)),
-            ),
+            // A property whose type Kotlin infers has a getter shaped as an
+            // expression-bodied function: no written result, which readers
+            // infer from the property's body and never take as `void`.
+            return_type: p
+                .type_ref
+                .as_ref()
+                .map(|t| self.types.map(t, Position::Top)),
             receiver_type: None,
             context_params: Box::new([]),
             annotations: p.annotations.clone(),
             has_body: false,
-            has_expression_body: false,
+            has_expression_body: p.type_ref.is_none(),
             has_default_value: false,
             throws: Box::new([]),
         }

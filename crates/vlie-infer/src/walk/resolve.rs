@@ -2454,7 +2454,11 @@ pub(super) fn member_type_from_index<'db>(
     let member = &cls.members[member_index as usize];
     match member {
         MemberItem::Field(f) => {
-            let resolved = resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref);
+            let resolved =
+                super::property::omitted_member_type(ctx, owner, member_index, &f.type_ref)
+                    .unwrap_or_else(|| {
+                        resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref)
+                    });
             InferTy::Resolved(crate::java_nullability::enhance_java_field_type(
                 ctx,
                 owner,
@@ -4290,7 +4294,8 @@ pub(super) fn lookup_field_in_type<'db>(
         if name.as_str() == field_name {
             let resolved_ty = match ty {
                 Some(tr) => {
-                    let resolved = resolve_member_type_ref(ctx, tid, &owner_fim, tr);
+                    let resolved = super::property::omitted_member_type(ctx, tid, idx as u32, tr)
+                        .unwrap_or_else(|| resolve_member_type_ref(ctx, tid, &owner_fim, tr));
                     if matches!(member, MemberItem::Field(_)) {
                         crate::java_nullability::enhance_java_field_type(
                             ctx, tid, idx as u32, resolved,

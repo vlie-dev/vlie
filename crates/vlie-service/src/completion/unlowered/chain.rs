@@ -551,6 +551,46 @@ class Tracker {
         }
     }
 
+    /// REQ-9716 and REQ-8758: a Kotlin field whose type its value gives has
+    /// that type in a field chain, a generic superclass's type variable
+    /// taking the subclass's argument, or erased for a raw superclass.
+    #[test]
+    fn an_inherited_kotlin_field_of_inferred_type_takes_the_superclass_argument() {
+        let kotlin = "class Timer { fun record() {} }
+open class Base<T>(value: T) { @JvmField val field = value }";
+        let java = "\
+class Child extends Base<Timer> { Child() { super(null); } }
+class Raw extends Base { Raw() { super(null); } }
+class Tracker {
+    Child child;
+    Raw raw;
+    void reset() {}
+    void f() {
+        /*SITE*/
+        this.reset();
+    }
+}
+";
+        let after = |chain: &str| {
+            let text = java.replace("/*SITE*/", chain);
+            let mut db = TestDb::new();
+            db.add_kotlin(kotlin);
+            let file = db.add_java(&text).0;
+            db.seal_workspace();
+            let at = text.find(chain).unwrap() + chain.len();
+            let found = completion(db.db(), file, TextSize::from(at as u32));
+            labels(&found)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let names = after("child.field.");
+        assert!(names.iter().any(|n| n == "record"), "{names:?}");
+        // A raw superclass erases the field to `Object`.
+        let names = after("raw.field.");
+        assert!(!names.iter().any(|n| n == "record"), "{names:?}");
+    }
+
     /// The labels completion offers at the end of `chain`, written on the
     /// line before `this.reset()`, on a thread with a stack of
     /// `stack_bytes`.

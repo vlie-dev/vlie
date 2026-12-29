@@ -429,7 +429,11 @@ fn read_as_member_in_view<'db, R>(
         .collect();
     let class_names = reading.class_names();
     let resolve_partial = |r: &TypeRef| {
-        reading.instantiate(reading.resolve_declared(r, &class_names, &method_names, method_owner))
+        let declared = crate::omitted_member_type(db, view, owner, member_index, r).map_or_else(
+            || reading.resolve_declared(r, &class_names, &method_names, method_owner),
+            |(_, ty)| ty,
+        );
+        reading.instantiate(declared)
     };
     let resolve = |r: &TypeRef| resolve_partial(r).filter(|ty| !mentions_error(db, *ty));
     let instantiate = |ty| reading.instantiate(ty);
@@ -610,7 +614,11 @@ pub fn member_field_type<'db>(
         }
     };
     let reading = OwnerReading::new(db, view, *class, owner)?;
-    let declared = reading.resolve_declared(&declared, &reading.class_names(), &[], owner);
+    let declared = crate::omitted_member_type(db, view, owner, member_index, &declared)
+        .map_or_else(
+            || reading.resolve_declared(&declared, &reading.class_names(), &[], owner),
+            |(_, ty)| ty,
+        );
     let ty = reading
         .instantiate(declared)
         .filter(|ty| !mentions_error(db, *ty))?;
@@ -931,7 +939,12 @@ pub fn erased_parameter_names_given<'db>(
     signature
         .params
         .iter()
-        .map(|r| eraser.erase_ref(r, 0, None))
+        .map(
+            |r| match crate::omitted_member_type(db, view, owner, member_index, r) {
+                Some((_, ty)) => eraser.erase_type(ty),
+                None => eraser.erase_ref(r, 0, None),
+            },
+        )
         .collect()
 }
 
@@ -962,6 +975,15 @@ struct Eraser<'a, 'db> {
 }
 
 impl<'db> Eraser<'_, 'db> {
+    /// The erasure by name of `ty`, a parameter type the declaration leaves
+    /// to inference, `owner`'s type variables taking their arguments.
+    fn erase_type(&self, ty: Type<'db>) -> Option<String> {
+        let ty = self.args.map_or(ty, |args| {
+            substitute_owner_type_params(self.db, self.owner, ty, args, None)
+        });
+        parameter_erasure_name(self.db, self.view, ty)
+    }
+
     /// The erasure of `r` by name. A method type variable erases to its
     /// leftmost bound, `depth` stopping a bound cycle only broken code has.
     /// `nullability` carries a use site's explicit `?` or `& Any` through

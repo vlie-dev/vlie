@@ -285,6 +285,20 @@ Key `jvm_projection` invariants:
   as the built-in. Types left to inference remain unwritten in the
   projection and are mapped by
   `vlie_infer::java_view::kotlin_type_for_java`.
+- **Omitted property types**: A property that writes no type gives its
+  field, getter result and setter parameter the type of its initializer,
+  delegate or getter body. The projected getter writes no return type
+  and carries `has_expression_body`, as an expression-bodied function
+  does; the field and setter parameter are `TypeRef::Error`. A Java
+  reader types all three from the property's body in `vlie-infer`,
+  viewed as `kotlin_type_for_java` views it, type arguments included,
+  also across compilations. `omitted_member_type` supplies a field or
+  setter parameter to calls, member signatures (override, hiding and
+  name-clash checks), parameter erasure and `member_field_type`, each of
+  which then adapts it as it adapts a written type: a superclass's type
+  variables take the subclass's arguments, or erase through a raw
+  superclass. A type that no body gives, such as a recursive one, is
+  unknown.
 
 ### Annotation-processor plugins (Java)
 

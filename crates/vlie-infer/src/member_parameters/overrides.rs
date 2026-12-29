@@ -10,7 +10,9 @@ use vlie_types::{Type, TypeArg, TypeKind};
 
 use crate::SubtypeChecker;
 
-use super::{erasure, member_parameters, mentions_error, read_as_member, type_variable_owners};
+use super::{
+    MemberRead, erasure, member_parameters, mentions_error, read_as_member, type_variable_owners,
+};
 
 /// The return type of one method, read as a member of some class.
 struct MemberReturn<'db> {
@@ -34,6 +36,38 @@ impl<'db> MemberReturn<'db> {
     }
 }
 
+/// The result of the method `read` reads, the one at `member_index` of
+/// `owner`: its declared type, the type its body gives when a Kotlin body
+/// does, else `void`. `None` when it can't be read.
+fn read_result<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    read: &MemberRead<'_, 'db>,
+) -> Option<Type<'db>> {
+    match &read.signature.ret {
+        Some(r) => (read.resolve)(r),
+        None if read.signature.expression_body => {
+            let DeclOrigin::Source(file) = owner.origin(db) else {
+                return None;
+            };
+            let source = db.lookup_file(file)?;
+            let tree = vlie_def::declarations_in(db, view, source);
+            let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
+            let inferred =
+                crate::inferred_member_return_type(db, view, source, &loc, member_index)?;
+            (read.instantiate)(inferred)
+        }
+        // A source method without a return type returns `void`; a class
+        // file's unread return type is unknown.
+        None if owner.origin(db) != DeclOrigin::Bytecode => {
+            Some(crate::kotlin_view::unit_type(db, view))
+        }
+        None => None,
+    }
+}
+
 fn member_return<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
@@ -43,24 +77,7 @@ fn member_return<'db>(
 ) -> Option<MemberReturn<'db>> {
     let view = vlie_def::ClassViewKey::of_file(db, fim.file);
     read_as_member(db, fim, class, owner, member_index, |read| {
-        let ty = match &read.signature.ret {
-            Some(r) => (read.resolve)(r)?,
-            None if read.signature.expression_body => {
-                let DeclOrigin::Source(file) = owner.origin(db) else {
-                    return None;
-                };
-                let source = db.lookup_file(file)?;
-                let tree = vlie_def::declarations_in(db, view, source);
-                let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
-                let inferred =
-                    crate::inferred_member_return_type(db, view, source, &loc, member_index)?;
-                (read.instantiate)(inferred)?
-            }
-            None if owner.origin(db) != DeclOrigin::Bytecode => {
-                crate::kotlin_view::unit_type(db, view)
-            }
-            None => return None,
-        };
+        let ty = read_result(db, view, owner, member_index, &read)?;
         if mentions_error(db, ty) {
             return None;
         }
@@ -246,15 +263,7 @@ fn declared_return<'db>(
         if !read.raw && !read.signature.type_params.is_empty() {
             return None;
         }
-        match &read.signature.ret {
-            Some(r) => (read.resolve)(r),
-            // A source method without a return type returns `void`; a class
-            // file's unread return type is unknown.
-            None if owner.origin(db) != DeclOrigin::Bytecode => {
-                let view = vlie_def::ClassViewKey::of_file(db, fim.file);
-                Some(crate::kotlin_view::unit_type(db, view))
-            }
-            None => None,
-        }
+        let view = vlie_def::ClassViewKey::of_file(db, fim.file);
+        read_result(db, view, owner, member_index, &read)
     })
 }

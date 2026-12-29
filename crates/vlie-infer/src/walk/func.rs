@@ -1981,7 +1981,7 @@ fn referenced_method<'db>(
     }
     let signature =
         crate::member_parameters::declared_signature(ctx.db, ctx.view, owner_tid, member_idx)?;
-    if signature.constructor || signature.ret.is_none() {
+    if signature.constructor || signature.ret.is_none() && !signature.expression_body {
         return None;
     }
     let is_static = ctx
@@ -2536,8 +2536,14 @@ fn member_signature_direct<'db>(
             if let MemberItem::Method(m) = member
                 && m.name.as_str() == method_name
             {
-                let params: Vec<Type<'db>> =
-                    m.params.iter().map(|p| resolve_ref(&p.type_ref)).collect();
+                let params: Vec<Type<'db>> = m
+                    .params
+                    .iter()
+                    .map(|p| {
+                        super::property::omitted_member_type(ctx, tid, idx as u32, &p.type_ref)
+                            .unwrap_or_else(|| resolve_ref(&p.type_ref))
+                    })
+                    .collect();
                 let ret = match &m.return_type {
                     Some(ret) => CandidateResult::declared(resolve_ref(ret)),
                     // A Kotlin expression body gives the function its type.
