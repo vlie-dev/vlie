@@ -574,7 +574,7 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     is_var,
                     wrapped_in_prop,
                 } => {
-                    self.step_destructuring_after_value(&node, value_node, is_var, wrapped_in_prop)
+                    self.step_destructuring_after_value(&node, value_node, is_var, wrapped_in_prop);
                 }
                 KtLowerTask::ForAfterIterable(state) => self.step_for_after_iterable(state),
                 KtLowerTask::ForAfterParam(state) => self.step_for_after_param(state),
