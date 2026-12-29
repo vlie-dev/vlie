@@ -941,7 +941,7 @@ pub enum ClassWalkEvent<'a> {
     /// Entering `class` at `loc`, before any of its members.
     EnterClass(&'a ClassItem, ItemLoc),
     /// One member of `class` at `loc` and raw member `index`. When `member` is
-    /// [`crate::item_tree::MemberItem::Nested`], the walk descends into that
+    /// [`crate::MemberItem::Nested`], the walk descends into that
     /// nested class immediately on the next step.
     Member {
         /// The class declaring `member`.
@@ -969,12 +969,12 @@ impl<'a> Iterator for ClassWalk<'a> {
         let (class, loc, next_member) = self.stack.last_mut()?;
         let Some(index) = *next_member else {
             *next_member = Some(0);
-            return Some(ClassWalkEvent::EnterClass(*class, loc.clone()));
+            return Some(ClassWalkEvent::EnterClass(class, loc.clone()));
         };
         if let Some(member) = class.members.get(index) {
             *next_member = Some(index + 1);
             let event = ClassWalkEvent::Member {
-                class: *class,
+                class,
                 loc: loc.clone(),
                 index: index as u32,
                 member,

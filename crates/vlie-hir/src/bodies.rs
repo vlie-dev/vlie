@@ -379,7 +379,7 @@ impl<'a, 'db> AnnotationWalk<'a, 'db> {
             };
             self.declaration(None, annotated, id, java_values);
             if let Item::Class(class) = item {
-                self.class(class, &ItemLoc::top_level(index as u32));
+                self.class(class, ItemLoc::top_level(index as u32));
             }
         }
     }
@@ -411,8 +411,8 @@ impl<'a, 'db> AnnotationWalk<'a, 'db> {
         }
     }
 
-    fn class(&mut self, root_class: &ClassItem, root_loc: &ItemLoc) {
-        for event in walk_class(root_class, root_loc.clone()) {
+    fn class(&mut self, root_class: &ClassItem, root_loc: ItemLoc) {
+        for event in walk_class(root_class, root_loc) {
             match event {
                 ClassWalkEvent::EnterClass(class, loc) => {
                     if self.java && !class.record_components.is_empty() {

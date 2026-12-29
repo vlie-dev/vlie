@@ -70,7 +70,7 @@ pub fn file_contracts(
                 contracts.push(function_contract(db, getter));
             }
             Item::Class(class) => {
-                collect_class_contracts(db, file_id, class, &loc, &mut contracts);
+                collect_class_contracts(db, file_id, class, loc, &mut contracts);
             }
             _ => {}
         }
@@ -82,10 +82,10 @@ fn collect_class_contracts(
     db: &dyn vlie_salsa::Db,
     file_id: vlie_salsa::FileId,
     root_class: &vlie_def::ClassItem,
-    root_loc: &vlie_def::ItemLoc,
+    root_loc: vlie_def::ItemLoc,
     out: &mut Vec<Arc<[ContractEffect]>>,
 ) {
-    for event in walk_class(root_class, root_loc.clone()) {
+    for event in walk_class(root_class, root_loc) {
         let ClassWalkEvent::Member {
             loc, index, member, ..
         } = event

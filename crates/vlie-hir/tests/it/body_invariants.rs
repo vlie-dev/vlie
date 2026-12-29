@@ -213,19 +213,19 @@ fn file_field_initializers_is_empty_for_kotlin_without_lowering() {
 
 #[test]
 fn body_ids_stay_stable_under_edit_in_another_body() {
-    fn snapshot_body(
-        db: &dyn vlie_salsa::Db,
-        func: FunctionLoc<'_>,
-    ) -> (
-        salsa::Id,
-        Option<u32>,
-        usize,
-        u32,
-        u32,
-        Vec<(u32, u32)>,
-        salsa::Id,
-        salsa::Id,
-    ) {
+    #[derive(Debug, PartialEq, Eq)]
+    struct BodySnapshot {
+        func_id: salsa::Id,
+        body_expr: Option<u32>,
+        expr_count: usize,
+        x_binding: u32,
+        root_scope: u32,
+        expr_scopes: Vec<(u32, u32)>,
+        local_tid: salsa::Id,
+        anon_tid: salsa::Id,
+    }
+
+    fn snapshot_body(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> BodySnapshot {
         let bwsm = function_body(db, func);
         let local_tid = local_class_type_id(db, &bwsm.body, func, 0).expect("local class");
         let anon_tid = anonymous_class_type_id(db, func, 0);
@@ -243,16 +243,16 @@ fn body_ids_stay_stable_under_edit_in_another_body() {
             .map(|(e, s)| (e.into_raw().into_u32(), s.into_raw().into_u32()))
             .collect();
         expr_scopes.sort_unstable();
-        (
-            func.as_id(),
-            bwsm.body.body_expr.map(|e| e.into_raw().into_u32()),
-            bwsm.body.exprs.len(),
-            x_binding.into_raw().into_u32(),
-            bwsm.scopes.root.into_raw().into_u32(),
+        BodySnapshot {
+            func_id: func.as_id(),
+            body_expr: bwsm.body.body_expr.map(|e| e.into_raw().into_u32()),
+            expr_count: bwsm.body.exprs.len(),
+            x_binding: x_binding.into_raw().into_u32(),
+            root_scope: bwsm.scopes.root.into_raw().into_u32(),
             expr_scopes,
-            local_tid.as_id(),
-            anon_tid.as_id(),
-        )
+            local_tid: local_tid.as_id(),
+            anon_tid: anon_tid.as_id(),
+        }
     }
 
     let java_before = "class C {\n\
@@ -485,7 +485,7 @@ fn malformed_cyclic_arenas_terminate_without_panic() {
     let dangling: ExprId<'_> = Idx::from_raw(RawIdx::from_u32(99));
     assert_eq!(ann_body.unannotated(dangling), None);
 
-    // 5. Cyclic `Expr::FieldAccess` in `BodySourceMap::expr_diagnostic_range`
+    // 4. Cyclic `Expr::FieldAccess` in `BodySourceMap::expr_diagnostic_range`
     // and `JavaSites::qualified_name`.
     let mut chain_exprs: Arena<Expr<'_>> = Arena::default();
     let f0 = chain_exprs.alloc(Expr::Missing);
