@@ -112,6 +112,12 @@ impl ProjectConfig {
                             .push(key.clone());
                     }
                 }
+                for friend in &compilation.friend_module_compilations {
+                    consumers
+                        .entry((friend.module.clone(), friend.compilation.clone()))
+                        .or_default()
+                        .push(key.clone());
+                }
                 for item in &compilation.classpath {
                     if let ClasspathItem::Compilation {
                         module: dep_mod,

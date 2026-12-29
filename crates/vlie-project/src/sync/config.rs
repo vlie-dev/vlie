@@ -602,6 +602,15 @@ pub enum JavaModulePlacement {
     Patch { name: String },
 }
 
+/// A compilation in another module whose Kotlin internal declarations are visible.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompilationReference {
+    /// Producing module identifier.
+    pub module: String,
+    /// Compilation name within the producing module.
+    pub compilation: String,
+}
+
 /// One compilation of a module: the source roots compiled together, the
 /// dependency scopes its classpath takes, and the compilations of the same
 /// module whose output it compiles against.
@@ -626,6 +635,9 @@ pub struct CompilationConfig {
     /// Local compilation names whose internal declarations this compilation may use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub friend_compilations: Vec<String>,
+    /// Module-qualified friends, such as Bazel associates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub friend_module_compilations: Vec<CompilationReference>,
     /// Direct source sets refined by this compilation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kmp_depends_on: Vec<String>,
@@ -850,6 +862,7 @@ impl ModuleConfig {
                 .collect(),
             depends_on: Vec::new(),
             target_platform: Default::default(),
+            friend_module_compilations: Vec::new(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
@@ -877,6 +890,7 @@ impl ModuleConfig {
             source_roots: roots(true),
             scopes,
             target_platform: Default::default(),
+            friend_module_compilations: Vec::new(),
             friend_compilations: if has_main {
                 vec!["main".into()]
             } else {
@@ -1727,6 +1741,7 @@ mod tests {
             scopes: scopes.iter().map(|s| (*s).to_string()).collect(),
             depends_on: Vec::new(),
             target_platform: Default::default(),
+            friend_module_compilations: Vec::new(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
@@ -1762,6 +1777,7 @@ mod tests {
             scopes: vec!["jvmMain".into()],
             depends_on: Vec::new(),
             target_platform: Default::default(),
+            friend_module_compilations: Vec::new(),
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,

@@ -229,13 +229,12 @@ impl WorkspaceGraph {
     }
 }
 
-/// `crates`, with `vlie` and `vlied` both present when either is: the root
-/// package's `tests/it` runs the two as programs, which no manifest declares
-/// because the client depends on no engine crate, so testing one builds the
-/// other too.
+/// Include the client and engine together when testing either or the
+/// conformance oracle. Their integration tests invoke both binaries as
+/// programs, a dependency the Cargo manifests do not express.
 fn with_client_and_engine(crates: &BTreeSet<String>) -> BTreeSet<String> {
     let mut crates = crates.clone();
-    if crates.contains("vlie") || crates.contains("vlied") {
+    if crates.contains("vlie") || crates.contains("vlied") || crates.contains("vlie-oracle") {
         crates.extend(["vlie".to_owned(), "vlied".to_owned()]);
     }
     crates
@@ -1653,6 +1652,10 @@ mod tests {
         let pair = set(&["vlie", "vlied"]);
         assert_eq!(with_client_and_engine(&set(&["vlie"])), pair);
         assert_eq!(with_client_and_engine(&set(&["vlied"])), pair);
+        assert_eq!(
+            with_client_and_engine(&set(&["vlie-oracle"])),
+            set(&["vlie", "vlied", "vlie-oracle"])
+        );
         assert_eq!(
             with_client_and_engine(&set(&["vlie-common"])),
             set(&["vlie-common"])

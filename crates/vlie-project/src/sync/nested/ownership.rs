@@ -116,6 +116,9 @@ pub(in crate::sync) fn confine_to_root(model: &mut ProjectConfig) -> Vec<String>
                 keep
             });
             compilation.classpath.retain(keeps_item);
+            compilation
+                .friend_module_compilations
+                .retain(|friend| !gone(&friend.module));
         }
     }
     warnings
@@ -446,6 +449,9 @@ pub(in crate::sync) fn merge_build(
             for src_root in &mut compilation.source_roots {
                 *src_root = rebase(src_root);
             }
+            for friend in &mut compilation.friend_module_compilations {
+                friend.module = remap_id(&friend.module);
+            }
             for item in &mut compilation.classpath {
                 match item {
                     ClasspathItem::Archive { index } => *index += jar_offset,
@@ -667,6 +673,28 @@ fn redirect_replaced_compilations(
                 .friend_compilations
                 .retain(|name| !replaced.contains_key(&(module_id.clone(), name.clone())));
 
+            let mut friends = Vec::new();
+            for friend in std::mem::take(&mut compilation.friend_module_compilations) {
+                if let Some(owners) =
+                    replaced.get(&(friend.module.clone(), friend.compilation.clone()))
+                {
+                    for (owner_module, owner_compilation) in owners {
+                        if owner_module == module_id && owner_compilation == &compilation.name {
+                            continue;
+                        }
+                        let redirected = crate::sync::CompilationReference {
+                            module: owner_module.clone(),
+                            compilation: owner_compilation.clone(),
+                        };
+                        if !friends.contains(&redirected) {
+                            friends.push(redirected);
+                        }
+                    }
+                } else if !friends.contains(&friend) {
+                    friends.push(friend);
+                }
+            }
+            compilation.friend_module_compilations = friends;
             redirect_classpath(&mut compilation.classpath, replaced);
             for item in redirected_from_depends_on {
                 if !compilation.classpath.contains(&item) {

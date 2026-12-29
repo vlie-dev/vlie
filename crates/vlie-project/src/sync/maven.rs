@@ -519,6 +519,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 } else {
                     main_scopes.clone()
                 },
+                friend_module_compilations: Vec::new(),
                 friend_compilations: if extra.is_test {
                     depends_on.clone()
                 } else {

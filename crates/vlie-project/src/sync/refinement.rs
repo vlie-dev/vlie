@@ -178,6 +178,22 @@ pub(super) fn validate_with_scope(
         }
         let mut done = FxHashSet::default();
         for c in &module.compilations {
+            if c.friend_module_compilations.iter().any(|friend| {
+                (friend.module == module.id && friend.compilation == c.name)
+                    || !model.modules.iter().any(|producer| {
+                        producer.id == friend.module
+                            && producer
+                                .effective_compilations()
+                                .iter()
+                                .any(|comp| comp.name == friend.compilation)
+                    })
+            }) {
+                return Err(ModelViolation::in_compilation(
+                    "invalid qualified friend compilation",
+                    &module.id,
+                    &c.name,
+                ));
+            }
             if c.friend_compilations
                 .iter()
                 .chain(&c.depends_on)

@@ -112,6 +112,7 @@ fn a_nested_build_replaces_the_outer_module_in_its_directory() {
 fn compilation(name: &str, roots: &[&str]) -> CompilationConfig {
     CompilationConfig {
         target_platform: Default::default(),
+        friend_module_compilations: Vec::new(),
         friend_compilations: Default::default(),
         kmp_depends_on: Default::default(),
         kmp_variants: None,

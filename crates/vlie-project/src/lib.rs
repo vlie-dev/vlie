@@ -18,6 +18,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A folder needs a first sync exactly while it holds a Maven, Gradle, or Bazel descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 //! | Bazel aspect sync imports Java targets with sources, classpaths, options, generated sources, and annotation processors | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::imports_java_targets_with_classpaths_options_generated_sources_and_processors` |
+//! | A mixed Bazel target preserves its Kotlin worker inputs and distinct Java compilation | configuration, project-model or command-line parsing | REQ-9520 | `sync::bazel::tests::configured_kotlin_actions_create_mixed_compilations` |
 //! | Checkouts of one project that differ only in their directory have one model fingerprint | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::the_fingerprint_does_not_depend_on_where_the_checkout_is` |
 //! | Release lookup honors the nearest workspace offline setting | configuration, project-model or command-line parsing | REQ-0797 | `config::tests::release_notice_respects_nearest_offline_configuration` |
 //! | Workspace daemon settings are ignored even with invalid values | configuration, project-model or command-line parsing | REQ-3316 | `config::tests::workspace_daemon_settings_are_ignored_even_when_invalid` |
@@ -77,12 +78,12 @@ pub use resolve::{
 };
 pub use sync::{
     BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
-    CompilerOutput, FailedBuild, Freshness, JavaModulePlacement, ModelSyncOutcome, ModelViolation,
-    ModuleConfig, ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError,
-    SyncOptions, SyncStart, check_model, collect_build_file_hashes, ensure_model_current,
-    is_build_input, load_project_config, model_freshness, needs_first_sync,
-    referenced_build_inputs, selected_jdk_in, stale_anchors, sync, sync_bazel, sync_gradle,
-    sync_maven, untrusted_refusal, write_project_config,
+    CompilationReference, CompilerOutput, FailedBuild, Freshness, JavaModulePlacement,
+    ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates, ProjectConfig,
+    ProjectConfigError, SyncCheckMode, SyncError, SyncOptions, SyncStart, check_model,
+    collect_build_file_hashes, ensure_model_current, is_build_input, load_project_config,
+    model_freshness, needs_first_sync, referenced_build_inputs, selected_jdk_in, stale_anchors,
+    sync, sync_bazel, sync_gradle, sync_maven, untrusted_refusal, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

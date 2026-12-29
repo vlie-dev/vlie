@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Translate aspect-extracted Bazel Java target metadata into Vlie's
+//! Translate aspect-extracted Bazel JVM target metadata into Vlie's
 //! [`ProjectConfig`].
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 
+use super::actions::{CompilerInputs, TargetActions};
 use super::javac::{parse_javac_options, tokenize_javac_options};
 use super::sources::{StagingDirGuard, build_target_sources};
 use crate::sync::config::{
@@ -39,17 +41,26 @@ pub(super) struct AspectTarget {
     /// Whether this target is a test rule (`*_test`).
     #[serde(default)]
     pub(super) is_test: bool,
-    /// Hand-written `.java` source files.
+    /// Whether this target is known to compile Kotlin sources.
+    #[serde(default)]
+    pub(super) is_kotlin: bool,
+    /// Resolved Java and Kotlin compiler actions.
+    #[serde(skip)]
+    pub(super) actions: TargetActions,
+    /// Whether the action query failed and may have omitted compiler inputs.
+    #[serde(skip)]
+    pub(super) actions_incomplete: bool,
+    /// Hand-written Java and Kotlin source files.
     #[serde(default)]
     pub(super) srcs: Vec<AspectFile>,
-    /// Generated `.java` source files produced by rules/macros.
+    /// Generated Java and Kotlin source files produced by rules or macros.
     #[serde(default)]
     pub(super) generated_srcs: Vec<AspectFile>,
     /// Generated `.srcjar` archives (from `srcs`, `genrule`, `java_proto_library`,
     /// or annotation processors).
     #[serde(default)]
     pub(super) generated_srcjars: Vec<AspectFile>,
-    /// Compile classpath jars passed to `javac`, in Bazel's order.
+    /// Compile classpath jars passed to the JVM compiler, in Bazel's order.
     #[serde(default)]
     pub(super) compile_classpath: Vec<String>,
     /// Bootclasspath jars reported by `compilation_info.boot_classpath`.
@@ -123,7 +134,29 @@ fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> Work
     for target in targets {
         let comp_name = if target.is_test { "test" } else { "main" }.to_owned();
         target_compilations.insert(target.label.clone(), comp_name.clone());
-        for jar in target.compile_jars.iter().chain(&target.class_jars) {
+        let action_jars = target
+            .actions
+            .kotlin
+            .iter()
+            .flat_map(|action| {
+                action
+                    .values("--output")
+                    .iter()
+                    .chain(action.values("--abi_jar"))
+            })
+            .chain(
+                target
+                    .actions
+                    .kapt
+                    .iter()
+                    .flat_map(|action| action.values("--kapt_generated_stub_jar")),
+            );
+        for jar in target
+            .compile_jars
+            .iter()
+            .chain(&target.class_jars)
+            .chain(action_jars)
+        {
             jar_to_compilation
                 .entry(jar.clone())
                 .or_insert_with(|| (target.label.clone(), comp_name.clone()));
@@ -267,6 +300,15 @@ fn build_target_classpath(
             .or_else(|| index.jar_to_compilation.get(&abs_str));
         if let Some((dep_module, dep_comp)) = workspace_match {
             if dep_module == &target.label {
+                if !target.is_kotlin && target.actions.kotlin.is_some() {
+                    let item = ClasspathItem::Compilation {
+                        module: dep_module.clone(),
+                        compilation: dep_comp.clone(),
+                    };
+                    if !classpath.contains(&item) {
+                        classpath.push(item);
+                    }
+                }
                 continue;
             }
             if failed_targets.contains(dep_module) {
@@ -332,7 +374,123 @@ fn build_target_classpath(
     }
 }
 
-/// Build Vlie's [`ProjectConfig`] from aspect-extracted Bazel Java targets.
+/// Use the actual action inputs in place of JavaInfo's aggregated metadata.
+fn action_target(
+    target: &AspectTarget,
+    inputs: &CompilerInputs,
+    kotlin: bool,
+    execution_root: &Path,
+) -> AspectTarget {
+    let mut variant = target.clone();
+    variant.is_kotlin = kotlin;
+    variant.srcs.clear();
+    variant.generated_srcs.clear();
+    variant.generated_srcjars.clear();
+    let file = |path: &String| {
+        target
+            .srcs
+            .iter()
+            .chain(&target.generated_srcs)
+            .chain(&target.generated_srcjars)
+            .find(|f| f.path == *path)
+            .cloned()
+            .unwrap_or_else(|| AspectFile {
+                path: path.clone(),
+                short_path: path.clone(),
+            })
+    };
+    for path in inputs.values("--sources").iter().filter(|path| {
+        if kotlin {
+            path.ends_with(".kt")
+        } else {
+            path.ends_with(".java")
+        }
+    }) {
+        if path.starts_with("bazel-out/") {
+            variant.generated_srcs.push(file(path));
+        } else {
+            variant.srcs.push(file(path));
+        }
+    }
+    variant.generated_srcjars = inputs.values("--source_jars").iter().map(file).collect();
+    if !kotlin {
+        for generated in &target.generated_srcjars {
+            if !variant
+                .generated_srcjars
+                .iter()
+                .any(|f| f.path == generated.path)
+            {
+                variant.generated_srcjars.push(generated.clone());
+            }
+        }
+        variant.boot_classpath = inputs.values("--bootclasspath").to_vec();
+    }
+    variant.compile_classpath = inputs.values("--classpath").to_vec();
+    variant.javac_options = inputs.values("--javacopts").to_vec();
+    variant.javac_options_tokenized = true;
+    variant.annotation_processors = inputs.values("--processors").to_vec();
+    variant.processor_classpath = inputs.values("--processorpath").to_vec();
+    if kotlin {
+        for action in [
+            &target.actions.kapt,
+            &target.actions.ksp,
+            &target.actions.ksp2,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for processor in action.values("--processors") {
+                if !variant.annotation_processors.contains(processor) {
+                    variant.annotation_processors.push(processor.clone());
+                }
+            }
+            for path in action
+                .values("--processorpath")
+                .iter()
+                .chain(action.values("--processor_classpath"))
+            {
+                if !variant.processor_classpath.contains(path) {
+                    variant.processor_classpath.push(path.clone());
+                }
+            }
+        }
+        if let Some(ksp2) = &target.actions.ksp2 {
+            for path in ksp2.values("--processor_classpath") {
+                let jar = resolve_execroot_path(execution_root, path);
+                let Ok(file) = std::fs::File::open(jar) else {
+                    continue;
+                };
+                let Ok(mut archive) = zip::ZipArchive::new(file) else {
+                    continue;
+                };
+                let Ok(mut service) = archive.by_name(
+                    "META-INF/services/com.google.devtools.ksp.processing.SymbolProcessorProvider",
+                ) else {
+                    continue;
+                };
+                let mut providers = String::new();
+                if service.read_to_string(&mut providers).is_ok() {
+                    for provider in providers
+                        .lines()
+                        .map(|line| line.split('#').next().unwrap_or("").trim())
+                        .filter(|line| !line.is_empty())
+                    {
+                        if !variant
+                            .annotation_processors
+                            .iter()
+                            .any(|name| name == provider)
+                        {
+                            variant.annotation_processors.push(provider.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    variant
+}
+
+/// Build Vlie's [`ProjectConfig`] from aspect-extracted Bazel JVM targets.
 pub(super) fn build_project_config(
     workspace_root: &Path,
     execution_root: &Path,
@@ -354,54 +512,196 @@ pub(super) fn build_project_config(
         let root_kind = if target.is_test { "test" } else { "source" };
         let scope = if target.is_test { "test" } else { "compile" };
 
-        let sources = build_target_sources(
-            workspace_root,
-            staging.path(),
-            execution_root,
-            target,
-            root_kind,
-        )?;
-        materialized_any |= sources.materialized_any;
+        let mut variants = Vec::new();
+        if let Some(inputs) = &target.actions.kotlin {
+            variants.push((
+                comp_name.to_owned(),
+                action_target(target, inputs, true, execution_root),
+            ));
+            if let Some(java) = &target.actions.java {
+                variants.push((
+                    format!("{comp_name}Java"),
+                    action_target(target, java, false, execution_root),
+                ));
+            }
+        } else if let Some(java) = &target.actions.java {
+            let has_kotlin_sources = target
+                .srcs
+                .iter()
+                .chain(&target.generated_srcs)
+                .any(|source| source.path.ends_with(".kt"));
+            if target.is_kotlin && has_kotlin_sources {
+                let mut missing = target.clone();
+                missing.srcs.retain(|source| source.path.ends_with(".kt"));
+                missing
+                    .generated_srcs
+                    .retain(|source| source.path.ends_with(".kt"));
+                variants.push((comp_name.to_owned(), missing));
+                variants.push((
+                    format!("{comp_name}Java"),
+                    action_target(target, java, false, execution_root),
+                ));
+            } else {
+                variants.push((
+                    comp_name.to_owned(),
+                    action_target(target, java, false, execution_root),
+                ));
+            }
+        } else {
+            variants.push((comp_name.to_owned(), target.clone()));
+        }
+        let mut source_roots: Vec<crate::sync::config::SourceRootConfig> = Vec::new();
+        let mut dependency_refs = Vec::new();
+        let mut module_deps = Vec::new();
+        let mut compilations = Vec::new();
+        let mut module_compiler = None;
+        for (name, variant) in &variants {
+            let sources = build_target_sources(
+                workspace_root,
+                staging.path(),
+                execution_root,
+                variant,
+                root_kind,
+            )?;
+            materialized_any |= sources.materialized_any;
 
-        let compiler = build_target_compiler(execution_root, target);
-        let cp = build_target_classpath(
-            execution_root,
-            target,
-            scope,
-            &index,
-            failed_targets,
-            &mut jar_pool,
-            &mut jar_index,
-        );
+            let mut compiler = build_target_compiler(execution_root, variant);
+            let kotlin_args = variant
+                .is_kotlin
+                .then(|| {
+                    target.actions.kotlin.as_ref().map_or_else(
+                        || Ok(Vec::new()),
+                        |inputs| inputs.kotlin_args(execution_root),
+                    )
+                })
+                .transpose()?;
+            if let Some(args) = &kotlin_args {
+                compiler.compiler.kotlin_compiler_args.clone_from(args);
+                if let Some(inputs) = &target.actions.kotlin {
+                    compiler.compiler.kotlin_api_version =
+                        inputs.values("--kotlin_api_version").first().cloned();
+                    compiler.compiler.kotlin_language_version =
+                        inputs.values("--kotlin_language_version").first().cloned();
+                }
+            }
+            let cp = build_target_classpath(
+                execution_root,
+                variant,
+                scope,
+                &index,
+                failed_targets,
+                &mut jar_pool,
+                &mut jar_index,
+            );
 
-        let generated_sources_incomplete =
-            sources.generated_incomplete || failed_targets.contains(&target.label);
-        let classpath_incomplete = cp.incomplete || compiler.boot_classpath_incomplete;
+            let generated_sources_incomplete =
+                sources.generated_incomplete || failed_targets.contains(&target.label);
+            let classpath_incomplete = cp.incomplete
+                || compiler.boot_classpath_incomplete
+                || variant.actions_incomplete
+                || (variant.is_kotlin && target.actions.kotlin.is_none())
+                || variant
+                    .processor_classpath
+                    .iter()
+                    .any(|path| !resolve_execroot_path(execution_root, path).is_file());
 
-        let compilation = CompilationConfig {
-            name: comp_name.to_owned(),
-            source_roots: sources.comp_source_roots,
-            scopes: vec![scope.to_owned()],
-            depends_on: Vec::new(),
-            target_platform: Default::default(),
-            friend_compilations: Vec::new(),
-            kmp_depends_on: Vec::new(),
-            kmp_variants: None,
-            kmp_metadata_visibility: None,
-            kmp_default_source_set: false,
-            kotlin_compiler_args: None,
-            java_release: compiler.java_release,
-            java_source: compiler.java_source,
-            java_compiler_args: Some(compiler.java_compiler_args),
-            java_compiler_command_line: false,
-            java_home: compiler.java_home,
-            java_output: compiler.java_output,
-            other_outputs: Vec::new(),
-            classpath: cp.classpath,
-            source_filter: sources.source_filter,
-            classpath_incomplete,
-            generated_sources_incomplete,
-        };
+            let mut qualified_friends = Vec::new();
+            if variant.is_kotlin {
+                for jar in target
+                    .actions
+                    .kotlin
+                    .iter()
+                    .flat_map(|inputs| inputs.values("--kotlin_friend_paths"))
+                {
+                    let absolute = slash_string(&resolve_execroot_path(execution_root, jar));
+                    if let Some((module, compilation)) = index
+                        .jar_to_compilation
+                        .get(jar)
+                        .or_else(|| index.jar_to_compilation.get(&absolute))
+                    {
+                        let friend = crate::sync::CompilationReference {
+                            module: module.clone(),
+                            compilation: compilation.clone(),
+                        };
+                        if !qualified_friends.contains(&friend) {
+                            qualified_friends.push(friend);
+                        }
+                    }
+                }
+            }
+            let compilation = CompilationConfig {
+                name: name.clone(),
+                source_roots: sources.comp_source_roots,
+                scopes: vec![scope.to_owned()],
+                depends_on: if name == comp_name {
+                    if variants.len() > 1 {
+                        vec![format!("{comp_name}Java")]
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    vec![comp_name.to_owned()]
+                },
+                target_platform: Default::default(),
+                friend_module_compilations: qualified_friends,
+                friend_compilations: Vec::new(),
+                kmp_depends_on: Vec::new(),
+                kmp_variants: None,
+                kmp_metadata_visibility: None,
+                kmp_default_source_set: false,
+                kotlin_compiler_args: kotlin_args,
+                java_release: compiler.java_release,
+                java_source: compiler.java_source,
+                java_compiler_args: Some(compiler.java_compiler_args),
+                java_compiler_command_line: false,
+                java_home: compiler.java_home,
+                java_output: compiler.java_output,
+                other_outputs: Vec::new(),
+                classpath: cp.classpath,
+                source_filter: sources.source_filter,
+                classpath_incomplete,
+                generated_sources_incomplete,
+            };
+            for root in sources.source_roots {
+                if !source_roots
+                    .iter()
+                    .any(|r| r.path == root.path && r.language == root.language)
+                {
+                    source_roots.push(root);
+                }
+            }
+            for dependency in cp.dependency_refs {
+                if !dependency_refs
+                    .iter()
+                    .any(|d: &DependencyRef| d.index == dependency.index)
+                {
+                    dependency_refs.push(dependency);
+                }
+            }
+            for dependency in cp.module_deps {
+                if !module_deps
+                    .iter()
+                    .any(|d: &ModuleDepConfig| d.id == dependency.id)
+                {
+                    module_deps.push(dependency);
+                }
+            }
+            if let Some(existing) = &mut module_compiler {
+                let existing: &mut CompilerConfig = existing;
+                existing.java_release = compiler.compiler.java_release;
+                existing.java_source = compiler.compiler.java_source;
+                existing.java_target = compiler.compiler.java_target;
+                existing.java_compiler_args = compiler.compiler.java_compiler_args;
+                for processor in compiler.compiler.annotation_processors {
+                    if !existing.annotation_processors.contains(&processor) {
+                        existing.annotation_processors.push(processor);
+                    }
+                }
+            } else {
+                module_compiler = Some(compiler.compiler);
+            }
+            compilations.push(compilation);
+        }
 
         let module_path = if target.package.is_empty() {
             ".".to_owned()
@@ -413,12 +713,12 @@ pub(super) fn build_project_config(
             id: target.label.clone(),
             display_name: Some(target.label.clone()),
             path: Some(module_path),
-            source_roots: sources.source_roots,
+            source_roots,
             dependencies: Vec::new(),
-            dependency_refs: cp.dependency_refs,
-            module_deps: cp.module_deps,
-            compiler: Some(compiler.compiler),
-            compilations: vec![compilation],
+            dependency_refs,
+            module_deps,
+            compiler: module_compiler,
+            compilations,
             java_module: None,
             declared_java_module: None,
             coordinates: None,
