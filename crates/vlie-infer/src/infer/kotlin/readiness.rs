@@ -163,6 +163,10 @@ fn is_nullable_any<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
 
 /// Whether `ty`'s type constructor is `kotlin.Nothing` (`Nothing` or `Nothing?`).
 pub(super) fn is_nothing_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    let mut ty = ty;
+    while let TypeKind::Flexible { upper, .. } = ty.kind(db) {
+        ty = *upper;
+    }
     matches!(ty.kind(db), TypeKind::Never) || ty.is_bare(db, WellKnownType::KotlinNothing)
 }
 

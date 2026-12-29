@@ -297,7 +297,10 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   range, which for a safe call holds its receiver. Skipped when an
   argument is itself a generic call without written type arguments, as
   `list("a")` in `same(1, list("a"))`: kotlinc solves it with the call
-  around it, which can widen what it was given. (REQ-6054)
+  around it, which can widen what it was given. A nullable argument to a
+  platform generic parameter does not contradict a compatible invariant
+  argument's type, because the variable's platform occurrence retains
+  flexible bounds (SPC-0570). (REQ-6054)
 - Message:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in
@@ -438,6 +441,7 @@ Each condition each code's rule has, and so each fixture the theme needs
 | `K10004` | `fork-point-intersection-clean`       | near miss: a smart-cast intersection fork resolves cleanly with or without a disambiguating argument                              |
 | `K10004` | `safe-call-forwarded-bound`           | near miss: a safe call that forwards a callback over the caller's bounded type parameter, declared in a common source set         |
 | `K10004` | `safe-call-invariant-disagreement`    | a safe call whose two invariant arguments name different type parameters of the caller                                            |
+| `K10004` | `platform-generic-fallback`           | near miss: nullable platform arguments constrained by invariant keys, rigid variables, or a target and other evidence             |
 | `K10005` | `nested-partial-call-satisfies-bound` | near miss: a partially completed nested call whose jointly inferred type satisfies the enclosing call's declared upper bound      |
 | `K10005` | `nested-partial-call-unknown-child`   | near miss: a partially completed nested call whose own argument carries an unresolved `Error` suppresses `K10005`                 |
 | `K10005` | `nested-partial-call-violates-bound`  | a partially completed nested call whose jointly inferred type violates the enclosing call's declared upper bound reports `K10005` |

@@ -263,8 +263,10 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   order. `parameterized_supertypes` includes each applied component and
   its parameterized ancestors in first-visit order (SPC-0510).
 - **Flexible types**: `SubtypeChecker`, `TypePrinter`, and structural
-  walkers handle `TypeKind::Flexible { lower, upper }`, and no
-  production path constructs it; platform types use
+  walkers handle `TypeKind::Flexible { lower, upper }`. Kotlin
+  constraint reduction uses it for temporary lower and equality bounds
+  on a platform inference variable, preserving the actual nullable
+  argument as the upper end (SPC-0570). Declared platform types use
   `Nullability::Unknown` on an ordinary `TypeKind`.
 - **Warning-mode enhancements**: `Type::warning_enhancement` carries an
   optional `WarningEnhancement<'db>` (`ty: Type<'db>` plus
@@ -329,10 +331,12 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   of the siblings included, through `TypeKind::capture_bounds` and
   `TypeKind::map_capture_bounds`, so self-references remain acyclic and
   the captures of one cycle stay one group. Owner substitution preserves
-  capture self-placeholders. The placeholder replacement used by
-  `Type::captured_upper` traverses alias expansions and the bounds of
-  captures of other classes, and leaves a nested capture of the same
-  class intact, since its placeholders name its own group.
+  capture self-placeholders and the platform nullability of a declared
+  type parameter when its replacement is an inference variable. The
+  placeholder replacement used by `Type::captured_upper` traverses alias
+  expansions and the bounds of captures of other classes, and leaves a
+  nested capture of the same class intact, since its placeholders name
+  its own group.
 - **Type flags**: `Type::new` computes `TypeFlags` by combining a kind's
   own flags with the flags of every direct child. `Type::has_infer_var`
   and `Type::has_error` answer structural presence without walking the

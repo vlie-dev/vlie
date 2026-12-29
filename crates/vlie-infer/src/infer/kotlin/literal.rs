@@ -184,8 +184,12 @@ pub(super) fn approximate_integer_literal<'db>(
             .unwrap_or_else(|| default_type(db, sess.view, *constant));
         let nullable_from_lower = var.bounds.equal.is_empty()
             && var.bounds.lower.iter().any(|b| {
-                matches!(b.ty.kind(db), TypeKind::Never)
-                    && b.ty.nullability(db) == Nullability::Nullable
+                let mut ty = b.ty;
+                while let TypeKind::Flexible { upper, .. } = ty.kind(db) {
+                    ty = *upper;
+                }
+                matches!(ty.kind(db), TypeKind::Never)
+                    && ty.nullability(db) == Nullability::Nullable
             });
         if nullable_from_lower {
             return kotlin_nullable(db, sess.view, settled);

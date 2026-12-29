@@ -194,7 +194,10 @@ moving a trailing lambda inside parentheses, or restructuring
   locals with inferred types. When the only mapping-compatible candidate
   is a source generic declaration, inference handles contradictory
   constraints through `K10004` or `K10005`. Candidates rejected by
-  argument mapping do not affect that decision. (REQ-6103)
+  argument mapping do not affect that decision. Generic candidates with
+  platform type parameter occurrences use flexible bounds (SPC-0570), so
+  a nullable fallback does not make an otherwise compatible Java
+  overload inapplicable. (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and
   no extension in scope takes, where two or more extension functions of
   the name in scopes other than the default imports all take other
@@ -397,6 +400,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `nullable-comparison`                              | a nullable argument after equality with a safe call of an unstable platform selector                      |
 | `K11003` | `nullable-entry`                                   | a nullable `when` subject matched against a safe call of an unstable platform selector                    |
 | `K11003` | `number-of-indices`                                | an indexed access whose index count matches no `get` operator                                             |
+| `K11003` | `platform-generic-fallback`                        | near miss: a class-file Java generic overload accepts null with an invariant key                          |
 | `K11003` | `plus`                                             | an inapplicable `plus` operator operand type                                                              |
 | `K11003` | `receiver-spread-of-non-array`                     | spreading a non-array expression into a direct-receiver `vararg` method                                   |
 | `K11003` | `spread-boxed-array-for-primitive-vararg`          | spreading `Array<Int>` into a primitive `vararg Int` parameter                                            |

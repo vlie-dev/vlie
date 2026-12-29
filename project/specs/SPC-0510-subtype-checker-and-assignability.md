@@ -390,9 +390,11 @@ and `unify` return `bool` and never panic (REQ-2013).
   `(Int) -> String` is a `Function<String>`. A Java lambda's function
   type is a subtype of no class.
 - **Flexible types**: `Flexible(L, U) <: T` iff `L <: T`;
-  `T <: Flexible(L, U)` iff `T <: U`. (No production path constructs
-  `TypeKind::Flexible`; in `subtype_checker/mod.rs`, Rules 4, 5, and 9
-  run before Rule 12.)
+  `T <: Flexible(L, U)` iff `T <: U`. Constraint reduction constructs
+  these intervals for Kotlin's platform inference variables (SPC-0570).
+  The checker expands the appropriate end after alias expansion and
+  before the nullability, bottom, rigid type parameter and capture
+  rules.
 
 `is_subtype_or_primitive_widening` adds JLS §5.1.2 primitive widening on
 top of `is_subtype` for overload most-specific selection (JLS
@@ -413,7 +415,9 @@ instantiation (`InferenceSession::substitute`), in Java and in Kotlin:
 A type with one canonical nullability, such as a Java primitive or
 `Error`, stays as it is, and the `null` type stays nullable. A type
 parameter occurrence `T?` of a declared signature is nullable for every
-type argument (`substitute_owner_type_params`).
+type argument (`substitute_owner_type_params`). An occurrence `T!`
+retains its platform nullability when the replacement is a fresh
+inference variable; a proper type argument retains its own nullability.
 
 ### Parameterized supertypes and raw types
 

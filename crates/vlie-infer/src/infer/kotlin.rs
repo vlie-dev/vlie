@@ -112,12 +112,60 @@ impl KotlinPolicy {
             return holds;
         }
 
+        // A platform occurrence `α!` admits `S?` through its nullable
+        // upper end. K2 describes the precise lower constraint as
+        // `(S & Any .. S?) <: α`. Keep both ends: an invariant argument
+        // can fix `α` to a non-null `S`, but this argument on its own
+        // still informs inference with the actual nullable type.
+        let platform_var = |ty: Type<'db>| {
+            ty.nullability(db) == Nullability::Unknown && sess.var_of(db, ty).is_some()
+        };
+        let flexible = |ty: Type<'db>| {
+            if kotlin_view::holds_null(db, sess.view, ty) {
+                Type::new(
+                    db,
+                    TypeKind::Flexible {
+                        lower: kotlin_view::non_null(db, sess.view, ty),
+                        upper: ty,
+                    },
+                    Nullability::Unknown,
+                )
+            } else {
+                ty
+            }
+        };
+        let c = Constraint {
+            lhs: if platform_var(c.rhs) {
+                flexible(c.lhs)
+            } else {
+                c.lhs
+            },
+            rhs: if c.rel == Rel::Equal && platform_var(c.lhs) {
+                flexible(c.rhs)
+            } else {
+                c.rhs
+            },
+            ..c
+        };
         if reduce_var_bound(db, sess, c, out) {
             return true;
         }
 
         if let Some(holds) = literal::reduce_integer_literal(self, db, sess, c, is_ground, out) {
             return holds;
+        }
+
+        // The lower end of a flexible type suffices for subtyping, even
+        // when a derived constraint still contains open variables.
+        if c.rel == Rel::Subtype
+            && let TypeKind::Flexible { lower, .. } = c.lhs.kind(db)
+        {
+            return self.reduce(db, sess, Constraint { lhs: *lower, ..c }, out);
+        }
+        if c.rel == Rel::Subtype
+            && let TypeKind::Flexible { upper, .. } = c.rhs.kind(db)
+        {
+            return self.reduce(db, sess, Constraint { rhs: *upper, ..c }, out);
         }
 
         if is_ground {
@@ -297,10 +345,23 @@ fn resolve_kotlin<'db>(
     let equalities = preferring_proper(db, sess, &var.bounds.equal);
     if let Some(&eq) = equalities
         .iter()
-        .find(|t| !matches!(t.kind(db), TypeKind::IntegerLiteral(_)))
+        .find(|t| {
+            !matches!(
+                t.kind(db),
+                TypeKind::IntegerLiteral(_) | TypeKind::Flexible { .. }
+            )
+        })
+        .or_else(|| {
+            equalities
+                .iter()
+                .find(|t| !matches!(t.kind(db), TypeKind::Flexible { .. }))
+        })
         .or_else(|| equalities.first())
     {
-        return Resolution::Solved(eq);
+        return Resolution::Solved(match eq.kind(db) {
+            TypeKind::Flexible { upper, .. } => *upper,
+            _ => eq,
+        });
     }
 
     let lowers = preferring_proper(db, sess, &var.bounds.lower);
@@ -320,7 +381,7 @@ fn resolve_kotlin<'db>(
                 }
             }
             if !lowers.is_empty() {
-                return resolve_from_lowers(db, sess, &lowers);
+                return resolve_from_lowers(db, sess, var, &lowers);
             }
         }
         if steps >= StepSet::All {
@@ -333,7 +394,7 @@ fn resolve_kotlin<'db>(
     }
 
     if steps >= StepSet::EqLower && !lowers.is_empty() {
-        return resolve_from_lowers(db, sess, &lowers);
+        return resolve_from_lowers(db, sess, var, &lowers);
     }
     if steps >= StepSet::All {
         let uppers = preferring_proper(db, sess, &var.bounds.upper);
@@ -347,23 +408,12 @@ fn resolve_kotlin<'db>(
 fn resolve_from_lowers<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
     lowers: &[Type<'db>],
 ) -> Resolution<'db> {
-    let lub = resolve_lower_lub(db, sess.view, lowers);
+    let lub = resolve_kotlin_lowers(db, sess, var, lowers);
     if matches!(lub.kind(db), TypeKind::Error) {
         return Resolution::Failed;
-    }
-    // The lub leaves the null type out, but Kotlin's `null` is `Nothing?`,
-    // whose lower bound makes the variable nullable: `T :> Nothing?, T :> Int`
-    // resolves `T = Int?`. Leave `IntegerLiteral` unapproximated here so
-    // `KotlinPolicy::approximate` first settles it against upper bounds (e.g.,
-    // `Long?`) before applying nullability.
-    if !matches!(lub.kind(db), TypeKind::IntegerLiteral(_))
-        && lowers.iter().any(|t| {
-            matches!(t.kind(db), TypeKind::Never) && t.nullability(db) == Nullability::Nullable
-        })
-    {
-        return Resolution::Solved(kotlin_nullable(db, sess.view, lub));
     }
     Resolution::Solved(lub)
 }
@@ -377,6 +427,94 @@ fn resolve_from_uppers<'db>(
         return Resolution::Failed;
     }
     Resolution::Solved(glb::resolve_upper_glb(db, sess.view, uppers))
+}
+
+/// Compute the common supertype of the actual lower evidence and, for a
+/// flexible interval, its other endpoint. A proper upper bound may settle
+/// the non-null endpoint when another proper argument supplies non-null
+/// type evidence. A nullable-only argument or an untyped integer literal
+/// cannot independently establish that type.
+fn resolve_kotlin_lowers<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
+    lowers: &[Type<'db>],
+) -> Type<'db> {
+    let upper_ends: Vec<_> = lowers
+        .iter()
+        .map(|ty| match ty.kind(db) {
+            TypeKind::Flexible { upper, .. } => *upper,
+            _ => *ty,
+        })
+        .collect();
+    let actual = kotlin_lower_lub(db, sess.view, &upper_ends);
+    if upper_ends == lowers
+        || !lowers.iter().any(|ty| {
+            !matches!(ty.kind(db), TypeKind::Flexible { .. })
+                && !kotlin_view::holds_null(db, sess.view, *ty)
+                && !readiness::is_nothing_type(db, *ty)
+                && !readiness::contains_integer_literal(db, *ty)
+        })
+    {
+        return actual;
+    }
+    let fits_upper_bounds = |ty| {
+        var.bounds
+            .upper
+            .iter()
+            .filter(|bound| sess.is_ground(db, bound.ty))
+            .all(|bound| {
+                reduce_ground_kotlin(
+                    db,
+                    sess.view,
+                    Constraint {
+                        lhs: ty,
+                        rhs: bound.ty,
+                        rel: Rel::Subtype,
+                        source: bound.source,
+                    },
+                )
+            })
+    };
+    if fits_upper_bounds(actual) {
+        return actual;
+    }
+    let lower_ends: Vec<_> = lowers
+        .iter()
+        .map(|ty| match ty.kind(db) {
+            TypeKind::Flexible { lower, .. } => *lower,
+            _ => *ty,
+        })
+        .collect();
+    let candidate = kotlin_lower_lub(db, sess.view, &lower_ends);
+    if !candidate.has_error(db) && fits_upper_bounds(candidate) {
+        candidate
+    } else {
+        actual
+    }
+}
+
+/// Kotlin's nullable bottom contributes nullability to the lower LUB.
+fn kotlin_lower_lub<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    lowers: &[Type<'db>],
+) -> Type<'db> {
+    let lub = resolve_lower_lub(db, view, lowers);
+    // The lub leaves the null type out, but Kotlin's `null` is `Nothing?`,
+    // whose lower bound makes the variable nullable: `T :> Nothing?, T :> Int`
+    // resolves `T = Int?`. Leave `IntegerLiteral` unapproximated here so
+    // `KotlinPolicy::approximate` first settles it against upper bounds (e.g.,
+    // `Long?`) before applying nullability.
+    if !matches!(lub.kind(db), TypeKind::IntegerLiteral(_))
+        && lowers.iter().any(|t| {
+            matches!(t.kind(db), TypeKind::Never) && t.nullability(db) == Nullability::Nullable
+        })
+    {
+        kotlin_nullable(db, view, lub)
+    } else {
+        lub
+    }
 }
 
 /// Whether `ty` is Kotlin's implicit default upper bound (`kotlin.Any?`,

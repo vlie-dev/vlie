@@ -2910,10 +2910,15 @@ pub(super) fn finish_lambda_body<'db>(
         };
         result_exprs.push(tail);
     }
-    if result_exprs
-        .iter()
-        .flatten()
-        .any(|expr| ctx.nested_calls.contains_key(expr))
+    let sam_argument = ctx.call_arguments.contains(&lambda)
+        && ctx.lambda_frames.last().is_some_and(|(expr, frame)| {
+            *expr == lambda && matches!(frame, LambdaFrame::Sam { .. })
+        });
+    if sam_argument
+        || result_exprs
+            .iter()
+            .flatten()
+            .any(|expr| ctx.nested_calls.contains_key(expr))
     {
         ctx.kotlin_joined_lambda_results
             .insert(lambda, result_exprs);
@@ -3627,6 +3632,8 @@ pub(super) fn post_lambda<'db>(
     // Lambdas nest, and each one's body completes before its enclosing
     // lambda's, so the top frame is this lambda's: `schedule_lambda` pushed
     // it with the post step that runs here.
+    let raw_body_ty = ctx.expr_ty(body);
+    let effective_body_ty = finish_lambda_body(ctx, expr_id, raw_body_ty);
     let popped = ctx.lambda_frames.pop();
     debug_assert!(
         popped
@@ -3637,8 +3644,6 @@ pub(super) fn post_lambda<'db>(
     let Some((_, frame)) = popped else {
         return;
     };
-    let raw_body_ty = ctx.expr_ty(body);
-    let effective_body_ty = finish_lambda_body(ctx, expr_id, raw_body_ty);
     let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(effective_body_ty);
     let ty = match frame {
         LambdaFrame::Explicit {

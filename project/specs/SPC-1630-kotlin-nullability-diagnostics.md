@@ -64,14 +64,13 @@ warnings (`K12012`–`K12017`).
   applies the facts in `SPC-0560`. `K12004`, `K12005`, and
   `K12008`–`K12011` gate on `receiver_is_local`
   (`refinements::resolve_local` in `crates/vlie-infer/src/walk/flow.rs`)
-  to satisfy `REQ-9207` soundness gating so non-local receivers (member
-  properties, call results, and other expressions whose nullability can
-  depend on cross-call invariants or unmodeled control-flow joins) do
-  not trigger false positives. Member property smart-cast stability
-  (`K17001`–`K17004`, `K17007`) is checked independently in `SPC-1680`.
-  Member extension-property dispatch receivers carry their effective
-  inferred types, so `K12004` also checks the selected implicit dispatch
-  receiver when it is nullable.
+  to satisfy `REQ-9207` soundness gating. `K12004` also checks the
+  result of a completed generic call with known type arguments. Other
+  non-local receivers remain outside this subset. Member property
+  smart-cast stability (`K17001`–`K17004`, `K17007`) is checked
+  independently in `SPC-1680`. Member extension-property dispatch
+  receivers carry their effective inferred types, so `K12004` also
+  checks the selected implicit dispatch receiver when it is nullable.
 - `K12013`–`K12017` are configurable compiler warnings (`REQ-8911`,
   `REQ-9721`) silenced by `-nowarn`, `[lint.rules]` configuration
   (`SPC-0250`), or `@Suppress` with each code's kotlinc name
@@ -154,19 +153,20 @@ and nullable-declaration fixes (REQ-7709).
 
 - **Trigger**: A source member call or field access uses `.` on a local
   or parameter receiver (`receiver_is_local`) whose effective
-  flow-narrowed type remains `Nullability::Nullable`. After a loop, the
-  receiver's type includes smart casts common to its reachable exits
-  (`SPC-0560`). Safe calls and synthetic calls are excluded. A local
-  initialized from a Java call uses the return type classified in the
-  Java declaration view, including resolved type-parameter bounds
-  (SPC-0500). A member extension-property read or call also reports an
-  implicit nullable dispatch receiver when no safe declaration applies.
-  A safe outer dispatch receiver takes precedence. An in-scope extension
-  that takes the nullable receiver suppresses the report only when the
-  access can select it: an extension property for a read, an extension
-  function or a property whose value can be called for a call, and an
-  extension function alone for an operator (`K12005`) or an infix call
-  (`K12008`). (REQ-6154, REQ-9717)
+  flow-narrowed type remains `Nullability::Nullable`, or on a completed
+  generic call whose inferred type arguments are known and whose result
+  is nullable. After a loop, the receiver's type includes smart casts
+  common to its reachable exits (`SPC-0560`). Safe calls and synthetic
+  calls are excluded. A local initialized from a Java call uses the
+  return type classified in the Java declaration view, including
+  resolved type-parameter bounds (SPC-0500). A member extension-property
+  read or call also reports an implicit nullable dispatch receiver when
+  no safe declaration applies. A safe outer dispatch receiver takes
+  precedence. An in-scope extension that takes the nullable receiver
+  suppresses the report only when the access can select it: an extension
+  property for a read, an extension function or a property whose value
+  can be called for a call, and an extension function alone for an
+  operator (`K12005`) or an infix call (`K12008`). (REQ-6154, REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.
@@ -351,11 +351,97 @@ and nullable-declaration fixes (REQ-7709).
 
 ### Conditions
 
-Each condition for `K12013`–`K12017`, paired with its fixture
-(`REQ-9433`).
+Each currently listed condition for `K12004` and `K12013`–`K12017`,
+paired with its fixture (`REQ-9433`).
 
 | Code     | Condition                                  | What the fixture shows                                                                                                                                                                 |
 | -------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K12004` | `after-chain`                              | A safe-call chain's receiver is nullable again after the chain ends                                                                                                                    |
+| `K12004` | `after-loop-exit`                          | A while loop guarded by a non-null check and another condition can exit with a null receiver                                                                                           |
+| `K12004` | `after-reassignment`                       | A nullable reassignment inside a guarded while loop makes the next member access unsafe                                                                                                |
+| `K12004` | `after-try`                                | An assertion in a try body does not establish non-nullness after a completing catch                                                                                                    |
+| `K12004` | `after-when`                               | An assertion in one when arm does not establish non-nullness after the join                                                                                                            |
+| `K12004` | `also-check-not-null`                      | A checkNotNull inside also does not establish non-nullness outside the callback                                                                                                        |
+| `K12004` | `apply-require-not-null`                   | A requireNotNull inside apply does not establish non-nullness outside the callback                                                                                                     |
+| `K12004` | `arm-write`                                | A nullable write in one when arm clears the narrowing at the join                                                                                                                      |
+| `K12004` | `before-the-write`                         | An explicitly nullable local is read before a non-null assignment                                                                                                                      |
+| `K12004` | `break-before-assertion`                   | A break path before an assertion leaves the receiver nullable after the loop                                                                                                           |
+| `K12004` | `break-in-when-condition`                  | A break inside a when condition can complete an otherwise endless loop                                                                                                                 |
+| `K12004` | `catch`                                    | An assertion that can throw does not narrow the receiver in the catch                                                                                                                  |
+| `K12004` | `catch-continues`                          | A caught throw lets the null branch complete normally                                                                                                                                  |
+| `K12004` | `catch-write`                              | A nullable write in one catch clears the narrowing after the try expression                                                                                                            |
+| `K12004` | `caught-write`                             | A catch that completes after a nullable assignment can leave the receiver nullable                                                                                                     |
+| `K12004` | `chain-fallback`                           | The Elvis fallback of a safe-call chain cannot assume its receiver is non-null                                                                                                         |
+| `K12004` | `completed-generic-call`                   | A completed generic invocation whose inferred result is nullable cannot be a receiver of an unsafe access                                                                              |
+| `K12004` | `conditional-contract`                     | A checkNotNull evaluated only in an Elvis fallback does not narrow after it                                                                                                            |
+| `K12004` | `conditional-loop`                         | A conditional loop in a null branch may complete without entering its body                                                                                                             |
+| `K12004` | `conditional-write`                        | A nullable assignment on one branch clears the narrowing after the join                                                                                                                |
+| `K12004` | `continue-before-assertion`                | A continue before an assertion leaves a nullable path through the loop condition                                                                                                       |
+| `K12004` | `dead-join`                                | An unreachable join does not establish a new non-null narrowing                                                                                                                        |
+| `K12004` | `declared-nullable`                        | A branch-local null check does not change the declared nullable type after the branch                                                                                                  |
+| `K12004` | `different-targets`                        | A disjunction of type checks on different receivers does not prove either receiver non-null                                                                                            |
+| `K12004` | `disjunction-guard`                        | A while guard that disjoins a non-null check with another condition can enter the body with a null receiver                                                                            |
+| `K12004` | `else-stays-nullable`                      | The else branch of a positive type test still permits null                                                                                                                             |
+| `K12004` | `elvis`                                    | An assertion evaluated only in an Elvis fallback does not narrow after it                                                                                                              |
+| `K12004` | `elvis-completes`                          | A safe-call result with a completing Elvis fallback does not prove its receiver non-null                                                                                               |
+| `K12004` | `empty-loop`                               | A loop that can execute zero times cannot establish a non-null narrowing on exit                                                                                                       |
+| `K12004` | `empty-when-completes`                     | An empty when in a null branch completes normally                                                                                                                                      |
+| `K12004` | `exceptional-write`                        | A catch may observe a nullable write made before a throwing assertion                                                                                                                  |
+| `K12004` | `exit-guard-write`                         | A nullable assignment in an exit guard can reach the continuation                                                                                                                      |
+| `K12004` | `exit-stays-nullable`                      | A continuation after returning on a positive type test still permits null                                                                                                              |
+| `K12004` | `explicit-break`                           | A conditional break can exit an otherwise endless null-branch loop                                                                                                                     |
+| `K12004` | `finally-sees-catch-write`                 | A finally body observes a nullable write even on a returning catch path                                                                                                                |
+| `K12004` | `finally-sees-early-exit`                  | A finally body can observe the null receiver on an early-return path                                                                                                                   |
+| `K12004` | `finally-write`                            | A nullable write in finally clears the narrowing on affected paths                                                                                                                     |
+| `K12004` | `guard-write`                              | A nullable write in a compound guard clears its earlier narrowing                                                                                                                      |
+| `K12004` | `lambda`                                   | An assertion in an ordinary lambda does not establish non-nullness in the caller                                                                                                       |
+| `K12004` | `let-assertion`                            | An assertion in let does not establish non-nullness outside the callback                                                                                                               |
+| `K12004` | `loop-when-condition-write`                | A nullable write in a when condition on a back edge clears the loop-body narrowing                                                                                                     |
+| `K12004` | `loop-write`                               | A nullable back-edge assignment prevents a non-null narrowing at loop exit                                                                                                             |
+| `K12004` | `nested-let-exit`                          | A return to an outer inline lambda does not establish non-nullness after the inner let                                                                                                 |
+| `K12004` | `nested-null`                              | A nested null branch that completes leaves a nullable continuation                                                                                                                     |
+| `K12004` | `nested-return-to-outer-run`               | Returning from an inner lambda to an outer run does not narrow the caller                                                                                                              |
+| `K12004` | `null`                                     | A local assigned null is an unsafe receiver                                                                                                                                            |
+| `K12004` | `null-entry`                               | A null entry of a when on a safe-call result does not prove the receiver non-null                                                                                                      |
+| `K12004` | `null-or-value-entry`                      | A when entry matching either a value or null does not prove the receiver non-null                                                                                                      |
+| `K12004` | `null-result`                              | A null safe-call result does not prove the receiver non-null                                                                                                                           |
+| `K12004` | `nullable-alternative`                     | A disjunction containing a nullable type test can succeed for a null receiver                                                                                                          |
+| `K12004` | `nullable-comparison`                      | Equality with a nullable operand does not prove a safe-call receiver non-null                                                                                                          |
+| `K12004` | `nullable-disjunction`                     | A while disjunction of a type test and an unrelated condition can enter the body with a null receiver                                                                                  |
+| `K12004` | `nullable-receiver`                        | A property assignment through a nullable receiver without a safe call is unsafe                                                                                                        |
+| `K12004` | `nullable-tail`                            | A conditional expression with a completing null branch leaves its receiver nullable                                                                                                    |
+| `K12004` | `nullable-type-test`                       | A test for a nullable type on a safe-call result does not prove the receiver non-null                                                                                                  |
+| `K12004` | `nullable-value`                           | A nullable assignment replaces a local's previous non-null narrowing                                                                                                                   |
+| `K12004` | `outer-break`                              | A labeled break to the outer loop can complete the null branch                                                                                                                         |
+| `K12004` | `reassigned-local`                         | Reassigning null to a narrowed local makes subsequent member access unsafe                                                                                                             |
+| `K12004` | `reassigned-number`                        | Reassigning null to a narrowed numeric local makes a direct inc call unsafe                                                                                                            |
+| `K12004` | `repeat-unknown-kind`                      | An assertion in a repeat callback does not establish non-nullness afterward                                                                                                            |
+| `K12004` | `run-anon-fun-local-return`                | A local return in an anonymous function passed to run leaves the caller's receiver nullable                                                                                            |
+| `K12004` | `run-assertion`                            | An assertion in run does not establish non-nullness outside the callback                                                                                                               |
+| `K12004` | `run-assertion-before-return`              | An assertion before a labeled return in run does not narrow the caller                                                                                                                 |
+| `K12004` | `run-explicit-label-local-return`          | A return to an explicitly labeled run lambda leaves the caller's receiver nullable                                                                                                     |
+| `K12004` | `run-labeled-local-return`                 | A return to run leaves the caller's receiver nullable                                                                                                                                  |
+| `K12004` | `run-labeled-return-branch-completes`      | A labeled return lets a run in the null branch complete                                                                                                                                |
+| `K12004` | `run-non-local-return`                     | A non-local return in run does not establish a non-null narrowing in the caller                                                                                                        |
+| `K12004` | `safe-call`                                | An assertion in a conditionally evaluated safe-call argument does not narrow afterward                                                                                                 |
+| `K12004` | `safe-cast-completes`                      | A safe cast of a safe-call result with a completing Elvis fallback proves no non-null receiver                                                                                         |
+| `K12004` | `safe-let`                                 | An assertion in a safely invoked let does not narrow afterward                                                                                                                         |
+| `K12004` | `short-circuit`                            | An assertion on the conditional right operand of a short-circuit expression does not narrow afterward                                                                                  |
+| `K12004` | `sibling`                                  | A sibling when arm cannot use an assertion from another arm                                                                                                                            |
+| `K12004` | `unequal-result`                           | Inequality with a non-null operand does not prove a safe-call receiver non-null                                                                                                        |
+| `K12004` | `unguarded-receiver`                       | A nullable parameter accessed without a guard remains an unsafe receiver                                                                                                               |
+| `K12004` | `unsafe-call`                              | Member access through a nullable type alias or instantiated generic type alias is unsafe                                                                                               |
+| `K12004` | `unstable-comparison-value`                | Equality with an unstable nullable property does not prove a safe-call receiver non-null                                                                                               |
+| `K12004` | `unstable-entry-value`                     | A when entry matching an unstable nullable property does not prove a safe-call receiver non-null                                                                                       |
+| `K12004` | `untested-value`                           | A safe-call chain cannot narrow another nullable value that it never tested                                                                                                            |
+| `K12004` | `when-condition-write`                     | A nullable write in an earlier when condition clears the narrowing for a later arm                                                                                                     |
+| `K12004` | `with-assertion`                           | An assertion in with does not establish non-nullness outside the callback                                                                                                              |
+| `K12004` | `with-named-block`                         | A reordered named block argument to with does not leak its assertion into the caller                                                                                                   |
+| `K12004` | `with-named-receiver-lambda`               | A lambda supplied as the named receiver argument to with does not establish non-nullness in the caller                                                                                 |
+| `K12004` | `write-in-comparison`                      | A nullable receiver assignment in the other equality operand invalidates the receiver narrowing                                                                                        |
+| `K12004` | `write-in-earlier-link`                    | A nullable assignment in an earlier safe-call link clears the narrowing in a later link                                                                                                |
+| `K12004` | `written-after-test`                       | A nullable write after a type test in a conjunction invalidates the receiver narrowing                                                                                                 |
+| `K12004` | `written-in-the-loop`                      | A nullable assignment in a loop prevents a non-null narrowing at the next iteration                                                                                                    |
 | `K12013` | `jsr305-argument-warn`                     | Passing nullable values to `@ParametersAreNonnullByDefault` and `@TypeQualifierNickname @Nonnull` parameters under default JSR-305 `warn` mode                                         |
 | `K12013` | `jsr305-initializer-assign-return-warn`    | `@TypeQualifierNickname @Nonnull(when = MAYBE)` return flowing into non-null `val`, `var` reassignment, `if` condition, and non-null function return                                   |
 | `K12013` | `jsr305-boolean-operand-warn`              | `@TypeQualifierNickname @Nonnull(when = MAYBE)` `Boolean` return used as logical AND and logical OR operands                                                                           |
