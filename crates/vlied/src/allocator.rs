@@ -149,7 +149,7 @@ mod tests {
         unsafe {
             let ptr = allocator.alloc_zeroed(layout);
             assert!(!ptr.is_null());
-            assert!(ptr.addr() % layout.align() == 0);
+            assert!(ptr.addr().is_multiple_of(layout.align()));
             assert_eq!(std::slice::from_raw_parts(ptr, layout.size()), &[0; 32]);
             ptr.write_bytes(0x5a, layout.size());
             let resized = allocator.realloc(ptr, layout, enlarged.size());
@@ -157,7 +157,7 @@ mod tests {
                 allocator.dealloc(ptr, layout);
                 panic!("the small resize failed");
             }
-            assert!(resized.addr() % enlarged.align() == 0);
+            assert!(resized.addr().is_multiple_of(enlarged.align()));
             assert_eq!(
                 std::slice::from_raw_parts(resized, layout.size()),
                 &[0x5a; 32]

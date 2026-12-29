@@ -471,7 +471,7 @@ mod tests {
         assert!(pretty.len() > 64 * 1024);
         let compact = serde_json::to_string(&records[0]).unwrap();
 
-        let mut mapped = records.clone();
+        let mut mapped = records;
         for record in &mut mapped {
             record["file"] = Value::String("/workspace/A.java".into());
         }
