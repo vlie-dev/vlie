@@ -1,5 +1,5 @@
 //! tests: J11002 unresolved-argument-leaves-the-call-unknown
-//! verdict: javac 25.0.5 reject h=f74d0bbc76f812f3 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@64:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@69:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@74:44 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@79:39
+//! verdict: javac 25.0.5 reject h=7ef27279cf35e079 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@64:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@69:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@74:44 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@79:39
 // An argument whose type didn't resolve fits every overload, so none of them
 // is the one the call invokes and javac gives the call no type: the
 // unresolved name is the one error, whichever overload a chained call would
@@ -62,22 +62,22 @@ class ErrorArgument {
     }
 
     void bare(MissingType suite) {
-           // ^^^^^^^^^^^ J06007 unresolved-argument-leaves-the-call-unknown
+           // ^^^^^^^^^^^ J06007
         assertThat(suite).extracting("name").isEqualTo("My_Suite");
     }
 
     void throughAClass(MissingType suite) {
-                    // ^^^^^^^^^^^ J06007 unresolved-argument-leaves-the-call-unknown
+                    // ^^^^^^^^^^^ J06007
         ErrorArgument.assertThat(suite).extracting("name").isEqualTo("My_Suite");
     }
 
     void mostSpecific(Overloads overloads, MissingType suite) {
-                                        // ^^^^^^^^^^^ J06007 unresolved-argument-leaves-the-call-unknown
+                                        // ^^^^^^^^^^^ J06007
         overloads.on(suite).extracting("name").isEqualTo("My_Suite");
     }
 
     int oneResult(StringBuilder text, MissingType suite) {
-                                   // ^^^^^^^^^^^ J06007 unresolved-argument-leaves-the-call-unknown
+                                   // ^^^^^^^^^^^ J06007
         return text.append(suite).append("name").length();
     }
 }
