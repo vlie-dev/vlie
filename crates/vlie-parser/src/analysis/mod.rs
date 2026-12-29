@@ -248,6 +248,7 @@ struct KotlinDeclFrame {
     const_scope_valid: bool,
     abstract_or_interface_scope: Option<bool>,
     init_block_allowed: bool,
+    interface_member_scope: bool,
 }
 
 /// Stack-derived ancestor summaries for the current traversal position.
@@ -393,6 +394,7 @@ impl SyntaxContext {
                         is_interface || is_abstract || is_enum || is_sealed,
                     ),
                     init_block_allowed: !is_interface,
+                    interface_member_scope: is_interface,
                 });
                 frame.pushed_kotlin_decl = true;
             }
@@ -401,6 +403,7 @@ impl SyntaxContext {
                     const_scope_valid: true,
                     abstract_or_interface_scope: Some(false),
                     init_block_allowed: true,
+                    interface_member_scope: false,
                 });
                 frame.pushed_kotlin_decl = true;
             }
@@ -409,10 +412,17 @@ impl SyntaxContext {
                     const_scope_valid: false,
                     abstract_or_interface_scope: Some(false),
                     init_block_allowed: true,
+                    interface_member_scope: false,
                 });
                 frame.pushed_kotlin_decl = true;
             }
-            SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR => {
+            SyntaxKind::KT_FUN_DECL
+            | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+            | SyntaxKind::KT_GETTER
+            | SyntaxKind::KT_SETTER
+            | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+            | SyntaxKind::KT_LAMBDA_EXPR
+            | SyntaxKind::KT_BLOCK => {
                 self.kotlin_decl_stack.push(KotlinDeclFrame::default());
                 frame.pushed_kotlin_decl = true;
             }
@@ -518,6 +528,10 @@ impl SyntaxContext {
 
     pub(crate) fn kotlin_init_block_allowed(&self) -> bool {
         self.current_kotlin_decl().init_block_allowed
+    }
+
+    pub(crate) fn kotlin_interface_member_scope(&self) -> bool {
+        self.current_kotlin_decl().interface_member_scope
     }
 }
 

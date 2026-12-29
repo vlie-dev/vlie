@@ -165,12 +165,15 @@ analysis MUST report K02013 ConstWithoutInitializer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConstValInObjectAccessorIsFlagged.kt]
 
-When a Kotlin const val's innermost declaration frame is a class body or
-a function body rather than the file top level or an object, the syntax
-analysis MUST report K02014 ConstInWrongScope.
+When a Kotlin const val's innermost declaration frame is a class body,
+function body, accessor, secondary constructor, lambda, or statement
+block rather than the file top level or an object, the syntax analysis
+MUST report K02014 ConstInWrongScope.
 
 ## REQ-5665
 
@@ -313,14 +316,17 @@ VariableWithNoTypeNoInitializer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfaceAccessorLocalPropertiesAreClean.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfacePropertyInitializerIsFlagged.kt]
 
-When a Kotlin interface property, a property with no backing field, or a
-property with a conflicting explicit field declaration has an
-initializer, the syntax analysis MUST report K02027
+When a Kotlin direct interface member property, a property with no
+backing field, or a property with a conflicting explicit field
+declaration has an initializer, the syntax analysis MUST report K02027
 PropertyInitializerError.
 
 ## REQ-5678

@@ -241,7 +241,7 @@ impl SyntaxCheck for PropertyDeclCheck {
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
-        parent_map: &ParentMap,
+        _parent_map: &ParentMap,
         context: &SyntaxContext,
         _file: FileId,
         _language: Language,
@@ -325,36 +325,18 @@ impl SyntaxCheck for PropertyDeclCheck {
         // K02027: an interface property has no backing field, so it cannot carry an
         // initializer. The explicitly-`abstract` case is the canonical
         // KAbstractPropertyWithInitializer above; this covers the (implicitly
-        // abstract) interface property that is not marked `abstract`.
-        if summary.has_initializer
-            && !summary.has_abstract
-            && enclosing_type_is_interface(node, parent_map)
-        {
+        // abstract) direct interface member property that is not marked `abstract`.
+        let is_direct_interface_member = context.kotlin_interface_member_scope()
+            && node
+                .parent()
+                .is_some_and(|parent| parent.kind() == SyntaxKind::KT_CLASS_BODY);
+        if summary.has_initializer && !summary.has_abstract && is_direct_interface_member {
             out.push(Diagnostic::new(
                 DiagnosticKind::KPropertyInitializerError,
                 node.text_range(),
             ));
         }
     }
-}
-
-/// Returns true if the nearest enclosing type declaration of `node` is an
-/// interface (its `KT_CLASS_DECL` carries a `KT_INTERFACE_KW`).
-fn enclosing_type_is_interface(node: &SyntaxNode, parent_map: &ParentMap) -> bool {
-    for ancestor in parent_map.ancestors(node) {
-        match ancestor.kind() {
-            SyntaxKind::KT_CLASS_DECL => {
-                return ancestor.children_with_tokens().any(|e| {
-                    e.into_token()
-                        .map(|t| t.kind() == SyntaxKind::KT_INTERFACE_KW)
-                        .unwrap_or(false)
-                });
-            }
-            SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_FUN_DECL => return false,
-            _ => {}
-        }
-    }
-    false
 }
 
 #[cfg(test)]

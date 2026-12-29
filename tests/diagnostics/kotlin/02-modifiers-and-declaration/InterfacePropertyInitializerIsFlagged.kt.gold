@@ -1,0 +1,36 @@
+## Source
+interface Contract {
+    val direct: Int = 1 //~ K02027 interface-property-initializer
+    var mutableDirect: Int = 2 //~ K02027 interface-property-initializer
+    val fromWhen: Int = when (val local = 1) { //~ K02027 interface-property-initializer
+        1 -> local
+        else -> 0
+    }
+
+    val uninitialized: Int
+    val anonymous: Any
+        get() = object {
+            val member: Int = 1
+        }
+
+    class Nested {
+        val allowed: Int = 1
+    }
+
+    companion object {
+        val companionAllowed: Int = 1
+    }
+}
+
+class Outer {
+    interface NestedInterface {
+        val nestedDirect: Int = 3 //~ K02027 interface-property-initializer
+    }
+}
+
+## Diagnostics
+  (count: 4)
+K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  2:5..2:24     "val direct: Int = 1"
+K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  3:5..3:31     "var mutableDirect: Int = 2"
+K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  4:5..7:6      "val fromWhen: Int = when (val local = 1) { //~ K02027 interface-property-initializer\n        1 -> local\n        else -> 0\n    }"
+K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  26:9..26:34   "val nestedDirect: Int = 3"

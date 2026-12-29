@@ -2,7 +2,7 @@
 id: SPC-1530
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [
     REQ-5651,
@@ -178,8 +178,9 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `kotlinc` `CONST_VAL_WITHOUT_INITIALIZER`.
 - **`K02014` `ConstInWrongScope`** (`REQ-5664`): `has_const` while
   `SyntaxContext::kotlin_const_scope_valid` is `false` (valid at file
-  root and inside plain or companion `KT_OBJECT_DECL`; invalid in
-  classes, object literals, and functions). Message:
+  root and as a direct member of a plain or companion `KT_OBJECT_DECL`;
+  invalid in classes, object literals, functions, accessors, secondary
+  constructors, lambdas, and statement blocks). Message:
   `"'const val' is only allowed at the top level, in an 'object', or in a 'companion object'. Move the declaration, or use plain 'val'."`;
   `kotlinc` `CONST_VAL_NOT_TOP_LEVEL_OR_OBJECT`.
 - **`K02015` `AbstractPropertyWithInitializer`** (`REQ-5665`,
@@ -225,10 +226,13 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `PROPERTY_WITH_NO_TYPE_NO_INITIALIZER`.
 - **`K02027` `PropertyInitializerError`** (`REQ-5677`): A non-`abstract`
   property (`PropertyDeclCheck` in `property/mod.rs` guards `K02027`
-  with `!summary.has_abstract`) with a direct `EQ` initializer whose
-  nearest enclosing type declaration is an interface (`KT_CLASS_DECL`
-  carrying `KT_INTERFACE_KW`). Explicitly `abstract` properties report
-  `K02015` alone. Message:
+  with `!summary.has_abstract`) with a direct `EQ` initializer that is a
+  direct member of an interface
+  (`SyntaxContext::kotlin_interface_member_scope` is `true` and the
+  property's direct parent is `KT_CLASS_BODY`). Local properties inside
+  interface accessors, nested expression scopes, or nested types are not
+  flagged. Explicitly `abstract` properties report `K02015` alone.
+  Message:
   `"This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration."`;
   `kotlinc` `PROPERTY_INITIALIZER_IN_INTERFACE`.
 
