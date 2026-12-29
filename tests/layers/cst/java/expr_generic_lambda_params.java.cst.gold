@@ -245,7 +245,8 @@ SOURCE_FILE
               WHITESPACE " "
               L_PAREN "("
               PARAM
-                FINAL_KW "final"
+                MODIFIER_LIST
+                  FINAL_KW "final"
                 VAR_TYPE
                   WHITESPACE " "
                   IDENT "var"
@@ -294,10 +295,11 @@ SOURCE_FILE
               WHITESPACE " "
               L_PAREN "("
               PARAM
-                ANNOTATION
-                  AT "@"
-                  NAME_REF
-                    IDENT "Deprecated"
+                MODIFIER_LIST
+                  ANNOTATION
+                    AT "@"
+                    NAME_REF
+                      IDENT "Deprecated"
                 VAR_TYPE
                   WHITESPACE " "
                   IDENT "var"

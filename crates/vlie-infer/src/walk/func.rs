@@ -3896,7 +3896,8 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             continue;
         }
-        if unsolved {
+        // A missing body has no form or type to judge; the parser reports it.
+        if unsolved || matches!(ctx.bwsm.body.exprs[body], Expr::Missing) {
             continue;
         }
         let body_ty = ctx.expr_ty(body);

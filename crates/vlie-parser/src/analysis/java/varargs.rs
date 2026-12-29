@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! J09015 — PossibleHeapPollutionVarargs
-//! J15017 — IneffectiveDeprecatedAnnotation
 //! J15018 — RedundantSafeVarargs
 //!
-//! javac's lint warnings about varargs heap pollution (JLS 9.6.4.7) and an
-//! `@Deprecated` that marks nothing (JLS 9.6.4.6). Whether a varargs
-//! element type is reifiable (JLS 4.7) is read from the tree: a type
+//! javac's lint warnings about varargs heap pollution (JLS 9.6.4.7). Whether a
+//! varargs element type is reifiable (JLS 4.7) is read from the tree: a type
 //! variable in scope, or a class type with an argument other than `?`,
 //! isn't; a primitive, a class type with no arguments or only `?` is.
 
@@ -323,63 +321,3 @@ impl SyntaxCheck for SafeVarargsOnInvalidMethod {
         invalid_safe_varargs(node, out);
     }
 }
-
-/// `@Deprecated` on a local variable, an enhanced `for` variable, a
-/// parameter or an exception parameter, which deprecates
-/// nothing a use could see, which javac reports at the variable's name in
-/// its `deprecation` category, off by default. A package's `@Deprecated`
-/// is the semantic stage's, which knows the file is `package-info.java`.
-pub(super) struct IneffectiveDeprecatedAnnotation;
-
-fn ineffective_deprecated(decl: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-    if !annotated(decl, "Deprecated") {
-        return;
-    }
-    let (names, what): (Vec<SyntaxToken>, &'static str) = match decl.kind() {
-        // A `catch` clause and an enhanced `for` declare their one variable
-        // with its modifiers and name as their own children.
-        SyntaxKind::CATCH_CLAUSE | SyntaxKind::FOR_EACH_STMT => (
-            decl.children()
-                .find(|c| c.kind() == SyntaxKind::NAME)
-                .and_then(|n| ident_of(&n))
-                .into_iter()
-                .collect(),
-            if decl.kind() == SyntaxKind::CATCH_CLAUSE {
-                "catch parameter"
-            } else {
-                "local variable"
-            },
-        ),
-        SyntaxKind::PARAM => (
-            decl.children()
-                .find(|c| c.kind() == SyntaxKind::NAME)
-                .and_then(|n| ident_of(&n))
-                .into_iter()
-                .collect(),
-            "parameter",
-        ),
-        _ => (
-            decl.children()
-                .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-                .filter_map(|d| d.children().find(|c| c.kind() == SyntaxKind::NAME))
-                .filter_map(|n| ident_of(&n))
-                .collect(),
-            "local variable",
-        ),
-    };
-    for name in names {
-        out.push(Diagnostic::with_args(
-            DiagnosticKind::IneffectiveDeprecatedAnnotation,
-            name.text_range(),
-            [smol_str::SmolStr::new_static(what)],
-        ));
-    }
-}
-
-check_impl!(
-    IneffectiveDeprecatedAnnotation,
-    IneffectiveDeprecatedAnnotation,
-    "JIneffectiveDeprecatedAnnotation",
-    [LOCAL_VAR_DECL, PARAM, CATCH_CLAUSE, FOR_EACH_STMT],
-    ineffective_deprecated
-);

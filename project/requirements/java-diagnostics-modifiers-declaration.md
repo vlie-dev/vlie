@@ -68,7 +68,9 @@ syntax analysis MUST report J02007 NativeMethodWithBody.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_lambda_param.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_lambda_param_negative.java]
 
 When the same modifier keyword appears twice in one modifier list, the
 syntax analysis MUST report J02008 DuplicateModifier on the repeated

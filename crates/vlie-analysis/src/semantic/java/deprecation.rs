@@ -738,19 +738,17 @@ impl SemanticVisitor for ProfileImportVisitor {
     }
 }
 
-/// J15017 at the package name of a `package-info.java` whose package
-/// declaration is annotated `@java.lang.Deprecated`, which marks no package
-/// a use can see. javac's `Attr.attribPackage` runs
-/// `Check.checkDeprecatedAnnotation` on the package at its name, where a
-/// qualified name is reported at its last `.`, in its `deprecation`
-/// category. A package declaration in another file may carry no annotation
-/// (J15008), and javac attributes none there. A local variable's or a
-/// parameter's `@Deprecated` is the CST validator's.
-pub struct IneffectivePackageDeprecationCheck;
+/// J15017 when `@java.lang.Deprecated` annotates a declaration that no use can
+/// observe: a local variable (including a `for` variable, an enhanced `for`
+/// variable, or a try-with-resources resource), a formal or lambda parameter,
+/// an exception parameter, or the package declaration of a `package-info.java`
+/// (JLS 9.6.4.6). Resolves annotation identity semantically so a shadowed
+/// `@interface Deprecated` is never flagged.
+pub struct IneffectiveDeprecatedAnnotationCheck;
 
-impl SemanticCheck for IneffectivePackageDeprecationCheck {
+impl SemanticCheck for IneffectiveDeprecatedAnnotationCheck {
     fn name(&self) -> &'static str {
-        "IneffectivePackageDeprecationCheck"
+        "IneffectiveDeprecatedAnnotationCheck"
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -758,15 +756,53 @@ impl SemanticCheck for IneffectivePackageDeprecationCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(IneffectivePackageDeprecationVisitor)
+        Box::new(IneffectiveDeprecatedAnnotationVisitor)
     }
 }
 
-struct IneffectivePackageDeprecationVisitor;
+struct IneffectiveDeprecatedAnnotationVisitor;
 
-impl SemanticVisitor for IneffectivePackageDeprecationVisitor {
+fn has_java_deprecated_annotation(node: &SyntaxNode, cx: &SemanticContext<'_>) -> bool {
+    let db = cx.db();
+    modifier_annotations(node).any(|a| {
+        let names: Vec<SmolStr> = a
+            .syntax()
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
+            .filter_map(|n| ident(&n))
+            .collect();
+        let Some((name, qualifier)) = names.split_last() else {
+            return false;
+        };
+        let type_ref = vlie_def::TypeRef::named(
+            qualifier
+                .iter()
+                .map(|q| vlie_def::Name::new(q.clone()))
+                .collect::<Vec<_>>(),
+            vlie_def::Name::new(name.clone()),
+        );
+        cx.resolve_type_ref_at(node, &type_ref).is_some_and(|tid| {
+            tid.fqn(db)
+                .is_annotation(WellKnownAnnotation::JavaDeprecated)
+        })
+    })
+}
+
+fn first_ident_token(node: &SyntaxNode) -> Option<vlie_parser::SyntaxToken> {
+    node.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .find(|t| t.kind() == SyntaxKind::IDENT)
+}
+
+impl SemanticVisitor for IneffectiveDeprecatedAnnotationVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::PACKAGE_DECL]
+        &[
+            SyntaxKind::PACKAGE_DECL,
+            SyntaxKind::LOCAL_VAR_DECL,
+            SyntaxKind::PARAM,
+            SyntaxKind::CATCH_CLAUSE,
+            SyntaxKind::FOR_EACH_STMT,
+        ]
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
@@ -776,52 +812,69 @@ impl SemanticVisitor for IneffectivePackageDeprecationVisitor {
             return;
         }
         vlie_common::counters::record_check(kind);
-        if cx.file().path(db).rsplit('/').next() != Some("package-info.java") {
-            return;
-        }
-        let deprecated = modifier_annotations(node).any(|a| {
-            let names: Vec<SmolStr> = a
-                .syntax()
+        if node.kind() == SyntaxKind::PACKAGE_DECL {
+            if cx.file().path(db).rsplit('/').next() != Some("package-info.java") {
+                return;
+            }
+            if !has_java_deprecated_annotation(node, cx) {
+                return;
+            }
+            let Some(last) = node
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-                .filter_map(|n| ident(&n))
-                .collect();
-            let Some((name, qualifier)) = names.split_last() else {
-                return false;
+                .last()
+                .and_then(|n| first_ident_token(&n))
+            else {
+                return;
             };
-            let type_ref = vlie_def::TypeRef::named(
-                qualifier
-                    .iter()
-                    .map(|q| vlie_def::Name::new(q.clone()))
-                    .collect::<Vec<_>>(),
-                vlie_def::Name::new(name.clone()),
-            );
-            cx.resolve_type_ref_at(node, &type_ref).is_some_and(|tid| {
-                tid.fqn(db)
-                    .is_annotation(WellKnownAnnotation::JavaDeprecated)
-            })
-        });
-        if !deprecated {
+            let at = vlie_parser::positioning::member_selection(&cx.cst_root(), last.text_range());
+            out.push(Diagnostic::with_args(
+                kind,
+                at,
+                [SmolStr::new_static("package declaration")],
+            ));
             return;
         }
-        let Some(last) = node
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-            .last()
-            .and_then(|n| {
-                n.descendants_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .find(|t| t.kind() == SyntaxKind::IDENT)
-            })
-        else {
+        if !has_java_deprecated_annotation(node, cx) {
             return;
+        }
+        let (names, what): (Vec<vlie_parser::SyntaxToken>, &'static str) = match node.kind() {
+            SyntaxKind::CATCH_CLAUSE | SyntaxKind::FOR_EACH_STMT => (
+                node.children()
+                    .find(|c| c.kind() == SyntaxKind::NAME)
+                    .and_then(|n| first_ident_token(&n))
+                    .into_iter()
+                    .collect(),
+                if node.kind() == SyntaxKind::CATCH_CLAUSE {
+                    "catch parameter"
+                } else {
+                    "local variable"
+                },
+            ),
+            SyntaxKind::PARAM => (
+                node.children()
+                    .find(|c| c.kind() == SyntaxKind::NAME)
+                    .and_then(|n| first_ident_token(&n))
+                    .into_iter()
+                    .collect(),
+                "parameter",
+            ),
+            _ => (
+                node.children()
+                    .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+                    .filter_map(|d| d.children().find(|c| c.kind() == SyntaxKind::NAME))
+                    .filter_map(|n| first_ident_token(&n))
+                    .collect(),
+                "local variable",
+            ),
         };
-        let at = vlie_parser::positioning::member_selection(&cx.cst_root(), last.text_range());
-        out.push(Diagnostic::with_args(
-            kind,
-            at,
-            [SmolStr::new_static("package declaration")],
-        ));
+        for name in names {
+            out.push(Diagnostic::with_args(
+                kind,
+                name.text_range(),
+                [SmolStr::new_static(what)],
+            ));
+        }
     }
 }
 

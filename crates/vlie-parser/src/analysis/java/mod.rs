@@ -171,15 +171,6 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     annotation_syntax::DefaultValueOutsideAnnotationInterface,
                     &[SyntaxKind::METHOD_DECL],
                 ),
-                kind_scoped_check(
-                    varargs::IneffectiveDeprecatedAnnotation,
-                    &[
-                        SyntaxKind::LOCAL_VAR_DECL,
-                        SyntaxKind::PARAM,
-                        SyntaxKind::CATCH_CLAUSE,
-                        SyntaxKind::FOR_EACH_STMT,
-                    ],
-                ),
                 kind_scoped_check(dangling::DanglingDocComment, &[SyntaxKind::SOURCE_FILE]),
                 kind_scoped_check(doc_comment::DocCommentSyntax, &[SyntaxKind::SOURCE_FILE]),
                 kind_scoped_check(label::DuplicateLabel, &[SyntaxKind::LABELED_STMT]),

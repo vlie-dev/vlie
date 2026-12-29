@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=092257768aab3986 compiler.err.expected@3:30 compiler.err.expected@4:32
+class A {
+    void m(Runnable r) { m(()); } //~ J01010 empty-parentheses
+    void n() { Runnable r = (()); } //~ J01010
+}
+
+## Diagnostics
+  (count: 2)
+J01010    JExpectedArrow                       An arrow '->' is required here (e.g. in a lambda or switch rule). Add '->'.  3:30..3:30    ""
+J01010    JExpectedArrow                       An arrow '->' is required here (e.g. in a lambda or switch rule). Add '->'.  4:32..4:32    ""

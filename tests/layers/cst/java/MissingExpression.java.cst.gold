@@ -1,0 +1,129 @@
+## Source
+@V(1, )
+class A {
+    void m(boolean b) {
+        int x = b ? 1 : ;
+        Object o = (String[]) ;
+        int y = ( ;
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "V"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          LITERAL_EXPR
+            INT_LITERAL "1"
+        COMMA ","
+        ERROR
+        WHITESPACE " "
+        R_PAREN ")"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              BOOLEAN_KW "boolean"
+            NAME
+              WHITESPACE " "
+              IDENT "b"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              TERNARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "b"
+                WHITESPACE " "
+                QUESTION "?"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+                WHITESPACE " "
+                COLON ":"
+                ERROR
+            WHITESPACE " "
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                ARRAY_TYPE
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                  DIMENSIONS
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                R_PAREN ")"
+                ERROR
+            WHITESPACE " "
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "y"
+              WHITESPACE " "
+              EQ "="
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                ERROR
+            WHITESPACE " "
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
