@@ -14,10 +14,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_salsa::Db;
 
+use super::visible_packages::VisibleExports;
 use super::{JdkModule, ModuleGraph, PackageDir, RequiresDir};
 
 /// A module of the module path a file's javac options name (ADR-0535): an
@@ -68,6 +69,13 @@ impl ModulePath {
         self.order
             .iter()
             .filter_map(|index| self.by_archive.get(index))
+    }
+
+    /// The first module of each name, in module-path order.
+    pub(super) fn selected(&self) -> impl Iterator<Item = &PathModule> {
+        let mut seen = FxHashSet::default();
+        self.in_order()
+            .filter(move |module| seen.insert(module.name.as_str()))
     }
 
     /// The module named `name` javac's module finder takes: the first of
@@ -257,15 +265,15 @@ pub(super) fn resolve_roots(
 ) -> FxHashSet<SmolStr> {
     for added in &options.add_modules {
         match added.as_str() {
-            "ALL-MODULE-PATH" => roots.extend(path.in_order().map(|m| m.name.clone())),
+            "ALL-MODULE-PATH" => roots.extend(path.selected().map(|m| m.name.clone())),
             "ALL-SYSTEM" => roots.extend(graph.jdk_modules.iter().map(|m| m.name.clone())),
             name => roots.push(SmolStr::new(name)),
         }
     }
     let mut resolved = requires_closure(graph, path, roots);
     let automatic: Vec<&SmolStr> = path
-        .in_order()
-        .filter(|m| m.is_automatic())
+        .selected()
+        .filter(|m| m.is_automatic() && graph.requires_of(&m.name).is_none())
         .map(|m| &m.name)
         .collect();
     if automatic.iter().any(|name| resolved.contains(*name)) {
@@ -286,15 +294,13 @@ pub(crate) struct OptionModules {
     /// The system modules, which `--release` keeps closed to `--add-exports`
     /// and `--add-reads`.
     pub(crate) system: FxHashSet<SmolStr>,
-    /// Each package two modules the unnamed module reads both export to all
-    /// modules, with the two modules, by package.
+    /// Each package the unnamed module reads from two exporters, with the
+    /// two modules, by package.
     pub(crate) unnamed_clashes: Vec<(SmolStr, SmolStr, SmolStr)>,
 }
 
 /// The modules a compilation with `options` observes and the packages its
-/// unnamed module reads twice, as `Modules.initVisiblePackages` finds them.
-/// An automatic module's packages aren't read, so a clash with one goes
-/// unreported. `compiled` names the modules the compilation compiles, while
+/// unnamed module reads twice, as `Modules.initVisiblePackages` finds them. `compiled` names the modules the compilation compiles, while
 /// `platform` and `release` select the compilation's JDK descriptors and
 /// `target`, the release it compiles for, its unnamed module's default
 /// roots.
@@ -316,41 +322,8 @@ pub(crate) fn option_modules(
     let mut known = system.clone();
     known.extend(path.in_order().map(|m| m.name.clone()));
     known.extend(compiled.iter().cloned());
-    let resolved = unnamed_module_resolved(&graph, options, &path, target);
-    let mut exporters: Vec<(&SmolStr, &[PackageDir])> = graph
-        .jdk_modules
-        .iter()
-        .filter(|m| resolved.contains(&m.name))
-        .map(|m| (&m.name, m.exports.as_slice()))
-        .chain(
-            path.in_order()
-                .filter(|m| resolved.contains(&m.name))
-                .filter_map(|m| Some((&m.name, m.exports.as_deref()?))),
-        )
-        .collect();
-    // A stable sort keeps the first of a name, a system module before a
-    // module-path one and the module path's own in its order.
-    exporters.sort_by(|a, b| a.0.cmp(b.0));
-    exporters.dedup_by(|a, b| a.0 == b.0);
-    let mut seen: FxHashMap<&SmolStr, &SmolStr> = FxHashMap::default();
-    let mut unnamed_clashes = Vec::new();
-    for (module, exports) in exporters {
-        for export in exports.iter().filter(|e| e.targets.is_empty()) {
-            match seen.get(&export.package) {
-                Some(first) if *first != module => {
-                    unnamed_clashes.push((
-                        export.package.clone(),
-                        (*first).clone(),
-                        module.clone(),
-                    ));
-                }
-                Some(_) => {}
-                None => {
-                    seen.insert(&export.package, module);
-                }
-            }
-        }
-    }
+    let unnamed_clashes =
+        VisibleExports::unnamed(&graph, &path, options, target, release).clashes();
     OptionModules {
         known,
         system,

@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use vlie_common::{DiagnosticKind, Language};
 
-use super::*;
 use super::module_path::{path_modules, unnamed_module_resolved};
+use super::*;
 
 fn node(name: &str, requires: &[(&str, bool)]) -> ModuleNode {
     ModuleNode {

@@ -440,7 +440,10 @@ fn assert_module_queries(logs: &Logs, expected: &[&str], text: &str) {
         })
         .collect();
     actual.sort_unstable();
-    assert_eq!(actual, expected, "queries recomputed after editing to {text}");
+    assert_eq!(
+        actual, expected,
+        "queries recomputed after editing to {text}"
+    );
 }
 
 /// Edit a file, request the graph, and verify every graph query that reruns.
@@ -519,7 +522,10 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
     );
     let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert!(
-        graph.modules[0].exports.iter().any(|e| e.package == "app.sub"),
+        graph.modules[0]
+            .exports
+            .iter()
+            .any(|e| e.package == "app.sub"),
         "the rebuilt graph holds the new export"
     );
     assert_graph_edit(
@@ -542,10 +548,8 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
 fn compilation_diagnostics_follow_descriptor_changes_only() {
     let logs: Logs = Arc::new(Mutex::new(None));
     let (mut db, module_info, edited, kotlin) = modular_workspace(&logs);
-    let javac = vlie_salsa::JavacOptions::parse(&[
-        "--add-reads".to_string(),
-        "app=java.base".to_string(),
-    ]);
+    let javac =
+        vlie_salsa::JavacOptions::parse(&["--add-reads".to_string(), "app=java.base".to_string()]);
     let options = vlie_salsa::CompilerOptions::new(
         db.db(),
         Default::default(),

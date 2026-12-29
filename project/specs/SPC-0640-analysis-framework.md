@@ -238,8 +238,10 @@ explicit pattern worklists in `collect_pat_bindings` and
 and takes the bindings of the first `Or` alternative. The Java capture
 collector uses a task worklist for HIR visits and lambda and guard
 frames, with a separate operand worklist for guard bindings. JPMS
-exported API signature traversal uses a worklist for nested class
-qualifiers, generic arguments, wildcard bounds, and array element types.
+exported API signature traversal in
+`module_graph/exports_leaks/type_syntax.rs` uses explicit worklists for
+nested class qualifiers, generic arguments, wildcard bounds, and array
+element types, visiting nested type arguments before the enclosing name.
 Definite-assignment reads, effective finality, and declaration
 collection use worklists over nested CFGs (SPC-0620).
 

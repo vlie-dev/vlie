@@ -58,7 +58,11 @@ pub(super) fn emit_unnamed_package(
 /// Whether `file`, which no placement and no module owns, compiles with a
 /// `--module-source-path`, so javac's multi-module mode finds it in no
 /// module's directory (ADR-0547).
-pub(super) fn outside_module_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -> bool {
+pub(super) fn outside_module_source_path(
+    db: &dyn Db,
+    file: SourceFile,
+    graph: &ModuleGraph,
+) -> bool {
     placement(db, file).is_none()
         && graph.owner(db, file).is_none()
         && vlie_salsa::javac_options_of(db, file.file_id(db))
@@ -207,7 +211,11 @@ pub(super) fn declared_earlier_on_source_path(
 /// Whether a descriptor `file` placed on no module source path shares its
 /// compilation with another descriptor javac reads first, which makes the
 /// compilation hold two modules where it can hold one.
-pub(super) fn second_module_of_compilation(db: &dyn Db, graph: &ModuleGraph, file: SourceFile) -> bool {
+pub(super) fn second_module_of_compilation(
+    db: &dyn Db,
+    graph: &ModuleGraph,
+    file: SourceFile,
+) -> bool {
     let Some(compilations) = db.file_compilations() else {
         return false;
     };

@@ -1719,7 +1719,7 @@ report identical diagnostics.
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/workspace_lints.rs,
   crates/vlie-stubs/src/queries.rs,
-  crates/vlie-analysis/src/module_graph.rs]
+  crates/vlie-analysis/src/module_graph/tests.rs]
 
 Analysis code MUST NOT iterate a `std::collections::HashMap` or
 `HashSet` seeded with `RandomState` where the order reaches output; it
@@ -1787,13 +1787,12 @@ KInternalError. For Java files it reports J90001 JInternalError.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-analysis/src/hir.rs,
-  crates/vlie-analysis/src/module_graph/exports_leaks.rs,
+  crates/vlie-analysis/src/module_graph/exports_leaks/type_syntax.rs,
   crates/vlie-common/src/depth.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
   crates/vlie-analysis/src/module_graph/sites.rs,
   crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
-  crates/vlie-cfg/tests/flow_jumps.rs,
-  crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-cfg/tests/flow_jumps.rs, crates/vlie-cfg/tests/cfg.rs,
   crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-cfg/tests/flow_depth.rs,
   crates/vlie-hir/src/lower/util.rs,

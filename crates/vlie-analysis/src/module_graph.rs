@@ -11,6 +11,7 @@
 //! cross-module diagnostics. See `project/specs/SPC-0630-jpms-module-graph.md`.
 
 use std::cmp::Reverse;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
@@ -40,20 +41,24 @@ mod syntax;
 #[cfg(test)]
 mod tests;
 mod visibility;
+mod visible_packages;
 mod warnings;
 
-pub use availability::classpath_module_names;
 pub(crate) use availability::archive_module_named;
+pub use availability::classpath_module_names;
 use availability::module_exists;
-pub use build::module_graph;
 use build::graph_with_jdk;
+pub use build::module_graph;
 pub use diagnostics::module_diagnostics;
 pub(crate) use diagnostics::set_memo_capacity;
+use module_path::ModulePath;
 pub(crate) use module_path::option_modules;
-use module_path::{ModulePath, PathModule};
 use placement_checks::placement;
 pub(crate) use syntax::file_package;
-use syntax::{directive_has_modifier, directive_operand_segments, directive_operands, module_name, nameref_ident, split_operands};
+use syntax::{
+    directive_has_modifier, directive_operand_segments, directive_operands, module_name,
+    nameref_ident, split_operands,
+};
 use warnings::{visible_outside_package, warning_runs};
 
 /// A required module and its transitive-readability flag.
@@ -182,6 +187,12 @@ pub struct ModuleGraph {
     /// JDK's descriptors can't be read, which leaves every rule over a JDK
     /// module to the missing-fact rule (REQ-9784).
     pub jdk_modules: Arc<[JdkModule]>,
+}
+
+/// Whether to follow a visited module's outgoing transitive edges.
+enum ReadBranch {
+    Follow,
+    Skip,
 }
 
 impl ModuleGraph {
@@ -322,18 +333,40 @@ impl ModuleGraph {
         if !target_is_known {
             return true;
         }
-        let target_is_automatic =
-            self.requires_of(to).is_none() && path_mod(to).is_some_and(PathModule::is_automatic);
+        match self.walk_readable_modules(from, direct, options, path, |name| {
+            if name == to {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(ReadBranch::Follow)
+            }
+        }) {
+            ControlFlow::Break(()) => true,
+            ControlFlow::Continue(missing_descriptor) => missing_descriptor,
+        }
+    }
+
+    /// Walk the concrete named reads in declaration order. Unknown
+    /// descriptors end their branches; the return value records whether
+    /// a missing descriptor prevented completing the walk. Visibility
+    /// queries use that uncertainty, whereas positive package conflicts
+    /// require an actually visited exporter.
+    fn walk_readable_modules(
+        &self,
+        from: &str,
+        direct: &[RequiresDir],
+        options: Option<&vlie_salsa::JavacOptions>,
+        path: &ModulePath,
+        mut visit: impl FnMut(&str) -> ControlFlow<(), ReadBranch>,
+    ) -> ControlFlow<(), bool> {
         let mut stack: Vec<&str> = direct.iter().map(|r| r.name.as_str()).collect();
+        let mut through_unnamed = false;
+        let mut resolved = None;
         if let Some(opts) = options {
-            let mut resolved = None;
             for (module, targets) in &opts.add_reads {
                 if module.as_str() != from {
                     continue;
                 }
-                // Modules.initAddReads accepts only modules already resolved.
-                // Its transitive walk through the unnamed module reaches that
-                // same set (PackageNotVisible_all_unnamed_unresolved).
+                // Add-reads targets must have been resolved independently.
                 let resolved = resolved.get_or_insert_with(|| {
                     let roots = self
                         .modules
@@ -346,38 +379,51 @@ impl ModuleGraph {
                 });
                 for target in targets {
                     if target == "ALL-UNNAMED" {
-                        if resolved.contains(to) {
-                            return true;
-                        }
+                        through_unnamed = true;
                     } else if resolved.contains(target) {
                         stack.push(target.as_str());
                     }
                 }
             }
         }
+        // javac prepends the mandated read of java.base when it isn't
+        // explicitly required. An absent implicit platform descriptor
+        // does not make otherwise known reads uncertain.
+        if from != "java.base" && !direct.iter().any(|r| r.name == "java.base") {
+            visit("java.base")?;
+        }
+        stack.reverse();
         let mut seen: FxHashSet<&str> = FxHashSet::default();
+        let mut missing_descriptor = false;
+        let mut expanded_automatic = false;
         while let Some(current) = stack.pop() {
-            if current == to {
-                return true;
+            if current == from || !seen.insert(current) {
+                continue;
             }
-            if !seen.insert(current) {
+            if matches!(visit(current)?, ReadBranch::Skip) {
                 continue;
             }
             if let Some(requires) = self.requires_of(current) {
                 stack.extend(
                     requires
                         .iter()
+                        .rev()
                         .filter(|r| r.transitive)
                         .map(|r| r.name.as_str()),
                 );
                 continue;
             }
-            if let Some(module) = path_mod(current) {
+            if let Some(module) = path.named(current) {
                 if module.is_automatic() {
-                    // JLS 7.7.1: a named module reading any automatic module
-                    // reads every automatic module.
-                    if target_is_automatic {
-                        return true;
+                    // Automatic modules require one another transitively.
+                    if !expanded_automatic {
+                        expanded_automatic = true;
+                        let automatic: Vec<_> = path
+                            .selected()
+                            .filter(|m| m.is_automatic() && self.requires_of(&m.name).is_none())
+                            .map(|m| m.name.as_str())
+                            .collect();
+                        stack.extend(automatic.into_iter().rev());
                     }
                     continue;
                 }
@@ -385,16 +431,26 @@ impl ModuleGraph {
                     module
                         .requires
                         .iter()
+                        .rev()
                         .filter(|r| r.transitive)
                         .map(|r| r.name.as_str()),
                 );
                 continue;
             }
-            // Missing-fact rule (REQ-9784): an intermediate module without a
-            // descriptor may transitively require `to`.
-            return true;
+            missing_descriptor = true;
         }
-        false
+        if through_unnamed && let Some(resolved) = resolved {
+            // The unnamed module reads all resolved modules. Order the
+            // set before visiting; those roots are already closed.
+            let mut names: Vec<_> = resolved.iter().collect();
+            names.sort_unstable();
+            for name in names {
+                if name != from && !seen.contains(name.as_str()) {
+                    visit(name)?;
+                }
+            }
+        }
+        ControlFlow::Continue(missing_descriptor)
     }
 }
 

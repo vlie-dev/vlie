@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::{FxHashSet};
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, SourceFile};
 
@@ -166,7 +166,12 @@ pub(super) fn classpath_module_deprecation(
 /// (REQ-6964). mockito-core's `exports .. to org.mockito.junit.jupiter`
 /// names a module of a build module that depends on mockito-core. A build
 /// module whose edges the model doesn't state sees every workspace module.
-pub(super) fn module_exists(db: &dyn Db, graph: &ModuleGraph, file: SourceFile, name: &str) -> bool {
+pub(super) fn module_exists(
+    db: &dyn Db,
+    graph: &ModuleGraph,
+    file: SourceFile,
+    name: &str,
+) -> bool {
     if graph.jdk_module(name).is_some()
         || assumed_platform_module(graph, name)
         || compilation_module_names(db, file).contains(name)

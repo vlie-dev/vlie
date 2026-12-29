@@ -173,7 +173,8 @@ A module compiled at `--release 8` gets the warning, and one at
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
+- tests:
+  [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_class_below_release_10_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java,
   tests/diagnostics/java/33-compilation/ObsoleteTargetLevel_newer_explicit_target_negative.java]
@@ -524,16 +525,19 @@ a named root module.
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed.java,
+  tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_automatic.java,
+  tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_automatic_without_jdk.java,
   tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_distinct_negative.java]
 
-When a compilation compiles the unnamed module and two explicit modules
-it reads, of the system modules and the module path's modules it
-resolves, both export one package to all modules, the compilation MUST
-report J33023 PackageClashFromRequiresInUnnamed with the package and the
-two modules, because javac 25's `Modules.addVisiblePackages` reports
+When a compilation compiles the unnamed module and two modules it reads,
+of the system modules and the module path's modules it resolves, both
+export one package to the unnamed module, the compilation MUST report
+J33023 PackageClashFromRequiresInUnnamed with the package and the two
+modules, because javac 25's `Modules.addVisiblePackages` reports
 `compiler.err.package.clash.from.requires.in.unnamed` when a package is
-already visible from another module. An automatic module's packages
-aren't read, so a clash with one goes unreported.
+already visible from another module. An automatic module exports every
+package it holds. Valid `--add-exports` to `ALL-UNNAMED` contribute
+additional visible packages.
 
 ## REQ-6927
 

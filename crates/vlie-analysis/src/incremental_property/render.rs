@@ -194,11 +194,7 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
                     let bounds: Vec<String> = bounds
                         .iter()
                         .map(|(fqn, origin)| {
-                            format!(
-                                "{}@{}",
-                                render_fqn(fqn),
-                                render_origin(db.db(), origin)
-                            )
+                            format!("{}@{}", render_fqn(fqn), render_origin(db.db(), origin))
                         })
                         .collect();
                     let _ = write!(
@@ -292,7 +288,10 @@ fn render_def<'db>(db: &'db TestDb, def: &vlie_hir::DefId<'db>) -> String {
         DefKind::Field(m) => member("field", &m),
         DefKind::Property(m) => member("prop", &m),
         DefKind::Constructor(m) => member("ctor", &m),
-        DefKind::Local { body_owner, binding } => format!(
+        DefKind::Local {
+            body_owner,
+            binding,
+        } => format!(
             "local {} in {}",
             binding.into_raw().into_u32(),
             function_address(db.db(), body_owner)
@@ -399,12 +398,7 @@ fn rendered_declarations_preserve_identity_across_databases() {
         applied(top_level),
         "the boundary between package and nested class names is significant"
     );
-    let member = |owner| {
-        render_def(
-            &db,
-            &DefId::new(DefKind::Function(MemberId::new(owner, 0))),
-        )
-    };
+    let member = |owner| render_def(&db, &DefId::new(DefKind::Function(MemberId::new(owner, 0))));
     assert_ne!(
         member(first),
         member(second),
@@ -459,7 +453,10 @@ fn rendered_declarations_preserve_identity_across_databases() {
             binding.into_raw().into_u32(),
             render_def(
                 &locals,
-                &DefId::new(DefKind::Local { body_owner, binding }),
+                &DefId::new(DefKind::Local {
+                    body_owner,
+                    binding,
+                }),
             ),
         )
     };
@@ -467,8 +464,7 @@ fn rendered_declarations_preserve_identity_across_databases() {
     let second_local = local(1);
     assert_eq!(first_local.0, second_local.0);
     assert_ne!(
-        first_local.1,
-        second_local.1,
+        first_local.1, second_local.1,
         "same-index bindings in different methods have distinct owners"
     );
 }

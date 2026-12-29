@@ -132,11 +132,11 @@ no counterpart for these three. The whole-catalog contract is defined in
 - `vlie_analysis::compilation_diagnostics` reports configuration,
   option, level, discovery, and generated-class-file diagnostics from
   Salsa inputs (`CompilerOptions`, `ModuleAssignments`, and related
-  inputs) without reading source file text (other than
-  the structural descriptor catalog from `module_graph/build.rs`), so
-  ordinary source text edits, including package changes, never
-  invalidate it. Descriptor trivia backdates the catalog. Configuration
-  checks also read workspace membership and installed classpath archives.
+  inputs) without reading source file text (other than the structural
+  descriptor catalog from `module_graph/build.rs`), so ordinary source
+  text edits, including package changes, never invalidate it. Descriptor
+  trivia backdates the catalog. Configuration checks also read workspace
+  membership and installed classpath archives.
 - `vlie_analysis::werror_diagnostic` stays a plain function over
   caller-collected findings and reports `J33002` from the diagnostics
   collected across a compilation's files, so the language server (which
@@ -304,7 +304,7 @@ the compilation's workspace folder configuration (`SPC-0250`,
 | `J33005` | release-8                 | `ObsoleteSourceLevel_release_8.java`                       | reports the key  |
 | `J33006` | release-8                 | `ObsoleteSourceLevel_release_8.java`                       | reports the key  |
 | `J33007` | release-8                 | `ObsoleteSourceLevel_release_8.java`                       | reports the key  |
-| `J33006` | newer-explicit-target | `ObsoleteTargetLevel_newer_explicit_target_negative.java` | accepts silently |
+| `J33006` | newer-explicit-target     | `ObsoleteTargetLevel_newer_explicit_target_negative.java`  | accepts silently |
 | `J33005` | release-9                 | `ObsoleteSourceLevel_release_9_negative.java`              | accepts silently |
 | `J33005` | options-lint-turned-off   | `ObsoleteSourceLevel_options_lint_off_negative.java`       | accepts silently |
 | `J33006` | options-lint-turned-off   | `ObsoleteSourceLevel_options_lint_off_negative.java`       | accepts silently |
@@ -313,8 +313,9 @@ the compilation's workspace folder configuration (`SPC-0250`,
 | `J33009` | release-17                | `SourceLevelWithoutSystemModules_release_17_negative.java` | accepts silently |
 | `J33009` | source-25-without-release | `SourceLevelWithoutSystemModules_source_25_negative.java`  | accepts silently |
 
-Every other fixture compiled with both source and target at level 8 lists these three or four codes
-in its `//! compilation:` header to match javac's recorded verdict.
+Every other fixture compiled with both source and target at level 8
+lists these three or four codes in its `//! compilation:` header to
+match javac's recorded verdict.
 
 ### J33010 to J33024, J33054, J33055, and J33064 — javac option checks
 
@@ -351,7 +352,10 @@ places no files and emits no `J25046`).
   `Automatic-Module-Name` (`REQ-6962`); filename-only automatic modules
   remain on the class path, and inference does not detect
   `modularity.inferModulePath = false` or an ungenerated
-  `module-info.java`.
+  `module-info.java`. J33023 uses the same visible-package exports as
+  J25007 and J25016 (SPC-0630), including automatic modules and valid
+  additional exports to the unnamed compilation. A known module-path
+  conflict remains provable when JDK descriptors are unavailable.
 - **Source and target levels.** Sync records the source level in the
   model and passes the build target in `-target` (REQ-6948). `J33013`
   and `J33014` use the compiling JDK's minimum level. It is 3 through
@@ -414,7 +418,7 @@ places no files and emits no `J25046`).
 | `J33020` | AddReadsWithRelease                  | Error   | —         | `--release` is combined with `--add-reads` for a known system module                                                                                                                                                                                                          | `compiler.err.add.reads.with.release`                                | REQ-6923           |
 | `J33021` | ModuleForOptionNotFound              | Warning | `options` | `--add-exports`, `--add-reads`, or `--limit-modules` names a module the compilation does not observe                                                                                                                                                                          | `compiler.warn.module.for.option.not.found`                          | REQ-6924           |
 | `J33022` | AllModulePathInvalid                 | Error   | —         | `--add-modules ALL-MODULE-PATH` is passed while compiling a named module                                                                                                                                                                                                      | `compiler.err.addmods.all.module.path.invalid`                       | REQ-6925           |
-| `J33023` | PackageClashFromRequiresInUnnamed    | Error   | —         | two explicit modules read by the unnamed module export the same package unqualified                                                                                                                                                                                           | `compiler.err.package.clash.from.requires.in.unnamed`                | REQ-6926           |
+| `J33023` | PackageClashFromRequiresInUnnamed    | Error   | —         | two resolved modules export the same package to the unnamed module, including automatic packages and valid option exports                                                                                                                                                     | `compiler.err.package.clash.from.requires.in.unnamed`                | REQ-6926           |
 | `J33024` | PluginNotFound                       | Error   | —         | `-Xplugin:` names a plugin matched by no `com.sun.source.util.Plugin` provider on the processor path (or class path when no processor path is set)                                                                                                                            | `compiler.err.plugin.not.found`                                      | REQ-6927           |
 | `J33054` | SourceTargetConflict                 | Error   | —         | without `--release`, `-target` is below a source level of 8 or newer; `Arguments.validate` stops there so later option and level checks do not fire                                                                                                                           | `compiler.err.source.target.conflict`                                | REQ-6954           |
 | `J33055` | PathElementNotFound                  | Warning | `path`    | an element of `--module-path`, `--patch-module`, `-classpath`, `-processorpath`, `-sourcepath`, or the boot class path does not exist (under `-Xlint:path` / `-Xlint:all`); bootstrap stats each element and archive manifest `Class-Path` entry into `missing_path_elements` | `compiler.warn.path.element.not.found`                               | REQ-6960, REQ-6966 |
@@ -454,6 +458,8 @@ entries participate in the path-element diagnostics.
 | `J33022` | all-module-path-while-compiling-a-named-module   | `AllModulePathInvalid.java`                                             | reports the key       |
 | `J33022` | all-module-path-in-the-unnamed-module            | `AllModulePathInvalid_unnamed_negative.java`                            | accepts silently      |
 | `J33023` | two-path-modules-export-one-package              | `PackageClashFromRequiresInUnnamed.java`                                | reports the key       |
+| `J33023` | automatic-modules-export-one-package             | `PackageClashFromRequiresInUnnamed_automatic.java`                      | reports the key       |
+| `J33023` | automatic-modules-export-one-package-without-jdk | `PackageClashFromRequiresInUnnamed_automatic_without_jdk.java`          | reports the key       |
 | `J33023` | two-path-modules-export-distinct-packages        | `PackageClashFromRequiresInUnnamed_distinct_negative.java`              | accepts silently      |
 | `J33024` | no-plugin-on-the-class-path                      | `PluginNotFound.java`                                                   | reports the key       |
 | `J33024` | no-plugin-option                                 | `PluginNotFound_no_plugin_negative.java`                                | accepts silently      |

@@ -9,7 +9,9 @@ use vlie_def::DeclKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
-use super::syntax::{directive_operand_segments, directive_operands, first_operand_range, split_operands};
+use super::syntax::{
+    directive_operand_segments, directive_operands, first_operand_range, split_operands,
+};
 use super::{ModuleGraph, visibility};
 
 /// `J06001` and `J06007` for each type a `uses` or `provides ... with`

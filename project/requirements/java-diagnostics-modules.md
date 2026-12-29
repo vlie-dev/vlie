@@ -14,7 +14,8 @@ revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/ModuleNotFound.java,
   tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release.java,
-  tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release_negative.java]
+  tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release_negative.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_platform_without_jdk_negative.java]
 
 When a `requires` directive names a module absent from the module path,
 the semantic analysis MUST report J25001 ModuleNotFound.
@@ -82,7 +83,8 @@ MUST report J25005 ConflictingOpens.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
+- tests:
+  [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
   tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath_identical_descriptors.java,
   tests/diagnostics/java/25-modules/ModuleNameMismatch.java,
   tests/diagnostics/java/25-modules/ModuleNameMismatch_separate_compilations.java]
@@ -102,12 +104,21 @@ name from a directory.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/PackageClashFromRequires.java]
+  [tests/diagnostics/java/25-modules/PackageClashFromRequires.java,
+  tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_add_exports.java,
+  tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_jdk.java,
+  tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_module_path.java,
+  tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_plain_requires_negative.java,
+  tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_transitive.java]
 
-When the built module graph shows one package readable from two modules
-that a module requires, the semantic analysis MUST report J25007
+When the built module graph shows one package concretely readable from
+two distinct modules, the semantic analysis MUST report J25007
 PackageClashFromRequires at the declaration's `module` keyword, because
 javac 25 reports `compiler.err.package.clash.from.requires` there.
+Direct and transitive requires, implicit platform reads, resolved
+additional reads, and visible exports of workspace, JDK and module-path
+modules contribute to the clash. A missing descriptor cannot prove a
+read.
 
 ## REQ-5207
 
@@ -160,7 +171,8 @@ there (JLS 7.7.4).
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/ImportModuleNotFound.java,
   tests/diagnostics/java/25-modules/ImportModuleNotFound_002.java,
-  tests/diagnostics/java/25-modules/ImportModuleNotFound_003.java]
+  tests/diagnostics/java/25-modules/ImportModuleNotFound_003.java,
+  tests/diagnostics/java/25-modules/ImportModuleNotFound_platform_without_jdk_negative.java]
 
 When an `import module M;` declaration names a module that is neither a
 named module in the module graph nor a known platform module, the
@@ -238,7 +250,11 @@ semantic analysis MUST report J25015 DuplicateModule.
 - tests:
   [tests/diagnostics/java/24-initialization-and-construction/SuperCallInObject_object_outside_java_base.java,
   tests/diagnostics/java/25-modules/PackageInOtherModule.java,
-  tests/diagnostics/java/25-modules/PackageInOtherModule_002.java]
+  tests/diagnostics/java/25-modules/PackageInOtherModule_002.java,
+  tests/diagnostics/java/25-modules/PackageInOtherModule_missing_requires_negative.java,
+  tests/diagnostics/java/25-modules/PackageInOtherModule_module_path_automatic.java,
+  tests/diagnostics/java/25-modules/PackageInOtherModule_module_path_named.java,
+  tests/diagnostics/java/25-modules/PackageInOtherModule_module_path_unnamed.java]
 
 The module-graph stage MUST report J25016 PackageInOtherModule at the
 `package` declaration when a source file declares a package that another
@@ -248,9 +264,11 @@ other module (matching javac 25's
 package declared in two modules when neither reads the other's package
 (JLS 7.4.3). For this check, a file patched into module `M` belongs to
 `M` and reads what `M` requires, a file of a named module reads what its
-own descriptor's `requires` reach, and a file of the unnamed module in a
-workspace with no named module reads every JDK module except incubator
-modules.
+own descriptor's `requires` reach, and a file of the unnamed module
+reads the system and module-path modules its compilation resolves.
+Visible packages include qualified exports to the reader, valid
+`--add-exports`, and the packages of readable automatic modules. A
+missing descriptor cannot establish a package conflict.
 
 ## REQ-5217
 
@@ -338,6 +356,8 @@ in javac's lint category `exports` (off by default), matching javac 25's
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/25-modules/ExportedApiTypeNotExported_nested_type_arguments.java]
 
 When a compilation unit of a named module, in a package its own module
 descriptor exports unconditionally (with no `to` clause), declares a
@@ -618,15 +638,16 @@ holds every source of the module.
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
+- tests:
+  [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
   tests/diagnostics/java/25-modules/ModuleNameMismatch_separate_compilations.java]
 
 When two `module-info.java` files placed in directories of one
 compilation's module source path declare one module name, the
-module-graph stage MUST report J25036 DuplicateModuleOnSourcePath at the `module` keyword of the one
-whose path sorts later, because javac 25 reports
-`compiler.err.duplicate.module` there and reads the directories in that
-order (JLS 7.7).
+module-graph stage MUST report J25036 DuplicateModuleOnSourcePath at the
+`module` keyword of the one whose path sorts later, because javac 25
+reports `compiler.err.duplicate.module` there and reads the directories
+in that order (JLS 7.7).
 
 ## REQ-6774
 
@@ -784,7 +805,8 @@ single module.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed.java,
+- tests:
+  [tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_added_negative.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_incubator_negative.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_module_path_without_jdk.java]

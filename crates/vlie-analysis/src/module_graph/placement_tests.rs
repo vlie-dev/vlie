@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use vlie_common::{DiagnosticKind, Language};
 
-use super::*;
 use super::placement_checks::path_under_dir;
+use super::*;
 
 /// J25047 (`FileNotOnSourcePath`) matches a compiled `module-info.java`
 /// only when it shares the file's `CompilationScope`: an unrecorded file

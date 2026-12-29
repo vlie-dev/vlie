@@ -67,8 +67,8 @@ instance-initialization reads of static fields (`J24013`).
   `J24013`, `J24014` (`SuperCallInObjectCheck`), and `J24015`, and
   `J24002` for `this` and `super` uses; no flow-stage or
   resolution-stage detection emits these codes.
-- `module_graph/warnings.rs` (`module_diagnostics`): emits `J24010`, which reads
-  the file's module descriptor and its `exports`.
+- `module_graph/warnings.rs` (`module_diagnostics`): emits `J24010`,
+  which reads the file's module descriptor and its `exports`.
 - `hir/java/construction.rs` (`IllegalFieldReferenceCheck`,
   `EarlyInstanceMemberUseCheck`, HIR-analysis file checks): emit
   `J24001` for reads of fields in their class's initialization context,
@@ -101,7 +101,7 @@ instance-initialization reads of static fields (`J24013`).
 | `J24007` | `ConstructorCallOutsideConstructor`       | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.call.must.only.appear.in.ctor`                                        |
 | `J24008` | `ConstructorCallNotAllowedHere`           | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.ctor.calls.not.allowed.here`                                          |
 | `J24009` | `RedundantConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.redundant.superclass.init`                                            |
-| `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph/warnings.rs`                                           | `compiler.warn.missing-explicit-ctor`                                               |
+| `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph/warnings.rs`                                  | `compiler.warn.missing-explicit-ctor`                                               |
 | `J24011` | `PossibleThisEscape`                      | `Warning` | `hir/java/this_escape/`                                     | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
 | `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.forward.ref`                                                         |
 | `J24015` | `QualifiedSelfReference`                  | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.self.ref`                                                            |

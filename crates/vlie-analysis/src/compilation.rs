@@ -318,7 +318,8 @@ fn merge_findings(
         .collect();
     drop(group_counts);
     reported.extend(
-        found.into_iter()
+        found
+            .into_iter()
             .zip(excess)
             .filter_map(|(finding, keep)| keep.then_some(finding)),
     );
@@ -801,17 +802,16 @@ fn diagnose_module_options(
         release_number,
         facts.versions.copied().unwrap_or_default().java,
     );
-    if modules.system.is_empty() {
-        // No platform modules were read, so no module can be told unknown.
-        return;
-    }
+    // A missing JDK catalog prevents proving an unknown module, but known
+    // path exporters can still establish a visible-package conflict.
+    let knows_system = !modules.system.is_empty();
     let release = facts.versions.is_some_and(|v| v.java_release);
     let mut unknown_reported: std::collections::BTreeSet<(&str, SmolStr)> = Default::default();
     let mut not_found =
         |option: &'static str,
          name: &SmolStr,
          push: &mut dyn FnMut(DiagnosticKind, Vec<SmolStr>)| {
-            if unknown_reported.insert((option, name.clone())) {
+            if knows_system && unknown_reported.insert((option, name.clone())) {
                 push(
                     DiagnosticKind::ModuleForOptionNotFound,
                     vec![SmolStr::new(option), name.clone()],

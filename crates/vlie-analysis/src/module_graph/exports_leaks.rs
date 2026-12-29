@@ -13,12 +13,12 @@
 
 use std::sync::Arc;
 
-use rowan::{NodeOrToken, TextRange};
+use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{DeclKind, Name, TypeRef, Visibility};
-use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
+use vlie_parser::SyntaxNode;
 use vlie_resolve::import_map::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, WellKnownAnnotation};
 
@@ -27,6 +27,13 @@ use super::{
     Descriptor, ModuleGraph, file_package, placement, visible_outside_package, warning_runs,
 };
 use crate::semantic::{SemanticContext, enclosing_class_path};
+
+mod type_syntax;
+
+use self::type_syntax::{
+    Segment, exposed, is_type_decl, is_type_variable, name_segments, name_segments_of_annotation,
+    record_components,
+};
 
 /// The four warnings, one per javac key.
 const LEAK_CODES: [DiagnosticKind; 4] = [
@@ -96,27 +103,6 @@ pub(super) fn emit_exports_leaks(
             check.type_decl(&decl);
         }
     }
-}
-
-fn is_type_decl(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::CLASS_DECL
-            | SyntaxKind::INTERFACE_DECL
-            | SyntaxKind::ENUM_DECL
-            | SyntaxKind::RECORD_DECL
-            | SyntaxKind::ANNOTATION_DECL
-    )
-}
-
-fn is_type_node(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::CLASS_TYPE
-            | SyntaxKind::ARRAY_TYPE
-            | SyntaxKind::WILDCARD_TYPE
-            | SyntaxKind::PRIMITIVE_TYPE
-    )
 }
 
 /// How a module exports a package.
@@ -382,63 +368,6 @@ impl<'db> LeakCheck<'_, 'db> {
             };
             let segments = name_segments(&named);
             self.named(&segments, literal, false);
-        }
-    }
-
-    /// Each type node that is a direct child of `node`.
-    fn types_in(&mut self, node: &SyntaxNode, direct: bool) {
-        let types: Vec<SyntaxNode> = node.children().filter(|c| is_type_node(c.kind())).collect();
-        for ty in &types {
-            self.ty(ty, direct);
-        }
-    }
-
-    /// Walks nested type arguments, array and wildcard bounds using a
-    /// worklist. A class name is checked after its annotations and arguments,
-    /// preserving the lint's emission order.
-    fn ty(&mut self, node: &SyntaxNode, direct: bool) {
-        enum Step {
-            Type(SyntaxNode, bool),
-            Name(SyntaxNode, Vec<Segment>, bool),
-        }
-
-        let mut steps = vec![Step::Type(node.clone(), direct)];
-        while let Some(step) = steps.pop() {
-            let (node, direct) = match step {
-                Step::Type(node, direct) => (node, direct),
-                Step::Name(node, segments, direct) => {
-                    self.named(&segments, &node, direct);
-                    continue;
-                }
-            };
-            match node.kind() {
-                SyntaxKind::CLASS_TYPE => {
-                    let mut segments = Vec::new();
-                    let mut args = Vec::new();
-                    let mut annotations = Vec::new();
-                    flatten_class_type(&node, &mut segments, &mut args, &mut annotations);
-                    for annotation in &annotations {
-                        self.annotation(annotation);
-                    }
-                    steps.push(Step::Name(node, segments, direct));
-                    for list in args.into_iter().rev() {
-                        let types: Vec<SyntaxNode> = list
-                            .children()
-                            .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
-                            .flat_map(|arg| arg.children())
-                            .filter(|c| is_type_node(c.kind()))
-                            .collect();
-                        steps.extend(types.into_iter().rev().map(|ty| Step::Type(ty, false)));
-                    }
-                }
-                SyntaxKind::ARRAY_TYPE | SyntaxKind::WILDCARD_TYPE => {
-                    self.annotations(&node);
-                    let types: Vec<SyntaxNode> =
-                        node.children().filter(|c| is_type_node(c.kind())).collect();
-                    steps.extend(types.into_iter().rev().map(|ty| Step::Type(ty, false)));
-                }
-                _ => {}
-            }
         }
     }
 
@@ -827,14 +756,6 @@ fn jar_module_at(db: &dyn Db, jar_index: u32) -> Option<Arc<vlie_stubs::JarModul
     vlie_stubs::jar_module(db, entry.jar_id(db))
 }
 
-/// The components a record declaration's header declares.
-fn record_components(decl: &SyntaxNode) -> Vec<SyntaxNode> {
-    vlie_parser::ast::java::RecordDecl::cast(decl.clone())
-        .into_iter()
-        .flat_map(|record| record.components())
-        .collect()
-}
-
 /// Whether a type declared in source, and each type enclosing it, is
 /// `public` or `protected`, or a member of an interface.
 fn accessible<'db>(db: &'db dyn Db, type_id: TypeId<'db>, fqn: &FqName) -> bool {
@@ -861,186 +782,4 @@ fn accessible<'db>(db: &'db dyn Db, type_id: TypeId<'db>, fqn: &FqName) -> bool 
         );
     }
     true
-}
-
-/// Whether a member of a type is `public` or `protected`, or an interface
-/// member that isn't `private`.
-fn exposed(member: &SyntaxNode, interface: bool) -> bool {
-    let modifiers: Vec<SyntaxKind> = member
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-        .flat_map(|m| m.children_with_tokens())
-        .map(|t| t.kind())
-        .collect();
-    if modifiers
-        .iter()
-        .any(|k| matches!(k, SyntaxKind::PUBLIC_KW | SyntaxKind::PROTECTED_KW))
-    {
-        return true;
-    }
-    interface && !modifiers.contains(&SyntaxKind::PRIVATE_KW)
-}
-
-/// Whether `name` is a type parameter in scope at `node`.
-fn is_type_variable(node: &SyntaxNode, name: &str) -> bool {
-    node.ancestors()
-        .flat_map(|a| a.children())
-        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-        .flat_map(|list| list.children())
-        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-        .filter_map(|param| param.children().find(|c| c.kind() == SyntaxKind::NAME))
-        .any(|n| {
-            n.children_with_tokens()
-                .filter_map(|t| t.into_token())
-                .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
-        })
-}
-
-/// One segment of a written name: its identifier and the dot before it.
-type Segment = (Option<SyntaxToken>, SyntaxToken);
-
-/// The name segments, type-argument lists and type-use annotations of a
-/// class type, its qualifier's included.
-fn flatten_class_type(
-    node: &SyntaxNode,
-    segments: &mut Vec<Segment>,
-    args: &mut Vec<SyntaxNode>,
-    annotations: &mut Vec<SyntaxNode>,
-) {
-    // Each qualifier frame keeps its own pending dot; resuming its parent
-    // must not carry a child's dot into the parent's following segment.
-    let mut frames = vec![(node.children_with_tokens(), None::<SyntaxToken>)];
-    while let Some((children, dot)) = frames.last_mut() {
-        let Some(child) = children.next() else {
-            frames.pop();
-            continue;
-        };
-        match child {
-            NodeOrToken::Node(n) => match n.kind() {
-                SyntaxKind::NAME_REF => {
-                    if let Some(ident) = ident_of(&n) {
-                        segments.push((dot.take(), ident));
-                    }
-                }
-                SyntaxKind::CLASS_TYPE => frames.push((n.children_with_tokens(), None)),
-                SyntaxKind::TYPE_ARG_LIST => args.push(n),
-                SyntaxKind::ANNOTATION => annotations.push(n),
-                _ => {}
-            },
-            NodeOrToken::Token(t) => match t.kind() {
-                SyntaxKind::IDENT => segments.push((dot.take(), t)),
-                SyntaxKind::DOT => *dot = Some(t),
-                _ => {}
-            },
-        }
-    }
-}
-
-/// The name segments an annotation's type is written with.
-fn name_segments_of_annotation(node: &SyntaxNode) -> Vec<Segment> {
-    let mut segments = Vec::new();
-    let mut dot = None;
-    for child in node.children_with_tokens() {
-        match child {
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => {
-                if let Some(ident) = ident_of(&n) {
-                    segments.push((dot.take(), ident));
-                }
-            }
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                segments.push((dot.take(), t));
-            }
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::DOT => dot = Some(t),
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::ARG_LIST => break,
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::L_PAREN => break,
-            _ => {}
-        }
-    }
-    segments
-}
-
-/// The name segments of an expression naming a type, such as a class
-/// literal's operand, in source order.
-fn name_segments(node: &SyntaxNode) -> Vec<Segment> {
-    let mut segments = Vec::new();
-    let mut dot = None;
-    for token in node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-    {
-        match token.kind() {
-            SyntaxKind::IDENT => segments.push((dot.take(), token)),
-            SyntaxKind::DOT => dot = Some(token),
-            _ => {}
-        }
-    }
-    segments
-}
-
-fn ident_of(name_ref: &SyntaxNode) -> Option<SyntaxToken> {
-    name_ref
-        .children_with_tokens()
-        .filter_map(|c| c.into_token())
-        .find(|t| t.kind() == SyntaxKind::IDENT)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The qualified class-type walk preserves segments and their dots even
-    /// on a tree deeper than the parser's nesting budget.
-    #[test]
-    fn deep_class_type_qualifiers_use_a_worklist() {
-        const DEPTH: usize = 10_000;
-        let green = std::thread::Builder::new()
-            .stack_size(vlie_common::depth::stack_size())
-            .spawn(|| {
-                let raw = |kind: SyntaxKind| rowan::SyntaxKind(kind as u16);
-                let mut builder = rowan::GreenNodeBuilder::new();
-                for _ in 0..DEPTH {
-                    builder.start_node(raw(SyntaxKind::CLASS_TYPE));
-                }
-                builder.token(raw(SyntaxKind::IDENT), "a");
-                builder.finish_node();
-                for _ in 1..DEPTH {
-                    builder.token(raw(SyntaxKind::DOT), ".");
-                    builder.token(raw(SyntaxKind::IDENT), "b");
-                    builder.finish_node();
-                }
-                builder.finish()
-            })
-            .unwrap()
-            .join()
-            .unwrap();
-        let green = std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(move || {
-                let root = SyntaxNode::new_root(green.clone());
-                let mut segments = Vec::new();
-                let mut args = Vec::new();
-                let mut annotations = Vec::new();
-                flatten_class_type(&root, &mut segments, &mut args, &mut annotations);
-                assert_eq!(segments.len(), DEPTH);
-                assert!(segments[0].0.is_none());
-                assert_eq!(segments[0].1.text(), "a");
-                assert!(segments[1..].iter().all(|(dot, ident)| {
-                    dot.as_ref().is_some_and(|dot| dot.text() == ".") && ident.text() == "b"
-                }));
-                assert!(args.is_empty() && annotations.is_empty());
-                drop(segments);
-                drop(root);
-                green
-            })
-            .unwrap()
-            .join()
-            .unwrap();
-        // Rowan's green-tree destruction still needs the analysis stack.
-        std::thread::Builder::new()
-            .stack_size(vlie_common::depth::stack_size())
-            .spawn(move || drop(green))
-            .unwrap()
-            .join()
-            .unwrap();
-    }
 }

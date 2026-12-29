@@ -40,10 +40,10 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted; 11 with gold fixtures, and unit-tested `J04005`)                                                                                                                                                                                                 |
-| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                               |
+| Field                         | Value                                                                                                                                                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted; 11 with gold fixtures, and unit-tested `J04005`)                                                                                                                                                                                                             |
+| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                           |
 | Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
@@ -124,11 +124,11 @@ unreadable class files, non-public service implementations, and javac's
   qualifiers in bodies), surfaced through `type_diagnostics`.
 - `vlie-analysis` emits `J04002`, `J04003`, `J04008`, `J04009`,
   `J04010`, `J04011`, and `J04012` through `module_diagnostics`
-  (`module_graph/diagnostics.rs`, with `module_graph/visibility.rs` for import and
-  qualified-name checks, `module_graph/member_access.rs` for member-site
-  checks, `module_graph/membership.rs` for per-file membership,
-  `module_graph/ownership.rs` for type/package ownership, and
-  `module_graph/sites.rs` for site collection), `J04005`
+  (`module_graph/diagnostics.rs`, with `module_graph/visibility.rs` for
+  import and qualified-name checks, `module_graph/member_access.rs` for
+  member-site checks, `module_graph/membership.rs` for per-file
+  membership, `module_graph/ownership.rs` for type/package ownership,
+  and `module_graph/sites.rs` for site collection), `J04005`
   (`ClassFileAccessCheck`) and `J04006` (`InaccessibleTypeUseCheck`)
   through `semantic/java/class_file_access.rs`, and `J04007`
   (`AuxiliaryClassUseCheck`) through `semantic/java/auxiliary.rs`.
@@ -405,9 +405,8 @@ concrete, top-level or a static member, is not `public`, and declares no
 `public static provider` method fires at its name in the directive
 (`REQ-5433`, JLS §7.7.4). Emitted by `module_diagnostics`
 (`module_graph/services.rs`) alongside theme `25`'s service checks
-(`J25010`,
-`J25028`–`J25032`); inner-class implementations report `J25032`. javac
-ref: `compiler.err.not.def.public`. Message:
+(`J25010`, `J25028`–`J25032`); inner-class implementations report
+`J25032`. javac ref: `compiler.err.not.def.public`. Message:
 `"Implementation '{0}' isn't public, so the service loader can't create it. Make it public."`
 
 ### J04009 PackageNotReadFromUnnamed

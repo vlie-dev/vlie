@@ -3,27 +3,36 @@
 
 //! Cross-compilation checks of Java module declarations.
 
-use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
+use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
 use super::availability::{assumed_platform_module, classpath_module_deprecation, module_exists};
 use super::build::module_root_dir;
-use super::placement_checks::{declared_earlier_on_source_path, placement, second_module_of_compilation};
+use super::membership::{FileModules, NamedOwner};
+use super::placement_checks::{
+    declared_earlier_on_source_path, placement, second_module_of_compilation,
+};
 use super::services::{emit_invalid_service, emit_unresolved_service_types};
-use super::syntax::{directive_has_modifier, directive_operands, first_operand_range, module_keyword_range, module_name, qualified_targets};
-use super::{Deprecation, ModuleGraph, archive_module_named, visibility, warning_runs};
+use super::syntax::{
+    directive_has_modifier, directive_operands, first_operand_range, module_keyword_range,
+    module_name, qualified_targets,
+};
+use super::visible_packages::VisibleExports;
+use super::{
+    Deprecation, ModuleGraph, RequiresDir, archive_module_named, visibility, warning_runs,
+};
 
 pub(super) fn emit_module_info_diagnostics<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     module_decl: &SyntaxNode,
-    graph: &ModuleGraph,
+    modules: &FileModules<'_>,
     inaccessible: &visibility::ReportedVisibility<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
+    let graph = modules.graph;
     let this_name = module_name(module_decl);
     // The whole qualified name, which holds the last `.` javac reports a
     // mismatch at.
@@ -79,7 +88,7 @@ pub(super) fn emit_module_info_diagnostics<'db>(
     };
 
     // J25001 ModuleNotFound + collect required module names for later rules.
-    let mut required: Vec<SmolStr> = Vec::new();
+    let mut required = Vec::new();
     for directive in body
         .children()
         .filter(|c| c.kind() == SyntaxKind::MODULE_DIRECTIVE)
@@ -88,7 +97,10 @@ pub(super) fn emit_module_info_diagnostics<'db>(
         if kw.as_deref() == Some("requires")
             && let Some(name) = operands.first()
         {
-            required.push(name.clone());
+            required.push(RequiresDir {
+                name: name.clone(),
+                transitive: directive_has_modifier(&directive, "transitive"),
+            });
             if !module_exists(db, graph, file, name) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::ModuleNotFound,
@@ -121,30 +133,19 @@ pub(super) fn emit_module_info_diagnostics<'db>(
         }
     }
 
-    // J25007 PackageClashFromRequires — a package exported to this module by
-    // two distinct required modules, reported at the declaration's `module`.
-    let mut pkg_source: FxHashMap<SmolStr, SmolStr> = FxHashMap::default();
-    for req in &required {
-        let Some(reqmod) = graph.by_name(req) else {
-            continue;
-        };
-        for exp in &reqmod.exports {
-            // Unqualified export, or one targeting this module.
-            let visible = exp.targets.is_empty() || exp.targets.contains(&this_name);
-            if !visible {
-                continue;
-            }
-            if let Some(other) = pkg_source.get(&exp.package) {
-                if other != req {
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::PackageClashFromRequires,
-                        keyword_range,
-                        [exp.package.clone(), other.clone(), req.clone()],
-                    ));
-                }
-            } else {
-                pkg_source.insert(exp.package.clone(), req.clone());
-            }
+    // J25007 — two concretely read modules export the same package
+    // to this descriptor, including transitive and archive reads.
+    let own = NamedOwner {
+        name: this_name,
+        requires: required,
+    };
+    if modules.has_module_system() {
+        for (package, first, second) in VisibleExports::named(db, file, modules, &own).clashes() {
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::PackageClashFromRequires,
+                keyword_range,
+                [package, first, second],
+            ));
         }
     }
 

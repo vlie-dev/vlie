@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use vlie_common::{DiagnosticKind, Language};
 
-use super::*;
 use super::module_path::unnamed_module_resolved;
+use super::*;
 
 /// REQ-9422: a file's module diagnostics read the graph only as far as
 /// its module's `requires` reach, so a descriptor edit outside that

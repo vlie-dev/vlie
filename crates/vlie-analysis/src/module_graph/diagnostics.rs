@@ -14,9 +14,12 @@ use vlie_salsa::{Db, SourceFile};
 
 use super::availability::module_exists;
 use super::descriptor_diagnostics::emit_module_info_diagnostics;
-use super::placement_checks::{emit_unnamed_package, file_not_on_source_path, outside_module_source_path, placement};
+use super::placement_checks::{
+    emit_unnamed_package, file_not_on_source_path, outside_module_source_path, placement,
+};
+use super::visible_packages::VisibleExports;
 use super::warnings::{emit_missing_explicit_ctor, emit_module_warnings};
-use super::{PackageDir, exports_leaks, file_package, membership, projection, visibility};
+use super::{exports_leaks, file_package, membership, projection, visibility};
 
 /// The diagnostics the module graph reports. Each one's check inspects one
 /// compilation unit, so it counts once per Java file (REQ-3916).
@@ -151,7 +154,7 @@ fn module_diagnostics_inner(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
         // A source file: J25014 — no package in a named module.
         emit_unnamed_package(db, file, &root, &mut out);
         // J25016 — the file's package is also owned by another module.
-        emit_package_in_other_module(&root, &modules, &mut out);
+        emit_package_in_other_module(db, file, &root, &modules, &mut out);
         emit_missing_explicit_ctor(db, file, &root, &graph, &mut out);
         // J25020–J25023 — the exported API names a type clients can't use.
         exports_leaks::emit_exports_leaks(db, file, &root, &graph, &mut out);
@@ -159,7 +162,7 @@ fn module_diagnostics_inner(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     }
 
     for module_decl in &module_decls {
-        emit_module_info_diagnostics(db, file, module_decl, &graph, &inaccessible, &mut out);
+        emit_module_info_diagnostics(db, file, module_decl, &modules, &inaccessible, &mut out);
         emit_module_warnings(db, file, module_decl, &graph, &mut out);
     }
     out
@@ -261,70 +264,40 @@ fn emit_module_import_diagnostics(
     }
 }
 
-/// J25016 — a source file declares a package that a module its own module
-/// reads also exports to it (JLS 7.4.3): two modules may hold one package
-/// as long as no module reads both through it, so a package two modules
-/// keep to themselves is no error. A file of a named module reads what its
-/// descriptor's `requires` reach, and a file patched into a module what
-/// that module requires; a file of the unnamed module reads the JDK modules
-/// javac resolves for it (ADR-0535).
+/// J25016 — a file declares a package exported to it by another
+/// concretely readable module (JLS 7.4.3).
 fn emit_package_in_other_module(
+    db: &dyn Db,
+    file: SourceFile,
     root: &SyntaxNode,
     modules: &membership::FileModules<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    // JPMS modules were introduced in Java 9 (JLS §7.4.3); pre-9 targets have
-    // no module system and cannot conflict with a JDK module's exports.
     if !modules.has_module_system() {
         return;
     }
-    let graph = modules.graph;
     let Some(pkg) = file_package(root) else {
         return;
     };
-    let exports_to = |exports: &[PackageDir], reader: Option<&str>| {
-        exports.iter().any(|e| {
-            e.package == pkg
-                && (e.targets.is_empty()
-                    || reader.is_some_and(|r| e.targets.iter().any(|t| t == r)))
-        })
-    };
-    // Another module that `own`, reading through its `requires` and the
-    // file's `--add-reads`, reads and that exports the package to it.
-    let read_exporter = |own: &membership::NamedOwner| {
-        let reads = |name: &str| {
-            name != own.name && graph.requires_of(name).is_some() && modules.reads(own, name)
-        };
-        graph
-            .modules
-            .iter()
-            .filter(|m| exports_to(&m.exports, Some(&own.name)) && reads(&m.name))
-            .map(|m| m.name.clone())
-            .chain(
-                graph
-                    .jdk_modules
-                    .iter()
-                    .filter(|m| exports_to(&m.exports, Some(&own.name)) && reads(&m.name))
-                    .map(|m| m.name.clone()),
-            )
-            .next()
-    };
-    let other: Option<SmolStr> = match &modules.membership {
-        // A file of a named module, its own or the one `--patch-module`
-        // compiles it into, reads what that module requires.
-        membership::Membership::Named(own) => read_exporter(own),
+    let exports = match &modules.membership {
+        membership::Membership::Named(own) => VisibleExports::named(db, file, modules, own),
         membership::Membership::Unnamed => {
-            let resolved = modules.unnamed_resolved();
-            graph
-                .jdk_modules
-                .iter()
-                .filter(|m| resolved.contains(&m.name))
-                .find(|m| exports_to(&m.exports, None))
-                .map(|m| m.name.clone())
+            let versions = vlie_salsa::resolve_target_versions(db, file.file_id(db));
+            let release = versions.java_release.then_some(u16::from(versions.java.0));
+            VisibleExports::unnamed(
+                modules.graph,
+                &modules.path,
+                &modules.options,
+                modules.target,
+                release,
+            )
         }
-        // What a file of an unknown module reads isn't known (REQ-9784).
-        membership::Membership::Unknown => None,
+        membership::Membership::Unknown => return,
     };
+    let other = exports
+        .packages()
+        .find(|visible| visible.package == &pkg)
+        .map(|visible| visible.module.clone());
     let Some(other) = other else {
         return;
     };
