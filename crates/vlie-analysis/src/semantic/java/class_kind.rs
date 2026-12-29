@@ -6,7 +6,7 @@
 //! this theme live in the syntax analysis.
 
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, JavaFeature, SyntaxKind};
 use vlie_parser::positioning::{clause_range, declaration_header, declaration_keyword};
 use vlie_parser::{AstNode, SyntaxNode};
 
@@ -818,6 +818,12 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        // A release without sealed classes reads no clause, so nothing in it
+        // is checked; the validator reports what javac does there.
+        let versions = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()));
+        if !JavaFeature::SealedClasses.parsed_in(&versions) {
+            return;
+        }
         // The sealed type is the declaration enclosing this permits list.
         let Some(owner_decl) = node.parent() else {
             return;

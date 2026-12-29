@@ -81,9 +81,9 @@ verdict.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_8.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java,
-  crates/vlie-parser/src/analysis/java/modifier.rs]
+  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_8.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java]
 
 When a Java method combines `abstract` and `strictfp`, the syntax
 analysis MUST report J02014 AbstractStrictfp at every target Java

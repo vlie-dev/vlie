@@ -821,6 +821,32 @@ mod tests {
         assert!(text, "the tree must stay lossless past the limit");
     }
 
+    /// Orphaned switch rules nested past the budget stop nesting there
+    /// instead of overflowing the stack: a rule's block reads orphaned groups
+    /// again without passing through a statement (REQ-9889). Each level
+    /// reports its own fault, which spends the file's error cap before the
+    /// limit, so the tree's nesting shows the bound.
+    #[test]
+    fn java_orphaned_rule_nesting_stops_at_the_budget() {
+        let depth = vlie_common::depth::MAX_DEPTH as usize * 3;
+        let source = format!(
+            "class A {{ void f() {{ {}{} }} }}",
+            "default -> { ".repeat(depth),
+            "}".repeat(depth)
+        );
+        let (blocks, lossless) = on_worker_stack(move || {
+            let parse = parse_java(&source, ParseMode::Full);
+            let root = crate::AstNode::syntax(&parse.tree()).clone();
+            let blocks = root
+                .descendants()
+                .filter(|node| node.kind() == vlie_common::SyntaxKind::BLOCK)
+                .count();
+            (blocks, root.text().to_string() == source)
+        });
+        assert!(blocks <= vlie_common::depth::MAX_DEPTH as usize + 1);
+        assert!(lossless, "the tree must stay lossless past the limit");
+    }
+
     /// Kotlin expressions nested past the budget report the Kotlin limit
     /// (REQ-9889).
     #[test]

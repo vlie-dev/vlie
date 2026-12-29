@@ -1,0 +1,11 @@
+## Source
+//! release: 16
+//! verdict: javac 25.0.5 reject h=64b07b1b3e947e1a compiler.err.expected@3:16
+interface Shape permits Circle {}
+//              ^ J01021 permits-without-a-sealing-modifier-below-release-17
+final class Circle implements Shape {}
+
+## Diagnostics
+  (count: 1)
+J01021    JExpectedLBrace                      An opening brace '{' is required here to start a block or body. Add '{'.  3:17..3:24    "permits"
+          reported  3:16

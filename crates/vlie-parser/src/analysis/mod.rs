@@ -333,6 +333,13 @@ impl SyntaxContext {
                 let target = match kind {
                     _ if is_java_loop(kind) => Some(JumpTarget::Loop),
                     SyntaxKind::SWITCH_STMT => Some(JumpTarget::SwitchStatement),
+                    // Groups whose `switch` is missing (`ERROR`) still take
+                    // the `break` that ends them.
+                    SyntaxKind::SWITCH_CASE | SyntaxKind::SWITCH_RULE
+                        if node.parent().is_some_and(|p| p.kind() == SyntaxKind::ERROR) =>
+                    {
+                        Some(JumpTarget::SwitchStatement)
+                    }
                     SyntaxKind::SWITCH_EXPR => Some(JumpTarget::SwitchExpression),
                     SyntaxKind::LABELED_STMT => labeled_target(node),
                     _ => None,
@@ -736,34 +743,7 @@ pub(crate) mod test_support {
     use vlie_common::{Diagnostic, FileId, Language, TargetVersions};
 
     use super::{ParentMap, SyntaxCheck, run_checks};
-    use crate::parser::{AstNode, ParseMode, parse_java, parse_kotlin};
-
-    /// Parse `source` as Java and run `check` against the resulting CST,
-    /// against the latest target Java version.
-    pub fn check_java(source: &str, check: impl SyntaxCheck + 'static) -> Vec<Diagnostic> {
-        check_java_with_version(source, check, TargetVersions::default())
-    }
-
-    /// Like [`check_java`], but against an explicit target version — used by
-    /// version-gating tests (see `project/specs/SPC-0180-target-language-versions.md`).
-    pub fn check_java_with_version(
-        source: &str,
-        check: impl SyntaxCheck + 'static,
-        target_versions: TargetVersions,
-    ) -> Vec<Diagnostic> {
-        let parse = parse_java(source, ParseMode::Full);
-        let file = parse.tree();
-        let root = file.syntax().clone();
-        let parent_map = ParentMap::build(&root);
-        run_checks(
-            &root,
-            &parent_map,
-            FileId::new(0),
-            Language::Java,
-            &[Box::new(check)],
-            target_versions,
-        )
-    }
+    use crate::parser::{AstNode, ParseMode, parse_kotlin};
 
     /// Parse `source` as Kotlin and run `check` against the resulting CST,
     /// against the latest target Kotlin version.

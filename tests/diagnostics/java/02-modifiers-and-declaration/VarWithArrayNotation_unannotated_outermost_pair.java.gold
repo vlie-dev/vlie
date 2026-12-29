@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b86858cc4b18dd97 compiler.err.restricted.type.not.allowed.array@7:9 compiler.err.restricted.type.not.allowed.array@9:9
+@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+@interface TA {}
+
+class C {
+    void m() {
+        var @TA [] a [] = null;
+//~^ J02003 brackets-after-an-annotated-pair
+        var b [] @TA [] = null;
+//~^ J02003 annotated-pair-after-brackets
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  7:9..7:19     "var @TA []"
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  9:9..9:32     "var b [] @TA [] = null;"

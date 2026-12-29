@@ -1629,7 +1629,7 @@ insertion.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/java/version_gates.rs,
+- tests: [tests/diagnostics/java/27-version-gates/RecordPattern.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile.java]
 
 When the target Java version predates a syntax feature, the validator

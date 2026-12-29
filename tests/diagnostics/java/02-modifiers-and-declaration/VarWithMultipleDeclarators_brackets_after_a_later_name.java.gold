@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=b0768bddbd02e3e8 compiler.err.restricted.type.not.allowed.compound@4:9 compiler.err.cant.infer.local.var.type(compiler.misc.local.array.missing.target,-)@4:20
+class C {
+    void m() {
+        var h = 1, i[] = {2};
+//~^ J02001 brackets-after-a-later-name
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  4:9..4:12     "var"
+          reported  4:29

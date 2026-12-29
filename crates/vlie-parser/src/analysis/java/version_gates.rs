@@ -26,7 +26,7 @@ use vlie_common::{
 
 use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::ast::java::ConstructorDecl;
-use crate::parser::{AstNode, SyntaxNode};
+use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 
 /// Reports a use of `feature` at `range` when the file's release lacks it,
 /// reading the feature table (ADR-0392). javac enables preview features only
@@ -272,6 +272,7 @@ impl SyntaxCheck for SealedClassVersionCheck {
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::JSealedClassBelowMinVersion,
+            DiagnosticKind::JExpectedLBrace,
             DiagnosticKind::JPreviewFeatureDisabled,
             DiagnosticKind::PreviewFeatureUse,
         ]
@@ -314,8 +315,38 @@ impl SyntaxCheck for SealedClassVersionCheck {
     ) {
         if let Some(modifier) = sealing_modifier(node) {
             gate(JavaFeature::SealedClasses, context, modifier, out);
+        } else if !JavaFeature::SealedClasses.parsed_in(context.target_versions())
+            && let Some((permits, reported_at)) = unread_permits_clause(node)
+        {
+            out.push(
+                Diagnostic::new(DiagnosticKind::JExpectedLBrace, permits)
+                    .with_reported_at(reported_at)
+                    .with_javac_stage(JavacStage::Syntax),
+            );
         }
     }
+}
+
+/// The `permits` keyword of the clause `node` is, and where javac reports the
+/// body it expects in its place when its release reads no such clause: after
+/// the token before the keyword. A declaration with a sealing modifier
+/// reports the feature at that modifier instead.
+fn unread_permits_clause(node: &SyntaxNode) -> Option<(rowan::TextRange, rowan::TextSize)> {
+    if node.kind() != SyntaxKind::PERMITS_LIST
+        || node.parent().is_some_and(|decl| {
+            decl.children()
+                .any(|child| sealing_modifier(&child).is_some())
+        })
+    {
+        return None;
+    }
+    let significant = |token: &SyntaxToken| !token.kind().is_trivia();
+    let before = |token: Option<SyntaxToken>| {
+        std::iter::successors(token, SyntaxToken::prev_token).find(significant)
+    };
+    let permits = before(node.first_token()?.prev_token())?;
+    let previous = before(permits.prev_token())?;
+    Some((permits.text_range(), previous.text_range().end()))
 }
 
 /// The `sealed` or `non-sealed` modifier of the class or interface whose
@@ -1255,219 +1286,4 @@ fn constructor_call_after_statements(node: &SyntaxNode) -> Option<rowan::TextRan
     stmt.syntax().prev_sibling()?;
     // javac reports the invocation the statements precede, at its `(`.
     Some(stmt.constructor_invocation()?.syntax().text_range())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::analysis::test_support::check_java_with_version;
-    use vlie_common::{JavaVersion, TargetVersions};
-
-    fn java(java: u8) -> TargetVersions {
-        TargetVersions {
-            java: JavaVersion(java),
-            ..TargetVersions::default()
-        }
-    }
-
-    #[test]
-    fn text_block_fires_below_java_15() {
-        let diags = check_java_with_version(
-            r#"class T { String s = """ hi """; }"#,
-            TextBlockCheck,
-            java(12),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::JTextBlockBelowMinVersion);
-    }
-
-    /// A record pattern in `instanceof` below release 21 is J27007, which
-    /// javac 25 reports as `feature.not.supported.in.source.plural`.
-    #[test]
-    fn instanceof_record_pattern_fires_below_java_21() {
-        let diags = check_java_with_version(
-            "class T { void f(Object o) { if (o instanceof R(int x)) {} } record R(int x) {} }",
-            PatternMatchingVersionCheck,
-            java(20),
-        );
-        let kinds: Vec<_> = diags.iter().map(|d| d.kind).collect();
-        assert_eq!(kinds, [DiagnosticKind::JRecordPatternsBelowMinVersion]);
-    }
-
-    /// javac enables preview only at its latest release, so a release inside
-    /// a feature's older preview window reports the feature's own code, as
-    /// javac 25 does for records at release 15.
-    #[test]
-    fn text_block_in_an_older_preview_release_reports_its_own_code() {
-        let diags = check_java_with_version(
-            r#"class T { String s = """ hi """; }"#,
-            TextBlockCheck,
-            java(14),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::JTextBlockBelowMinVersion);
-    }
-
-    #[test]
-    fn text_block_ok_at_java_15() {
-        let diags = check_java_with_version(
-            r#"class T { String s = """ hi """; }"#,
-            TextBlockCheck,
-            java(15),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn record_fires_below_java_16() {
-        let diags = check_java_with_version(
-            "record Point(int x, int y) {}",
-            RecordVersionCheck,
-            java(13),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::JRecordBelowMinVersion);
-    }
-
-    #[test]
-    fn record_ok_at_java_16() {
-        let diags = check_java_with_version(
-            "record Point(int x, int y) {}",
-            RecordVersionCheck,
-            java(16),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn sealed_class_fires_below_java_17() {
-        let diags = check_java_with_version(
-            "sealed class Shape permits Circle {}",
-            SealedClassVersionCheck,
-            java(14),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::JSealedClassBelowMinVersion);
-        assert_eq!(diags[0].range, rowan::TextRange::new(0.into(), 6.into()));
-    }
-
-    #[test]
-    fn non_sealed_class_fires_at_its_modifier_below_java_17() {
-        let diags = check_java_with_version(
-            "class Shape {} public non-sealed class Square extends Shape {}",
-            SealedClassVersionCheck,
-            java(16),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].range, rowan::TextRange::new(22.into(), 32.into()));
-    }
-
-    #[test]
-    fn permits_without_a_sealing_modifier_is_no_sealed_class() {
-        let diags = check_java_with_version(
-            "class Shape permits Circle {}",
-            SealedClassVersionCheck,
-            java(16),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn sealed_class_ok_at_java_17() {
-        let diags = check_java_with_version(
-            "sealed class Shape permits Circle {}",
-            SealedClassVersionCheck,
-            java(17),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn switch_expression_fires_below_java_14() {
-        let diags = check_java_with_version(
-            "class T { int f(int x) { return switch (x) { default -> 0; }; } }",
-            SwitchExpressionVersionCheck,
-            java(11),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(
-            diags[0].kind,
-            DiagnosticKind::JSwitchExpressionBelowMinVersion
-        );
-    }
-
-    #[test]
-    fn switch_expression_ok_at_java_14() {
-        let diags = check_java_with_version(
-            "class T { int f(int x) { return switch (x) { default -> 0; }; } }",
-            SwitchExpressionVersionCheck,
-            java(14),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn pattern_matching_instanceof_fires_below_java_16() {
-        let diags = check_java_with_version(
-            "class T { void f(Object o) { if (o instanceof String s) {} } }",
-            PatternMatchingVersionCheck,
-            java(13),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(
-            diags[0].kind,
-            DiagnosticKind::JPatternMatchingInstanceofBelowMinVersion
-        );
-    }
-
-    #[test]
-    fn plain_instanceof_without_binding_is_ok_below_java_16() {
-        // A plain `instanceof` with no bound variable is legal since Java
-        // 1.0 — only the *pattern-matching* form (a bound identifier
-        // following the type) needs Java 16+. The parser wraps both shapes
-        // in the same `TYPE_PATTERN` node (with or without a trailing
-        // `NAME` child), so a check keyed on node kind alone flagged every
-        // plain `instanceof` as if it needed Java 16, regardless of
-        // whether it actually bound anything.
-        let diags = check_java_with_version(
-            "class T { boolean f(Object o) { return o instanceof String; } }",
-            PatternMatchingVersionCheck,
-            java(8),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn pattern_matching_instanceof_ok_at_java_16() {
-        let diags = check_java_with_version(
-            "class T { void f(Object o) { if (o instanceof String s) {} } }",
-            PatternMatchingVersionCheck,
-            java(16),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn pattern_matching_switch_fires_below_java_21() {
-        let diags = check_java_with_version(
-            "class T { int f(Object o) { return switch (o) { case String s -> 1; default -> 0; }; } }",
-            PatternMatchingVersionCheck,
-            java(16),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(
-            diags[0].kind,
-            DiagnosticKind::JPatternMatchingSwitchBelowMinVersion
-        );
-    }
-
-    #[test]
-    fn pattern_matching_switch_ok_at_java_21() {
-        let diags = check_java_with_version(
-            "class T { int f(Object o) { return switch (o) { case String s -> 1; default -> 0; }; } }",
-            PatternMatchingVersionCheck,
-            java(21),
-        );
-        assert!(diags.is_empty());
-    }
 }

@@ -40,8 +40,12 @@ fn parse_statements_in_braces(p: &mut Parser, recovering: bool) -> CompletedMark
     let marker = p.start();
     p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
     while !p.at_end() && (recovering || !p.at(SyntaxKind::R_BRACE)) {
-        parse_statement(p);
-        recovery::resync_after_fault(p, recovery::ResyncStops::STATEMENTS);
+        if matches!(p.current(), SyntaxKind::CASE_KW | SyntaxKind::DEFAULT_KW) {
+            parse_orphaned_switch_groups(p);
+        } else {
+            parse_statement(p);
+            recovery::resync_after_fault(p, recovery::ResyncStops::STATEMENTS);
+        }
     }
     if recovering {
         // Fuel exhaustion can leave input inside the fenced body.
@@ -179,6 +183,25 @@ pub(crate) fn parse_statement(p: &mut Parser) {
             }
         }
     }
+}
+
+/// A `case` or `default` label among a block's statements. javac's `block()`
+/// reports it once and reads switch block statement groups up to the closing
+/// brace, so the labels and statements after it are no fault of their own.
+/// The groups belong to no switch, so they stand in one `ERROR` node.
+fn parse_orphaned_switch_groups(p: &mut Parser) {
+    // A rule's block reads its own orphaned groups, without passing through
+    // `parse_statement`, so this level counts against the budget here.
+    let Some(_depth) = vlie_common::depth::enter() else {
+        p.depth_exceeded(DiagnosticKind::JInternalLimit);
+        return;
+    };
+    let m = p.start();
+    p.error_diagnostic(DiagnosticKind::JOrphanedCaseOrDefault);
+    while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
+        parse_switch_case(p);
+    }
+    m.complete(p, SyntaxKind::ERROR);
 }
 
 /// A clause with no statement to belong to: `else` with no `if`, `catch` or

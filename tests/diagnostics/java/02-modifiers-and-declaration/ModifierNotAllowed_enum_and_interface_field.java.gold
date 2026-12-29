@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=23be37bc30ec771b compiler.err.mod.not.allowed.here@2:10 compiler.err.mod.not.allowed.here@6:17
+abstract enum F { A }
+//~^ J02010 abstract-enum
+
+interface K {
+    private int x = 1;
+//~^ J02010 private-interface-field
+}
+
+## Diagnostics
+  (count: 2)
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  2:1..2:9      "abstract"
+          reported  2:10
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  6:5..6:12     "private"
+          reported  6:17

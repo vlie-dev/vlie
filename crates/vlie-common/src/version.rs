@@ -399,6 +399,17 @@ impl JavaFeature {
             && (!versions.java_force_preview || versions.java_preview)
     }
 
+    /// Whether javac's parser reads the feature's syntax under `versions`, as
+    /// `Source.Feature.allowedInSource` decides: the release has it, or has
+    /// it as a preview and is the compiler's own.
+    pub fn parsed_in(self, versions: &TargetVersions) -> bool {
+        match self.status(versions.java) {
+            FeatureStatus::Final => true,
+            FeatureStatus::Preview => versions.java == versions.java_compiler,
+            FeatureStatus::Absent => false,
+        }
+    }
+
     /// How `release` treats the feature.
     pub fn status(self, release: JavaVersion) -> FeatureStatus {
         let row = self.row();
@@ -579,6 +590,22 @@ pub fn jdk_feature_version(home: &std::path::Path) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parser_reads_a_preview_feature_only_at_the_compilers_own_release() {
+        let parsed = |java, java_compiler| {
+            JavaFeature::SealedClasses.parsed_in(&TargetVersions {
+                java: JavaVersion(java),
+                java_compiler: JavaVersion(java_compiler),
+                ..TargetVersions::default()
+            })
+        };
+        // Final, preview at the compiler's release, older preview, absent.
+        assert!(parsed(17, 25));
+        assert!(parsed(16, 16));
+        assert!(!parsed(16, 25));
+        assert!(!parsed(14, 14));
+    }
 
     #[test]
     fn java_version_ordering() {

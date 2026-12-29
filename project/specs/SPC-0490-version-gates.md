@@ -119,7 +119,10 @@ single table defining every gated `JavaFeature`'s finalizing `release`,
 ### Java version gates (`REQ-8170`, `REQ-9414`)
 
 Dedicated `J27NNN` checks in
-`crates/vlie-parser/src/analysis/java/version_gates.rs`:
+`crates/vlie-parser/src/analysis/java/version_gates.rs`. The sealed
+class check also reports `J01021` for a `permits` clause on a
+declaration with neither `sealed` nor `non-sealed` where
+`JavaFeature::parsed_in` says the release reads no clause:
 
 | Code   | Name                                        | Trigger node / shape                                                                                                                                      | Final in | Preview in |
 | ------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------- |
@@ -224,15 +227,12 @@ and accepts companion objects inside interfaces at every Kotlin target
 
 ### Testing and fixture coverage (`REQ-9414`)
 
-- **Boundary unit tests**: Every version-gated check carries unit tests
-  on both sides of its version threshold using `check_java_with_version`
-  and `check_kotlin_with_version`
-  (`crates/vlie-parser/src/analysis/mod.rs:757-801`).
-- **Gold fixtures**: Java version gates (`J27001`–`J27014`) carry gold
-  fixtures under `tests/diagnostics/java/27-version-gates/` at both
-  rejecting and accepting target levels. Kotlin version gates carry
-  boundary unit tests in
-  `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and
+- **Java**: Java version gates (`J27001`–`J27014`) carry gold fixtures
+  under `tests/diagnostics/java/27-version-gates/` at both rejecting and
+  accepting target levels.
+- **Kotlin**: Kotlin version gates carry boundary unit tests using
+  `check_kotlin_with_version` (`crates/vlie-parser/src/analysis/mod.rs`)
+  in `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and
   `feature_gates.rs`, and gold fixtures under
   `tests/diagnostics/kotlin/27-version-gates/`, a rejecting and an
   accepting one for each of `K27001`–`K27014` and `K27018` (`SPC-1780`).

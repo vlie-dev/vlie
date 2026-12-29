@@ -918,13 +918,20 @@ the syntax analysis MUST report J01075 StatementNotExpected.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault.java,
+  tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_switch_groups.java,
+  tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_adjacent.java,
   tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_002.java]
 
 When a `case` or `default` label appears outside every switch body, the
 syntax analysis MUST report J01076 OrphanedCaseOrDefault.
+
+When that label stands among a block's statements, the syntax analysis
+MUST report the code once for the labels and statements from it to the
+block's closing brace, because javac reads them as switch block
+statement groups.
 
 ## REQ-4177
 
