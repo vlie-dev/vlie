@@ -40,10 +40,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.         |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` with `editorconfig/parser.rs` and `editorconfig/glob.rs` (`.editorconfig` core), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -497,15 +497,11 @@ these layers, each property taken from the highest layer that sets it:
    supply none.
 3. `.editorconfig` properties `indent_style`, `indent_size`,
    `tab_width`, and `max_line_length`, unless
-   `use_editorconfig = false`. Every `.editorconfig` from the file's
-   directory upward applies until one with `root = true`; sections match
-   the file path by EditorConfig glob (`*` and `?` stop at `/`, `**`
-   matches any string including `/`, `[seq]`, `[!seq]`, `{a,b}`
-   alternatives, and `{n1..n2}` integer ranges of at most 1024 values),
-   and a nearer file or a later section wins. `unset` removes an
-   inherited value. `indent_size = tab` and tab indentation without
-   `indent_size` use `tab_width`. A value the formatter cannot use (out
-   of range, `off`, unrecognized) is ignored.
+   `use_editorconfig = false`, as resolved under
+   [EditorConfig](#editorconfig). `indent_size = tab` and tab
+   indentation without `indent_size` use `tab_width`. A value the
+   formatter cannot use (out of range, `off`, `unset`, unrecognized) is
+   ignored.
 4. `[format]`.
 5. The file's language table.
 
@@ -546,6 +542,72 @@ indent_width = 2
 [format.kotlin]
 indent_width = 4
 ```
+
+### EditorConfig
+
+`vlie_project::editorconfig_properties(path)` is an
+[EditorConfig 0.17.2](https://spec.editorconfig.org/) core. It returns
+`EditorConfigProperties`, every property that applies to the file, keyed
+by lowercase name and ordered by it. `editorconfig_overrides` is the
+formatter's typed view of that map. The reader is Salsa-free
+(`REQ-3310`), and Java and Kotlin files resolve through it alike.
+
+**Lookup.** Every `.editorconfig` from the file's directory upward
+applies until one whose preamble sets `root = true`. A nearer file, or a
+later section of one file, wins. The file and its directories need not
+exist. A confined daemon worker stops the search at its workspace root,
+and a file that cannot be read as UTF-8 is skipped. The file name is
+opened as `.editorconfig`, so a differently capitalized file is read
+only where the file system treats the names as one.
+
+**Lines.** A leading byte order mark is skipped, lines end in LF or
+CRLF, and each line is trimmed. A line starting with `#` or `;` is a
+comment; there are no inline comments. A line starting with `[` and
+ending with `]` is a section header, whose name is everything between,
+spaces and brackets included. Any other line with `=` is a pair, split
+at the first `=`, with key and value trimmed. Any other line is invalid
+and ignored, as is a pair with an empty key. Property names are
+lowercased, non-ASCII letters included. `root` is read from the
+preamble, where no other pair takes effect.
+
+**Limits.** Section names and keys of up to 1024 characters and values
+of up to 4096 are accepted. A longer pair is skipped, and so is a longer
+section with all its pairs.
+
+**Values.** Every syntactically valid pair is reported, known or not.
+The values of `charset`, `end_of_line`, `indent_size`, `indent_style`,
+`insert_final_newline`, `tab_width`, and `trim_trailing_whitespace` are
+lowercased; others keep their spelling. `unset` is reported as the
+value, and a consumer treats the property as not set, which removes what
+an earlier section or farther file set. After the files are applied,
+`indent_style = tab` without `indent_size` gives `indent_size = tab`,
+`indent_size = tab` takes the value of `tab_width` when there is one,
+and a missing `tab_width` takes a numeric `indent_size`.
+
+**Globs.** `*` and `?` stop at `/`, `**` matches any characters,
+newlines included, and `/**/` also matches a single `/`, as does a run
+such as `/**/**/`. `[seq]` and `[!seq]` match one character other than
+`/`; their members are literal apart from ranges such as `d-g`, and a
+bracket that holds a `/` is literal text. `{a,b}` gives alternatives,
+which may nest, and `{n1..n2}` the integers from `n1` to `n2` without
+leading zeros, where `n1 < n2`, of any size. `{a}`, a range that does
+not ascend or has an escape between its braces, and an unpaired brace
+are literal. A backslash escapes the next character; an escaped `/` is
+still a separator. A name with a `/` outside brackets is relative to the
+directory of its `.editorconfig`; one without matches at any depth below
+it. On Windows `\` separates the components of the target path;
+elsewhere it is part of a name.
+
+**Conformance.** The official core test suite
+(`editorconfig/editorconfig-core-test`, pinned to commit
+`895b3a65d0d823dbd0acf2bc402376381995d1b1`) runs in the
+`EditorConfig core tests` CI job. It drives the `editorconfig` example
+of `vlie-project` (`crates/vlie-project/examples/editorconfig.rs`),
+which implements the core command line: `-f <name>`, `-b <version>`
+(before 0.9.0, `indent_style = tab` implies no `indent_size`), `-v` and
+`--version`, and several file arguments, each reported under a
+`[<file>]` header. `EditorConfigLookup` holds the file name and version
+the adapter changes. The adapter is not part of a release.
 
 ### Severity resolution
 

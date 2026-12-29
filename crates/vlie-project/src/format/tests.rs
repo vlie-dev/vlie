@@ -3,7 +3,6 @@
 
 //! Tests of the `[format]` settings.
 
-use super::editorconfig::section_regex;
 use super::*;
 use crate::config::{InvalidSetting, parse};
 
@@ -19,10 +18,6 @@ fn error(toml: &str) -> String {
         }) => e.to_string(),
         other => panic!("expected a format error, got {other:?}"),
     }
-}
-
-fn matches(header: &str, relative: &str) -> bool {
-    section_regex(header).is_some_and(|re| re.is_match(relative))
 }
 
 #[test]
@@ -206,30 +201,6 @@ fn unset_removes_an_inherited_property() {
         editorconfig_overrides(&dir.path().join("A.kt")).line_width,
         Some(90)
     );
-}
-
-/// EditorConfig's `**` matches any string, `/` included, wherever it sits.
-#[test]
-fn glob_translation_follows_editorconfig_semantics() {
-    assert!(matches("src/**.java", "src/D.java"));
-    assert!(matches("src/**.java", "src/a/b/C.java"));
-    assert!(!matches("src/**.java", "lib/C.java"));
-    assert!(matches("**/a/**.java", "src/a/b/C.java"));
-    assert!(matches("*.java", "src/a/C.java"));
-    assert!(matches("*", "x/y.kt"));
-    assert!(matches("src/*.java", "src/C.java"));
-    assert!(!matches("src/*.java", "src/a/C.java"));
-    assert!(matches("/src/*.java", "src/C.java"));
-    assert!(!matches("/A.java", "src/A.java"));
-    assert!(matches("*.{java,kt}", "a/B.kt"));
-    assert!(!matches("*.{java,kt}", "a/B.kts"));
-    assert!(matches("file{1..3}.kt", "file2.kt"));
-    assert!(!matches("file{1..3}.kt", "file4.kt"));
-    assert!(matches("{one}.kt", "{one}.kt"));
-    assert!(matches("[ab].kt", "a.kt"));
-    assert!(!matches("[!ab].kt", "a.kt"));
-    assert!(matches("?.kt", "z.kt"));
-    assert!(!matches("?.kt", "zz.kt"));
 }
 
 #[test]

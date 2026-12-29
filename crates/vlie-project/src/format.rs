@@ -23,7 +23,10 @@ use crate::config::{self, ConfigError};
 
 mod editorconfig;
 
-pub use editorconfig::editorconfig_overrides;
+pub use editorconfig::{
+    EditorConfigLookup, EditorConfigProperties, SpecVersion, SpecVersionError,
+    editorconfig_overrides, editorconfig_properties,
+};
 
 /// Indentation columns allowed for `indent_width`.
 pub const INDENT_WIDTH_RANGE: std::ops::RangeInclusive<u8> = 1..=16;

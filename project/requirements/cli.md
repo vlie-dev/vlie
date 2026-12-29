@@ -1323,6 +1323,7 @@ GitHub into cache directories, as the base corpus does.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs,
+  crates/vlie-project/src/format/editorconfig/tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 The formatter MUST apply `indent_size`, `indent_style`, `tab_width`, and

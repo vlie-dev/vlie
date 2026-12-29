@@ -85,7 +85,7 @@ and you can start by hand:
 | Workflow             | What it checks                                      |
 | -------------------- | --------------------------------------------------- |
 | `build-and-test.yml` | The tests and the memory budgets                    |
-| `code-checks.yml`    | Clippy, API documentation, MSRV, and fuzzing        |
+| `code-checks.yml`    | Clippy, API docs, EditorConfig, MSRV, and fuzzing   |
 | `corpora.yml`        | Every corpus, one language after another            |
 | `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus   |
 | `policies.yml`       | Contribution, static checks, and dependencies       |
