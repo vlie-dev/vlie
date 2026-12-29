@@ -28,6 +28,7 @@ use crate::priority::{Budget, Workers};
 use crate::server::{ModuleWorkingSets, ServerState, UriMapper};
 
 /// One file a batch reports on, with the views it analyzes.
+#[derive(Clone)]
 pub(super) struct Target {
     pub(super) file: FileId,
     pub(super) views: Vec<FileId>,
@@ -97,6 +98,19 @@ impl Batch {
         }
     }
 
+    pub(super) fn with_targets(&self, targets: Vec<Target>) -> Self {
+        Self {
+            targets,
+            active: self.active,
+            jobs: self.jobs,
+            budget: self.budget.clone(),
+            rendering: self.rendering,
+            uris: self.uris.clone(),
+            stale: self.stale.clone(),
+            working_sets: self.working_sets.clone(),
+        }
+    }
+
     pub(super) fn plan(&self, db: &VlieDatabase) -> Plan {
         let mut units = Vec::new();
         let mut ranges = Vec::with_capacity(self.targets.len());
@@ -142,9 +156,20 @@ impl Batch {
     pub(super) fn diagnostics(
         &self,
         snapshots: &mut Snapshots,
-        mut events: impl FnMut(&VlieDatabase, &Plan, DriverEvent<'_>),
+        events: impl FnMut(&VlieDatabase, &Plan, DriverEvent<'_>),
     ) -> Option<Analyzed> {
         let first = snapshots.next()?;
+        self.diagnostics_from(first, snapshots, events)
+    }
+
+    /// Like [`Self::diagnostics`], starting from an already-claimed `first`
+    /// snapshot so callers that partition cached and uncached targets reuse it.
+    pub(super) fn diagnostics_from(
+        &self,
+        first: VlieDatabase,
+        snapshots: &mut Snapshots,
+        mut events: impl FnMut(&VlieDatabase, &Plan, DriverEvent<'_>),
+    ) -> Option<Analyzed> {
         let plan = self.plan(&first);
         // Only the stages the startup level supports: a type stage run before
         // the index and classpath load reports names it can't see yet.
@@ -602,6 +627,236 @@ mod tests {
         // for is left out (REQ-9856).
         let pulled = wire.response(1).await;
         assert_eq!(pulled["result"]["items"], json!([]), "{pulled}");
+    }
+
+    /// A workspace pull after a body-only edit reuses retained reports from the
+    /// shared `DiagnosticCache` for untouched files even when the workspace
+    /// exceeds Salsa's bounded LRU limits (`full_cst = 64`,
+    /// `function_body`/`inference` = `128`), and clears the cache on a
+    /// signature edit so callers refresh.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn workspace_pull_after_body_edit_reuses_untouched_files_past_lru_cap() {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        for i in 0..FILES {
+            let written = std::fs::write(workspace.path().join(format!("F{i}.java")), text(i));
+            assert!(written.is_ok(), "{written:?}");
+        }
+        let edited = uri::from_path(&workspace.path().join(EDITED)).0;
+        let priority = crate::priority::PriorityLayer::for_jobs(Jobs::Serial);
+        let mut wire = Wire::serve_with_priority(&priority, |router| {
+            router.request::<Live, _>(|state, _| {
+                std::future::ready(Ok(json!({
+                    "snapshots": state.workspace.db.outstanding_snapshots(),
+                })))
+            });
+        });
+        wire.initialize_ready(json!({
+            "processId": null,
+            "rootUri": uri::from_path(workspace.path()).0,
+            "capabilities": {"textDocument": {"diagnostic": {}}},
+            "initializationOptions": {"jobs": 1},
+            "trace": "messages"
+        }))
+        .await;
+        wire.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": edited, "languageId": "java", "version": 1, "text": text(0),
+            }}),
+        )
+        .await;
+        wire.wait_for_usage_collection().await;
+        settle(&mut wire).await;
+
+        // Initial workspace pull populates the shared DiagnosticCache for all
+        // 96 files (exceeding full_cst LRU 64 and body/inference LRU 128).
+        wire.send_request(1, "workspace/diagnostic", json!({"previousResultIds": []}))
+            .await;
+        let initial = wire.response(1).await;
+        assert_eq!(initial["result"]["items"], json!([]), "{initial}");
+        settle(&mut wire).await;
+
+        // Body-only edit to F0.java introducing a syntax error inside the body.
+        wire.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": edited, "version": 2},
+                "contentChanges": [{"text": EDITED_TEXT}]
+            }),
+        )
+        .await;
+
+        let before = vlie_analysis::counters::work_counts();
+        wire.send_request(2, "workspace/diagnostic", json!({"previousResultIds": []}))
+            .await;
+        let after_body = wire.response(2).await;
+        let body_delta =
+            vlie_common::counters::delta(&before, &vlie_analysis::counters::work_counts());
+        let items = after_body["result"]["items"]
+            .as_array()
+            .expect("workspace diagnostic items");
+        assert_eq!(
+            items.len(),
+            1,
+            "only edited F0.java has diagnostics: {after_body}"
+        );
+        assert_eq!(items[0]["uri"], edited, "{after_body}");
+        assert_ne!(items[0]["items"], json!([]), "{after_body}");
+
+        let counter = |work: &[vlie_common::counters::WorkCount], name: &str| -> u64 {
+            work.iter()
+                .find(|entry| entry.name == name)
+                .map_or(0, |entry| entry.value)
+        };
+        assert_eq!(
+            counter(&body_delta, "files_collected"),
+            1,
+            "workspace pull after body edit must collect only the edited file: {body_delta:?}"
+        );
+        assert_eq!(
+            counter(&body_delta, "full_parses"),
+            1,
+            "workspace pull after body edit must not re-parse untouched files: {body_delta:?}"
+        );
+        assert_eq!(
+            counter(&body_delta, "semantic_files"),
+            1,
+            "workspace pull after body edit must not re-check untouched files: {body_delta:?}"
+        );
+        // F0.java has 2 bodies (`f` and the implicit constructor); 95 untouched
+        // files hold 570 methods that must not re-run.
+        assert!(
+            counter(&body_delta, "bodies_lowered") <= 2,
+            "workspace pull after body edit must not re-lower untouched bodies: {body_delta:?}"
+        );
+        assert!(
+            counter(&body_delta, "bodies_inferred") <= 2,
+            "workspace pull after body edit must not re-infer untouched bodies: {body_delta:?}"
+        );
+        assert!(
+            counter(&body_delta, "flow_bodies") <= 2,
+            "workspace pull after body edit must not re-run flow on untouched bodies: {body_delta:?}"
+        );
+
+        // Signature edit to F0.java must clear the cache so workspace pull
+        // re-checks the workspace.
+        settle(&mut wire).await;
+        wire.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": edited, "version": 3},
+                "contentChanges": [{"text": "class F0 { String f() { return \"ok\"; } }\n"}]
+            }),
+        )
+        .await;
+        let before_sig = vlie_analysis::counters::work_counts();
+        wire.send_request(3, "workspace/diagnostic", json!({"previousResultIds": []}))
+            .await;
+        let after_sig = wire.response(3).await;
+        let sig_delta =
+            vlie_common::counters::delta(&before_sig, &vlie_analysis::counters::work_counts());
+        assert_eq!(after_sig["result"]["items"], json!([]), "{after_sig}");
+        assert!(
+            counter(&sig_delta, "full_parses") > 1,
+            "signature edit must invalidate untouched cached files: {sig_delta:?}"
+        );
+    }
+
+    /// SPC-0262: a workspace pull after a body edit preserves delivery order
+    /// across cached and uncached files — active open document first, other
+    /// open documents next, and closed files in exact workspace order.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn workspace_pull_preserves_delivery_order_across_cached_and_uncached_targets() {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let files = [
+            ("F0.java", "public class F0 { int bad = true; }\n"),
+            (
+                "F1.java",
+                "public class F1 { public void before() { int a = 1; } public void run() {} int bad = true; }\n",
+            ),
+            ("F2.java", "public class F2 { int bad = true; }\n"),
+            ("F3.java", "public class F3 extends F1 { void run() {} }\n"),
+            ("F4.java", "public class F4 { int bad = true; }\n"),
+        ];
+        for (name, content) in files {
+            std::fs::write(workspace.path().join(name), content).unwrap();
+        }
+        let u = |name: &str| uri::from_path(&workspace.path().join(name)).0;
+        let priority = crate::priority::PriorityLayer::for_jobs(Jobs::Serial);
+        let mut wire = Wire::serve_with_priority(&priority, |router| {
+            router.request::<Live, _>(|state, _| {
+                std::future::ready(Ok(json!({
+                    "snapshots": state.workspace.db.outstanding_snapshots(),
+                })))
+            });
+        });
+        wire.initialize_ready(json!({
+            "processId": null,
+            "rootUri": uri::from_path(workspace.path()).0,
+            "capabilities": {"textDocument": {"diagnostic": {}}},
+            "initializationOptions": {"jobs": 1},
+            "trace": "messages"
+        }))
+        .await;
+        // Open F0 first, then F1 so F1 is the active open document.
+        wire.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": u("F0.java"), "languageId": "java", "version": 1, "text": files[0].1,
+            }}),
+        )
+        .await;
+        wire.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": u("F1.java"), "languageId": "java", "version": 1, "text": files[1].1,
+            }}),
+        )
+        .await;
+        wire.wait_for_usage_collection().await;
+        settle(&mut wire).await;
+
+        // First pull caches all 5 files and establishes workspace order of closed files.
+        wire.send_request(1, "workspace/diagnostic", json!({"previousResultIds": []}))
+            .await;
+        let initial = wire.response(1).await;
+        let uris_of = |response: &Value| -> Vec<String> {
+            response["result"]["items"]
+                .as_array()
+                .expect("items array")
+                .iter()
+                .map(|item| item["uri"].as_str().expect("uri").to_owned())
+                .collect()
+        };
+        let initial_uris = uris_of(&initial);
+        assert_eq!(initial_uris.len(), 5, "{initial}");
+        assert_eq!(initial_uris[0], u("F1.java"), "active open file first");
+        assert_eq!(initial_uris[1], u("F0.java"), "other open file second");
+        let closed_workspace_order = initial_uris[2..].to_vec();
+        settle(&mut wire).await;
+
+        // Body-only edit in active F1.java shifts `run()`, invalidating active
+        // F1.java and closed F3.java (via `OverrideWeakerAccess` related
+        // location) while F0, F2, and F4 stay cached.
+        wire.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": u("F1.java"), "version": 2},
+                "contentChanges": [{
+                    "text": "public class F1 { public void before() { int a = 1; int b = a + 2; } public void run() {} int bad = true; }\n"
+                }]
+            }),
+        )
+        .await;
+        wire.send_request(2, "workspace/diagnostic", json!({"previousResultIds": []}))
+            .await;
+        let after_edit = wire.response(2).await;
+        let after_uris = uris_of(&after_edit);
+        assert_eq!(
+            after_uris,
+            [vec![u("F1.java"), u("F0.java")], closed_workspace_order,].concat(),
+            "cached and uncached targets must preserve active-open, other-open, workspace-closed order"
+        );
     }
 
     /// The result of one diagnostic stage for `unit`, which Salsa memoizes,

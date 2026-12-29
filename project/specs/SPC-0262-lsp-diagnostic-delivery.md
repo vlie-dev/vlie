@@ -25,10 +25,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                 |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `diagnostics.rs`, `refresh.rs` |
+| Field          | Value                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                 |
+| Owning modules | `crates/vlie-service/src/diagnostics.rs`, `crates/vlie-service/src/diagnostics/cache.rs`, `crates/vlie-lsp/src/delivery.rs`, `diagnostics.rs`, `refresh.rs` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
 `workspace/diagnostic/refresh`), debounced push diagnostics
@@ -156,20 +156,35 @@ flowchart LR
   not name a workspace source file, the handler checks
   `compilation_reports` for a matching module build descriptor.
 - **`workspace/diagnostic` (`REQ-9856`, `REQ-9827`)**. The batch
-  delivers open files first and the rest in workspace order. As each
-  physical file's last view arrives, the server merges all its views
-  into one report; a file one of whose views a change cancelled gets no
-  report, since the pull then ends. Matching `previousResultIds` yield
-  unchanged reports. Clean files without a prior result are omitted. A
-  poisoned document is reported like any other, from the text the server
-  holds. Build descriptors follow the sources. With a
-  `partialResultToken`, every 64 reports form a
-  `WorkspaceDiagnosticReportPartialResult` sent via `$/progress`. A
-  final short chunk carries any remainder and the response has an empty
-  `items` list. The pull is server-cancellable whatever the client
-  declares, so its batch takes no second round: a change answers it
-  `-32802 ServerCancelled`, after any chunks it already streamed, and
-  the client pulls again.
+  delivers open files first (active open file first, then other open
+  files in workspace order) and closed files in workspace order, merging
+  cached and uncached reports into that exact sequence. Workspace pulls
+  retain complete (`!report.partial`) per-file reports in the shared
+  `vlie_service::diagnostics::DiagnosticCache` on `WorkspaceData`,
+  guarded by a monotonic generation and the database's
+  `AvailabilityLevel`. On a single-file `didChange` edit whose
+  `CrossFileSurface` (declaration hash plus Kotlin `contract { ... }`
+  effects) is unchanged, only the edited views, cached files whose
+  diagnostics hold a `related` location into an edited view, and cached
+  files with a pre-deduplication `J06010` source-path miss are
+  invalidated; untouched files render from their retained reports
+  without re-running evicted Salsa memos. Cross-file surface changes,
+  edits started against an empty cache, open/close/disk/index/classpath/
+  configuration/reload/gate writes, availability-level changes,
+  unfinished document changes, and idle memory reclamation (`flush` and
+  `rebuild`) clear the cache. For uncached targets, as each physical
+  file's last view arrives, the server merges all its views into one
+  report; a file one of whose views a change cancelled gets no report,
+  since the pull then ends. Matching `previousResultIds` yield unchanged
+  reports. Clean files without a prior result are omitted. A poisoned
+  document is reported like any other, from the text the server holds.
+  Build descriptors follow the sources. With a `partialResultToken`,
+  every 64 reports form a `WorkspaceDiagnosticReportPartialResult` sent
+  via `$/progress`. A final short chunk carries any remainder and the
+  response has an empty `items` list. The pull is server-cancellable
+  whatever the client declares, so its batch takes no second round: a
+  change answers it `-32802 ServerCancelled`, after any chunks it
+  already streamed, and the client pulls again.
 - **`workspace/diagnostic/refresh` (`REQ-9857`)**: `refresh.rs` compares
   each open document's `vlie_service::file_declaration_hash` (which
   excludes block bodies and positions) against its prior hash; when

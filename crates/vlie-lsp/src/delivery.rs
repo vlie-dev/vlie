@@ -42,7 +42,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
-use vlie_service::diagnostics::DiagnosticScope;
+use vlie_service::diagnostics::{CachedReport, Demand, DiagnosticCache, DiagnosticScope};
 
 pub(crate) use self::batch::analysis_jobs;
 use self::batch::{Analyzed, Batch, Target};
@@ -643,7 +643,7 @@ fn workspace_pull(
     let scope = DiagnosticScope::new()
         .with_open(versions.keys().copied())
         .with_requested(listed.iter().copied());
-    let targets = listed
+    let mut ordered: Vec<Target> = listed
         .into_iter()
         .filter_map(|file| {
             Some(Target {
@@ -655,53 +655,176 @@ fn workspace_pull(
             })
         })
         .collect();
-    let batch = Batch::new(state, targets);
+    let active = state.delivery.last_active;
+    // Deliver open files first (active document first, then other open files
+    // in workspace order) and closed files in workspace order (SPC-0262).
+    ordered.sort_by_key(|target| match target.demand {
+        Demand::Open if Some(target.file) == active => 0u8,
+        Demand::Open => 1u8,
+        _ => 2u8,
+    });
+    let batch = Batch::new(state, ordered);
+    let cache = state.workspace.diagnostics.clone();
+    let generation = cache.lock().generation();
     let token = params.partial_result_params.partial_result_token;
     let client = state.client.clone();
     on_snapshot_resuming::<WorkspaceDiagnosticRequest, _, _>(
         state,
         WorkspaceDiagnosticReport { items: Vec::new() },
         move |snapshots| {
+            use salsa::Database as _;
+
+            let first = snapshots.next()?;
+            let level = first.availability();
             let mut pulled = Pulled::new(&client, token.as_ref(), &previous);
-            // Priority lists whole files. The driver delivers in schedule order,
-            // so only one physical file's views need buffering at a time.
-            let mut views = Vec::new();
-            let mut complete = true;
             let mut descriptors = None;
-            let Analyzed { db, .. } = batch.diagnostics(snapshots, |db, plan, event| {
-                let index = match event {
-                    DriverEvent::Finished(index, report) => {
-                        views.push(report.clone());
-                        index
+            let ordered = &batch.targets;
+
+            // Partition ordered targets into cached slots and uncached targets
+            // without holding the cache mutex across any Salsa query.
+            let mut cached_slots: Vec<Option<Vec<CachedReport>>> = vec![None; ordered.len()];
+            let mut uncached: Vec<Target> = Vec::new();
+            let mut uncached_order: Vec<usize> = Vec::new();
+            {
+                let guard = cache.lock();
+                let usable =
+                    guard.generation() == generation && guard.availability() == Some(level);
+                for (idx, target) in ordered.iter().enumerate() {
+                    if usable
+                        && !target.views.is_empty()
+                        && let Some(entries) = target
+                            .views
+                            .iter()
+                            .map(|&id| guard.get(id, level).cloned())
+                            .collect::<Option<Vec<_>>>()
+                    {
+                        cached_slots[idx] = Some(entries);
+                    } else {
+                        uncached_order.push(idx);
+                        uncached.push(target.clone());
                     }
-                    // A file one of whose views the change cancelled gets
-                    // no report: the pull ends with `-32802`.
-                    DriverEvent::Cancelled(index) => {
-                        complete = false;
-                        index
-                    }
-                    // The pull is server-cancellable, so the executor
-                    // grants it no second round (`Reruns::NEVER`) and the
-                    // batch never requeues.
-                    DriverEvent::Requeued { .. } => return,
-                };
-                let owner = plan.owner(index);
-                if index + 1 == plan.ranges[owner].end {
-                    if complete {
-                        let target = &batch.targets[owner];
-                        let mut report = batch.render(db, &views);
+                }
+            }
+
+            let render_batch = batch.with_targets(Vec::new());
+            let mut next_emit = 0usize;
+            let mut ready_uncached: BTreeMap<usize, FileReport> = BTreeMap::new();
+            let drain_ordered = |db: &VlieDatabase,
+                                 next_emit: &mut usize,
+                                 cached_slots: &mut [Option<Vec<CachedReport>>],
+                                 ready_uncached: &mut BTreeMap<usize, FileReport>,
+                                 descriptors: &mut Option<crate::diagnostics::Descriptors>,
+                                 pulled: &mut Pulled<'_>| {
+                while *next_emit < ordered.len() {
+                    let idx = *next_emit;
+                    if let Some(entries) = cached_slots[idx].take() {
+                        db.unwind_if_revision_cancelled();
+                        let target = &ordered[idx];
+                        let unit_reports: Vec<vlie_analysis::UnitReport> = target
+                            .views
+                            .iter()
+                            .zip(entries)
+                            .filter_map(|(&id, entry)| {
+                                Some(entry.to_unit_report(db.lookup_file(id)?))
+                            })
+                            .collect();
+                        let mut report = render_batch.render(db, &unit_reports);
                         if let Some(path) = uri::to_path(&target.uri) {
                             descriptors
-                                .get_or_insert_with(|| batch.descriptors(db))
+                                .get_or_insert_with(|| render_batch.descriptors(db))
                                 .merge_into(&path, &mut report);
                         }
                         pulled.emit(target.uri.clone(), target.version, report);
+                        *next_emit += 1;
+                    } else if let Some(report) = ready_uncached.remove(&idx) {
+                        let target = &ordered[idx];
+                        pulled.emit(target.uri.clone(), target.version, report);
+                        *next_emit += 1;
+                    } else {
+                        break;
                     }
-                    views.clear();
-                    complete = true;
                 }
-            })?;
-            let descriptors = descriptors.unwrap_or_else(|| batch.descriptors(&db));
+            };
+
+            drain_ordered(
+                &first,
+                &mut next_emit,
+                &mut cached_slots,
+                &mut ready_uncached,
+                &mut descriptors,
+                &mut pulled,
+            );
+
+            let db = if uncached.is_empty() {
+                first.unwind_if_revision_cancelled();
+                first
+            } else {
+                let uncached_batch = render_batch.with_targets(uncached);
+                // Priority lists whole files. The driver delivers in schedule
+                // order, so only one physical file's views need buffering at a
+                // time.
+                let mut views = Vec::new();
+                let mut complete = true;
+                let Analyzed { db, .. } =
+                    uncached_batch.diagnostics_from(first, snapshots, |db, plan, event| {
+                        let index = match event {
+                            DriverEvent::Finished(index, report) => {
+                                let (file_id, prepared) =
+                                    DiagnosticCache::prepare_report(db, report);
+                                cache.lock().insert_prepared_if_generation(
+                                    generation, file_id, prepared, level,
+                                );
+                                views.push(report.clone());
+                                index
+                            }
+                            // A file one of whose views the change cancelled gets
+                            // no report: the pull ends with `-32802`.
+                            DriverEvent::Cancelled(index) => {
+                                complete = false;
+                                index
+                            }
+                            // The pull is server-cancellable, so the executor
+                            // grants it no second round (`Reruns::NEVER`) and the
+                            // batch never requeues.
+                            DriverEvent::Requeued { .. } => return,
+                        };
+                        let owner = plan.owner(index);
+                        if index + 1 == plan.ranges[owner].end {
+                            if complete {
+                                let target = &uncached_batch.targets[owner];
+                                let mut report = uncached_batch.render(db, &views);
+                                if let Some(path) = uri::to_path(&target.uri) {
+                                    descriptors
+                                        .get_or_insert_with(|| uncached_batch.descriptors(db))
+                                        .merge_into(&path, &mut report);
+                                }
+                                ready_uncached.insert(uncached_order[owner], report);
+                                drain_ordered(
+                                    db,
+                                    &mut next_emit,
+                                    &mut cached_slots,
+                                    &mut ready_uncached,
+                                    &mut descriptors,
+                                    &mut pulled,
+                                );
+                            }
+                            views.clear();
+                            complete = true;
+                        }
+                    })?;
+                db
+            };
+
+            drain_ordered(
+                &db,
+                &mut next_emit,
+                &mut cached_slots,
+                &mut ready_uncached,
+                &mut descriptors,
+                &mut pulled,
+            );
+
+            let descriptors = descriptors.unwrap_or_else(|| render_batch.descriptors(&db));
             for (path, report) in descriptors.into_reports() {
                 pulled.emit(uri::from_path(&path), None, report);
             }

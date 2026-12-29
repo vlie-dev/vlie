@@ -30,6 +30,85 @@ pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
     function_contract::set_lru_capacity(db, cap);
 }
 
+/// Extract normalized Kotlin contract effects for every declared block-body
+/// function and property getter in `file`, in item-tree declaration order.
+///
+/// Uses the same `kotlin.contracts` / unqualified-import guard as
+/// [`function_contract`] so Kotlin files that merely mention `"contract"` in
+/// comments or unrelated identifiers return empty after reading only the diet
+/// [`ItemTree`], without triggering a full parse or body lowering. Walks only
+/// declared top-level functions, class methods, and property getters (never
+/// local or anonymous classes inside bodies), so body-only edits that add inner
+/// classes do not perturb the returned surface.
+pub fn file_contracts<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+) -> Box<[Arc<[ContractEffect]>]> {
+    if !matches!(file.language(db), Language::Kotlin | Language::KotlinScript) {
+        return Box::default();
+    }
+    let content = file.content(db);
+    if !content.contains("contract") {
+        return Box::default();
+    }
+    let tree = item_tree(db, file);
+    let has_qualified = content.contains("kotlin.contracts");
+    if !has_qualified && !allows_unqualified_contract(tree) {
+        return Box::default();
+    }
+    let file_id = file.file_id(db);
+    let mut contracts = Vec::new();
+    for (index, item) in tree.items.iter().enumerate() {
+        let loc = vlie_def::ItemLoc::top_level(index as u32);
+        match item {
+            Item::Function(f) if f.has_body && !f.has_expression_body => {
+                let func = FunctionLoc::of_member(db, file_id, loc, 0);
+                contracts.push(function_contract(db, func));
+            }
+            Item::Property(p) if p.accessors.iter().any(|a| !a.setter && a.has_body) => {
+                let getter = FunctionLoc::accessor(db, file_id, loc, 0, false);
+                contracts.push(function_contract(db, getter));
+            }
+            Item::Class(class) => {
+                collect_class_contracts(db, file_id, class, loc, &mut contracts);
+            }
+            _ => {}
+        }
+    }
+    contracts.into_boxed_slice()
+}
+
+fn collect_class_contracts<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    file_id: vlie_salsa::FileId,
+    class: &vlie_def::ClassItem,
+    loc: vlie_def::ItemLoc,
+    out: &mut Vec<Arc<[ContractEffect]>>,
+) {
+    for (index, member) in class.members.iter().enumerate() {
+        let index = index as u32;
+        if member.is_generated() {
+            continue;
+        }
+        match member {
+            vlie_def::MemberItem::Method(f) if f.has_body && !f.has_expression_body => {
+                let func = FunctionLoc::of_member(db, file_id, loc.clone(), index);
+                out.push(function_contract(db, func));
+            }
+            vlie_def::MemberItem::Property(p)
+                if p.accessors.iter().any(|a| !a.setter && a.has_body) =>
+            {
+                let getter = FunctionLoc::accessor(db, file_id, loc.clone(), index, false);
+                out.push(function_contract(db, getter));
+            }
+            vlie_def::MemberItem::Nested(inner) => {
+                collect_class_contracts(db, file_id, inner, loc.clone().nested(index), out);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Extract normalized Kotlin contract effects from the leading
 /// `contract { ... }` block of `func`, if it is a source Kotlin function with
 /// a block body, or a source property getter with a body.

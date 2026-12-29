@@ -444,6 +444,22 @@ fn source_path_misses(db: &dyn Db, file: SourceFile) -> Arc<[SmolStr]> {
     classes.into()
 }
 
+/// Whether `file`'s diagnostic stages report any `J06010`
+/// (`SourceFileWithoutClass`) finding before compilation-wide deduplication.
+///
+/// Returns `false` without forcing type or semantic stages for non-Java files,
+/// source-path-only files, databases below `FullSemantic`, or parse-capped
+/// files.
+pub fn has_source_path_miss(db: &dyn Db, file: SourceFile) -> bool {
+    if file.language(db) != vlie_common::Language::Java
+        || vlie_salsa::is_source_path_file(db, file.file_id(db))
+        || file_availability(db, file, db.availability()) < AvailabilityLevel::FullSemantic
+    {
+        return false;
+    }
+    !source_path_misses(db, file).is_empty()
+}
+
 /// Keep `J06010` where javac reports it, once a compilation (ADR-0570).
 ///
 /// javac completes a class from a source path file once, and the class it

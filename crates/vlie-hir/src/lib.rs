@@ -64,7 +64,7 @@ pub use bodies::{
     annotation_sites, class_init_property_values, declared_bodies, file_annotation_bodies,
     file_field_initializers, file_functions, inner_class_bodies,
 };
-pub use contracts::function_contract;
+pub use contracts::{file_contracts, function_contract};
 pub use def_id::{DefId, DefKind, MemberId};
 pub use expr::{
     BinaryOp, ClassRefTarget, Expr, ForEachOp, FunctionSignature, Literal, LiteralKind,

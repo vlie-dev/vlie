@@ -33,10 +33,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                          |
-| Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlie::Session::enable_all_diagnostics`, `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                     |
+| Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-def::extensions`, `vlie-analysis` (`class_files.rs`), `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied::Session` (`session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
 
@@ -153,13 +153,37 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
 ### Edit latency evaluation (`REQ-7112`)
 
 `cargo xtask bench edit` evaluates the 50 ms budget for recomputing a
-changed file's diagnostics. It loads a corpus project in process,
-analyzes every file once, inserts a statement into the first method body
-of the median-size Java file, and times `Session::diagnostics` for that
-file alone; the minimum over `--runs` is the `body:file` figure. The
-report prints each project's figure with a `within` or `OVER` verdict
-against `EDIT_BUDGET` (50 ms) and the work each phase re-ran.
+changed file's diagnostics. It loads a corpus project in process via
+`vlied::Session`, analyzes every file once, inserts a statement into the
+first method body of the median-size Java file, and times from before
+`Session::set_text` through `Session::diagnostics` for that file alone
+and for the whole project; the minimum over `--runs` is the `body:file`
+figure. The report prints each project's figure with a `within` or
+`OVER` verdict against `EDIT_BUDGET` (50 ms) and separates the work each
+phase re-ran between the single-file refresh
+(`<edit>:file:rerun:<phase>:<counter>`) and the project refresh
+(`<edit>:project:rerun:<phase>:<counter>`).
 
+- `vlied::Session`, `vlied` watch mode, and `vlie-lsp` workspace pulls
+  share `vlie_service::diagnostics::DiagnosticCache`, which retains
+  complete (`!report.partial`) per-file reports and each file's
+  `CrossFileSurface` (`vlie_service::file_declaration_hash` plus Kotlin
+  `function_contract` effects), cross-file `related` file targets, and
+  pre-deduplication `J06010` source-path miss status. `vlied::Session`
+  also retains `CompletedClassFiles` per analyzed file. A body-only edit
+  that leaves the edited file's cross-file surface equal invalidates
+  only the edited file, any cached file whose diagnostics carry a
+  `related` location into it, and any cached file with a
+  pre-deduplication `J06010` source-path miss; untouched files reuse
+  their retained reports and completed class files without re-parsing,
+  re-lowering, re-inferring, or re-checking evicted Salsa memos. Partial
+  reports are never retained, so transient failures retry on the next
+  pass. Declaration edits, Kotlin expression-body or contract edits,
+  membership changes, availability changes, and configuration updates
+  clear the retained cache so dependent files recompute.
+- `Session::diagnostics` scopes class-file diagnostics to the requested
+  file set through `CompletedClassFiles::subset`, so a single-file
+  refresh never scans untouched workspace files.
 - `--all-diagnostics` calls `Session::enable_all_diagnostics` before the
   initial analysis, which clears disabled rules and categories and the
   severity floor, turns linting of generated files on and gives every
@@ -175,10 +199,9 @@ against `EDIT_BUDGET` (50 ms) and the work each phase re-ran.
 
 #### Latest figures
 
-The budget does not hold on the probe set. Measured with
-`--all-diagnostics --runs 3` at revision `48d6fbd5` with this
-evaluation's changes applied, `dist` profile, auto worker count, warm
-stub cache, linux aarch64 with 6 available cores:
+Measured with `--all-diagnostics --runs 3` at revision `48d6fbd5`,
+`dist` profile, auto worker count, warm stub cache, linux aarch64 with 6
+available cores:
 
 | Project            | `body:file` minimum | Verdict      |
 | ------------------ | ------------------- | ------------ |
@@ -192,7 +215,8 @@ The machine carried a load average of 100 to 165 from unrelated
 processes, so the times are inflated and are not a baseline for
 comparing changes. The `hikaricp` project model is partial because its
 build fails in one step. `pmd` has no figure: its run did not finish
-within one hour on that machine.
+within one hour on that machine. No `dist`-profile probe run is recorded
+for the current revision.
 
 ## Failure paths
 

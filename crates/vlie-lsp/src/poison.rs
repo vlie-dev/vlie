@@ -106,12 +106,14 @@ pub(crate) fn refusal(state: &mut ServerState, request: &AnyRequest) -> Option<R
 /// because the ones it holds are of no known text.
 struct Unfinished {
     client: Client,
+    diagnostics: std::sync::Arc<parking_lot::Mutex<vlie_service::diagnostics::DiagnosticCache>>,
     finished: bool,
 }
 
 impl Drop for Unfinished {
     fn drop(&mut self) {
         if !self.finished {
+            self.diagnostics.lock().clear();
             let _ = self
                 .client
                 .emit(refresh::Requested(refresh::Cause::DocumentPoisoned));
@@ -139,6 +141,7 @@ impl ServerState {
         }
         let mut unfinished = Unfinished {
             client: self.client.clone(),
+            diagnostics: self.workspace.diagnostics.clone(),
             finished: false,
         };
         apply(self);

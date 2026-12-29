@@ -13,9 +13,15 @@
 //! diagnostic request through it, so a file outside it can't reach the
 //! full-CST queries by accident.
 
+mod cache;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+pub use cache::{
+    CachedReport, CrossFileSurface, DiagnosticCache, Invalidation, file_cross_file_surface,
+};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
