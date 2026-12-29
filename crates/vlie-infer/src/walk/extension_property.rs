@@ -225,20 +225,28 @@ pub(super) fn before<'db>(
     });
     let receivers = super::receivers::scoped_value_receivers_before(ctx, expr, found);
     for receiver in &receivers {
-        if receiver.resolves_members
-            && !found.is_empty()
-            && receiver.ty.nullability(ctx.db) == Nullability::Nullable
-        {
-            continue;
-        }
-        if (receiver.resolves_members || !found_has_value)
-            && !hidden(receiver.ty)
-            && let Some(read) = member(receiver.ty)
-        {
-            return Some(read);
-        }
-        if let Some(read) = accessible_provided(receiver.ty) {
-            return Some(read);
+        if receiver.resolves_members {
+            if !found.is_empty() && receiver.ty.nullability(ctx.db) == Nullability::Nullable {
+                continue;
+            }
+            let is_hidden = hidden(receiver.ty);
+            if !is_hidden && let Some(read) = member(receiver.ty) {
+                return Some(read);
+            }
+            if let Some(read) = accessible_provided(receiver.ty) {
+                return Some(read);
+            }
+        } else {
+            let is_hidden = hidden(receiver.ty);
+            if !found_has_value
+                && !is_hidden
+                && let Some(read) = member(receiver.ty)
+            {
+                return Some(read);
+            }
+            if let Some(read) = accessible_provided(receiver.ty) {
+                return Some(read);
+            }
         }
     }
     if extends
@@ -257,19 +265,28 @@ pub(super) fn before<'db>(
     {
         return Some(ImplicitProperty::Extension(property));
     }
-    // Recover only after exhausting accessible candidates, without typing
-    // inaccessible properties during the first pass.
+    // Defer reading the type of the nearest inaccessible member until
+    // recovery. Its type can itself depend on the body being inferred.
     if !found_has_accessible_value {
+        let mut hidden_fallback: Option<ImplicitProperty<'db>> = None;
         for receiver in receivers {
-            if hidden(receiver.ty)
-                && let Some(read) = member(receiver.ty)
+            if receiver.resolves_members
+                && !found.is_empty()
+                && receiver.ty.nullability(ctx.db) == Nullability::Nullable
             {
-                return Some(read);
+                continue;
             }
-            if let Some(read) = hidden_getter(receiver.ty) {
-                return Some(read);
+            let is_hidden = (receiver.resolves_members || !found_has_value) && hidden(receiver.ty);
+            hidden_fallback = if is_hidden {
+                member(receiver.ty).or_else(|| hidden_getter(receiver.ty))
+            } else {
+                hidden_getter(receiver.ty)
+            };
+            if hidden_fallback.is_some() {
+                break;
             }
         }
+        return hidden_fallback;
     }
     None
 }

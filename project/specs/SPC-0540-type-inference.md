@@ -323,9 +323,9 @@ fail silently).
   each scope level, through `resolve_matching_kotlin_variable_in_body`
   when the coarse resolver answer supplies an inaccessible value. This
   covers declared extension receivers, enclosing classes and their
-  inherited members, and receivers of function literals. A private property of an
-  enclosing class is reached through that class, with its own type
-  arguments, even inside a subclass. Local and anonymous class
+  inherited members, and receivers of function literals. A private
+  property of an enclosing class is reached through that class, with its
+  own type arguments, even inside a subclass. Local and anonymous class
   properties use their HIR member declarations for both visibility and
   value typing. Only when no accessible property is found does recovery
   read the hidden property's type and diagnose its visibility, including
@@ -398,17 +398,16 @@ fail silently).
   the same property (`REQ-9971`). Kotlin bare-path resolution
   (`path_candidates`) uses Kotlin variable lookup with a use-site
   visibility predicate when needed, so only accessible value candidates
-  (locals, fields, properties, and enum constants) compete; a
-  method, local or captured function declaration, or top-level function
-  sharing the name never shadows a Java synthetic getter, an extension
-  property, or an outer property. Kotlin instance receivers (explicit,
-  implicit extension, implicit lambda, smart-cast, and
-  callable-property) exclude Java `static` fields
-  (`FieldScope::InstanceOnly`), so a static field never shadows a
-  synthetic or extension property on either a dispatch or an extension
-  receiver; static type qualifiers still select the static field, and a
-  bare name inside a Kotlin subclass of a Java
-  class falls back to an inherited static field only after synthetic and
+  (locals, fields, properties, and enum constants) compete; a method,
+  local or captured function declaration, or top-level function sharing
+  the name never shadows a Java synthetic getter, an extension property,
+  or an outer property. Kotlin instance receivers (explicit, implicit
+  extension, implicit lambda, smart-cast, and callable-property) exclude
+  Java `static` fields (`FieldScope::InstanceOnly`), so a static field
+  never shadows a synthetic or extension property on either a dispatch
+  or an extension receiver; static type qualifiers still select the
+  static field, and a bare name inside a Kotlin subclass of a Java class
+  falls back to an inherited static field only after synthetic and
   extension properties. On compiled Kotlin classes with decoded
   `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
   for Kotlin readers, so both class-name lookups

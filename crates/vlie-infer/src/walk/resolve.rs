@@ -67,7 +67,10 @@ pub(super) fn path_candidates<'db>(
             name,
             &ctx.resolution_facts(),
         );
-        if candidates.iter().all(|candidate| kotlin_path_visible(ctx, candidate)) {
+        if candidates
+            .iter()
+            .all(|candidate| kotlin_path_visible(ctx, candidate))
+        {
             return candidates;
         }
         return vlie_resolve::resolve_matching_kotlin_variable_in_body(
@@ -294,10 +297,12 @@ pub(super) fn infer_path<'db>(
             name,
             &ctx.resolution_facts(),
         );
-        candidates.retain(|candidate| matches!(
-            candidate,
-            ResolvedName::Member { .. } | ResolvedName::Extension { .. }
-        ));
+        candidates.retain(|candidate| {
+            matches!(
+                candidate,
+                ResolvedName::Member { .. } | ResolvedName::Extension { .. }
+            )
+        });
     }
 
     // J06003: a simple name inherited from two unrelated supertypes (two
@@ -1507,7 +1512,11 @@ pub(super) fn kotlin_property_hidden<'db>(
         };
         if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, *base) {
             return body_value_member(&members, name, site_scope).map(|(index, member)| {
-                (*base, index, matches!(member, vlie_def::MemberItem::Property(_)))
+                (
+                    *base,
+                    index,
+                    matches!(member, vlie_def::MemberItem::Property(_)),
+                )
             });
         }
         let decl = ctx.type_decl(*base);

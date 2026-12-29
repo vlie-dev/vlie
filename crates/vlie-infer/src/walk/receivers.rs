@@ -326,8 +326,9 @@ fn scoped_receivers_before_impl<'db>(
             member_index,
         }) => (
             Some((*owner, *member_index)),
-            include_non_value && (is_java_static_field(ctx, *owner, *member_index)
-                || !member_is_value(ctx, *owner, *member_index)),
+            include_non_value
+                && (is_java_static_field(ctx, *owner, *member_index)
+                    || !member_is_value(ctx, *owner, *member_index)),
         ),
         _ => (None, false),
     };
