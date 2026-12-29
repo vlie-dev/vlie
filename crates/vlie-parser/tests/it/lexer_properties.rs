@@ -18,7 +18,10 @@ const FRAGMENTS: &[&str] = &[
 fn check(name: &str, input: &str, output: &LexOutput) {
     let mut offset = 0usize;
     for token in &output.tokens {
-        assert!(token.len > 0, "{name}: empty token at {offset} in {input:?}");
+        assert!(
+            token.len > 0,
+            "{name}: empty token at {offset} in {input:?}"
+        );
         offset += token.len as usize;
         assert!(
             input.is_char_boundary(offset),

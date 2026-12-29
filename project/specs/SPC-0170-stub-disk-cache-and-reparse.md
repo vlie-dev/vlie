@@ -73,7 +73,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
 | `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157).                                                                           |
-| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from_base`, over the tokens of `lexed`; fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                  |
+| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from_base`, over the tokens of `lexed`; fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                              |
 
 ## Behaviour
 
@@ -209,8 +209,18 @@ of 200 timed edits per file and mode (SPC-0830).
   `CONSTRUCTOR_DECL` (Java); `KT_BLOCK` whose parent is `KT_FUN_DECL` or
   `KT_SECONDARY_CONSTRUCTOR` (Kotlin).
 - `ParseMode::Diet`: `BLOCK_STUB` (elided bodies) or `KT_BLOCK` under
-  `KT_FUN_DECL` (Kotlin `inline` functions whose bodies are parsed in
-  diet mode).
+  `KT_FUN_DECL` that is, or is in, the body of an `inline` function (its
+  block or the expression after its `=`), which the diet tree keeps in
+  full, local functions included. The signature is not part of the body.
+  The block of a named function expression outside every `inline` body
+  is no boundary, because what is inside it is stubbed.
+
+A declaration's body is parsed from the context of a new parser
+(`Parser::with_body_context`): a Java method, constructor or initializer
+body, and a Kotlin function (anonymous ones included), accessor,
+constructor or `init` block body. Recovery codes, the enclosing class or
+interface body and the lambda restrictions of the surroundings don't
+reach into it, so the body parses alone as it does in place (REQ-9883).
 
 1. **Delimiter balance and isolated parse (`parse_body`)**: Slices the
    edited body's tokens and body-relative Java lexer diagnostics from
@@ -218,15 +228,17 @@ of 200 timed edits per file and mode (SPC-0830).
    never lexes the body on its own: a comment, a text block or a string
    that runs into the body or out of it is seen as the token it is.
    Takes one level of the recursion budget for each enclosing node,
-   checks `delimiters_pair_within_body` (starts with `{`,
-   every `{`, `(`, `[` pairs cleanly, and the opening `{` closes only at
-   the final significant token), parses with the matching grammar entry
-   (Java `statements::parse_body` in either mode, Kotlin `parse_block`
-   or `diet_skip_block`), and verifies `p.at_end`, expected root
-   `SyntaxKind`, and exact byte length. A Java member-body parse that
-   stops at the following member’s access modifier or its annotation and
-   modifier prefix leaves input unconsumed and triggers a whole-file
-   parse.
+   checks `delimiters_pair_within_body` on the old body's tokens and on
+   the new ones (the first significant token is `{`, every `{`, `(`, `[`
+   pairs cleanly, and the opening `{` closes only at the very last
+   token), parses with the matching grammar entry (Java
+   `statements::parse_body` in either mode, Kotlin `parse_block` or
+   `diet_skip_block`), and verifies `p.at_end`, expected root
+   `SyntaxKind`, exact byte length, and that the body node is still
+   closed by its own `}` rather than recovery having skipped it. A Java
+   member-body parse that stops at the following member’s access
+   modifier or its annotation and modifier prefix leaves input
+   unconsumed and triggers a whole-file parse.
 2. **Splice and diagnostic merge**: Calls
    `boundary.replace_with(body_green)` so unchanged subtrees share their
    `Arc` allocations, verifies total tree byte length matches the edited
@@ -235,6 +247,8 @@ of 200 timed edits per file and mode (SPC-0830).
    diagnostics shifted by `body_start`. A shift moves every position a
    diagnostic holds (`rebase_diagnostic`, shared with `SPC-0420`): its
    range, `reported_at`, `suppression_at`, and its replacement's range.
+   An old error that starts on the body's `{` or before it inside the
+   body node is the surrounding parser's, so it declines the splice.
 3. **Backdating**: `ParseResult` implements structural `PartialEq`/`Eq`
    over `GreenNode` and `errors`, so Salsa backdates whenever a reparse
    produces an identical tree and error list.
@@ -254,14 +268,15 @@ persists JDK module descriptors.
 `incremental_reparse` returns `None` and falls back to a full file parse
 whenever equivalence to a fresh parse is uncertain (REQ-1157):
 
-| Case                                                                           | Mechanism                                                                                                                                                                         |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Edit touches `{` / `}` or sits outside any method/constructor/function body    | `find_reparse_boundary` / `brace_interior` returns `None` (signature edits, imports, and class-body member edits always fall back to a full parse).                               |
-| Unbalanced `{`, `(`, or `[` inside the edited body, or premature closing `}`   | `delimiters_pair_within_body` returns `false`.                                                                                                                                    |
-| Subtree parser leaves trailing tokens or wrong root `SyntaxKind` / byte length | `parse_body` returns `None`.                                                                                                                                                      |
-| A token crosses an end of the edited body                                      | `body_tokens` returns `None`.                                                                                                                                                     |
-| The body reaches the recursion budget with the enclosing nodes counted in      | `parse_body` reports `JInternalLimit` or `KInternalLimit`, or the budget is spent before it starts.                                                                               |
-| As many errors as the parser reports, before or after the edit                 | `incremental_reparse` compares both counts with `MAX_ERRORS_PER_FILE`.                                                                                                            |
-| An error stands on both sides of the body’s end, or javac reports it there     | `place_of` returns `None`.                                                                                                                                                        |
-| `ReparseBase` does not match the current `SourceFile` content                  | `reparse_from_base` prefix/infix/suffix check returns `None`.                                                                                                                          |
-| Stub cache I/O, encoding, or checksum error                                    | Logged at `debug` level; `lookup_class_stub` falls through to parsing `.class` bytes from the archive and `Store` marks corrupt environments for rebuild on next open (REQ-8628). |
+| Case                                                                                   | Mechanism                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit touches `{` / `}` or sits outside any method/constructor/function body            | `find_reparse_boundary` / `brace_interior` returns `None` (signature edits, imports, and class-body member edits always fall back to a full parse).                               |
+| Unbalanced `{`, `(`, or `[` in the old or edited body, or a premature `}`              | `delimiters_pair_within_body` returns `false`.                                                                                                                                    |
+| Subtree parser leaves trailing tokens or wrong root `SyntaxKind` / byte length         | `parse_body` returns `None`.                                                                                                                                                      |
+| Recovery in the new body skips the body's own `}`                                      | `brace_interior` of the parsed body is `None`, so `parse_body` returns `None`.                                                                                                    |
+| A token crosses an end of the edited body                                              | `body_tokens` returns `None`.                                                                                                                                                     |
+| The body reaches the recursion budget with the enclosing nodes counted in              | `parse_body` reports `JInternalLimit` or `KInternalLimit`, or the budget is spent before it starts.                                                                               |
+| As many errors as the parser reports, before or after the edit                         | `incremental_reparse` compares both counts with `MAX_ERRORS_PER_FILE`.                                                                                                            |
+| An error stands on both sides of the body’s end, on its `{`, or javac reports it there | `place_of` returns `None`.                                                                                                                                                        |
+| `ReparseBase` does not match the current `SourceFile` content                          | `reparse_from_base` prefix/infix/suffix check returns `None`.                                                                                                                     |
+| Stub cache I/O, encoding, or checksum error                                            | Logged at `debug` level; `lookup_class_stub` falls through to parsing `.class` bytes from the archive and `Store` marks corrupt environments for rebuild on next open (REQ-8628). |

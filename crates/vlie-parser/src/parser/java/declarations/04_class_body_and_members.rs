@@ -3,9 +3,9 @@
 
 pub(super) use super::*;
 
-use vlie_common::DiagnosticKind;
 use crate::parser::java::statements::parse_body;
 use crate::parser::marker::Marker;
+use vlie_common::DiagnosticKind;
 
 // === Class Body and Members ===
 

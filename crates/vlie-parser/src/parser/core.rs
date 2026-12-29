@@ -1351,6 +1351,29 @@ impl<'t> Parser<'t> {
         result
     }
 
+    /// Execute `f`, which parses the body of a method, constructor, function
+    /// or initializer, from the context a new parser has. Nothing around a
+    /// body changes how it parses, so a full parse and a reparse of the body
+    /// alone agree (REQ-9883).
+    pub(crate) fn with_body_context<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let context_error_code = self.context_error_code.take();
+        let newline_depth = std::mem::take(&mut self.newline_depth);
+        let no_inferred_lambda = std::mem::take(&mut self.no_inferred_lambda);
+        let no_trailing_lambda = std::mem::take(&mut self.no_trailing_lambda);
+        let class_body_depth = std::mem::take(&mut self.class_body_depth);
+        let implicit_no_body_depth = std::mem::take(&mut self.implicit_no_body_depth);
+        let method_body_required = std::mem::take(&mut self.method_body_required);
+        let result = f(self);
+        self.context_error_code = context_error_code;
+        self.newline_depth = newline_depth;
+        self.no_inferred_lambda = no_inferred_lambda;
+        self.no_trailing_lambda = no_trailing_lambda;
+        self.class_body_depth = class_body_depth;
+        self.implicit_no_body_depth = implicit_no_body_depth;
+        self.method_body_required = method_body_required;
+        result
+    }
+
     /// Execute `f` while recording that we are inside a class body.
     pub(crate) fn with_class_body<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let saved = self.in_local_body;

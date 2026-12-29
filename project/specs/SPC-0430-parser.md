@@ -176,8 +176,8 @@ past the last token from the final token's start and length. It makes
 one pass over the tokens to record the raw indices of non-trivia tokens
 (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
 `LINE_COMMENT`, `BLOCK_COMMENT`, and `DOC_COMMENT`. `SHEBANG` and `BOM`
-are meaningful tokens, which the source-file grammars consume.
-Raw tokens remain accessible for trivia attachment by `TreeSink`.
+are meaningful tokens, which the source-file grammars consume. Raw
+tokens remain accessible for trivia attachment by `TreeSink`.
 
 | Method                                                   | Result                                                                 |
 | -------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -203,7 +203,12 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
   starts the class body; off inside the expression's brackets, so
   `by (Sizer { 1 }) { }` keeps its lambda), `class_body_depth`,
   `in_local_body` (the innermost declaration context is a local
-  statement body), `method_body_required`, `implicit_no_body_depth`
+  statement body), `method_body_required`, `implicit_no_body_depth`.
+  `with_body_context` parses a declaration's body (a Java method,
+  constructor or initializer; a Kotlin function, anonymous ones
+  included, accessor, constructor or `init` block) with these, and
+  `context_error_code`, as a new parser has them, and restores them
+  after it. Nothing around a body changes how it parses (`REQ-9883`).
 - Diagnostic state: `error_count` (capped at
   `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`,
   `context_error_code` (Kotlin), `last_error_offset`,
@@ -686,30 +691,40 @@ reparsing for single open-document edits (`REQ-1693`):
 2. `incremental_reparse` takes the edited text's `TokenSnapshot`
    (`SPC-0420`) and slices the body's tokens from it. A token that
    crosses either end of the body, such as a comment or a text block the
-   edit opened, declines the reparse. `parse_body` verifies that
-   delimiters pair strictly inside the body
-   (`delimiters_pair_within_body`), parses with the matching body entry
-   point (`java::statements::parse_body`,
+   edit opened, declines the reparse. Delimiters must pair inside both
+   the old and the new body, and the body's opening `{` must close at
+   its very last token, so not even a comment follows the `}`
+   (`delimiters_pair_within_body`). `parse_body` parses with the
+   matching body entry point (`java::statements::parse_body`,
    `kotlin::statements::parse_block`, or `diet_skip_block`), and checks
-   that the green node has the expected kind and exact byte length.
+   that the green node has the expected kind and exact byte length and
+   is still closed by its own `}` (`brace_interior`), which recovery
+   inside the body can skip.
 3. `incremental_reparse` splices the replacement green node into the old
    tree via `SyntaxNode::replace_with`, verifies total byte length (and
    full text equality in debug builds), and merges/shifts diagnostics
    outside the body with the body's new diagnostics (`REQ-8081`). Every
    position a diagnostic holds moves with it. It declines when an old
-   diagnostic reaches across an end of the body, when the file has as
-   many errors as the parser reports, and when the body reaches the
-   recursion budget with the enclosing nodes counted in.
+   diagnostic reaches across an end of the body or starts on its `{` or
+   before it inside the body node, when the file has as many errors as
+   the parser reports, and when the body reaches the recursion budget
+   with the enclosing nodes counted in.
 4. Any edit outside a reparse boundary (such as signatures, imports, or
    field initializers) or any failed guard returns `None`, falling back
    to a full parse (`REQ-8082`).
 
 Reparse boundaries by mode:
 
-| `ParseMode` | Java                                           | Kotlin                                                    |
-| ----------- | ---------------------------------------------- | --------------------------------------------------------- |
-| `Full`      | `BLOCK` of `METHOD_DECL` or `CONSTRUCTOR_DECL` | `KT_BLOCK` of `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR` |
-| `Diet`      | `BLOCK_STUB`                                   | `BLOCK_STUB`, and `KT_BLOCK` of an `inline` `KT_FUN_DECL` |
+| `ParseMode` | Java                                           | Kotlin                                                                              |
+| ----------- | ---------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `Full`      | `BLOCK` of `METHOD_DECL` or `CONSTRUCTOR_DECL` | `KT_BLOCK` of `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR`                           |
+| `Diet`      | `BLOCK_STUB`                                   | `BLOCK_STUB`, and `KT_BLOCK` of a `KT_FUN_DECL` that is, or is in, an `inline` body |
+
+An `inline` body is an `inline` function's block or the expression after
+its `=`, local functions and function expressions in it included. The
+function's signature is not part of it, so the block of a named function
+expression in a default value or an annotation argument, like one
+outside every `inline` function, is no `Diet` boundary.
 
 ### Grammar coverage and fixture contract
 

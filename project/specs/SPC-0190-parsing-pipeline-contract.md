@@ -80,9 +80,9 @@ pub struct Parse<T: AstNode> {
   documentation comment names, and unit tests parse other fragments
   (`parse_java_type_params`, `parse_java_expr`, `parse_kotlin_type`,
   `parse_kotlin_expr`). They leave tokens after the fragment bare in the
-  root and wrap the fragment
-  in `SOURCE_FILE` or `KT_SOURCE_FILE` and return
-  `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`.
+  root and wrap the fragment in `SOURCE_FILE` or `KT_SOURCE_FILE` and
+  return `Parse<ast::java::SourceFile>` or
+  `Parse<ast::kotlin::KtSourceFile>`.
 - Generated typed AST wrappers (`ast::java::SourceFile`,
   `ast::kotlin::KtSourceFile`, and all child nodes) live in
   `crates/vlie-parser/src/ast/{java,kotlin}/`.

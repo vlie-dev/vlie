@@ -32,15 +32,10 @@ pub(crate) fn parse_block(p: &mut Parser) {
     m.complete(p, SyntaxKind::KT_BLOCK);
 }
 
-/// Parse a declaration's body block: a function's, an accessor's, a
-/// constructor's or an `init` block's. A body starts with no context code
-/// of its own, as an incremental reparse of the body does (REQ-9883), so a
-/// full parse and a reparse report the same errors in it; the enclosing
-/// class body's code comes back once the body ends.
+/// Parse a declaration's body block: a function's, an anonymous one's
+/// included, an accessor's, a constructor's or an `init` block's.
 pub(crate) fn parse_body_block(p: &mut Parser) {
-    let saved = p.context_error_code.take();
-    parse_block(p);
-    p.context_error_code = saved;
+    p.with_body_context(parse_block);
 }
 
 /// Parse statements until `}` or EOF. Returns true if any content was parsed.

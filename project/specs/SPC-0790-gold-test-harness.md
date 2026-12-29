@@ -591,6 +591,12 @@ The edit sequence covers:
 - Exhaustive single-character edit incremental-reparse equivalence tests
   on fixed Java and Kotlin files in `Full` and `Diet` modes
   (`crates/vlie-parser/src/parser/reparse.rs`).
+- Java and Kotlin incremental-reparse property tests in `Full` and
+  `Diet` modes: one generated edit of a source seeded from the CST gold
+  fixtures under `tests/layers/cst/`, at times mixed with token soup,
+  must decline or equal a full parse in green tree and errors, and a
+  fixed sample of the edits must reparse incrementally
+  (`crates/vlie-parser/tests/it/parser_properties.rs`).
 - Standalone `TokenCache` arbitrary Unicode character-boundary edit
   equivalence property tests
   (`prop_arbitrary_unicode_edits_match_fresh_lex` and

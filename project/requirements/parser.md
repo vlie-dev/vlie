@@ -236,6 +236,7 @@ an expression statement rather than a yield statement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/reparse.rs]
 
 On a text edit, incremental reparse MUST re-parse only the smallest
 reparse-boundary node whose text range contains the whole edit range.

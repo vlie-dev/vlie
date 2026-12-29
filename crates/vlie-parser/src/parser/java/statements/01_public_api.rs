@@ -14,6 +14,10 @@ pub(crate) fn parse_block(p: &mut Parser) -> CompletedMarker {
 
 /// Parse or stub a Java method, constructor, or initializer body.
 pub(crate) fn parse_body(p: &mut Parser) -> CompletedMarker {
+    p.with_body_context(parse_member_body)
+}
+
+fn parse_member_body(p: &mut Parser) -> CompletedMarker {
     if !p.at(SyntaxKind::L_BRACE) {
         return parse_block(p);
     }

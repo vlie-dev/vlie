@@ -3,8 +3,8 @@
 
 pub(super) use super::*;
 pub(super) use crate::parser::core::Parser;
-pub(super) use vlie_common::DiagnosticKind;
 pub(super) use crate::parser::marker::CompletedMarker;
+pub(super) use vlie_common::DiagnosticKind;
 pub(super) use vlie_common::SyntaxKind;
 
 #[path = "statements/00_block_and_dispatch.rs"]

@@ -3,10 +3,7 @@
 
 //! The indented dump of a syntax tree that gold files hold.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "writing to a `String` never fails"
-)]
+#![expect(clippy::unwrap_used, reason = "writing to a `String` never fails")]
 
 use std::fmt::Write;
 

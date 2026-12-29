@@ -399,10 +399,16 @@ fn java_forced_non_initial_checkpoint_restart_and_escapes() {
 #[test]
 fn a_mode_change_above_cached_tokens_reaches_all_of_them() {
     let java = (Language::Java, "    int first = 1; char c = 'x'; /* n */\n");
-    let kotlin = (Language::Kotlin, "    val first = 1; val c = \"x\" /* n */\n");
+    let kotlin = (
+        Language::Kotlin,
+        "    val first = 1; val c = \"x\" /* n */\n",
+    );
     for ((language, line), openers) in [
         (java, ["\"\"\"\n", "/*", "/**", "\"", "//"].as_slice()),
-        (kotlin, ["\"\"\"", "/*", "\"\"\"${", "\"${", "\"", "`"].as_slice()),
+        (
+            kotlin,
+            ["\"\"\"", "/*", "\"\"\"${", "\"${", "\"", "`"].as_slice(),
+        ),
     ] {
         let plain = line.repeat(200);
         for at in [0, line.len() * 3 + 4, line.len() * 100 + 4] {
@@ -441,7 +447,10 @@ fn checkpoints_of_deeply_nested_templates_stay_small() {
     for at in [150, 15_000] {
         let mut next = cache.source().to_owned();
         next.insert_str(at, "a + b");
-        cache.edit(Arc::from(next.as_str()), &[edit(at as u32, at as u32, at as u32, 5)]);
+        cache.edit(
+            Arc::from(next.as_str()),
+            &[edit(at as u32, at as u32, at as u32, 5)],
+        );
         assert_matches_fresh_lex(&cache, &next);
     }
 }

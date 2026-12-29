@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use crate::parser::core::Parser;
-pub(super) use vlie_common::DiagnosticKind;
 pub(super) use crate::parser::marker::CompletedMarker;
+pub(super) use vlie_common::DiagnosticKind;
 pub(super) use vlie_common::SyntaxKind;
 
 #[path = "types/01_public_api.rs"]

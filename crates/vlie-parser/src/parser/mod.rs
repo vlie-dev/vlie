@@ -589,7 +589,14 @@ fn parse_kotlin_from(
 ) -> Parse<KtSourceFile> {
     let tokens = token_source::TokenSource::from_lexed(lexed, source);
     let p = core::Parser::new(tokens, mode);
-    run(p, source, lexed, KOTLIN_FILE_KIND, entry, KOTLIN_PARSER_CODES)
+    run(
+        p,
+        source,
+        lexed,
+        KOTLIN_FILE_KIND,
+        entry,
+        KOTLIN_PARSER_CODES,
+    )
 }
 
 #[cfg(test)]

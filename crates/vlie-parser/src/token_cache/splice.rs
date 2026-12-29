@@ -330,11 +330,7 @@ fn splice_snapshot(
 
 /// Verify whether `cur_state` matches the old Java lexer state entering
 /// `old_idx` and both are safe resync boundaries.
-fn java_state_matches(
-    snapshot: &TokenSnapshot,
-    old_idx: usize,
-    cur_state: JavaLexerState,
-) -> bool {
+fn java_state_matches(snapshot: &TokenSnapshot, old_idx: usize, cur_state: JavaLexerState) -> bool {
     if !cur_state.is_restartable() {
         return false;
     }

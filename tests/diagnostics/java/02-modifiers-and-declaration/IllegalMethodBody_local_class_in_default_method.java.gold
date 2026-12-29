@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e9f03471c32b1fe2 compiler.err.missing.meth.body.or.decl.abstract@5:18
+interface LocalClassInDefaultMethod {
+    default void f() {
+        class Local {
+            void g();
+//                  ^ J02016 concrete-method-without-body
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  5:21..5:22    ";"
+          reported  5:18

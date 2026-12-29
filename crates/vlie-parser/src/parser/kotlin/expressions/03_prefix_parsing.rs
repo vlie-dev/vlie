@@ -505,7 +505,7 @@ pub(crate) fn parse_anon_fun_rest(p: &mut Parser<'_>) -> bool {
         types::parse_type_constraint_list(p);
     }
     if p.at(SyntaxKind::L_BRACE) {
-        crate::parser::kotlin::statements::parse_block(p);
+        crate::parser::kotlin::statements::parse_body_block(p);
     } else if p.eat(SyntaxKind::EQ) {
         parse_required_expr(p);
     }

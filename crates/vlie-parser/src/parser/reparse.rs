@@ -11,10 +11,11 @@
 //!
 //! The result must equal a fresh parse of the new text (REQ-1039), so the
 //! reparser declines whenever it can't be sure: an edit that touches a body's
-//! braces, a token that crosses an end of the body, a body whose subtree parse
-//! doesn't consume exactly its text, an error that depends on text on both
-//! sides of the body's end, or a file with more errors than the parser reports. The caller then parses
-//! the whole file.
+//! braces, a token that crosses an end of the body, delimiters that don't
+//! pair inside the old or the new body, a body whose subtree parse doesn't
+//! consume exactly its text or close itself with its own `}`, an error on the
+//! body's `{` or on both sides of its end, or a file with more errors than
+//! the parser reports. The caller then parses the whole file.
 
 use std::sync::Arc;
 
@@ -84,19 +85,21 @@ pub fn apply_edits(content: &str, edits: &[TextEdit]) -> String {
 /// In a full parse, that is a block that is the body of a method, constructor
 /// or function, which the full parse built with the same grammar entry the
 /// reparser calls (REQ-9883). A diet parse also keeps skipped bodies in
-/// `BLOCK_STUB` nodes (REQ-9912). A Java stub can end before a member's
-/// access modifier with its own brace still open, which declines the splice.
+/// `BLOCK_STUB` nodes (REQ-9912) and keeps an `inline` function's body in full.
+/// A named function expression outside such a body has a block too, but what
+/// is inside it is stubbed, so that block is no boundary. A Java stub can end
+/// before a member's access modifier with its own brace still open, which
+/// declines the splice.
 fn is_reparse_boundary(node: &SyntaxNode, mode: ParseMode) -> bool {
     // The root is the whole file, never a body.
     let Some(parent) = node.parent() else {
         return false;
     };
     if mode == ParseMode::Diet {
-        // A diet tree stubs every body but a Kotlin `inline` function's,
-        // which callers' analysis reads, so that body is parsed in the diet
-        // tree too and reparses like a full one.
         return node.kind() == SyntaxKind::BLOCK_STUB
-            || (node.kind() == SyntaxKind::KT_BLOCK && parent.kind() == SyntaxKind::KT_FUN_DECL);
+            || (node.kind() == SyntaxKind::KT_BLOCK
+                && parent.kind() == SyntaxKind::KT_FUN_DECL
+                && is_in_inline_body(node));
     }
     matches!(
         (node.kind(), parent.kind()),
@@ -108,6 +111,33 @@ fn is_reparse_boundary(node: &SyntaxNode, mode: ParseMode) -> bool {
             SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
         )
     )
+}
+
+/// Whether `node` is, or lies in, the body of an `inline` function, which a
+/// diet parse keeps in full: its block, or the expression after its `=`. The
+/// signature before the body, default values included, is stubbed as usual.
+fn is_in_inline_body(node: &SyntaxNode) -> bool {
+    node.ancestors().any(|child| {
+        child.parent().is_some_and(|function| {
+            is_inline_function(&function)
+                && (child.kind() == SyntaxKind::KT_BLOCK
+                    || function.children_with_tokens().any(|element| {
+                        element.kind() == SyntaxKind::EQ
+                            && element.text_range().end() <= child.text_range().start()
+                    }))
+        })
+    })
+}
+
+/// Whether `node` is a function declared `inline`.
+fn is_inline_function(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::KT_FUN_DECL
+        && node
+            .children()
+            .filter(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
+            .flat_map(|list| list.children_with_tokens())
+            .filter_map(|element| element.into_token())
+            .any(|token| token.kind() == SyntaxKind::IDENT && token.text() == "inline")
 }
 
 /// The innermost body around `edit_range` that the reparser may replace in
@@ -188,7 +218,7 @@ fn body_tokens(
 
 /// Parse `text`, whose tokens are `tokens`, as one body of `kind` in `mode`,
 /// and return its green tree and errors only when the grammar entry consumed
-/// exactly `text` into one `kind` node.
+/// exactly `text` into one `kind` node that its own `}` closes.
 fn parse_body(
     kind: SyntaxKind,
     text: &str,
@@ -197,7 +227,7 @@ fn parse_body(
     language: Language,
     mode: ParseMode,
 ) -> Option<(GreenNode, Vec<Diagnostic>)> {
-    if !delimiters_pair_within_body(tokens) {
+    if !delimiters_pair_within_body(tokens.iter().map(|t| t.kind)) {
         return None;
     }
     let mut p = Parser::new(TokenSource::new(tokens, text), mode);
@@ -229,13 +259,17 @@ fn parse_body(
     }
     let events = p.finish();
     let (green, errors) = TreeSink::new(TokenSource::new(tokens, text), text, events).finish();
+    // Recovery inside the body can skip the body's own `}` as junk. A parse
+    // of the whole file goes on past it, so the body must still close itself.
     (green.kind() == crate::parser::VlieLang::kind_to_raw(kind)
-        && u32::from(green.text_len()) as usize == text.len())
+        && u32::from(green.text_len()) as usize == text.len()
+        && brace_interior(&SyntaxNode::new_root(green.clone())).is_some())
     .then_some((green, errors))
 }
 
 /// Whether a body's tokens open with `{`, pair every `(`, `[` and `{` with
-/// its closer, and close the opening `{` only at the last token.
+/// its closer, and close the opening `{` only at the last token, so not even
+/// a comment follows it: a body ends at its `}`.
 ///
 /// A body whose delimiters don't pair inside it would end at another place in
 /// a fresh parse of the whole file: an extra `{` swallows the following
@@ -243,17 +277,18 @@ fn parse_body(
 /// parent structure then changes, and the splice can't equal a fresh parse
 /// (SPC-0170's delimiter-balance rule). The body parser recovers from either
 /// and consumes the text anyway, so the check comes before it.
-fn delimiters_pair_within_body(tokens: &[lexer::Token]) -> bool {
-    let significant: Vec<SyntaxKind> = tokens
-        .iter()
-        .map(|t| t.kind)
-        .filter(|k| !k.is_trivia())
-        .collect();
-    if significant.first() != Some(&SyntaxKind::L_BRACE) {
+///
+/// The old body must pair them too. Recovery can skip a `{` as junk there,
+/// so the tree closes the body where a count of braces doesn't, and lookahead
+/// over the whole file, such as javac's for a compact compilation unit, counts
+/// them: balancing the body would change what follows it.
+fn delimiters_pair_within_body(tokens: impl Iterator<Item = SyntaxKind>) -> bool {
+    let mut tokens = tokens.skip_while(|k| k.is_trivia()).peekable();
+    if tokens.peek() != Some(&SyntaxKind::L_BRACE) {
         return false;
     }
     let mut open: Vec<SyntaxKind> = Vec::new();
-    for (index, &kind) in significant.iter().enumerate() {
+    while let Some(kind) = tokens.next() {
         let closes = match kind {
             SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => {
                 open.push(kind);
@@ -268,7 +303,7 @@ fn delimiters_pair_within_body(tokens: &[lexer::Token]) -> bool {
             return false;
         }
         if open.is_empty() {
-            return index == significant.len() - 1;
+            return tokens.peek().is_none();
         }
     }
     false
@@ -281,14 +316,20 @@ enum Place {
     After,
 }
 
-/// Where `error` stands to `body`, or `None` for one whose text or whose
-/// reported position reaches across an end of it, as when javac reports a
-/// construct before the body once it has read past it.
-fn place_of(error: &Diagnostic, body: TextRange) -> Option<Place> {
+/// Where `error` stands to `body`, whose braces enclose `interior`, or `None`
+/// for one whose text or whose reported position reaches across an end of it,
+/// as when javac reports a construct before the body once it has read past it.
+///
+/// `None` also for one on the body's `{` or before it in the body: the parser
+/// around the body reports there, as when it wants a `(` and finds the `{`,
+/// so parsing the body alone can't tell whether the error stays.
+fn place_of(error: &Diagnostic, body: TextRange, interior: TextRange) -> Option<Place> {
     let context = error.context.as_deref();
     let at = context.and_then(|c| c.reported_at);
     let suppressed = context.and_then(|c| c.suppression_at);
-    let replaced = context.and_then(|c| c.replacement.as_ref()).map(|r| r.range);
+    let replaced = context
+        .and_then(|c| c.replacement.as_ref())
+        .map(|r| r.range);
     let covered = [at, suppressed]
         .into_iter()
         .flatten()
@@ -300,7 +341,8 @@ fn place_of(error: &Diagnostic, body: TextRange) -> Option<Place> {
     } else if covered.start() >= body.end() {
         Some(Place::After)
     } else {
-        body.contains_range(covered).then_some(Place::Inside)
+        (covered.start() >= interior.start() && covered.end() <= body.end())
+            .then_some(Place::Inside)
     }
 }
 
@@ -342,8 +384,16 @@ pub fn incremental_reparse(
     let old_root = SyntaxNode::new_root(old_green.clone());
     let boundary = find_reparse_boundary(&old_root, edit.range, mode)?;
     let old_body = boundary.text_range();
+    let interior = brace_interior(&boundary)?;
     let delta = edit.new_text.len() as i64 - removed as i64;
     let new_body = TextRange::new(old_body.start(), shift_size(old_body.end(), delta)?);
+    let old_tokens = boundary
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .map(|token| token.kind());
+    if !delimiters_pair_within_body(old_tokens) {
+        return None;
+    }
 
     let (body_tokens, body_diagnostics) = body_tokens(tokens, new_body)?;
     // The full parse is this many levels deep at the body, or fewer, so a
@@ -387,7 +437,7 @@ pub fn incremental_reparse(
 
     let mut errors: Vec<Diagnostic> = Vec::with_capacity(old_errors.len() + body_errors.len());
     for error in old_errors {
-        match place_of(error, old_body)? {
+        match place_of(error, old_body, interior)? {
             Place::Before => errors.push(error.clone()),
             Place::Inside => {}
             Place::After => errors.push(rebase_diagnostic(error, delta)?),
@@ -591,6 +641,125 @@ mod tests {
         assert_eq!(apply_edits("abcdef", &edits), "aXdef");
     }
 
+    /// The range of `needle`'s one occurrence in `text`.
+    fn range_of(text: &str, needle: &str) -> TextRange {
+        let mut found = text.match_indices(needle);
+        let (start, _) = found.next().expect("needle in the text");
+        assert!(found.next().is_none(), "{needle} occurs twice");
+        TextRange::at(TextSize::of(&text[..start]), TextSize::of(needle))
+    }
+
+    /// Assert that in `mode` an edit of `needle` picks the body whose braces
+    /// enclose exactly `interior`, and reparses to a fresh parse (REQ-1693,
+    /// REQ-1039).
+    fn assert_picks_body(
+        old: &str,
+        needle: &str,
+        replacement: &str,
+        interior: &str,
+        language: Language,
+        mode: ParseMode,
+    ) {
+        let (green, _) = fresh_in(old, language, mode);
+        let root = SyntaxNode::new_root(green);
+        let boundary = find_reparse_boundary(&root, range_of(old, needle), mode)
+            .unwrap_or_else(|| panic!("no boundary around {needle} in {old}"));
+        assert_eq!(
+            brace_interior(&boundary),
+            Some(range_of(old, interior)),
+            "{mode:?} edit of {needle} in {old}"
+        );
+        assert_matches_fresh_in(old, needle, replacement, language, mode);
+    }
+
+    /// Of two nested bodies, an edit inside the inner one picks it, and an
+    /// edit that also covers the outer body's own text picks the outer one
+    /// (REQ-1693).
+    fn assert_picks_innermost_body(old: &str, inner: &str, outer: &str, language: Language) {
+        let full = ParseMode::Full;
+        assert_picks_body(old, "111", "f(2)", inner, language, full);
+        let start = usize::from(range_of(old, "111").start());
+        let end = usize::from(range_of(old, "222").end());
+        // Both numbers change, and the braces between them stay.
+        let covering = &old[start..end];
+        let changed = covering.replace("111", "333").replace("222", "444");
+        assert_picks_body(old, covering, &changed, outer, language, full);
+    }
+
+    #[test]
+    fn java_edit_in_an_anonymous_class_method_picks_the_inner_body() {
+        assert_picks_innermost_body(
+            "class A { void m() { Runnable r = new Runnable() { public void run() { int x = 111; } }; int y = 222; } }",
+            " int x = 111; ",
+            " Runnable r = new Runnable() { public void run() { int x = 111; } }; int y = 222; ",
+            Language::Java,
+        );
+    }
+
+    #[test]
+    fn java_edit_in_a_local_class_method_picks_the_inner_body() {
+        assert_picks_innermost_body(
+            "class A { void m() { class B { void g() { int x = 111; } } int y = 222; } }",
+            " int x = 111; ",
+            " class B { void g() { int x = 111; } } int y = 222; ",
+            Language::Java,
+        );
+    }
+
+    #[test]
+    fn java_edit_in_a_local_class_constructor_picks_the_inner_body() {
+        assert_picks_innermost_body(
+            "class A { A() { class B { B() { int x = 111; } } int y = 222; } }",
+            " int x = 111; ",
+            " class B { B() { int x = 111; } } int y = 222; ",
+            Language::Java,
+        );
+    }
+
+    #[test]
+    fn kotlin_edit_in_an_object_expression_function_picks_the_inner_body() {
+        assert_picks_innermost_body(
+            "fun m() {\n  val r = object : Runnable {\n    override fun run() { val x = 111 }\n  }\n  val y = 222\n}\n",
+            " val x = 111 ",
+            "\n  val r = object : Runnable {\n    override fun run() { val x = 111 }\n  }\n  val y = 222\n",
+            Language::Kotlin,
+        );
+    }
+
+    #[test]
+    fn kotlin_edit_in_a_local_function_picks_the_inner_body() {
+        assert_picks_innermost_body(
+            "fun m() {\n  fun g() { val x = 111 }\n  val y = 222\n}\n",
+            " val x = 111 ",
+            "\n  fun g() { val x = 111 }\n  val y = 222\n",
+            Language::Kotlin,
+        );
+    }
+
+    #[test]
+    fn kotlin_edit_in_a_local_secondary_constructor_picks_the_inner_body() {
+        assert_picks_innermost_body(
+            "fun m() {\n  class B { constructor() { val x = 111 } }\n  val y = 222\n}\n",
+            " val x = 111 ",
+            "\n  class B { constructor() { val x = 111 } }\n  val y = 222\n",
+            Language::Kotlin,
+        );
+    }
+
+    /// A diet tree keeps an `inline` function's body in full, local functions
+    /// included, so those nest there too (REQ-1693, REQ-9912).
+    #[test]
+    fn diet_edit_in_a_local_function_of_an_inline_body_picks_the_inner_body() {
+        assert_picks_body(
+            "inline fun m() {\n  fun g() { val x = 111 }\n  val y = 222\n}\n",
+            "111",
+            "f(2)",
+            " val x = 111 ",
+            Language::Kotlin,
+            ParseMode::Diet,
+        );
+    }
+
     /// A one-character edit inside a Java method body reparses to the tree a
     /// fresh parse produces (REQ-9883, REQ-1039).
     #[test]
@@ -706,7 +875,9 @@ mod tests {
             assert_every_edit_matches_or_declines(
                 old,
                 language,
-                &["", "\"", "\"\"\"", "'", "\\", "/*", "*/", "$", "`", "\n", "{}", "é", ")", "@"],
+                &[
+                    "", "\"", "\"\"\"", "'", "\\", "/*", "*/", "$", "`", "\n", "{}", "é", ")", "@",
+                ],
             );
         }
     }
@@ -738,11 +909,7 @@ mod tests {
 
     /// Insert each replacement before every character of `old`, and replace the
     /// character with it.
-    fn assert_every_edit_matches_or_declines(
-        old: &str,
-        language: Language,
-        replacements: &[&str],
-    ) {
+    fn assert_every_edit_matches_or_declines(old: &str, language: Language, replacements: &[&str]) {
         let modes = [ParseMode::Full, ParseMode::Diet].map(|m| (m, fresh_in(old, language, m)));
         for (offset, c) in old.char_indices() {
             for replacement in replacements {
@@ -801,14 +968,156 @@ mod tests {
                     "} }".repeat(5)
                 );
                 for (old, language) in [(java, Language::Java), (kotlin, Language::Kotlin)] {
-                    let modes =
-                        [ParseMode::Full, ParseMode::Diet].map(|m| (m, fresh_in(&old, language, m)));
+                    let modes = [ParseMode::Full, ParseMode::Diet]
+                        .map(|m| (m, fresh_in(&old, language, m)));
                     let at = old.find("x =").unwrap();
                     let edit = edit_of(at..at + 1, "renamed");
                     assert_edit_matches_or_declines(&old, &modes, &edit, language);
                 }
             }
         });
+    }
+
+    /// Recovery from an unfinished `record` header skips to the end of the
+    /// file, the body's own `}` included, so the reparser declines (REQ-9441,
+    /// REQ-1039).
+    #[test]
+    fn edit_whose_recovery_swallows_the_body_brace_declines() {
+        let old = "class A {\n  void f() {\n    Object v = 1;\n  }\n}\n";
+        let at = old.find("Object").unwrap();
+        let edit = edit_of(at..at, "record ");
+        let (green, errors) = fresh(old, Language::Java);
+        assert!(
+            incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Full)
+                .is_none()
+        );
+    }
+
+    /// The parser around a body reports on its `{`, here the missing `(` of
+    /// the declaration before it. Parsing the body alone can't find that
+    /// again, so the reparser declines (REQ-9441, REQ-1039).
+    #[test]
+    fn edit_of_a_body_with_an_error_on_its_brace_declines() {
+        let old = "class F { void f()class class @A <switch  { int x = 1; } }\n";
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let edit = edit_of(old.find('1').unwrap()..old.find('1').unwrap() + 1, "2");
+            let (green, errors) = fresh_in(old, Language::Java, mode);
+            assert!(
+                incremental_reparse(&green, &errors, old, &edit, Language::Java, mode).is_none(),
+                "{mode:?}"
+            );
+        }
+    }
+
+    /// A function body parses the same whatever surrounds it: an `if` whose
+    /// recovery code would name its errors, or an interface or class body
+    /// that decides which declarations need no body (REQ-9883, REQ-1039).
+    #[test]
+    fn edit_in_a_body_ignores_the_context_around_it() {
+        for (old, language) in [
+            (
+                "fun f() {if fun init { \n <   val v = 111 }\n}\n",
+                Language::Kotlin,
+            ),
+            (
+                "fun f() { if (a) fun g() {\n <   val v = 111 } }\n",
+                Language::Kotlin,
+            ),
+            (
+                "interface I {\n  fun f() {\n    fun g()\n    val v = 111\n  }\n}\n",
+                Language::Kotlin,
+            ),
+            (
+                "class A {\n  fun f() {\n    constructor(1)\n    val v = 111\n  }\n}\n",
+                Language::Kotlin,
+            ),
+            (
+                "interface I {\n  default void f() {\n    class B { void g(); }\n    int v = 111;\n  }\n}\n",
+                Language::Java,
+            ),
+        ] {
+            assert_matches_fresh(old, "111", "< 2", language);
+        }
+    }
+
+    /// A diet tree stubs what is inside a named function expression outside
+    /// every `inline` body, the signature of an `inline` function included, so
+    /// its block is no boundary (REQ-9912, REQ-1039).
+    #[test]
+    fn diet_edit_in_a_named_function_expression_declines() {
+        for old in [
+            "const val p = fun f() { val v = 1; g(111) }\n",
+            "inline fun f(a: Any = fun g() { val v = 1; h(111) }) {}\n",
+            "inline fun f(@A(fun g() { val v = 1; h(111) }) a: Int) {}\n",
+        ] {
+            let at = old.find("111").unwrap();
+            let (green, errors) = fresh_in(old, Language::Kotlin, ParseMode::Diet);
+            let edit = edit_of(at..at + 3, "2");
+            let reparsed = incremental_reparse(
+                &green,
+                &errors,
+                old,
+                &edit,
+                Language::Kotlin,
+                ParseMode::Diet,
+            );
+            assert!(reparsed.is_none(), "{old}");
+        }
+    }
+
+    /// An `inline` function's expression body is kept in full as a block body
+    /// is, so a function expression's block in it is a boundary (REQ-1693).
+    #[test]
+    fn diet_edit_in_an_inline_expression_body_picks_the_inner_body() {
+        assert_picks_body(
+            "inline fun f() = run(fun g() { val x = 111 })\n",
+            "111",
+            "f(2)",
+            " val x = 111 ",
+            Language::Kotlin,
+            ParseMode::Diet,
+        );
+    }
+
+    /// Recovery skipped the `{` after `x`, so the tree closes the class one
+    /// brace before a count does. Removing it makes `skip` a top-level method
+    /// and the file a compact compilation unit (REQ-9441, REQ-1039).
+    #[test]
+    fn edit_of_a_body_with_a_skipped_brace_declines() {
+        let old = "class T { void f() { switch (o) { x{ } } } void skip() {} }\n";
+        let at = old.find("x{").unwrap() + 1;
+        let (green, errors) = fresh(old, Language::Java);
+        assert!(
+            incremental_reparse(
+                &green,
+                &errors,
+                old,
+                &edit_of(at..at + 1, ""),
+                Language::Java,
+                ParseMode::Full
+            )
+            .is_none()
+        );
+    }
+
+    /// Typing `}//` closes a body early and comments out its old `}`, so the
+    /// body ends before the comment (REQ-9441, REQ-1039).
+    #[test]
+    fn edit_that_comments_out_the_body_brace_declines() {
+        for (old, language) in [
+            ("class A { A(int x) {} }\n", Language::Java),
+            ("fun f() {}\n", Language::Kotlin),
+        ] {
+            let at = old.find("{}").unwrap() + 1;
+            let edit = edit_of(at..at, "}//");
+            for mode in [ParseMode::Full, ParseMode::Diet] {
+                let (green, errors) = fresh_in(old, language, mode);
+                assert!(
+                    incremental_reparse(&green, &errors, old, &edit, language, mode).is_none(),
+                    "{language:?} {mode:?}"
+                );
+            }
+        }
     }
 
     /// An edit that touches a body's brace changes the structure outside the

@@ -164,8 +164,8 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 - **Trigger**: A backslash in a single-line string or character literal
   followed by a character outside `n`, `t`, `r`, `\`, `'`, `"`, `$`,
-  `b`, `u`, and `x` (`\$` is valid; `\x` reports `K00024`), or by the end
-  of its line, which stays outside the literal (`REQ-5506`).
+  `b`, `u`, and `x` (`\$` is valid; `\x` reports `K00024`), or by the
+  end of its line, which stays outside the literal (`REQ-5506`).
 - **Message**: `"invalid escape sequence"`
 - **Emission and detection**: Lexer
   (`crates/vlie-parser/src/lexer/kotlin/string.rs`).

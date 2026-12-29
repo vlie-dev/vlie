@@ -489,14 +489,8 @@ fn reparse_from_base(db: &dyn Db, file: SourceFile, mode: ParseMode) -> Option<P
         ParseMode::Diet => (&base.diet_green, &base.diet_errors),
     };
     let tokens = lexed(db, file);
-    let (green, errors) = crate::incremental_reparse(
-        old_green,
-        old_errors,
-        &base.old_text,
-        &edit,
-        &tokens,
-        mode,
-    )?;
+    let (green, errors) =
+        crate::incremental_reparse(old_green, old_errors, &base.old_text, &edit, &tokens, mode)?;
     Some(ParseResult::new(green, Arc::from(errors)))
 }
 

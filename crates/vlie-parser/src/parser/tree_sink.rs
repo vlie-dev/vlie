@@ -206,7 +206,7 @@ impl<'t> TreeSink<'t> {
     fn split_consumed_len(kind: SyntaxKind) -> usize {
         match kind {
             SyntaxKind::GT_GT => 2, // ">>" from ">>>"
-            _ => 1, // such as ">" from ">>"
+            _ => 1,                 // such as ">" from ">>"
         }
     }
 }
