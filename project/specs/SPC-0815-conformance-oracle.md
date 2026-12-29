@@ -54,11 +54,11 @@ states:
 
 ## Status
 
-| Property             | Value                                                                                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** — Java file, project, and javac-examples modes and Kotlin `testData` mode are implemented                          |
-| Owning crate         | `vlie-oracle` (`crates/vlie-oracle/src/oracle/*`, `crates/vlie-oracle/src/jdk.rs`), invoked via `vlie-oracle oracle` or `cargo xtask oracle` |
-| Shared helpers       | `crates/vlie-common/src/kotlin_testdata.rs`, `tools/javac-verdict/JavacVerdict.java`, `crates/vlie-oracle/src/oracle/FullPathJavac.java`     |
+| Property             | Value                                                                                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** — Java file, project, and javac-examples modes and Kotlin `testData` mode are implemented                                                           |
+| Owning crate         | `vlie-oracle` (`crates/vlie-oracle/src/oracle/*`, `crates/vlie-oracle/src/jdk.rs`), invoked via `vlie-oracle oracle` or `cargo xtask oracle`                                  |
+| Shared helpers       | `crates/vlie-common/src/kotlin_testdata.rs`, `crates/vlie-common/src/verdict.rs`, `tools/javac-verdict/JavacVerdict.java`, `crates/vlie-oracle/src/oracle/FullPathJavac.java` |
 
 ## Scope
 
@@ -499,31 +499,36 @@ tree:
   back to `dc.*` keys from the JDK resource bundles, falls back to
   `com.sun.tools.javac.Main` when option validation throws, and emits a
   trailing `vlie.verdict.parsed` note indicating whether javac judged
-  source files (`REQ-6929`).
+  source files (`REQ-6929`). A nonzero helper exit with no compiler
+  diagnostics records the helper's stderr in `setup_failure`.
 - **Per-diagnostic verdicts (`REQ-9797`, `REQ-9798`, `REQ-9998`).**
   Pairs each javac error/warning with Vlie's diagnostics (using
   `Span::marks`, `reportedAt`, and `Related::marks`) into `match`,
-  `misplaced`, `wrong_code`, `missed`, or `no_code`. A `javac`
-  diagnostic is classified `misplaced` when a Vlie diagnostic on the
-  same file and line has a code naming `javac`'s key, none of them marks
-  `javac`'s position (`Span::marks` — inside `[start, end)`, equal to
-  `start` when empty, or equal to `reportedAt`), and at least one does
-  not already mark another `javac` diagnostic of its codes on that line;
-  when Vlie's matching diagnostic already answers another `javac`
-  diagnostic on that line (two `javac` diagnostics on one line, one Vlie
-  diagnostic), the extra `javac` diagnostic is classified `missed`
-  rather than `misplaced`. A code naming two javac keys on the same line
-  matches the second key when it marks the first (`REQ-9797`); a related
-  location matches a distinct javac location key when its primary
-  diagnostic matches another key (`REQ-9798`); line-0 position-less
-  javac diagnostics match a mapped Vlie code anywhere in the example
-  (`REQ-9998`). Vlie diagnostics on files that javac never parsed
-  (`vlie.verdict.parsed == 0`) are separated into `unjudged` rather than
-  `vlie_only` (`REQ-6929`), because when `javac` aborts at option
-  validation it gives no verdict on source files and counting Vlie's
-  file-level findings as `vlie_only` would misreport real findings as
-  false positives. Results are tallied per key and written to the report
-  path.
+  `misplaced`, `wrong_code`, `missed`, or `no_code`. The oracle and gold
+  harness share a resolution of javac's one-based, tab-expanded UTF-16
+  columns to byte offsets (tabs advance to the next eight-column stop).
+  The oracle converts those offsets to UTF-16 columns (SPC-0760), and
+  the gold harness converts them to Unicode scalar columns before
+  positional comparisons. A `javac` diagnostic is classified `misplaced`
+  when a Vlie diagnostic on the same file and line has a code naming
+  `javac`'s key, none of them marks `javac`'s position (`Span::marks` —
+  inside `[start, end)`, equal to `start` when empty, or equal to
+  `reportedAt`), and at least one does not already mark another `javac`
+  diagnostic of its codes on that line; when Vlie's matching diagnostic
+  already answers another `javac` diagnostic on that line (two `javac`
+  diagnostics on one line, one Vlie diagnostic), the extra `javac`
+  diagnostic is classified `missed` rather than `misplaced`. A code
+  naming two javac keys on the same line matches the second key when it
+  marks the first (`REQ-9797`); a related location matches a distinct
+  javac location key when its primary diagnostic matches another key
+  (`REQ-9798`); line-0 position-less javac diagnostics match a mapped
+  Vlie code anywhere in the example (`REQ-9998`). Vlie diagnostics on
+  files that javac never parsed (`vlie.verdict.parsed == 0`) are
+  separated into `unjudged` rather than `vlie_only` (`REQ-6929`),
+  because when `javac` aborts at option validation it gives no verdict
+  on source files and counting Vlie's file-level findings as `vlie_only`
+  would misreport real findings as false positives. Results are tallied
+  per key and written to the report path.
 
 ### Reference JDK, caching, network, and CI
 

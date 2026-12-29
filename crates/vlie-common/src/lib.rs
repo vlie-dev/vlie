@@ -122,6 +122,7 @@ pub use token::Token;
 pub use undecodable::{Undecodable, UndecodableSequence};
 pub use verdict::{
     Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option,
+    javac_column_offset,
 };
 pub use version::{
     FeatureStatus, JAVA_FEATURES, JavaFeature, JavaFeatureRow, JavaVersion, KotlinVersion,

@@ -918,7 +918,7 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
     for export in crate::verdict::EXPORTS {
         command.arg("--add-exports").arg(export);
     }
-    let output = command
+    let verdict = command
         .current_dir(&stage)
         .arg(tools.helper)
         .args(&javac_args)
@@ -928,9 +928,9 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
         .args(&build.files)
         .output()
         .with_context(|| format!("running {}", tools.java.display()))?;
-    let (compiler, parsed) = parse_helper(&String::from_utf8_lossy(&output.stdout), &staged_files);
+    let (compiler, parsed) = parse_helper(&String::from_utf8_lossy(&verdict.stdout), &staged_files);
 
-    let output = check_command(tools.vlie)
+    let checked = check_command(tools.vlie)
         .args(["--jobs", "1", "--config"])
         .arg(project.join(".vlie.toml"))
         .arg("--project")
@@ -956,7 +956,7 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
                 .replace('\\', "/"),
         )
     };
-    let ours: Vec<ToolDiagnostic> = String::from_utf8_lossy(&output.stdout)
+    let ours: Vec<ToolDiagnostic> = String::from_utf8_lossy(&checked.stdout)
         .lines()
         .filter_map(parse_vlie_line)
         .filter_map(|mut d| {
@@ -977,13 +977,13 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
     let judged_files = parsed != Some(0);
     let mut report = pair(example, &compiler, &ours, &tools.key_map, judged_files);
     report.setup_failure = build.failure;
-    if !output.status.success() && compiler.is_empty() {
+    if !verdict.status.success() && compiler.is_empty() {
         report
             .setup_failure
             .get_or_insert_with(String::new)
             .push_str(&format!(
                 "helper: {}\n",
-                String::from_utf8_lossy(&output.stderr).trim()
+                String::from_utf8_lossy(&verdict.stderr).trim()
             ));
     }
     Ok(report)
@@ -1010,23 +1010,31 @@ fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> (Vec<ToolDiagnostic
             "WARNING" | "MANDATORY_WARNING" => super::parse::Level::Warning,
             _ => continue,
         };
-        let file = staged
-            .iter()
-            .find(|(_, path)| {
-                let canonical = path.canonicalize().unwrap_or(path.clone());
-                Path::new(source) == path.as_path() || Path::new(source) == canonical
-            })
-            .map(|(name, _)| name.clone());
-        let row = if file.is_some() {
+        let file = staged.iter().find(|(_, path)| {
+            let canonical = path.canonicalize().unwrap_or(path.clone());
+            Path::new(source) == path.as_path() || Path::new(source) == canonical
+        });
+        let row: u32 = if file.is_some() {
             row.parse().unwrap_or(0)
         } else {
             0
         };
+        let column: u32 = column.parse().unwrap_or(0);
+        // All pairing paths consume UTF-16 columns, including related
+        // locations and other keys on the same line.
+        let column = file
+            .and_then(|(_, path)| fs::read_to_string(path).ok())
+            .and_then(|source| {
+                let line = source.lines().nth(row.checked_sub(1)? as usize)?;
+                let offset = vlie_common::javac_column_offset(line, column as usize);
+                u32::try_from(line[..offset].encode_utf16().count() + 1).ok()
+            })
+            .unwrap_or(column);
         let present = |s: &str| (s != "-").then(|| s.to_string());
         let mut diagnostic = ToolDiagnostic::new(
-            file.unwrap_or_default(),
+            file.map(|(name, _)| name.clone()).unwrap_or_default(),
             row,
-            column.parse().unwrap_or(0),
+            column,
             key.to_string(),
             level,
         );
@@ -1467,6 +1475,105 @@ mod tests {
         );
         let plain = example("B", &[], &["-Xlint:all", "-source", "8"], &[]);
         assert_eq!(plain.skip_reason(), None);
+    }
+
+    #[cfg(unix)]
+    fn scripted_example(source: &str, java: &str, vlie: &str) -> ExampleReport {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let tool = |name: &str, body: &str| {
+            let path = root.join(name);
+            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        fs::write(root.join("A.java"), source).unwrap();
+        let mut example = example("Example", &["already.defined"], &[], &[]);
+        example.root = root.clone();
+        example.sources.push("A.java".into());
+        let vlie = tool("vlie", vlie);
+        let tools = Tools {
+            jdk: &root,
+            javac: root.join("javac"),
+            jar: root.join("jar"),
+            vlie: &vlie,
+            key_map: KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]),
+            jdk_major: "25".into(),
+            java: tool("java", java),
+            helper: &root.join("JavacVerdict.java"),
+            capture: None,
+        };
+        compare_example(&example, &tools, &root.join("work")).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_helper_is_reported_when_vlie_succeeds() {
+        let report = scripted_example(
+            "class A {}\n",
+            "echo 'verdict startup failed' >&2; exit 1",
+            "exit 0",
+        );
+        assert_eq!(
+            report.setup_failure.as_deref(),
+            Some("helper: verdict startup failed\n")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_vlie_is_not_reported_as_helper_failure() {
+        let report = scripted_example(
+            "class A {}\n",
+            "printf '%s\\t0\\t0\\tNOTE\\tvlie.verdict.parsed\\t1\\t-\\n' -",
+            "echo 'vlie check failed' >&2; exit 1",
+        );
+        assert_eq!(report.setup_failure, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn javac_columns_pair_after_tabs_and_multibyte_characters() {
+        let report = scripted_example(
+            "class A {\n\tint x, x;\n\tint é, é;\n}\n",
+            r#"printf '%s\t2\t16\tERROR\tcompiler.err.already.defined\t-\t-\n' "$PWD/A.java"
+printf '%s\t3\t16\tERROR\tcompiler.err.already.defined\t-\t-\n' "$PWD/A.java"
+printf '%s\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n' -"#,
+            r#"printf '%s\n' '{"file":"src/A.java","severity":"error","code":"J05014","range":{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}}' '{"file":"src/A.java","severity":"error","code":"J05014","range":{"start":{"line":2,"character":8},"end":{"line":2,"character":9}}}'
+exit 1"#,
+        );
+        let verdicts: Vec<Verdict> = report.lines.iter().map(|line| line.verdict).collect();
+        assert_eq!(verdicts, [Verdict::Match, Verdict::Match]);
+    }
+
+    #[test]
+    fn supplementary_characters_pair_using_utf16_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("A.java");
+        fs::write(&path, "/*😀*/\tint y;\nf(\"😀😀\", y\n\tf(\"😀😀\", y\n").unwrap();
+        let staged = [("A.java".to_string(), path.clone())];
+        let text = format!(
+            "{0}\t1\t13\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t2\t11\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t3\t19\tERROR\tcompiler.err.already.defined\t-\t-\n",
+            path.display()
+        );
+        let (compiler, _) = parse_helper(&text, &staged);
+        let columns: Vec<u32> = compiler.iter().map(|d| d.column).collect();
+        assert_eq!(columns, [12, 11, 12]);
+        let report = pair(
+            &example("A", &["already.defined"], &[], &[]),
+            &compiler,
+            &[
+                diagnostic(1, 12, "J05014", Some((1, 13))),
+                diagnostic(2, 11, "J05014", Some((2, 12))),
+                diagnostic(3, 12, "J05014", Some((3, 13))),
+            ],
+            &KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]),
+            true,
+        );
+        let verdicts: Vec<Verdict> = report.lines.iter().map(|line| line.verdict).collect();
+        assert_eq!(verdicts, [Verdict::Match, Verdict::Match, Verdict::Match]);
     }
 
     fn diagnostic(line: u32, column: u32, key: &str, end: Option<(u32, u32)>) -> ToolDiagnostic {
