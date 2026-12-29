@@ -947,21 +947,49 @@ fn build_src_reports_what_it_lacks() {
 
 fn assert_gradle_writes_model(mut gradle: Command) {
     let project = tempfile::tempdir().unwrap();
-    let root = project.path();
+    let root = project.path().canonicalize().unwrap();
     std::fs::write(
         root.join("settings.gradle"),
-        "rootProject.name = 'fixture'\n",
+        "rootProject.name = 'fixture'\ninclude 'groovy'\n",
     )
     .unwrap();
-    std::fs::write(root.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
+    std::fs::write(
+        root.join("build.gradle"),
+        "plugins { id 'java' }\ndependencies { implementation project(':groovy') }\n",
+    )
+    .unwrap();
     let source = root.join("src/main/java");
     std::fs::create_dir_all(&source).unwrap();
     std::fs::write(source.join("Example.java"), "class Example {}\n").unwrap();
 
+    let groovy_source = root.join("groovy/src/main/groovy");
+    std::fs::create_dir_all(&groovy_source).unwrap();
+    std::fs::write(
+        root.join("groovy/build.gradle"),
+        "plugins { id 'groovy' }\n",
+    )
+    .unwrap();
+    std::fs::write(groovy_source.join("Helper.groovy"), "class Helper {}\n").unwrap();
+    let groovy_output = root.join("groovy/build/classes/groovy/main");
+    std::fs::create_dir_all(&groovy_output).unwrap();
+    let groovy_test_source = root.join("groovy/src/test/groovy");
+    std::fs::create_dir_all(&groovy_test_source).unwrap();
+    std::fs::write(
+        groovy_test_source.join("Unbuilt.groovy"),
+        "class Unbuilt {}\n",
+    )
+    .unwrap();
+
     let script = bundled_gradle_init_script().unwrap();
     let output = gradle
-        .current_dir(root)
-        .args(["--no-daemon", "--offline", "--init-script"])
+        .current_dir(&root)
+        .args([
+            "--no-daemon",
+            "--offline",
+            "--max-workers=1",
+            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
+            "--init-script",
+        ])
         .arg(script.path())
         .arg("vlieProjectModel")
         .output()
@@ -973,15 +1001,49 @@ fn assert_gradle_writes_model(mut gradle: Command) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
-    let model = std::fs::read(root.join(".vlie/sync-output.json")).unwrap();
-    let model: serde_json::Value = serde_json::from_slice(&model).unwrap();
+    let model: ProjectConfig =
+        serde_json::from_slice(&std::fs::read(root.join(SYNC_OUTPUT)).unwrap()).unwrap();
+    assert!(model.failed_builds.is_empty(), "{:?}", model.failed_builds);
+    let app = model.modules.iter().find(|m| m.id == ":").unwrap();
     assert_eq!(
-        Path::new(
-            model["modules"][0]["source_roots"][0]["path"]
-                .as_str()
-                .unwrap()
-        ),
+        Path::new(&app.source_roots[0].path),
         Path::new("src/main/java")
+    );
+    let main = app.compilations.iter().find(|c| c.name == "main").unwrap();
+    assert_eq!(
+        main.java_output.as_deref().map(Path::new),
+        Some(root.join("build/classes/java/main").as_path())
+    );
+    let groovy = model.modules.iter().find(|m| m.id == ":groovy").unwrap();
+    assert!(groovy.source_roots.is_empty());
+    let producer = groovy
+        .compilations
+        .iter()
+        .find(|c| c.name == "main")
+        .unwrap();
+    assert_eq!(
+        producer.java_output.as_deref().map(Path::new),
+        Some(root.join("groovy/build/classes/java/main").as_path())
+    );
+    assert_eq!(producer.other_outputs.len(), 1);
+    assert_eq!(producer.other_outputs[0].compiler, "groovyc");
+    assert_eq!(Path::new(&producer.other_outputs[0].path), groovy_output);
+    assert!(
+        app.unanalyzed_outputs(&model, main)
+            .contains(&groovy_output)
+    );
+    let groovy_test = groovy
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .unwrap();
+    let unbuilt = root.join("groovy/build/classes/groovy/test");
+    assert!(!unbuilt.exists());
+    assert!(
+        groovy_test
+            .other_outputs
+            .iter()
+            .any(|o| { o.compiler == "groovyc" && Path::new(&o.path) == unbuilt })
     );
 }
 

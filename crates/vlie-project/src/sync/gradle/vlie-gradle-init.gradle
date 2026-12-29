@@ -171,13 +171,25 @@ def vliePacksContent = { producer, File file ->
         return true
     }
 }
-// Reports each absent entry that no source root backs: an output of another
+// Only compilers that Vlie cannot analyze from source need a class directory.
+// This is the same classification as CompilerOutput.analyzed_from_source.
+def vlieUnanalyzedOutputs = { outputs ->
+    (outputs ?: []).findAll { !(it.compiler in ['javac', 'kotlinc', 'kapt']) }
+}
+def vlieHasUnanalyzedOutput = { outputs ->
+    vlieUnanalyzedOutputs(outputs).any { new File(it.path).isDirectory() }
+}
+// Reports each absent entry that no compilation backs: an output of another
 // project that compiles no sources, or a file under its build directory that
 // no project is recorded to write.
 def vlieNoteAbsentOutputs = { List modules ->
     def compiling = modules.findAll { module ->
         module.source_roots.any { it.language != null }
     }.collect { it.id } as Set
+    def bytecodeCompilations = modules.collectMany { module ->
+        module.compilations.findAll { vlieHasUnanalyzedOutput(it.other_outputs) }
+            .collect { [module.id, it.name] }
+    } as Set
     vlieAbsentOutputs.each { absent ->
         def proj = absent.proj
         def file = absent.file
@@ -203,6 +215,12 @@ def vlieNoteAbsentOutputs = { List modules ->
         // The Android plugin makes these for a library of resources only.
         if (producer.extensions.findByName('android') != null &&
                 path.startsWith(vlieNormalized(new File(producer.buildDir, 'intermediates')))) {
+            return
+        }
+        // A source-set archive whose compiled classes are available can be
+        // represented by the producing compilation even before packaging.
+        if (written != null && bytecodeCompilations.contains(written) &&
+                (file.name.endsWith('.jar') || file.name.endsWith('.klib'))) {
             return
         }
         // A source set's class directory, or its jar with nothing to pack,
@@ -441,6 +459,29 @@ def vlieJavacOutputDir = { proj, args ->
         }
     }
     dir
+}
+
+// AbstractCompile exposes destinationDirectory from Gradle 6.1 onward.
+// A present but unset modern property must stay unset, and a failed read
+// must not discard the sibling compiler outputs.
+def vlieCompileDestinationDir = { task ->
+    if (task == null) {
+        return null
+    }
+    try {
+        return task.destinationDirectory?.asFile?.getOrNull()
+    } catch (MissingPropertyException missing) {
+        if (missing.property != 'destinationDirectory') {
+            return null
+        }
+    } catch (Exception ignored) {
+        return null
+    }
+    try {
+        return task.destinationDir
+    } catch (Exception ignored) {
+        return null
+    }
 }
 
 // Compare dotted version strings numerically against a major/minor/patch bound.
@@ -1357,14 +1398,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             if (explicitDir != null) {
                 return explicitDir.absolutePath
             }
-            try {
-                def outDir = compileTask.destinationDirectory?.asFile?.getOrNull()
-                if (outDir != null) {
-                    return outDir.absolutePath
-                }
-            } catch (Exception ignored) {
-            }
-            return null
+            return vlieCompileDestinationDir(compileTask)?.absolutePath
         }
         if (chosenVariant != null) {
             try {
@@ -1549,6 +1583,69 @@ allprojects {
                 } catch (Exception ignored) {
                 }
                 files
+            }
+            // The declared compiler outputs also identify source sets whose
+            // only declarations are bytecode. Read this once for the model.
+            def otherOutputsOf = { p, set ->
+                def outputs = []
+                def javaDir = null
+                try {
+                    javaDir = vlieCompileDestinationDir(p.tasks.findByName(set.compileJavaTaskName))
+                } catch (Exception ignored) {
+                }
+                try {
+                    def compilers = [
+                        kotlin: 'kotlinc',
+                        aspectj: 'ajc',
+                        groovy: 'groovyc',
+                        scala: 'scalac',
+                        kapt: 'kapt',
+                    ]
+                    set.output.classesDirs.files.each { dir ->
+                        if (dir == javaDir || (javaDir == null && dir.parentFile?.name == 'java')) {
+                            return
+                        }
+                        def kapt = "${File.separator}kapt3${File.separator}"
+                        def language = dir.path.contains(kapt) ? 'kapt' : dir.parentFile.name
+                        outputs << [compiler: compilers[language] ?: language, path: dir.absolutePath]
+                    }
+                } catch (Exception ignored) {
+                }
+                outputs
+            }
+            // Keep a compilation even if its unanalyzed compiler failed to
+            // produce classes. Generation attribution needs its identity.
+            // Inspect the writers of the declared class directories, so a
+            // resource or another compiler's source cannot stand in for it.
+            def hasUnanalyzedSourcesOf = { p, set, outputs ->
+                def paths = vlieUnanalyzedOutputs(outputs).collect { it.path } as Set
+                if (paths.isEmpty()) {
+                    return false
+                }
+                def writers = [] as LinkedHashSet
+                try {
+                    writers.addAll(set.output.classesDirs.buildDependencies.getDependencies(null))
+                } catch (Exception ignored) {
+                }
+                // Older Gradle exposes the source set's classes lifecycle
+                // task as the writer. Its direct dependencies include the
+                // compile tasks that write the class directories.
+                def lifecycle = writers.find { it.project == p && it.name == set.classesTaskName }
+                if (lifecycle != null) {
+                    try {
+                        writers.addAll(lifecycle.taskDependencies.getDependencies(lifecycle))
+                    } catch (Exception ignored) {
+                    }
+                }
+                writers.any { task ->
+                    try {
+                        task instanceof AbstractCompile &&
+                            paths.contains(vlieCompileDestinationDir(task)?.absolutePath) &&
+                            !task.source.isEmpty()
+                    } catch (Exception ignored) {
+                        false
+                    }
+                }
             }
             def vlieDaemonJavaHome = {
                 def raw = System.getProperty('java.home')
@@ -1997,6 +2094,26 @@ allprojects {
                     }
                 }
 
+                // A source set with only compiled Scala, Groovy, or other
+                // unanalyzed classes still has a compilation and consumers.
+                // An absent output alone does not create an empty compilation.
+                def compilationOutputs = [:]
+                def compilationNames = [] as Set
+                if (useStandardSourceSets) {
+                    proj.sourceSets.each { ss ->
+                        def outputs = otherOutputsOf(proj, ss)
+                        compilationOutputs[ss.name] = outputs
+                        if (!compilationRoots[ss.name].isEmpty() || vlieHasUnanalyzedOutput(outputs) ||
+                                hasUnanalyzedSourcesOf(proj, ss, outputs)) {
+                            compilationNames << ss.name
+                        }
+                    }
+                }
+                def readsClasspathOf = { ss ->
+                    !module.source_roots.isEmpty() || compilationNames.contains(ss.name)
+                }
+                def readsModuleClasspath = !module.source_roots.isEmpty() || !compilationNames.isEmpty()
+
                 def directDeps = new HashSet()
                 if (useStandardSourceSets) {
                     proj.sourceSets.each { ss ->
@@ -2057,9 +2174,9 @@ allprojects {
                             return
                         }
                         def files = [] as Set
-                        // Nothing compiles against a source-less module's
-                        // classpath, so what it lacks is no gap in the model.
-                        vlieResolvableFiles(proj, module.source_roots.isEmpty() ? null : ss.name,
+                        // A module without source roots reads classpaths only
+                        // for its bytecode-bearing sets; keep its other edges.
+                        vlieResolvableFiles(proj, readsClasspathOf(ss) ? ss.name : null,
                             ss.compileClasspath, files)
                         try {
                             conf.incoming.resolutionResult.allComponents.each { component ->
@@ -2106,8 +2223,11 @@ allprojects {
                     "${it.id}|${it.scope}|${it.compilation}"
                 }
 
-                if (!module.source_roots.isEmpty() && useStandardSourceSets) {
+                if (useStandardSourceSets && readsModuleClasspath) {
                     proj.sourceSets.each { ss ->
+                        if (!readsClasspathOf(ss)) {
+                            return
+                        }
                         def scope = compilationScope(ss)
                         def conf = proj.configurations.findByName(
                             ss.compileClasspathConfigurationName
@@ -2294,7 +2414,7 @@ allprojects {
 
                 // Nested consumers see Gradle's ordered API variant, resolved
                 // through the owning project so its repositories apply.
-                if (useStandardSourceSets && !module.source_roots.isEmpty()) {
+                if (useStandardSourceSets && readsModuleClasspath) {
                     try {
                         def apiConf = proj.configurations.detachedConfiguration(
                             proj.dependencies.project(path: proj.path)
@@ -2308,7 +2428,7 @@ allprojects {
                         )
                         def attempt = resolveExportedVariant(apiConf)
                         def exportedOrder = []
-                        if (!compilationRoots['main'].isEmpty()) {
+                        if (compilationNames.contains('main')) {
                             exportedOrder << [module: proj.path, compilation: 'main']
                         }
                         exportedOrder.addAll(attempt.entries)
@@ -2323,8 +2443,7 @@ allprojects {
                 def ownOutputs = [] as Set
                 if (useStandardSourceSets) {
                     proj.sourceSets.each { ss ->
-                        def roots = compilationRoots[ss.name]
-                        if (roots.isEmpty()) {
+                        if (!compilationNames.contains(ss.name)) {
                             return
                         }
                         def task = proj.tasks.findByName(ss.compileJavaTaskName)
@@ -2355,7 +2474,7 @@ allprojects {
                         }
                         def dependsOn = []
                         proj.sourceSets.each { other ->
-                            if (other.name == ss.name || compilationRoots[other.name].isEmpty()) {
+                            if (other.name == ss.name || !compilationNames.contains(other.name)) {
                                 return
                             }
                             def outputs = outputsOf(proj, other)
@@ -2374,15 +2493,14 @@ allprojects {
                         // its `testFixtures`, whether or not the resolved
                         // classpath could be read.
                         ownProjectCompilations(proj, ss).each { name ->
-                            if (name != ss.name && compilationRoots.containsKey(name) &&
-                                    !compilationRoots[name].isEmpty() &&
+                            if (name != ss.name && compilationNames.contains(name) &&
                                     !dependsOn.contains(name)) {
                                 dependsOn << name
                             }
                         }
                         def compilation = [
                             name: ss.name,
-                            source_roots: roots.unique(),
+                            source_roots: compilationRoots[ss.name].unique(),
                             scopes: [compilationScope(ss)],
                             depends_on: dependsOn,
                         ]
@@ -2431,32 +2549,17 @@ allprojects {
                             compilation.java_home = resolvedJavaHome
                         }
                         try {
-                            def javaDir = task?.destinationDirectory?.asFile?.getOrNull()
+                            def javaDir = vlieCompileDestinationDir(task)
                             def explicitDir = vlieJavacOutputDir(proj, assembledArgs)
                             def effectiveJavaDir = explicitDir ?: javaDir
                             if (effectiveJavaDir != null) {
                                 compilation.java_output = effectiveJavaDir.absolutePath
                             }
-                            def compilers = [
-                                kotlin: 'kotlinc',
-                                aspectj: 'ajc',
-                                groovy: 'groovyc',
-                                scala: 'scalac',
-                                kapt: 'kapt',
-                            ]
-                            ss.output.classesDirs.files.each { dir ->
-                                if (dir == javaDir) {
-                                    return
-                                }
-                                def kapt = "${File.separator}kapt3${File.separator}"
-                                def language = dir.path.contains(kapt)
-                                    ? 'kapt' : dir.parentFile.name
-                                compilation.other_outputs = (compilation.other_outputs ?: []) + [[
-                                    compiler: compilers[language] ?: language,
-                                    path: dir.absolutePath,
-                                ]]
-                            }
                         } catch (Exception ignored) {
+                        }
+                        def otherOutputs = compilationOutputs[ss.name]
+                        if (!otherOutputs.isEmpty()) {
+                            compilation.other_outputs = otherOutputs
                         }
                         // An unset classpath takes the module's resolved
                         // dependencies, which keep what a lost part held.
@@ -2918,7 +3021,7 @@ allprojects {
                 def processorConfigurations = ['annotationProcessor'] as LinkedHashSet
                 if (useStandardSourceSets) {
                     proj.sourceSets.each { ss ->
-                        if (!compilationRoots[ss.name].isEmpty()) {
+                        if (compilationNames.contains(ss.name)) {
                             processorConfigurations << ss.annotationProcessorConfigurationName
                         }
                     }

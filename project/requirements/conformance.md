@@ -1238,6 +1238,7 @@ non-sealed, and a local class that extends a sealed class.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery.rs,
@@ -2041,18 +2042,29 @@ inner, reported 2,750 setup lines.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 The model `vlie sync` writes MUST give each compilation the class
 directories compilers other than javac write for it, each with its
 compiler: for Gradle each of a source set's class directories but its
-Java compile task's, named by its language directory as `kotlinc`,
-`ajc`, `groovyc` or `scalac`, and for a Maven module the Kotlin plugin
-builds, its output directory as `kotlinc`'s.
+Java compile task's (using `destinationDirectory` on Gradle 6.1 and
+newer and `destinationDir` on older releases), named by its language
+directory as `kotlinc`, `ajc`, `groovyc` or `scalac`, and for a Maven
+module the Kotlin plugin builds, its output directory as `kotlinc`'s.
+
+A Gradle source set with no Java or Kotlin source roots and an existing
+class directory of a compiler whose sources Vlie does not analyze, or a
+compile task with sources writing a declared unanalyzed class output,
+MUST retain its compilation identity, class outputs, and classpath,
+including when other compilations read its source-set archive or class
+directory. Generation failures MUST reach the compilation and its
+dependents even if no class directory was written.
 
 pmd's tests call `pmd-lang-test`'s Kotlin classes, micronaut's `http`
 module calls `ContinuationArgumentBinder.kt`, and `spring-aspects` calls
@@ -2063,15 +2075,17 @@ reported 1,345 setup lines across the three projects.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-project/src/resolve.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/config.rs]
 
 When a compilation's model names a class directory of a compiler whose
-sources Vlie doesn't analyze, any compiler but javac and kotlinc, Vlie
-MUST read that directory's classes on the classpath of that compilation
-and of each compilation that compiles against it.
+sources Vlie doesn't analyze, any compiler but javac, kotlinc, and kapt,
+Vlie MUST read that directory's classes on the classpath of that
+compilation and of each compilation that compiles against it.
 
 `spring-aspects` declares its aspects in `.aj` files, which Vlie doesn't
 parse, and its Java code calls `AnnotationCacheAspect.aspectOf()`, so
@@ -2087,6 +2101,7 @@ although the build compiles it.
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/nested/wire.rs]
