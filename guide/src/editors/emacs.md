@@ -52,11 +52,12 @@ Success! Synced 1 module(s) to .vlie/project.json
 ```
 
 Open a Java or Kotlin buffer and run `M-x eglot` or `M-x lsp`. This
-command loads the init file and connects Eglot from a shell:
+command loads the init file, connects Eglot from a shell, and shuts the
+server down before Emacs exits:
 
 ```console verified needs=emacs
 $ emacs --batch -l ~/.config/emacs/init.el src/main/java/example/App.java \
-    --eval "(progn (require 'eglot) (setq eglot-sync-connect 60 eglot-connect-timeout 60) (apply #'eglot (eglot--guess-contact)) (if (eglot-current-server) (message \"vlie attached\")))"
+    --eval "(progn (require 'eglot) (setq eglot-sync-connect 60 eglot-connect-timeout 60) (apply #'eglot (eglot--guess-contact)) (let ((server (eglot-current-server))) (unless server (error \"vlie did not attach\")) (eglot-shutdown server) (message \"vlie attached\")))"
 ...
 vlie attached
 ...
