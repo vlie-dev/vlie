@@ -865,8 +865,8 @@ Generation failure attribution is persisted beside
 publication or discard so interrupted model recovery preserves generator
 incompleteness. Android boot archives carry a path without Maven
 coordinates. Java and Kotlin Android compilations share the selected
-variant's boot classpath. When the Android plugin cannot supply it,
-sync looks for the configured compile SDK in the plugin SDK directory,
+variant's boot classpath. When the Android plugin cannot supply it, sync
+looks for the configured compile SDK in the plugin SDK directory,
 `local.properties`, or the Android SDK environment variables. A missing
 required platform is reported against each affected compilation and
 marks its classpath incomplete. An installed SDK for a different API
@@ -1309,10 +1309,12 @@ drop):
   deduplicating every JAR and class directory once in `jar_pool` (keyed
   by absolute path via `internJar`, REQ-8701) and skipping external
   classpath and source JAR resolution for modules with no Java or Kotlin
-  source roots, no existing unanalyzed compiler output, no source-bearing
-  compile task writing a declared unanalyzed output, and no incoming
-  declared project dependency. Resource roots do not count as language
-  roots. The init script computes the project dependency readers from
+  source roots, no existing unanalyzed compiler output, no
+  source-bearing compile task writing a declared unanalyzed output, and
+  no incoming declared project dependency. Resource roots do not count
+  as language roots. Kotlin extension source and generated roots are
+  discovered before deciding whether standard source sets have classpath
+  readers. The init script computes the project dependency readers from
   declared configurations without resolving them, recomputes the skip on
   every sync, and keeps those modules and their declared `module_deps`
   (REQ-8702). Parallel subproject resolution is avoided because Gradle's
@@ -1842,15 +1844,17 @@ absent (AGP 9+), `vlieGenerate` and `vlieProjectModel` fall back
 directly to `compileDebugJavaWithJavac`,
 `compileDebugUnitTestJavaWithJavac`, and
 `compileDebugAndroidTestJavaWithJavac` (and lenient
-`debug*CompileClasspath` configurations). Every compilation's classpath
-starts with the module's boot classpath, seeded first from
-`compileDebugJavaWithJavac?.options?.bootstrapClasspath?.files`, then
-`androidExt.bootClasspath`, and finally `android.jar` under
-`$ANDROID_HOME/platforms` or `$ANDROID_SDK_ROOT/platforms` matching
-`androidExt.compileSdk` or `androidExt.compileSdkVersion`, else the
-installed platform of the highest API level (`android-34` above
-`android-9`), and a module with no platform installed gets none and
-keeps the rest of its model.
+`debug*CompileClasspath` configurations). Java and Kotlin Android
+compilations share the selected variant's boot classpath, seeded from
+its Java compile task's `options.bootstrapClasspath.files`, then
+`androidExt.bootClasspath`. If needed, sync looks for `android.jar` in
+the platform directory matching `androidExt.compileSdk` or
+`androidExt.compileSdkVersion` exactly. The SDK location comes from
+`androidExt.sdkDirectory`, `sdk.dir` in the root project's
+`local.properties`, `$ANDROID_HOME`, or `$ANDROID_SDK_ROOT`, in that
+order. A different API level cannot satisfy the configured platform.
+When the required platform is unavailable, sync reports the missing SDK
+and sets `classpath_incomplete: true` on the affected compilations.
 
 ### Bazel sync
 

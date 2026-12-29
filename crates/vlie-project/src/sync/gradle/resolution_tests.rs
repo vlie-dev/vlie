@@ -1444,7 +1444,8 @@ fn android_sdk_is_a_compilation_input() {
         if (platformJar.isFile()) {
             def stub = file('sdk/stub/android/util/Log.java')
             stub.parentFile.mkdirs()
-            stub.text = 'package android.util; public class Log { public static int d(String tag, String message) { return 0; } }'
+            stub.text = 'package android.util; public class Log { ' +
+                'public static int d(String tag, String message) { return 0; } }'
             def classes = file('sdk/classes')
             classes.mkdirs()
             assert javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null,
@@ -1454,7 +1455,10 @@ fn android_sdk_is_a_compilation_input() {
         }
     "#;
     let sources = [
-        ("src/androidMain/kotlin/A.kt", "import android.util.Log\nfun log() = Log.d(\"tag\", \"value\")"),
+        (
+            "src/androidMain/kotlin/A.kt",
+            "import android.util.Log\nfun log() = Log.d(\"tag\", \"value\")",
+        ),
         ("src/jvmMain/kotlin/J.kt", "class J"),
         ("src/main/java/A.java", "class A {}"),
     ];
@@ -1465,7 +1469,11 @@ fn android_sdk_is_a_compilation_input() {
     let Some((_tmp, root, config)) = sync_modules(&[
         module("missing", build, &missing),
         module("available", build, &available),
-        module("mixed", &format!("plugins {{ id 'java' }}\n{build}"), &missing),
+        module(
+            "mixed",
+            &format!("plugins {{ id 'java' }}\n{build}"),
+            &missing,
+        ),
     ]) else {
         return;
     };
@@ -1473,15 +1481,30 @@ fn android_sdk_is_a_compilation_input() {
         let module = config.modules.iter().find(|m| m.id == id).unwrap();
         for name in ["main", "androidMain", "jvmMain"] {
             let comp = module.compilations.iter().find(|c| c.name == name).unwrap();
-            assert_eq!(comp.classpath_incomplete, incomplete && name != "jvmMain", "{id}/{name}");
+            assert_eq!(
+                comp.classpath_incomplete,
+                incomplete && name != "jvmMain",
+                "{id}/{name}"
+            );
             let archives = module.compilation_archives(&config, comp);
-            let sdk = root.join(id.trim_start_matches(':')).join("sdk/platforms/android-31/android.jar");
-            assert_eq!(archives.contains(&sdk), !incomplete && name != "jvmMain", "{id}/{name}: {archives:?}");
+            let sdk = root
+                .join(id.trim_start_matches(':'))
+                .join("sdk/platforms/android-31/android.jar");
+            assert_eq!(
+                archives.contains(&sdk),
+                !incomplete && name != "jvmMain",
+                "{id}/{name}: {archives:?}"
+            );
         }
     }
     let mixed = config.modules.iter().find(|m| m.id == ":mixed").unwrap();
     for comp in &mixed.compilations {
-        assert_eq!(comp.classpath_incomplete, comp.name == "androidMain", "{}", comp.name);
+        assert_eq!(
+            comp.classpath_incomplete,
+            comp.name == "androidMain",
+            "{}",
+            comp.name
+        );
     }
     let report = report(&config, ".");
     assert!(line(report, ":mixed").contains("Android SDK android-31"));
@@ -1501,7 +1524,15 @@ fn source_less_modules_skip_classpath_and_sources_resolution() {
         }
     "#;
     let mut modules = Vec::new();
-    for name in ["resources", "empty", "producer"] {
+    for name in [
+        "resources",
+        "empty",
+        "producer",
+        "kotlin-only",
+        "kotlin-resources",
+        "generated-kotlin",
+        "outside",
+    ] {
         let artifacts = published(name, "1");
         let sources = format!("repo/{name}/lib/1/lib-1-sources.jar");
         let mut files = vec![
@@ -1509,11 +1540,34 @@ fn source_less_modules_skip_classpath_and_sources_resolution() {
             (artifacts[1].0.as_str(), artifacts[1].1.as_str()),
             (sources.as_str(), ""),
         ];
-        if name == "resources" {
+        if matches!(name, "resources" | "kotlin-resources") {
             files.push(("src/main/resources/data.txt", "data"));
         }
-        let build = if name == "empty" {
-            format!("{build}\nconfigurations {{ custom; compileClasspath.extendsFrom custom }}\n dependencies {{ custom project(':consumer') }}")
+        if matches!(name, "kotlin-only" | "kotlin-resources") {
+            files.push(("src/main/kotlin/K.kt", "class K"));
+        }
+        if name == "generated-kotlin" {
+            files.push(("build/generated/ksp/main/kotlin/K.kt", "class K"));
+        }
+        let build = if matches!(
+            name,
+            "kotlin-only" | "kotlin-resources" | "generated-kotlin" | "outside"
+        ) {
+            let root = if name == "outside" {
+                "rootProject.projectDir.parentFile"
+            } else {
+                "file('src/main/kotlin')"
+            };
+            format!(
+                "{build}\n def main = new Expando(name:'main', dependsOn:[], \
+                 kotlin:new Expando(srcDirs:[{root}]))\n\
+                 extensions.add('kotlin', new Expando(sourceSets:[main]))"
+            )
+        } else if name == "empty" {
+            format!(
+                "{build}\nconfigurations {{ custom; compileClasspath.extendsFrom custom }}\n\
+                 dependencies {{ custom project(':consumer') }}"
+            )
         } else {
             build.to_string()
         };
@@ -1527,16 +1581,43 @@ fn source_less_modules_skip_classpath_and_sources_resolution() {
     let Some((_tmp, root, config)) = sync_modules(&modules) else {
         return;
     };
-    for (name, needed) in [("resources", false), ("empty", false), ("producer", true)] {
+    for (name, needed) in [
+        ("resources", false),
+        ("empty", false),
+        ("producer", true),
+        ("kotlin-only", true),
+        ("kotlin-resources", true),
+        ("generated-kotlin", true),
+        ("outside", false),
+    ] {
         assert_eq!(root.join(name).join("resolved").is_file(), needed, "{name}");
-        let m = config.modules.iter().find(|m| m.id == format!(":{name}")).unwrap();
+        let m = config
+            .modules
+            .iter()
+            .find(|m| m.id == format!(":{name}"))
+            .unwrap();
         assert_eq!(!m.module_archives(&config).is_empty(), needed, "{name}");
         let gav = format!("{name}:lib:1");
         let jar = config.jar_pool.iter().find(|a| a.id == gav);
         assert_eq!(jar.is_some(), needed, "{name}");
         if let Some(jar) = jar {
-            let sources = root.join(name).join(format!("repo/{name}/lib/1/lib-1-sources.jar"));
-            assert_eq!(jar.source_path.as_deref().map(Path::new), Some(sources.as_path()));
+            let sources = root
+                .join(name)
+                .join(format!("repo/{name}/lib/1/lib-1-sources.jar"));
+            assert_eq!(
+                jar.source_path.as_deref().map(Path::new),
+                Some(sources.as_path())
+            );
+            if matches!(
+                name,
+                "kotlin-only" | "kotlin-resources" | "generated-kotlin"
+            ) {
+                let compilation = m.compilations.iter().find(|c| c.name == "main").unwrap();
+                assert!(
+                    m.compilation_archives(&config, compilation)
+                        .contains(&PathBuf::from(&jar.path))
+                );
+            }
         }
     }
 
@@ -1550,9 +1631,18 @@ fn source_less_modules_skip_classpath_and_sources_resolution() {
     std::fs::remove_file(root.join("producer/resolved")).unwrap();
     let mut options = SyncOptions::new(root.clone());
     options.offline = true;
-    let updated = sync_gradle(&root, &options.with_trust_policy(crate::TrustPolicy::ClientTrusted)).unwrap();
+    let updated = sync_gradle(
+        &root,
+        &options.with_trust_policy(crate::TrustPolicy::ClientTrusted),
+    )
+    .unwrap();
     assert!(root.join("empty/resolved").is_file());
     assert!(!root.join("producer/resolved").exists());
-    assert!(updated.jar_pool.iter().any(|a| a.id == "empty:lib:1" && a.source_path.is_some()));
+    assert!(
+        updated
+            .jar_pool
+            .iter()
+            .any(|a| a.id == "empty:lib:1" && a.source_path.is_some())
+    );
     assert!(!updated.jar_pool.iter().any(|a| a.id == "producer:lib:1"));
 }

@@ -2370,6 +2370,77 @@ allprojects {
                     }
                 }
 
+                // Discover the Kotlin extension's language roots before the
+                // standard source sets decide whether their classpaths have readers.
+                def kotlin = proj.extensions.findByName('kotlin')
+                // KGP 2.x uses Gradle properties. KGP 1.x exposes plain values.
+                def readKotlin = { obj, key ->
+                    try {
+                        def v = obj?."$key"
+                        return v instanceof org.gradle.api.provider.Provider ? v.orNull : v
+                    } catch (MissingPropertyException ignored) { return null }
+                    catch (Throwable failure) {
+                        logger.warn("Cannot read Kotlin $key for ${proj.path}: $failure")
+                        return null
+                    }
+                }
+                def android = androidPlatform != null
+                // AGP names compiler tasks and generated directories by variant,
+                // while its source roots belong to main, test and androidTest.
+                def variantSets = [main:androidVariant, test:androidVariant+'UnitTest',
+                    androidTest:androidVariant+'AndroidTest', testFixtures:androidVariant+'TestFixtures']
+                def taskSet = { name -> android ? (variantSets[name] ?: name) : name }
+                def targets = readKotlin(kotlin,'targets') ?: []
+                def kotlinSets = kotlinTargets[proj.path] ?: [:]
+                def kotlinSourceSets = readKotlin(kotlin,'sourceSets') ?: []
+                def kotlinRootsBySet = [:].withDefault { [] }
+                def rootFor = { name, dir, language, generated ->
+                    if (!dir.isDirectory()) return
+                    def root = rootProject.projectDir.toPath().normalize()
+                    def source = dir.toPath().normalize()
+                    if (!source.startsWith(root)) return
+                    def path = root.relativize(source).toString() ?: '.'
+                    kotlinRootsBySet[name] << [path:path,
+                        kind:name.toLowerCase().endsWith('test')?'test':'source',
+                        language:language,generated:generated]
+                }
+                kotlinModel(proj, 'kotlin', 'source sets') {
+                    kotlinSourceSets.each { ss ->
+                        kotlinModel(proj, kotlinNameOf { ss.name }, 'source set') {
+                            def name = ss.name
+                            if (android && !targets && !variantSets.containsKey(name)) return
+                            ss.kotlin.srcDirs.each { dir ->
+                                rootFor(name, dir, 'kotlin', dir.toPath().startsWith(proj.buildDir.toPath()))
+                            }
+                            def variant = taskSet(name)
+                            def target = name.replaceFirst(/(Main|Test)$/, '')
+                            def set = name.endsWith('Test') ? 'test' : 'main'
+                            def taskSuffix = variant == 'main' ? '' : variant.capitalize()
+                            def processors = ["ksp${taskSuffix}Kotlin", "kapt${taskSuffix}Kotlin"]
+                            if (name == 'commonMain') processors << 'kspCommonMainKotlinMetadata'
+                            if (target && kotlinSets[name]) processors << "ksp${set == 'test' ? 'Test' : ''}Kotlin${target.capitalize()}"
+                            if (target && kotlinSets[name]) processors << "ksp${target.capitalize()}${set == 'test' ? 'Test' : ''}Kotlin"
+                            processors.each { processor ->
+                                def generator = proj.tasks.findByName(processor)
+                                if (!generator) return
+                                ['javaOutputDir':'java','kotlinOutputDir':'kotlin','destinationDir':'java'].each { key, lang ->
+                                    def output = readKotlin(generator,key)
+                                    if (output) rootFor(name,readKotlin(output,'asFile') ?: output,lang,true)
+                                }
+                            }
+                            ["ksp/$variant","ksp/$target/$set","ksp/$target/$name","source/kapt/$variant",
+                             "source/kaptKotlin/$variant", (name == 'commonMain' ? 'ksp/metadata/commonMain' : null),
+                             "source/buildConfig/$variant","data_binding_base_class_source_out/$variant/out"].each { sub ->
+                                if (!sub) return
+                                def dir = new File(proj.buildDir,"generated/$sub")
+                                if (sub.startsWith('ksp/')) {
+                                    ['java','kotlin'].each { rootFor(name,new File(dir,it),it,true) }
+                                } else rootFor(name,dir,sub.startsWith('source/kaptKotlin/') ? 'kotlin' : 'java',true)
+                            }
+                        }
+                    }
+                }
+
                 // A source set with only compiled Scala, Groovy, or other
                 // unanalyzed classes still has a compilation and consumers.
                 // An absent output alone does not create an empty compilation.
@@ -2377,6 +2448,7 @@ allprojects {
                 def compilationNames = [] as Set
                 if (useStandardSourceSets) {
                     proj.sourceSets.each { ss ->
+                        compilationRoots[ss.name].addAll(kotlinRootsBySet[ss.name].collect { it.path })
                         def outputs = otherOutputsOf(proj, ss)
                         compilationOutputs[ss.name] = outputs
                         if (!compilationRoots[ss.name].isEmpty() || vlieHasUnanalyzedOutput(outputs) ||
@@ -2386,7 +2458,7 @@ allprojects {
                     }
                 }
                 def hasReaders = module.source_roots.any { it.language != null } ||
-                    referencedProjects.contains(proj.path)
+                    kotlinRootsBySet.values().any { !it.isEmpty() } || referencedProjects.contains(proj.path)
                 def readsClasspathOf = { ss ->
                     hasReaders || compilationNames.contains(ss.name)
                 }
@@ -2886,24 +2958,12 @@ allprojects {
                     )
                 }
                 kotlinModel(proj, 'kotlin', 'source sets') {
-                def kotlin = proj.extensions.findByName('kotlin')
                 if (kotlin != null) {
-                    // KGP 2.x uses Gradle properties. KGP 1.x exposes plain values.
-                    def read = { obj, key ->
-                        try {
-                            def v = obj?."$key"
-                            return v instanceof org.gradle.api.provider.Provider ? v.orNull : v
-                        } catch (MissingPropertyException ignored) { return null }
-                        catch (Throwable failure) {
-                            logger.warn("Cannot read Kotlin $key for ${proj.path}: $failure")
-                            return null
-                        }
-                    }
                     // The plugin version also selects the metadata visibility rule.
                     def metadataVisibility = null
                     def experimentalMetadataResolution = false
                     try {
-                        def version = read(kotlin,'kotlinPluginVersion')
+                        def version = readKotlin(kotlin,'kotlinPluginVersion')
                         if (!version) {
                             def plugin = proj.plugins.find { it.class.name.startsWith('org.jetbrains.kotlin.gradle.') }
                             if (plugin != null) {
@@ -2935,30 +2995,10 @@ allprojects {
                     } catch (Throwable failure) {
                         logger.warn("Cannot read Kotlin plugin version for ${proj.path}: $failure")
                     }
-                    def android = androidPlatform != null
-                    // AGP names compiler tasks and generated directories by variant,
-                    // while its source roots belong to main, test and androidTest.
-                    def variantSets = [main:androidVariant, test:androidVariant+'UnitTest',
-                        androidTest:androidVariant+'AndroidTest', testFixtures:androidVariant+'TestFixtures']
-                    def taskSet = { name -> android ? (variantSets[name] ?: name) : name }
-                    def targets = read(kotlin,'targets') ?: []
-                    def sets = kotlinTargets[proj.path] ?: [:]
                     def tasksBySet = [:]
                     def sourceSetsByName = [:]
                     def bySet = [:]
-                    def rootFor = { c, dir, language, generated ->
-                        if (!dir.isDirectory()) return
-                        def root = rootProject.projectDir.toPath().normalize()
-                        def source = dir.toPath().normalize()
-                        if (!source.startsWith(root)) return
-                        def path = root.relativize(source).toString() ?: '.'
-                        if (!module.source_roots.any { it.path == path && it.language == language }) {
-                            module.source_roots << [path:path,kind:c.name.toLowerCase().endsWith('test')?'test':'source',
-                                language:language,generated:generated]
-                        }
-                        if (!c.source_roots.contains(path)) c.source_roots << path
-                    }
-                    (read(kotlin,'sourceSets') ?: []).each { ss ->
+                    kotlinSourceSets.each { ss ->
                       kotlinModel(proj, kotlinNameOf { ss.name }, 'source set') {
                         def name = ss.name
                         if (android && !targets && !variantSets.containsKey(name)) return
@@ -2969,16 +3009,21 @@ allprojects {
                         }
                         bySet[name] = c
                         sourceSetsByName[name] = ss
-                        def platform = sets[name]?.platform ?: (targets ? 'common' : 'jvm')
+                        def platform = kotlinSets[name]?.platform ?: (targets ? 'common' : 'jvm')
                         c.target_platform = platform.contains('android') || (android && !targets) ? 'android' :
                             (platform in ['jvm','js','native','wasm'] ? platform : 'common')
                         if (c.target_platform == 'common' && metadataVisibility != null) c.kmp_metadata_visibility = metadataVisibility
-                        c.kmp_depends_on = (read(ss,'dependsOn') ?: []).collect { read(it,'name') }.findAll { it }
+                        c.kmp_depends_on = (readKotlin(ss,'dependsOn') ?: []).collect { readKotlin(it,'name') }.findAll { it }
                         c.friend_compilations = c.friend_compilations ?: []
-                        ss.kotlin.srcDirs.each { dir -> rootFor(c,dir,'kotlin',dir.toPath().startsWith(proj.buildDir.toPath())) }
+                        kotlinRootsBySet[name].each { root ->
+                            if (!module.source_roots.any { it.path == root.path && it.language == root.language }) {
+                                module.source_roots << root
+                            }
+                            if (!c.source_roots.contains(root.path)) c.source_roots << root.path
+                        }
                         def taskName = taskSet(name)
                         def suffix = taskName == 'main' ? '' : taskName.capitalize()
-                        def task = read(sets[name]?.compilation,'compileTaskProvider') ?: proj.tasks.findByName("compile${suffix}Kotlin")
+                        def task = readKotlin(kotlinSets[name]?.compilation,'compileTaskProvider') ?: proj.tasks.findByName("compile${suffix}Kotlin")
                         if (task != null) tasksBySet[name] = task
                       }
                     }
@@ -2986,33 +3031,33 @@ allprojects {
                       kotlinModel(proj, name, 'compilation') {
                         c.kmp_depends_on = (c.kmp_depends_on ?: []).findAll { bySet.containsKey(it) }
                         def task = tasksBySet[name]
-                        def langSettings = read(sourceSetsByName[name],'languageSettings')
+                        def langSettings = readKotlin(sourceSetsByName[name],'languageSettings')
                         def variant = taskSet(name)
-                        def opts = read(task,'compilerOptions') ?: read(task,'kotlinOptions')
-                        def freeArgs = (read(opts,'freeCompilerArgs') ?: []).collect { it.toString() }
+                        def opts = readKotlin(task,'compilerOptions') ?: readKotlin(task,'kotlinOptions')
+                        def freeArgs = (readKotlin(opts,'freeCompilerArgs') ?: []).collect { it.toString() }
                         def taskArgs = []
                         def args = []
                         ['languageVersion':'-language-version','apiVersion':'-api-version','jvmTarget':'-jvm-target',
                          'moduleName':'-module-name','jvmDefault':'-jvm-default'].each { key, flag ->
-                            def v = read(opts,key)
+                            def v = readKotlin(opts,key)
                             if (v != null) {
-                                def value = read(v,'version') ?: read(v,'target') ?: v
-                                if (key == 'jvmDefault') value = read(v,'compilerArgument') ?:
+                                def value = readKotlin(v,'version') ?: readKotlin(v,'target') ?: v
+                                if (key == 'jvmDefault') value = readKotlin(v,'compilerArgument') ?:
                                     value.toString().toLowerCase().replace('_','-')
                                 taskArgs.addAll([flag,value.toString()])
                                 args.addAll([flag,value.toString()])
                             } else if (key == 'languageVersion' || key == 'apiVersion') {
-                                def lv = read(langSettings,key)
+                                def lv = readKotlin(langSettings,key)
                                 if (lv != null) {
-                                    def value = read(lv,'version') ?: lv
+                                    def value = readKotlin(lv,'version') ?: lv
                                     args.addAll([flag,value.toString()])
                                 }
                             }
                         }
-                        if (read(opts,'progressiveMode') && !freeArgs.contains('-progressive')) {
+                        if (readKotlin(opts,'progressiveMode') && !freeArgs.contains('-progressive')) {
                             taskArgs << '-progressive'
                             args << '-progressive'
-                        } else if (read(langSettings,'progressiveMode') && !freeArgs.contains('-progressive')) {
+                        } else if (readKotlin(langSettings,'progressiveMode') && !freeArgs.contains('-progressive')) {
                             args << '-progressive'
                         }
                         def optIns = [] as Set
@@ -3025,7 +3070,7 @@ allprojects {
                                 if (trimmedMarker) optIns << trimmedMarker
                             }
                         }
-                        (read(opts,'optIn') ?: []).each {
+                        (readKotlin(opts,'optIn') ?: []).each {
                             def optInMarker = it?.toString()?.trim()
                             if (optInMarker && optIns.add(optInMarker)) {
                                 def optInFlag = "-opt-in=$optInMarker".toString()
@@ -3035,17 +3080,17 @@ allprojects {
                         }
                         taskArgs.addAll(freeArgs)
                         args.addAll(freeArgs)
-                        ((read(langSettings,'optInAnnotationsInUse') ?: []) + (read(langSettings,'experimentalAnnotationsInUse') ?: [])).each {
+                        ((readKotlin(langSettings,'optInAnnotationsInUse') ?: []) + (readKotlin(langSettings,'experimentalAnnotationsInUse') ?: [])).each {
                             def optInMarker = it?.toString()?.trim()
                             if (optInMarker && optIns.add(optInMarker)) args << "-opt-in=$optInMarker".toString()
                         }
-                        (read(langSettings,'enabledLanguageFeatures') ?: []).each {
+                        (readKotlin(langSettings,'enabledLanguageFeatures') ?: []).each {
                             def langFeature = it?.toString()?.trim()
                             if (langFeature && !args.contains("-XXLanguage:+$langFeature".toString()) && !args.contains("-XXLanguage:-$langFeature".toString())) {
                                 args << "-XXLanguage:+$langFeature".toString()
                             }
                         }
-                        (read(task,'pluginOptions') ?: []).each { option ->
+                        (readKotlin(task,'pluginOptions') ?: []).each { option ->
                             kotlinModel(proj, name, 'plugin options') {
                                 if (option.metaClass.respondsTo(option, 'allOptions')) {
                                     option.allOptions().each { id, entries ->
@@ -3056,7 +3101,7 @@ allprojects {
                                         }
                                     }
                                 } else {
-                                    (read(option,'arguments') ?: []).each {
+                                    (readKotlin(option,'arguments') ?: []).each {
                                         def pair = ['-P',it.toString()]
                                         taskArgs.addAll(pair)
                                         args.addAll(pair)
@@ -3089,21 +3134,21 @@ allprojects {
                         if (task != null && name == 'main') {
                             module.compiler.kotlin_compiler_args = taskArgs
                         }
-                        def friends = read(read(task,'friendPaths'),'files') ?: []
+                        def friends = readKotlin(readKotlin(task,'friendPaths'),'files') ?: []
                         if (friends) {
                             def friendArg = "-Xfriend-paths=${friends.collect { it.absolutePath }.join(',')}".toString()
                             args << friendArg
                             taskArgs << friendArg
                         }
                         tasksBySet.each { other, producer ->
-                            def out = read(producer,'destinationDirectory')
+                            def out = readKotlin(producer,'destinationDirectory')
                             if (name != other && out && friends.contains(out.asFile) &&
                                     !c.friend_compilations.contains(other)) c.friend_compilations << other
                         }
                         // Associated Kotlin compilations grant friend access,
                         // including KMP Android host and device tests.
-                        (read(sets[name]?.compilation, 'associatedCompilations') ?: []).each { associated ->
-                            def friend = read(read(associated, 'defaultSourceSet'), 'name')
+                        (readKotlin(kotlinSets[name]?.compilation, 'associatedCompilations') ?: []).each { associated ->
+                            def friend = readKotlin(readKotlin(associated, 'defaultSourceSet'), 'name')
                             if (friend != name && bySet[friend] && !c.friend_compilations.contains(friend)) {
                                 c.friend_compilations << friend
                             }
@@ -3150,9 +3195,9 @@ allprojects {
                         }
                         // A source set of one platform compiles against that platform's variant of
                         // each producer; only a shared source set reads the metadata variant.
-                        def platformSet = sets[name] != null && sets[name].platform != 'common'
+                        def platformSet = kotlinSets[name] != null && kotlinSets[name].platform != 'common'
                         def confNames = platformSet
-                            ? [sets[name].classpath ?: variant+'CompileClasspath', variant+'CompileClasspath'].unique()
+                            ? [kotlinSets[name].classpath ?: variant+'CompileClasspath', variant+'CompileClasspath'].unique()
                             : [
                                 variant+'CompileClasspath',
                                 name+'ResolvableDependenciesMetadata',
@@ -3228,9 +3273,9 @@ allprojects {
                         // The variant each Kotlin Multiplatform library resolves to for
                         // a platform compilation, which picks the source sets of the
                         // library's composite metadata a shared source set reads.
-                        if (!useStandardSourceSets && c.target_platform != 'common' && sets[name]?.compilation != null) c.kmp_default_source_set = true
+                        if (!useStandardSourceSets && c.target_platform != 'common' && kotlinSets[name]?.compilation != null) c.kmp_default_source_set = true
                         def compileConf = c.target_platform == 'common' ? null :
-                            proj.configurations.findByName(read(sets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
+                            proj.configurations.findByName(readKotlin(kotlinSets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
                         if (compileConf?.canBeResolved && !useStandardSourceSets) {
                             kotlinModel(proj, name, 'variants') {
                                 def variants = [:]
@@ -3247,30 +3292,6 @@ allprojects {
                                 }
                                 c.kmp_variants = variants
                             }
-                        }
-                        def target = name.replaceFirst(/(Main|Test)$/, '')
-                        def set = name.endsWith('Test') ? 'test' : 'main'
-                        def taskSuffix = variant == 'main' ? '' : variant.capitalize()
-                        def processors = ["ksp${taskSuffix}Kotlin", "kapt${taskSuffix}Kotlin"]
-                        if (name == 'commonMain') processors << 'kspCommonMainKotlinMetadata'
-                        if (target && sets[name]) processors << "ksp${set == 'test' ? 'Test' : ''}Kotlin${target.capitalize()}"
-                        if (target && sets[name]) processors << "ksp${target.capitalize()}${set == 'test' ? 'Test' : ''}Kotlin"
-                        processors.each { processor ->
-                            def generator = proj.tasks.findByName(processor)
-                            if (!generator) return
-                            ['javaOutputDir':'java','kotlinOutputDir':'kotlin','destinationDir':'java'].each { key, lang ->
-                                def output = read(generator,key)
-                                if (output) rootFor(c,read(output,'asFile') ?: output,lang,true)
-                            }
-                        }
-                        ["ksp/$variant","ksp/$target/$set","ksp/$target/$name","source/kapt/$variant",
-                         "source/kaptKotlin/$variant", (name == 'commonMain' ? 'ksp/metadata/commonMain' : null),
-                         "source/buildConfig/$variant","data_binding_base_class_source_out/$variant/out"].each { sub ->
-                            if (!sub) return
-                            def dir = new File(proj.buildDir,"generated/$sub")
-                            if (sub.startsWith('ksp/')) {
-                                ['java','kotlin'].each { rootFor(c,new File(dir,it),it,true) }
-                            } else rootFor(c,dir,sub.startsWith('source/kaptKotlin/') ? 'kotlin' : 'java',true)
                         }
                         if (android) {
                             ["compile_and_runtime_not_namespaced_r_class_jar","compile_r_class_jar"].each { folder ->

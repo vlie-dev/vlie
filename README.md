@@ -642,10 +642,9 @@ for unused modules lacking language roots and unanalyzed compiler
 outputs, and links custom source-set archives to their producing
 compilations. It also exposes compiled Scala, Groovy, and other JVM
 compiler outputs whose sources Vlie does not analyze to dependent Java
-and Kotlin compilations,
-including modules with no Java or Kotlin sources. Vlie then analyzes the
-model natively. Trust grants are per workspace and can be granted,
-listed, or revoked with `vlie trust`.
+and Kotlin compilations, including modules with no Java or Kotlin
+sources. Vlie then analyzes the model natively. Trust grants are per
+workspace and can be granted, listed, or revoked with `vlie trust`.
 
 Maven sync honors custom local repository locations. Installed reactor
 siblings remain module dependencies so edits to their sources reach

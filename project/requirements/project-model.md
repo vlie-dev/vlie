@@ -660,9 +660,9 @@ per-module jar sets once references are resolved.
 
 Gradle sync SHOULD skip classpath and source JAR resolution for modules
 with no Java or Kotlin source roots, no existing unanalyzed compiler
-output, and no source-bearing compile task writing a declared
-unanalyzed output, recomputing the skip on every sync and never skipping
-a module other modules depend on through project dependency edges.
+output, and no source-bearing compile task writing a declared unanalyzed
+output, recomputing the skip on every sync and never skipping a module
+other modules depend on through project dependency edges.
 
 ## REQ-8704
 
