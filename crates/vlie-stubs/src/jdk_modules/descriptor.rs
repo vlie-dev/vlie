@@ -136,7 +136,7 @@ const DO_NOT_RESOLVE_BY_DEFAULT: u16 = 0x0001;
 /// The descriptor a `module-info` class file states, or `None` when the
 /// bytes hold no `Module` attribute.
 pub fn module_descriptor_from_class_bytes(bytes: &[u8]) -> Option<ModuleDescriptor> {
-    let class_file = cafebabe::parse_class(bytes).ok()?;
+    let class_file = crate::class_parser::read_class(bytes).ok()?;
     let dotted = |internal: &str| SmolStr::new(internal.replace('/', "."));
     let mut descriptor = None;
     let mut packages = Vec::new();

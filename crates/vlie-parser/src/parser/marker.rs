@@ -62,6 +62,17 @@ impl Marker {
         }
     }
 
+    /// Complete this node, or make none when the parser has taken no token
+    /// since `start`: recovery then found nothing to put in it, and an empty
+    /// node gives later stages an empty place to report at.
+    pub fn complete_unless_empty(self, p: &mut Parser<'_>, start: usize, kind: SyntaxKind) {
+        if p.current_pos() == start {
+            self.abandon(p);
+        } else {
+            self.complete(p, kind);
+        }
+    }
+
     /// Abandon this marker — the Placeholder remains but is treated as no-op by TreeSink.
     pub fn abandon(mut self, p: &mut Parser<'_>) {
         self.completed = true;

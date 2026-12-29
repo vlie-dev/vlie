@@ -119,7 +119,7 @@ code.
 | `K14003` | `KAbstractOrOpenModifierOnEnum`                 | Error    | `kotlinc["WRONG_MODIFIER_TARGET"]`                                                                                                                    | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 0        |
 | `K14004` | `KDataClassWithoutPrimaryConstructor`           | Error    | `kotlinc["DATA_CLASS_WITHOUT_PARAMETERS"]`                                                                                                            | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 0        |
 | `K14005` | `KConstructorInObjectOrInterface`               | Error    | `kotlinc["CONSTRUCTOR_IN_OBJECT", "CONSTRUCTOR_IN_INTERFACE"]`                                                                                        | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 6        |
-| `K14006` | `KDataClassInvalidParameter`                    | Error    | `kotlinc["DATA_CLASS_NOT_PROPERTY_PARAMETER", "DATA_CLASS_VARARG_PARAMETER"]`                                                                         | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
+| `K14006` | `KDataClassInvalidParameter`                    | Error    | `kotlinc["DATA_CLASS_NOT_PROPERTY_PARAMETER", "DATA_CLASS_VARARG_PARAMETER"]`                                                                         | `vlie-parser` (`analysis/kotlin/class_object/data_class.rs`)                          | 2        |
 | `K14007` | `KFunInterfaceInvalidMembers`                   | Error    | `kotlinc["FUN_INTERFACE_WRONG_COUNT_OF_ABSTRACT_MEMBERS"]`                                                                                            | `vlie-parser` (`class_object.rs`), `vlie-analysis` (`semantic/kotlin/inheritance.rs`) | 5        |
 | `K14008` | `KTypeParametersInEnum`                         | Error    | `kotlinc["TYPE_PARAMETERS_IN_ENUM"]`                                                                                                                  | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
 | `K14009` | `KAnnotationClassMember`                        | Error    | `kotlinc["ANNOTATION_CLASS_MEMBER"]`                                                                                                                  | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
@@ -239,7 +239,9 @@ code.
   FIR: `DATA_CLASS_WITHOUT_PARAMETERS`. (REQ-6254)
 - **K14006 DataClassInvalidParameter:** Each primary-constructor
   `KT_CLASS_PARAM` of a `data class` carrying `vararg` or lacking
-  `KT_VAL_KW`/`KT_VAR_KW`, flagged at its name. Stage: syntax analysis.
+  `KT_VAL_KW`/`KT_VAR_KW`, flagged at its name. A comma in the parameter
+  list that stands where a parameter is expected is flagged too, on the
+  comma and with an empty name, as kotlinc does. Stage: syntax analysis.
   Message:
   `"A 'data class' primary-constructor parameter '{0}' must be a 'val'/'var' property and cannot be 'vararg'. Make it a property."`
   FIR: `DATA_CLASS_VARARG_PARAMETER`,

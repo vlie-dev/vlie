@@ -10,6 +10,9 @@
 //! The Kotlin parser always emits `KT_OBJECT_DECL` for both `object` and `companion object`
 //! declarations. A companion object is identified by `companion` in its `KT_MODIFIER_LIST`.
 
+mod data_class;
+pub(super) use data_class::DataClassInvalidParameter;
+
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
@@ -445,70 +448,6 @@ impl SyntaxCheck for ConstructorInObjectOrInterface {
                 DiagnosticKind::KConstructorInObjectOrInterface,
                 range,
             ));
-        }
-    }
-}
-
-/// K14006 — a `data class` primary-constructor parameter that cannot back a
-/// generated member: a `vararg` parameter, or one that is not a `val`/`var`
-/// property. Dispatched on `KT_CLASS_DECL`; one diagnostic per offending parameter.
-pub(super) struct DataClassInvalidParameter;
-
-impl SyntaxCheck for DataClassInvalidParameter {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KDataClassInvalidParameter]
-    }
-
-    fn name(&self) -> &'static str {
-        "KDataClassInvalidParameter"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_CLASS_DECL || !is_data_class(node) {
-            return;
-        }
-        let Some(primary) =
-            KtClassDecl::cast(node.clone()).and_then(|class_decl| class_decl.primary_constructor())
-        else {
-            return;
-        };
-        for param in primary
-            .syntax()
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM_LIST)
-            .flat_map(|pl| pl.children())
-            .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM)
-        {
-            // A `vararg` parameter (even a property) and a non-property parameter
-            // are both invalid; report each offending parameter once.
-            if param_is_vararg(&param) || !param_is_property(&param) {
-                let name = param
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::KT_NAME)
-                    .and_then(|n| {
-                        n.children_with_tokens()
-                            .filter_map(|e| e.into_token())
-                            .find(|t| t.kind() == SyntaxKind::IDENT)
-                            .map(|t| t.text().to_string())
-                    })
-                    .unwrap_or_default();
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KDataClassInvalidParameter,
-                    name_range(&param),
-                    [smol_str::SmolStr::new(name)],
-                ));
-            }
         }
     }
 }

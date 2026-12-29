@@ -144,6 +144,7 @@ fn skip_to_fn_type_param_recovery(p: &mut Parser) {
 /// or just `Type`.
 pub(crate) fn parse_function_type_param(p: &mut Parser) {
     let m = p.start();
+    let before = p.current_pos();
     // Annotations/modifiers before the type or parameter name.
     // Guard: a keyword that is the parameter name or the type is not a modifier.
     let mut has_modifiers = false;
@@ -192,7 +193,7 @@ pub(crate) fn parse_function_type_param(p: &mut Parser) {
         crate::parser::kotlin::expressions::parse_expr(p);
         err.complete(p, SyntaxKind::ERROR);
     }
-    m.complete(p, SyntaxKind::KT_PARAM);
+    m.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
 }
 /// Parse a parenthesized type: `(Type)`
 pub(crate) fn parse_paren_type(p: &mut Parser) -> CompletedMarker {

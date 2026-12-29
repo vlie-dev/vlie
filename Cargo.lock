@@ -5101,6 +5101,7 @@ name = "vlie-stubs"
 version = "0.0.4-pre-alpha"
 dependencies = [
  "cafebabe",
+ "cesu8",
  "fst",
  "parking_lot 0.13.0",
  "proptest",

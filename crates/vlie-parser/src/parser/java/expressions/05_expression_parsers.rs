@@ -149,6 +149,7 @@ fn at_lone_non_parameter(p: &Parser) -> bool {
 
 pub(crate) fn parse_lambda_param(p: &mut Parser) {
     let m = p.start();
+    let before = p.current_pos();
     // Optional modifiers: annotations and `final`
     while p.at(SyntaxKind::AT) || p.at(SyntaxKind::FINAL_KW) {
         if p.at(SyntaxKind::AT) {
@@ -178,7 +179,7 @@ pub(crate) fn parse_lambda_param(p: &mut Parser) {
     // C-style array brackets on parameter name, wrapped in DIMENSIONS like every
     // other param/declarator site (`Param = ... Name Dimensions?`).
     crate::parser::java::declarations::parse_extra_dims_public(p);
-    m.complete(p, SyntaxKind::PARAM);
+    m.complete_unless_empty(p, before, SyntaxKind::PARAM);
 }
 
 /// Parse `new Type(args)` or `new Type[dim]` or `new Type<>(...){...}`

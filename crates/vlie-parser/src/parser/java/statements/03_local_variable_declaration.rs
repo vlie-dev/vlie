@@ -36,12 +36,13 @@ fn parse_local_var_inner(p: &mut Parser) {
     // which the parser doesn't know, so `VarCheck` reports J02001.
     while p.eat(SyntaxKind::COMMA) {
         let d = p.start();
+        let start = p.current_pos();
         declarations::parse_name(p, DiagnosticKind::JExpectedIdent);
         declarations::parse_extra_dims_public(p);
         if p.eat(SyntaxKind::EQ) {
             expressions::parse_variable_initializer(p);
         }
-        d.complete(p, SyntaxKind::DECLARATOR);
+        d.complete_unless_empty(p, start, SyntaxKind::DECLARATOR);
     }
 }
 
@@ -89,6 +90,7 @@ fn parse_first_declarator(p: &mut Parser) -> bool {
     // First declarator: name + dims + initializer, wrapped in a DECLARATOR so every
     // declarator is uniform (`LocalVarDecl = ModifierList? Type Declarator*`).
     let first_decl = p.start();
+    let start = p.current_pos();
     declarations::parse_name(p, DiagnosticKind::JExpectedIdent);
     // Optional array dims (including annotated: `name @A []`)
     declarations::parse_extra_dims_public(p);
@@ -96,6 +98,6 @@ fn parse_first_declarator(p: &mut Parser) -> bool {
     if p.eat(SyntaxKind::EQ) {
         expressions::parse_variable_initializer(p);
     }
-    first_decl.complete(p, SyntaxKind::DECLARATOR);
+    first_decl.complete_unless_empty(p, start, SyntaxKind::DECLARATOR);
     true
 }

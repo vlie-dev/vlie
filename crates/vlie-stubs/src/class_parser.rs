@@ -6,11 +6,17 @@
 use cafebabe::descriptors::ClassName;
 use cafebabe::{
     ClassAccessFlags, ClassFile, FieldAccessFlags, FieldInfo, MethodAccessFlags, MethodInfo,
-    parse_class,
 };
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use thiserror::Error;
+
+mod class_file;
+
+use class_file::{
+    ARETURN, LDC, LDC_W, invalid_utf8_in_pool, lenient_utf8_pool, string_constants,
+};
+pub(crate) use class_file::{ClassCursor, loaded_strings, read_class};
 
 use crate::class_stub::{
     ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation, FqName, MemberKind,
@@ -73,23 +79,25 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     // parsing again reads the class as the JVM and javac do.
     let masked;
     let lenient;
-    let class_file = match parse_class(bytes) {
+    // The bytes that parsed, which every later walk of the file reads.
+    let mut read = bytes;
+    let class_file = match read_class(bytes) {
         Ok(class_file) => class_file,
         Err(e) if e.to_string().contains("method parameter") => {
-            masked = mask_reserved_method_parameter_flags(bytes)
-                .ok_or_else(|| ParseError::ParseFailed(e.to_string()))?;
-            parse_class(&masked).map_err(|e| ParseError::ParseFailed(e.to_string()))?
+            masked = mask_reserved_method_parameter_flags(bytes).ok_or(e)?;
+            read = &masked;
+            read_class(read)?
         }
         // javac reads a string that isn't modified UTF-8 leniently up to
         // source level 21 (`ClassReader.readName`), so the class is read
         // with each malformed byte taken as `?`, and `read_notes` records
         // it for the compilation to report or reject.
         Err(e) if invalid_utf8_in_pool(bytes) == Some(true) => {
-            lenient =
-                lenient_utf8_pool(bytes).ok_or_else(|| ParseError::ParseFailed(e.to_string()))?;
-            parse_class(&lenient).map_err(|e| ParseError::ParseFailed(e.to_string()))?
+            lenient = lenient_utf8_pool(bytes).ok_or(e)?;
+            read = &lenient;
+            read_class(read)?
         }
-        Err(e) => return Err(ParseError::ParseFailed(e.to_string())),
+        Err(e) => return Err(e),
     };
 
     let fqn = extract_class_name(&class_file)?;
@@ -205,7 +213,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     parse_members(&class_file, &mut stub, inner_outer_fqn);
     stub.field_constants = field_constants(&class_file);
     stub.processor_support = processor_support(&class_file.attributes);
-    stub.constant_name = constant_name(&class_file);
+    stub.constant_name = constant_name(&class_file, read);
     stub.unreadable =
         bad_constant_value(&class_file).or_else(|| method_in_old_interface(&class_file));
     stub.read_notes = crate::class_stub::ReadNotes {
@@ -267,108 +275,6 @@ fn future_attributes(class_file: &ClassFile, major: u16) -> Vec<SmolStr> {
     found
 }
 
-/// Whether a `CONSTANT_Utf8` entry of the class file `bytes` isn't modified
-/// UTF-8 as JVM Spec 4.4.7 defines it, which javac's strict validation
-/// rejects: a zero byte, a byte from `0xF0`, or a multi-byte sequence cut
-/// short or continued by a byte that isn't `10xxxxxx`. `None` when the
-/// constant pool can't be walked.
-fn invalid_utf8_in_pool(bytes: &[u8]) -> Option<bool> {
-    let mut cur = ClassCursor { bytes, at: 8 };
-    let pool_count = cur.u2()?;
-    let mut index = 1;
-    while index < pool_count {
-        match cur.u1()? {
-            1 => {
-                let len = usize::from(cur.u2()?);
-                if !modified_utf8(cur.take(len)?) {
-                    return Some(true);
-                }
-            }
-            3 | 4 => cur.skip(4)?,
-            5 | 6 => {
-                cur.skip(8)?;
-                index += 1;
-            }
-            7 | 8 | 16 | 19 | 20 => cur.skip(2)?,
-            9 | 10 | 11 | 12 | 17 | 18 => cur.skip(4)?,
-            15 => cur.skip(3)?,
-            _ => return None,
-        }
-        index += 1;
-    }
-    Some(false)
-}
-
-/// A copy of the class file `bytes` whose `CONSTANT_Utf8` entries have each
-/// byte of a malformed sequence replaced by `?`, which keeps every length
-/// and offset; `None` when the constant pool can't be walked.
-fn lenient_utf8_pool(bytes: &[u8]) -> Option<Vec<u8>> {
-    let mut out = bytes.to_vec();
-    let mut cur = ClassCursor { bytes, at: 8 };
-    let pool_count = cur.u2()?;
-    let mut index = 1;
-    while index < pool_count {
-        match cur.u1()? {
-            1 => {
-                let len = usize::from(cur.u2()?);
-                let start = cur.at;
-                let s = cur.take(len)?;
-                let mut i = 0;
-                while i < s.len() {
-                    let width = utf8_width(&s[i..]);
-                    if width == 0 {
-                        out[start + i] = b'?';
-                        i += 1;
-                    } else {
-                        i += width;
-                    }
-                }
-            }
-            3 | 4 => cur.skip(4)?,
-            5 | 6 => {
-                cur.skip(8)?;
-                index += 1;
-            }
-            7 | 8 | 16 | 19 | 20 => cur.skip(2)?,
-            9 | 10 | 11 | 12 | 17 | 18 => cur.skip(4)?,
-            15 => cur.skip(3)?,
-            _ => return None,
-        }
-        index += 1;
-    }
-    Some(out)
-}
-
-/// The length of the modified UTF-8 sequence `s` starts with, or 0 when it
-/// starts with a malformed one (JVM Spec 4.4.7).
-fn utf8_width(s: &[u8]) -> usize {
-    let continuation = |b: Option<&u8>| b.is_some_and(|b| b & 0xC0 == 0x80);
-    let width = match s.first() {
-        Some(0x01..=0x7F) => 1,
-        Some(0xC0..=0xDF) => 2,
-        Some(0xE0..=0xEF) => 3,
-        _ => return 0,
-    };
-    if (1..width).all(|k| continuation(s.get(k))) {
-        width
-    } else {
-        0
-    }
-}
-
-/// Whether `s` is modified UTF-8 (JVM Spec 4.4.7).
-fn modified_utf8(s: &[u8]) -> bool {
-    let mut i = 0;
-    while i < s.len() {
-        let width = utf8_width(&s[i..]);
-        if width == 0 {
-            return false;
-        }
-        i += width;
-    }
-    true
-}
-
 /// A copy of the class file `bytes` with each `MethodParameters` entry's
 /// access flags cut to the bits JVM Spec 4.7.24 defines, `ACC_FINAL`,
 /// `ACC_SYNTHETIC` and `ACC_MANDATED`, or `None` when the bytes aren't a class
@@ -376,34 +282,15 @@ fn modified_utf8(s: &[u8]) -> bool {
 fn mask_reserved_method_parameter_flags(bytes: &[u8]) -> Option<Vec<u8>> {
     const DEFINED_FLAGS: u16 = 0x0010 | 0x1000 | 0x8000;
     let mut out = bytes.to_vec();
-    let mut cur = ClassCursor { bytes, at: 8 };
+    let mut cur = ClassCursor::at_pool(bytes);
 
     // The constant pool, keeping the index of the `MethodParameters` name.
-    let pool_count = cur.u2()?;
     let mut method_parameters_name = None;
-    let mut index = 1;
-    while index < pool_count {
-        let tag = cur.u1()?;
-        match tag {
-            1 => {
-                let len = usize::from(cur.u2()?);
-                if cur.take(len)? == b"MethodParameters" {
-                    method_parameters_name = Some(index);
-                }
-            }
-            3 | 4 => cur.skip(4)?,
-            5 | 6 => {
-                cur.skip(8)?;
-                // A long or a double takes two pool slots (JVM Spec 4.4.5).
-                index += 1;
-            }
-            7 | 8 | 16 | 19 | 20 => cur.skip(2)?,
-            9 | 10 | 11 | 12 | 17 | 18 => cur.skip(4)?,
-            15 => cur.skip(3)?,
-            _ => return None,
+    cur.pool(|entry| {
+        if entry.tag == 1 && entry.body == b"MethodParameters" {
+            method_parameters_name = Some(entry.index);
         }
-        index += 1;
-    }
+    })?;
     let method_parameters_name = method_parameters_name?;
 
     // Access flags, this class, superclass, then the interfaces.
@@ -425,7 +312,7 @@ fn mask_reserved_method_parameter_flags(bytes: &[u8]) -> Option<Vec<u8>> {
             let name = cur.u2()?;
             let len = cur.u4()? as usize;
             let start = cur.at;
-            if name == method_parameters_name {
+            if usize::from(name) == method_parameters_name {
                 let count = usize::from(cur.u1()?);
                 for _ in 0..count {
                     cur.skip(2)?;
@@ -439,43 +326,6 @@ fn mask_reserved_method_parameter_flags(bytes: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(out)
-}
-
-/// A bounds-checked reader over class-file bytes, big-endian as the format is.
-pub(crate) struct ClassCursor<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> ClassCursor<'a> {
-    /// A cursor at the constant pool's count, past the magic number and the
-    /// version.
-    pub(crate) fn at_pool(bytes: &'a [u8]) -> Self {
-        ClassCursor { bytes, at: 8 }
-    }
-
-    pub(crate) fn take(&mut self, len: usize) -> Option<&'a [u8]> {
-        let slice = self.bytes.get(self.at..self.at.checked_add(len)?)?;
-        self.at += len;
-        Some(slice)
-    }
-
-    pub(crate) fn skip(&mut self, len: usize) -> Option<()> {
-        self.take(len).map(|_| ())
-    }
-
-    pub(crate) fn u1(&mut self) -> Option<u8> {
-        self.take(1).map(|b| b[0])
-    }
-
-    pub(crate) fn u2(&mut self) -> Option<u16> {
-        self.take(2).map(|b| u16::from_be_bytes([b[0], b[1]]))
-    }
-
-    fn u4(&mut self) -> Option<u32> {
-        self.take(4)
-            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
-    }
 }
 
 /// Read the class's `@kotlin.Metadata`, if it has one, into `stub`.
@@ -1477,10 +1327,8 @@ fn processor_support(attributes: &[cafebabe::attributes::AttributeInfo<'_>]) -> 
 
 /// The string constant the class's own `getName()Ljava/lang/String;`
 /// returns when its code is one `ldc` of a string and `areturn`.
-fn constant_name(class_file: &ClassFile) -> Option<SmolStr> {
+fn constant_name(class_file: &ClassFile, bytes: &[u8]) -> Option<SmolStr> {
     use cafebabe::attributes::AttributeData;
-    use cafebabe::bytecode::Opcode;
-    use cafebabe::constant_pool::{LiteralConstant, Loadable};
     let method = class_file.methods.iter().find(|m| {
         m.name == "getName"
             && m.descriptor.to_string() == "()Ljava/lang/String;"
@@ -1490,14 +1338,12 @@ fn constant_name(class_file: &ClassFile) -> Option<SmolStr> {
         AttributeData::Code(code) => Some(code),
         _ => None,
     })?;
-    match code.bytecode.as_ref()?.opcodes.as_slice() {
-        [
-            (_, Opcode::Ldc(Loadable::LiteralConstant(LiteralConstant::String(s))))
-            | (_, Opcode::LdcW(Loadable::LiteralConstant(LiteralConstant::String(s)))),
-            (_, Opcode::Areturn),
-        ] => Some(SmolStr::new(s.as_ref())),
-        _ => None,
-    }
+    let index = match *code.code {
+        [LDC, index, ARETURN] => u16::from(index),
+        [LDC_W, high, low, ARETURN] => u16::from_be_bytes([high, low]),
+        _ => return None,
+    };
+    string_constants(bytes).remove(&usize::from(index))
 }
 
 /// Why javac's `ClassReader.readMethod` rejects an interface's class file
@@ -2044,6 +1890,7 @@ fn parse_param_types(params: &str) -> Vec<TypeRef> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::class_file::pool_reference_of_wrong_kind;
 
     /// A class file named `Test`, extending `Object`, with access flags
     /// `flags` at version `major.0`, one method `test()V` with
@@ -2093,6 +1940,137 @@ mod tests {
             None => out.extend([0, 0]),
         }
         out
+    }
+
+    /// A class file header and a constant pool of `entries`, each one slot.
+    fn pool_bytes(entries: &[&[u8]]) -> Vec<u8> {
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 61];
+        out.extend((entries.len() as u16 + 1).to_be_bytes());
+        for entry in entries {
+            out.extend(*entry);
+        }
+        out.extend([0; 14]);
+        out
+    }
+
+    #[test]
+    fn a_switch_count_in_the_code_asks_for_no_memory() {
+        // `lookupswitch` with 0x7FFF_FFFF pairs, in the code of `test()V`.
+        let mut code = vec![0, 1, 0, 1, 0, 0, 0, 12];
+        code.extend([0xAB, 0, 0, 0, 0, 0, 0, 0, 0x7F, 0xFF, 0xFF, 0xFF]);
+        code.extend([0, 0, 0, 0]);
+        let mut bytes = class_bytes(61, 0x21, 0x0001, None, &["Code"]);
+        // Give the method, which ends in no attribute, the `Code` entry.
+        let count_at = bytes.len() - 4;
+        assert_eq!(bytes[count_at..], [0, 0, 0, 0]);
+        bytes.truncate(count_at);
+        bytes.extend([0, 1, 0, 8]);
+        bytes.extend((code.len() as u32).to_be_bytes());
+        bytes.extend(code);
+        bytes.extend([0, 0]);
+        let stub = parse_class_from_bytes(&bytes).unwrap();
+        assert_eq!(stub.fqn.as_str(), "Test");
+    }
+
+    #[test]
+    fn loaded_strings_follow_the_instructions() {
+        let bytes = pool_bytes(&[&[1, 0, 1, b'a'], &[8, 0, 1]]);
+        // `sipush` with operands that look like `ldc #2`, then `ldc #2`,
+        // `ldc_w #2` and `areturn`.
+        let code = [0x11, LDC, 2, LDC, 2, LDC_W, 0, 2, ARETURN];
+        assert_eq!(loaded_strings(&bytes, &code), ["a", "a"]);
+    }
+
+    /// The class file of the class `class`, whose `getName()` loads the
+    /// string spelled by the modified UTF-8 `name` with `ldc` or `ldc_w`.
+    fn named_class(class: &[u8], name: &[u8], wide: bool) -> Vec<u8> {
+        let utf8 = |text: &[u8]| {
+            let mut entry = vec![1];
+            entry.extend((text.len() as u16).to_be_bytes());
+            entry.extend(text);
+            entry
+        };
+        let entries = [
+            utf8(class),
+            vec![7, 0, 1],
+            utf8(b"getName"),
+            utf8(b"()Ljava/lang/String;"),
+            utf8(b"Code"),
+            utf8(name),
+            vec![8, 0, 6],
+        ];
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 61, 0, 8];
+        out.extend(entries.concat());
+        // Public and super, class #2, no superclass, interfaces or fields.
+        out.extend([0, 0x21, 0, 2, 0, 0, 0, 0, 0, 0]);
+        let code: &[u8] = if wide {
+            &[LDC_W, 0, 7, ARETURN]
+        } else {
+            &[LDC, 7, ARETURN]
+        };
+        let mut attribute = vec![0, 1, 0, 1];
+        attribute.extend((code.len() as u32).to_be_bytes());
+        attribute.extend(code);
+        attribute.extend([0, 0, 0, 0]);
+        // One method, `public getName`, with one attribute, `Code`.
+        out.extend([0, 1, 0, 1, 0, 3, 0, 4, 0, 1, 0, 5]);
+        out.extend((attribute.len() as u32).to_be_bytes());
+        out.extend(attribute);
+        out.extend([0, 0]);
+        out
+    }
+
+    #[test]
+    fn a_constant_name_is_decoded_as_a_jvm_string() {
+        // A supplementary character is a surrogate pair of three bytes each,
+        // and NUL is two bytes.
+        let name = b"a\xED\xA0\xBD\xED\xB8\x80\xC0\x80b";
+        for wide in [false, true] {
+            // A class name that isn't UTF-8 takes the lenient reading.
+            for class in [&b"Test"[..], &b"Te\xFFt"[..]] {
+                let stub = parse_class_from_bytes(&named_class(class, name, wide)).unwrap();
+                assert_eq!(stub.constant_name.as_deref(), Some("a\u{1F600}\0b"));
+            }
+            // A malformed name is read only by the lenient reading, as `?`.
+            let malformed = |class: &[u8]| {
+                let bytes = named_class(class, b"a\xFFb", wide);
+                parse_class_from_bytes(&bytes).unwrap().constant_name
+            };
+            assert_eq!(malformed(b"Test"), None);
+            assert_eq!(malformed(b"Te\xFFt").as_deref(), Some("a?b"));
+        }
+    }
+
+    #[test]
+    fn entries_that_name_each_other_are_refused_before_they_are_linked() {
+        // Each pool with the first entry that names the wrong kind.
+        let cycles: [(usize, &[&[u8]]); 3] = [
+            // A method reference and its name and type, as the fuzzer found.
+            (3, &[&[10, 0, 2, 0, 3], &[7, 0, 4], &[12, 0, 1, 0, 4], &[1, 0, 0]]),
+            // Two class entries.
+            (1, &[&[7, 0, 2], &[7, 0, 1]]),
+            // A method handle and a method type.
+            (1, &[&[15, 5, 0, 2], &[16, 0, 1]]),
+        ];
+        for (entry, pool) in cycles {
+            let bytes = pool_bytes(pool);
+            assert_eq!(pool_reference_of_wrong_kind(&bytes), Some(entry), "{pool:?}");
+            let error = parse_class_from_bytes(&bytes).unwrap_err().to_string();
+            assert!(error.contains("wrong kind"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_long_in_the_last_slot_ends_the_pool() {
+        let count = u16::MAX;
+        let mut bytes = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 61];
+        bytes.extend(count.to_be_bytes());
+        for _ in 1..count - 1 {
+            bytes.extend([1, 0, 0]);
+        }
+        bytes.extend([5, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(invalid_utf8_in_pool(&bytes), Some(false));
+        assert_eq!(pool_reference_of_wrong_kind(&bytes), None);
     }
 
     /// The fixtures in `tests/fixtures/inner` are javac 25's output, with

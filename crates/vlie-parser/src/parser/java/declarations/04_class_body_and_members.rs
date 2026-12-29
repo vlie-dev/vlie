@@ -581,12 +581,13 @@ pub(crate) fn parse_field_after_first_name(p: &mut Parser, first_decl: Marker) {
     // Additional declarators: , name [= init]
     while p.eat(SyntaxKind::COMMA) {
         let d = p.start();
+        let start = p.current_pos();
         parse_name(p, DiagnosticKind::JExpectedIdent);
         parse_extra_dims(p);
         if p.eat(SyntaxKind::EQ) {
             expressions::parse_variable_initializer(p);
         }
-        d.complete(p, SyntaxKind::DECLARATOR);
+        d.complete_unless_empty(p, start, SyntaxKind::DECLARATOR);
     }
 
     p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);

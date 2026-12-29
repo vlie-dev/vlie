@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::core::PropertyPart;
 
 // === Property Declaration ===
 
@@ -346,32 +347,31 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
     }
     // Annotations or modifiers before get/set/field
     if p.at(SyntaxKind::AT) || is_modifier_start(p) {
-        let cp = p.checkpoint();
-        // Speculatively consume annotations/modifiers
-        while p.at(SyntaxKind::AT) || is_modifier_start(p) {
-            if p.at(SyntaxKind::AT) {
-                parse_annotation(p);
-            } else {
-                p.bump(); // modifier
+        let part = p.peek_property_part(|p| {
+            while p.at(SyntaxKind::AT) || is_modifier_start(p) {
+                if p.at(SyntaxKind::AT) {
+                    parse_annotation(p);
+                } else {
+                    p.bump(); // modifier
+                }
             }
-        }
-        // Now check for get/set
-        if p.at(SyntaxKind::IDENT)
-            && (p.current_text() == "get" || p.current_text() == "set")
-            && is_accessor_context(p)
-        {
-            // Commit: rollback and re-parse properly inside the getter/setter.
-            p.rollback(cp);
+            if !p.at(SyntaxKind::IDENT) {
+                return None;
+            }
+            match p.current_text() {
+                "get" | "set" if is_accessor_context(p) => Some(PropertyPart::Accessor),
+                // A backing field: `field :` or `field =`.
+                "field" if matches!(p.nth(1), SyntaxKind::COLON | SyntaxKind::EQ) => {
+                    Some(PropertyPart::BackingField)
+                }
+                _ => None,
+            }
+        });
+        if part == Some(PropertyPart::Accessor) {
             parse_accessor_with_modifiers(p);
             return true;
         }
-        // Check for backing field: annotations/modifiers followed by `field :` or `field =`
-        if p.at(SyntaxKind::IDENT)
-            && p.current_text() == "field"
-            && (p.nth(1) == SyntaxKind::COLON || p.nth(1) == SyntaxKind::EQ)
-        {
-            // Commit: rollback and re-parse properly with backing field
-            p.rollback(cp);
+        if part == Some(PropertyPart::BackingField) {
             let m = p.start();
             // Parse annotations and modifiers into KT_MODIFIER_LIST inside KT_BACKING_FIELD
             let mod_m = p.start();
@@ -393,8 +393,6 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
             m.complete(p, SyntaxKind::KT_BACKING_FIELD);
             return true;
         }
-        // Not an accessor or backing field — rollback
-        p.rollback(cp);
     }
     false
 }
