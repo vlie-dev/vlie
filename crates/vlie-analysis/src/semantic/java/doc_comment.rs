@@ -208,7 +208,10 @@ impl<'db> Reader<'_, 'db> {
     /// anonymous / enum-constant body.
     fn resolve_owner(&mut self, owner: &SyntaxNode) -> Option<TypeId<'db>> {
         let db = self.cx.db();
-        if matches!(owner.kind(), SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT) {
+        if matches!(
+            owner.kind(),
+            SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT
+        ) {
             let at = anonymous_class_position(owner)?;
             let anons = self
                 .anonymous
@@ -265,11 +268,7 @@ impl<'db> Reader<'_, 'db> {
         let owner = body.parent()?;
         let tid = self.resolve_owner(&owner)?;
         if vlie_hir::is_local_or_anonymous(db, tid) {
-            let methods: Vec<(u32, vlie_def::FunctionItem)> =
-                vlie_hir::local_or_anon_methods(db, tid)?
-                    .into_iter()
-                    .filter(|(_, f)| !f.modifiers.contains(vlie_def::Modifiers::SYNTHETIC))
-                    .collect();
+            let methods = vlie_hir::local_or_anon_declared_methods(db, tid)?;
             let declared: Vec<SyntaxNode> = body
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)

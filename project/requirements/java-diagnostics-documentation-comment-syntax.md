@@ -251,6 +251,7 @@ lint category `-Xdoclint`, off by default, because javac 25 reports
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_anonymous_enum_record_overload.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_anonymous_field_overload.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_enum_constant_overload.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_negative.java,
