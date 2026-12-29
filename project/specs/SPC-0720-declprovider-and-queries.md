@@ -545,6 +545,11 @@ instead of falling back to the pool.
   Kotlin's implicit source name (`Outer.Companion`) and compiled JVM
   nested class (`Outer$Companion`), keeping it reachable by nested-type
   lookup and `TypeId` minting.
+- **Classifier scope:** `companion_classifier_scope` reads the companion
+  in the caller's class view. It excludes the companion whose own
+  declaration header is being resolved. `TypeScope` carries the header
+  declaration identity alongside the enclosing classes so the
+  declaration resolver and alias queries use the same visibility rule.
 - **Companion facts:** `DeclProvider::companion_fact` returns
   `CompanionFact::Declared(name)`, `CompanionFact::Absent`, or
   `CompanionFact::Unknown`. A source declaration (item tree) and a

@@ -315,7 +315,9 @@ current archive or a fresh semantic query.
   uses to a rewrite that edits calls (`SPC-0370`).
 - **Type and import references**: Walks non-nested type references and
   imports segment by segment with `qualified_symbol`, emitting
-  `ReferenceKind::Import` or `ReferenceKind::TypeRef`. An import's last
+  `ReferenceKind::Import` or `ReferenceKind::TypeRef`. The enclosing
+  class path and header declaration identity are those of navigation,
+  including unnamed Kotlin companions (`SPC-0600`). An import's last
   name also emits a `ReferenceKind::Import` for each member or top-level
   function and property it imports, every overload
   (`navigation::imported_callables`).

@@ -2,7 +2,7 @@
 id: SPC-1640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6201,
@@ -93,10 +93,16 @@ call check read it, and none of them walks supertypes itself.
   member's type parameters are renamed to the first's. Kotlin types also
   agree on nullability; a Java or platform type accepts either. Types
   that differ in nullability, a classifier or an argument's classifier
-  make two signatures, also when their JVM erasures agree.
+  make two signatures, also when their JVM erasures agree. Modeled
+  Kotlin builtin classifiers and their arguments are known for signature
+  comparisons even without a standard library in the reader's classpath.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
-  way the model can't decide, such as a projection alone.
+  way the model can't decide, such as a projection alone. A failed
+  return or property comparison is also uncertain if a class in either
+  type or its substituted supertype arguments has an incomplete nominal
+  hierarchy. Modeled builtins contribute their known hierarchy even when
+  their member declarations are unavailable.
 - **Records.** For each declared member, the inherited members it
   overrides directly. For each inherited signature, the members that no
   other of them overrides, which the class has to agree with.
@@ -125,8 +131,8 @@ Every descriptor in theme `13` has severity `Error`.
 | `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
 | `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 13       |
 | `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
-| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 9        |
-| `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 8        |
+| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 14       |
+| `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 12       |
 | `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 5        |
 | `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 6        |
 | `K13011` | `KDefaultValueInOverride`                   | Error    | `kotlinc["DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE"]`                                                                                                                                   | `vlie-parser` (`analysis/kotlin/function.rs`)                     | 2        |
@@ -172,17 +178,21 @@ Every descriptor in theme `13` has severity `Error`.
 
 ### K13015 SupertypeNotAClassOrInterface
 
-- **Trigger**: An enum class or annotation class is named as a supertype
-  (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`) (`REQ-6202`).
+- **Trigger**: A type parameter of the declaring class is named as a
+  supertype (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`) (`REQ-6202`).
 - **Message template**:
-  `"'{0}' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead."`
+  `"'{0}' is not a class or interface, so it cannot be a supertype. Name a class or interface instead."`
 - **Counterpart**: `kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"]` in
   `kind.rs`.
 
 ### K13016 FinalSupertype
 
-- **Trigger**: A `final` class is named as a superclass
-  (`FINAL_SUPERTYPE`) (`REQ-6202`).
+- **Trigger**: A `final` class, an enum class or an annotation class is
+  named as a supertype (`FINAL_SUPERTYPE`) (`REQ-6202`). The class kind
+  and modality are read from the declaration resolved in the enclosing
+  lexical scope, including classifiers declared by a companion and
+  visible from its containing class. Sealed interfaces remain valid
+  supertypes.
 - **Message template**:
   `"'{0}' is final, so it cannot be a supertype. Mark it 'open', or extend another class."`
 - **Counterpart**: `kotlinc["FINAL_SUPERTYPE"]` in `kind.rs`.
@@ -265,8 +275,11 @@ Every descriptor in theme `13` has severity `Error`.
   the return type of a member it overrides directly, nullability and
   type arguments included. A block body without a declared type returns
   `Unit`; an inferred expression body type and an unresolved type are
-  skipped. A Java collection return type accepts the Kotlin collection
-  that maps to it, when each type argument fits. (REQ-6207)
+  skipped. The shared subtype checker follows source generic supertypes,
+  including interfaces implemented by delegation, with the type
+  arguments substituted in the reading compilation's view. A Java
+  collection return type accepts the Kotlin collection that maps to it,
+  when each type argument fits. (REQ-6207, REQ-9716)
 - **Message:**
   `"Return type of '{0}' is not a subtype of the overridden member's return type. Make it conform to the overridden member."`
 - **Compiler reference:** `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`.
@@ -276,7 +289,8 @@ Every descriptor in theme `13` has severity `Error`.
 - **Trigger:** An `override` property's declared type does not conform
   to the type of a property it overrides directly: a `var` overriding a
   `var` keeps the exact type, and any other override has a subtype.
-  Inferred and unresolved types are skipped. (REQ-6208)
+  Inferred and unresolved types are skipped. A covariant `val` uses the
+  same substituted supertype comparison as a function return. (REQ-6208)
 - **Message:**
   `"Type of override property '{0}' does not conform to the overridden property's type. Keep the exact type of a 'var', or narrow a 'val' to a subtype."`
 - **Compiler reference:**

@@ -268,6 +268,7 @@ pub fn resolve_type_ref_to_id_in_class_scope<'db>(
         file_import_map,
         type_ref,
         enclosing_class_path,
+        None,
         &mut Vec::new(),
     )
 }
@@ -286,14 +287,21 @@ fn resolve_in_class_scope<'db>(
     file_import_map: &FileImportMap<'db>,
     type_ref: &TypeRef,
     enclosing_class_path: &[smol_str::SmolStr],
+    header: Option<TypeId<'db>>,
     visiting: &mut Vec<VisitingTypeVar<'db>>,
 ) -> Option<TypeId<'db>> {
     let type_ref = type_ref.unannotated();
     if file_import_map.language.is_kotlin() && !enclosing_class_path.is_empty() {
         let class = class_on_path(db, file_import_map, enclosing_class_path);
         let enclosing = vlie_def::class_and_enclosing(db, class);
-        if let Some(aliased) =
-            vlie_def::expand_enclosing_type_alias(db, file_import_map.file, &enclosing, type_ref)
+        if let Some(loc) = vlie_def::enclosing_type_alias_named_in_header(
+            db,
+            file_import_map.file,
+            &enclosing,
+            type_ref,
+            header,
+        ) && let Some(aliased) =
+            vlie_def::expand_type_alias_loc(db, file_import_map.file, loc, type_ref)
         {
             return resolve_type_ref_to_id(db, file_import_map, &aliased);
         }
@@ -310,6 +318,7 @@ fn resolve_in_class_scope<'db>(
                 file_import_map,
                 enclosing_class_path,
                 name.as_str(),
+                header,
             ) {
                 Some(ClassScopeName {
                     denotes: ClassScopeDenotes::Members(members),
@@ -330,7 +339,13 @@ fn resolve_in_class_scope<'db>(
             // `permits Ingredient.Item` inside the class declaring it, and a
             // type variable in scope selects from its bound.
             Some((head, rest)) => {
-                match qualifier_head(db, file_import_map, enclosing_class_path, head.as_str()) {
+                match qualifier_head(
+                    db,
+                    file_import_map,
+                    enclosing_class_path,
+                    head.as_str(),
+                    header,
+                ) {
                     // The member type shadows every type of its name the
                     // file imports, so a member it lacks names nothing.
                     Some(QualifierHead::Member(start)) => {
@@ -416,7 +431,14 @@ pub fn resolve_supertype_ref<'db>(
     let file_import_map = crate::import_map::file_import_map(db, source_file);
     let class_path = &owner.fqn(db).class_path;
     let enclosing = &class_path[..class_path.len().saturating_sub(1)];
-    resolve_type_ref_to_id_in_class_scope(db, &file_import_map, type_ref, enclosing)
+    resolve_in_class_scope(
+        db,
+        &file_import_map,
+        type_ref,
+        enclosing,
+        Some(owner),
+        &mut Vec::new(),
+    )
 }
 
 /// Resolve a source signature in its declaring class, then read the binary
@@ -463,8 +485,10 @@ fn qualifier_head<'db>(
     file_import_map: &FileImportMap<'db>,
     enclosing_class_path: &[smol_str::SmolStr],
     head: &str,
+    header: Option<TypeId<'db>>,
 ) -> Option<QualifierHead<'db>> {
-    let found = innermost_class_scope_name(db, file_import_map, enclosing_class_path, head)?;
+    let found =
+        innermost_class_scope_name(db, file_import_map, enclosing_class_path, head, header)?;
     match found.denotes {
         ClassScopeDenotes::Members(members) => match members.as_slice() {
             [only] => Some(QualifierHead::Member(*only)),
@@ -511,6 +535,7 @@ fn innermost_class_scope_name<'db>(
     file_import_map: &FileImportMap<'db>,
     enclosing_class_path: &[smol_str::SmolStr],
     name: &str,
+    header: Option<TypeId<'db>>,
 ) -> Option<ClassScopeName<'db>> {
     let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
     for depth in (1..=enclosing_class_path.len()).rev() {
@@ -532,6 +557,12 @@ fn innermost_class_scope_name<'db>(
             .find(|tp| tp.name.as_str() == name)
         {
             return found(ClassScopeDenotes::TypeVar(tp.clone()));
+        }
+        if file_import_map.language.is_kotlin()
+            && let Some(companion) = vlie_def::companion_classifier_scope(db, view, class, header)
+            && let Some(declared) = vlie_def::declared_nested_type_id_in(db, view, companion, name)
+        {
+            return found(ClassScopeDenotes::Members(SmallVec::from_elem(declared, 1)));
         }
         let inherited = crate::inherited_nested_types_in(db, view, class, name);
         if !inherited.is_empty() {
@@ -643,7 +674,8 @@ fn bound_type_var<'db, 'a>(
     {
         return Some(((None, tp.name.clone()), scope, tp.bounds.clone()));
     }
-    let found = innermost_class_scope_name(db, file_import_map, scope.class_path, name.as_str())?;
+    let found =
+        innermost_class_scope_name(db, file_import_map, scope.class_path, name.as_str(), None)?;
     let ClassScopeDenotes::TypeVar(tp) = found.denotes else {
         return None;
     };
@@ -706,6 +738,7 @@ fn bound_class_ids<'db>(
             file_import_map,
             &bound,
             scope.class_path,
+            None,
             &mut visiting.clone(),
         ) {
             found.push(tid);
@@ -883,7 +916,7 @@ pub fn enclosing_member_type_is_ambiguous<'db>(
     name: &str,
 ) -> bool {
     matches!(
-        innermost_class_scope_name(db, file_import_map, enclosing_class_path, name),
+        innermost_class_scope_name(db, file_import_map, enclosing_class_path, name, None),
         Some(ClassScopeName {
             denotes: ClassScopeDenotes::Members(members),
             ..

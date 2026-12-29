@@ -18,7 +18,7 @@ use crate::decl_queries::{
     ClassViewKey, FileTypes, classpath_facades, companion_type_id_in, declared_nested_type_id_in,
     enclosing_class_type_id, type_decl_in,
 };
-use crate::declaration_resolver::{class_named, supertypes_in};
+use crate::declaration_resolver::{TypeScope, class_named, class_named_in_scope, supertypes_in};
 use crate::item_tree::{ImportItem, Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility};
 use crate::queries::item_tree;
 use crate::source_callables::source_package_aliases;
@@ -323,17 +323,35 @@ fn declared_class_path<'db>(db: &'db dyn Db, from: FileId, path: &[Name]) -> Opt
     })
 }
 
+/// The companion classifier scope visible from `class`. Kotlin's class
+/// body sees its companion's classifiers before inherited classifiers;
+/// the companion's own header does not see that scope.
+pub fn companion_classifier_scope<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    header: Option<TypeId<'db>>,
+) -> Option<TypeId<'db>> {
+    companion_type_id_in(db, view, class).filter(|&companion| Some(companion) != header)
+}
+
 /// What the type name `name` names among the classifiers `class` gives its
-/// own code: those it declares, those its superclasses do and those its
-/// companion object does. An interface passes none on.
+/// own code: those it declares, those its companion object does and those its
+/// superclasses do. An interface passes none on.
 fn classifier_in_class<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
     name: &str,
+    header: Option<TypeId<'db>>,
 ) -> Option<Classifier<'db>> {
     if let Some(own) = declared_classifier(db, view, class, name) {
         return Some(own);
+    }
+    if let Some(companion) = companion_classifier_scope(db, view, class, header)
+        && let Some(classifier) = declared_classifier(db, view, companion, name)
+    {
+        return Some(classifier);
     }
     let mut seen = vec![class];
     let mut at = class;
@@ -346,7 +364,7 @@ fn classifier_in_class<'db>(
         seen.push(superclass);
         at = superclass;
     }
-    declared_classifier(db, view, companion_type_id_in(db, view, class)?, name)
+    None
 }
 
 /// The first classifier or type parameter named in an enclosing class.
@@ -355,9 +373,10 @@ fn enclosing_classifier<'db>(
     view: ClassViewKey<'db>,
     enclosing: &[TypeId<'db>],
     name: &str,
+    header: Option<TypeId<'db>>,
 ) -> Option<Classifier<'db>> {
     for &class in enclosing {
-        if let Some(classifier) = classifier_in_class(db, view, class, name) {
+        if let Some(classifier) = classifier_in_class(db, view, class, name, header) {
             return Some(classifier);
         }
         let parameters = type_decl_in(db, view, class).type_params(db);
@@ -374,8 +393,9 @@ fn enclosing_type_alias<'db>(
     view: ClassViewKey<'db>,
     enclosing: &[TypeId<'db>],
     name: &str,
+    header: Option<TypeId<'db>>,
 ) -> Option<TypeAliasLoc<'db>> {
-    match enclosing_classifier(db, view, enclosing, name)? {
+    match enclosing_classifier(db, view, enclosing, name, header)? {
         Classifier::Alias(alias) => Some(alias),
         Classifier::Class => None,
     }
@@ -408,7 +428,7 @@ pub fn type_alias_named<'db>(
         return None;
     }
     package_type_alias(db, file, &package, name.as_str())
-        .or_else(|| qualified_type_alias(db, file, &[], qualifier, name))
+        .or_else(|| qualified_type_alias(db, file, &[], qualifier, name, None))
 }
 
 /// The typealias `name` of the class `qualifier` names in the scope of the
@@ -419,10 +439,19 @@ fn qualified_type_alias<'db>(
     enclosing: &[TypeId<'db>],
     qualifier: &[Name],
     name: &Name,
+    header: Option<TypeId<'db>>,
 ) -> Option<TypeAliasLoc<'db>> {
     let (class, outer) = qualifier.split_last()?;
     let owner = TypeRef::named(outer.to_vec(), class.clone());
-    let owner = class_named(db, file, enclosing, &owner)?;
+    let owner = class_named_in_scope(
+        db,
+        TypeScope {
+            file,
+            enclosing,
+            header,
+        },
+        &owner,
+    )?;
     declared_type_alias(db, ClassViewKey::of_file(db, file), owner, name.as_str())
 }
 
@@ -435,6 +464,17 @@ pub fn enclosing_type_alias_named<'db>(
     enclosing: &[TypeId<'db>],
     ty: &TypeRef,
 ) -> Option<TypeAliasLoc<'db>> {
+    enclosing_type_alias_named_in_header(db, file, enclosing, ty, None)
+}
+
+/// Resolve an enclosing alias with the declaration whose header is being read.
+pub fn enclosing_type_alias_named_in_header<'db>(
+    db: &'db dyn Db,
+    file: FileId,
+    enclosing: &[TypeId<'db>],
+    ty: &TypeRef,
+    header: Option<TypeId<'db>>,
+) -> Option<TypeAliasLoc<'db>> {
     let TypeRef::Named {
         qualifier, name, ..
     } = ty.unannotated()
@@ -446,9 +486,9 @@ pub fn enclosing_type_alias_named<'db>(
     }
     if qualifier.is_empty() {
         let view = ClassViewKey::of_file(db, file);
-        enclosing_type_alias(db, view, enclosing, name.as_str())
+        enclosing_type_alias(db, view, enclosing, name.as_str(), header)
     } else {
-        qualified_type_alias(db, file, enclosing, qualifier, name)
+        qualified_type_alias(db, file, enclosing, qualifier, name, header)
     }
 }
 
@@ -459,6 +499,28 @@ pub fn type_alias_in_scope<'db>(
     enclosing: &[TypeId<'db>],
     ty: &TypeRef,
 ) -> Option<TypeAliasLoc<'db>> {
+    type_alias_in_declaration_scope(
+        db,
+        TypeScope {
+            file,
+            enclosing,
+            header: None,
+        },
+        ty,
+    )
+}
+
+/// The alias named in a written type's lexical declaration scope.
+pub fn type_alias_in_declaration_scope<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<TypeAliasLoc<'db>> {
+    let TypeScope {
+        file,
+        enclosing,
+        header,
+    } = scope;
     let TypeRef::Named {
         qualifier, name, ..
     } = ty.unannotated()
@@ -474,12 +536,13 @@ pub fn type_alias_in_scope<'db>(
             ClassViewKey::of_file(db, file),
             enclosing,
             name.as_str(),
+            header,
         ) {
             Some(Classifier::Alias(alias)) => return Some(alias),
             Some(Classifier::Class) => return None,
             None => {}
         }
-    } else if let Some(alias) = qualified_type_alias(db, file, enclosing, qualifier, name) {
+    } else if let Some(alias) = qualified_type_alias(db, file, enclosing, qualifier, name, header) {
         return Some(alias);
     }
     type_alias_named(db, file, ty)

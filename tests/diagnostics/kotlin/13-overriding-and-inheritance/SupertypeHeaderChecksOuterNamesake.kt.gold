@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=e11b110a92279282 FINAL_SUPERTYPE@4:14
+enum class Marker { FIRST }
+
+class Uses : Marker {
+//           ^^^^^^ K13016 supertype-beside-nested-namesake
+    interface Marker
+}
+
+## Diagnostics
+  (count: 1)
+K13016    KFinalSupertype                      'Marker' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  4:14..4:20    "Marker"

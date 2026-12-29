@@ -23,7 +23,7 @@ use vlie_def::{
     Name, TypeRef, Visibility,
 };
 use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
-use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
+use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
     resolve_classfile_type_ref, resolve_type_ref_with_type_params, substitute_owner_type_params,

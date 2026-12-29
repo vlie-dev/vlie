@@ -963,6 +963,11 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   with an extension receiver. `resolve_extension_property_in_body`
   supplies lexical and imported declarations. Nullable dispatch
   receivers are used for recovery when no safe declaration answers.
+- `resolve_extension_property_in_written_scopes(db, site, name, facts, accepts)`
+  — the extension properties of the name in the scopes the file writes
+  or declares, without the default imports, as
+  `resolve_extension_in_written_scopes` gives the functions; the two
+  name the candidates of a property access that takes none.
 - `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns, facts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — same tower without visibility filtering, used by `vlie-infer` to
   report access diagnostics (`J04001`/`K04002`) when the filtered lookup
@@ -1296,13 +1301,27 @@ arms.
   a simple member-type name inherited from two distinct supertypes (JLS
   8.5, `J06003`).
 - **`resolve_supertype_ref(db, owner, type_ref)`** and
-  **`SemanticContext::enclosing_class_path`**
-  (`crates/vlie-analysis/src/semantic.rs`): Strip `owner` itself from
-  `enclosing_class_path` for Java `extends` and `implements` clauses
-  (JLS 6.3, 8.1.4—a class's own member types are not in scope in its
-  header, so `class X extends D { class D {} }` resolves `D` outside
-  `X`), while keeping `owner` in scope for its `permits` clause and body
-  (`REQ-2518`).
+  **`SemanticContext::resolve_type_ref_at`**
+  (`crates/vlie-analysis/src/semantic.rs`): a class's own member types
+  are not in scope in its header, so `class X extends D { class D {} }`
+  and the Kotlin `class X : D { class D }` both name the `D` outside
+  `X`. `enclosing_class_path` leaves the class out for a name written in
+  its header. In Java that is the `extends` and `implements` clauses and
+  the type parameter section (JLS 6.3, 8.1.4), while the `permits`
+  clause sees the members (`REQ-2518`). In Kotlin it is the type
+  parameters, their `where` constraints and the types of the supertype
+  list with their type arguments, while constructor arguments and `by`
+  expressions there keep the class's scope. A type parameter of the
+  class hides every class of its name in the header. Go to definition
+  and the reference index read the same rule. Semantic scope paths and
+  declaration identities share the source declaration name, including
+  the implicit `Companion` segment of an unnamed Kotlin companion
+  object. Kotlin class scopes also see classifiers declared by their
+  companion before inherited classifiers and default imports. A
+  companion header retains the identity of the declaration whose header
+  is read, and excludes that companion from its containing class's
+  classifier scope. Semantic diagnostics, hierarchy lookup, alias
+  lookup, and navigation share the companion scope rule.
 - **Kotlin top-level and library type aliases
   (`vlie-def/src/type_aliases.rs`, `REQ-5854`)**: A simple name is
   looked up scope by scope in the order the file sees names: its named
@@ -1334,17 +1353,16 @@ arms.
   `REQ-6953`)**: A `typealias` declared in a class is a classifier of
   that class, `TypeAliasLoc::Member`. A simple name asks each enclosing
   class innermost first (`enclosing_type_alias`), and each class for its
-  own classifiers, those of its superclasses, and those of its own
-  companion object (`classifier_in_class`); a class or type parameter
-  found nearer hides an alias further out. An interface passes no
-  classifier on to its subtypes. A qualified name (`C.P`,
-  `qualified_type_alias`) finds only an alias that `C` declares, and an
-  alias qualifies no nested class. An import names an alias as
-  `import a.C.P` or through `import a.C.*`. The class an alias expands
-  to is what a constructor call (`P(1)`, `C.P(1)`) and a class literal
-  of the alias name, which `vlie-infer` reads with
-  `qualified_nested_class` and `member_alias_in_body`
-  (`walk/resolve.rs`).
+  own classifiers, those of its own companion object, and those of its
+  superclasses (`classifier_in_class`); a class or type parameter found
+  nearer hides an alias further out. An interface passes no classifier
+  on to its subtypes. A qualified name (`C.P`, `qualified_type_alias`)
+  finds only an alias that `C` declares, and an alias qualifies no
+  nested class. An import names an alias as `import a.C.P` or through
+  `import a.C.*`. The class an alias expands to is what a constructor
+  call (`P(1)`, `C.P(1)`) and a class literal of the alias name, which
+  `vlie-infer` reads with `qualified_nested_class` and
+  `member_alias_in_body` (`walk/resolve.rs`).
 - **On-demand ambiguity (`on_demand_types`)**. Java collects every
   distinct accessible match for `name` across `on_demand`. Only when
   that tier yields no match does it search `module_on_demand`. For

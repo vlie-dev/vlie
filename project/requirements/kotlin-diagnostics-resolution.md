@@ -10,21 +10,31 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
+  [tests/diagnostics/kotlin/06-resolution/AnonymousObjectClassifierScope.kt,
+  tests/diagnostics/kotlin/06-resolution/CyclicTypeAliases.kt,
+  tests/diagnostics/kotlin/06-resolution/HeaderOnlyNestedNameIsUnresolved.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderScopeKeepsBodyNames.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt,
+  tests/diagnostics/kotlin/06-resolution/MemberAliasExpansionScope.kt,
   tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,
+  tests/diagnostics/kotlin/06-resolution/ReceiversAroundLocalClassIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/SyntaxErrorInTypePosition.kt,
   tests/diagnostics/kotlin/06-resolution/TypealiasRecoveryResolvesNothing.kt,
   tests/diagnostics/kotlin/06-resolution/LocalTypeAliasNamesAType.kt,
   tests/diagnostics/kotlin/06-resolution/LocalTypeAliasQualifiesNothing.kt]
 
-When a named Kotlin type reference in a type position is not an in-scope
-type parameter or same-file type and resolves to no declaration, the
-semantic analysis MUST report K06001 UnresolvedTypeRef.
+When a named Kotlin type reference in a type position is not a type
+parameter or classifier in scope there and resolves to no declaration,
+the semantic analysis MUST report K06001 UnresolvedTypeRef. A class's
+own nested classifiers are not in scope in its header. A modeled member
+typealias with a failed expansion cannot be recovered merely by finding
+its declaration name. An anonymous object body sees the classifiers it
+declares or inherits, with its header outside that scope.
 
 ## REQ-5852
 
@@ -206,28 +216,32 @@ ExpressionExpectedPackageFound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/WrongReceiverExtension.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileWithOtherReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOnImplicitDispatchReceiverOfOtherReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyFromAnotherFileOnOtherReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/ReceiverMeetsTypeParameterBounds.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
   tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt,
+  tests/diagnostics/kotlin/06-resolution/InheritedMemberExtensionsOfOtherReceiversFire.kt,
   tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt,
+  tests/diagnostics/kotlin/06-resolution/ActualExtensionPropertyOfAnotherReceiverFiresOnce.kt,
   tests/it/multiplatform.rs]
 
-When a Kotlin member access finds no class member but same-file
-extensions of that name exist and the receiver is compatible with none
-of their resolved receivers, the type inference MUST report K06011
-UnresolvedReferenceWrongReceiver. A call written through a receiver that
-no member answers MUST report it when exactly one extension function of
-the name is in a scope other than the default imports and it doesn't
-take the receiver; several such extensions MUST report K11003
-InapplicableCandidate, and extensions of the name that only default
-imports bring in MUST leave the call to K06004 UnresolvedReference.
+When an access through a receiver, a property read or write or a call,
+finds no member and no extension in scope that takes the receiver, the
+type inference MUST report K06011 UnresolvedReferenceWrongReceiver when
+exactly one extension of the name is in a scope other than the default
+imports, and K11003 InapplicableCandidate when several are. A property
+access MUST count the extension properties and functions of the name,
+and a call the extension functions. Extensions of the name that only
+default imports bring in MUST leave the access to K06004
+UnresolvedReference.
 
 ## REQ-5862
 

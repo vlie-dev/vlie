@@ -430,6 +430,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_boundaries.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_eligibility.java,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/kotlin/06-resolution/JavaCovariantCloneKeepsItsReturnType.kt,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_stream_map_lambda.java,
@@ -483,7 +484,7 @@ compiler-internal diagnostics are out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
@@ -504,6 +505,7 @@ compiler-internal diagnostics are out of scope.
   crates/vlie-service/tests/mapped_member_completion.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-testsuite/tests/compilation_views.rs,
   crates/vlie-analysis/tests/inherited_mapped_members.rs,
   crates/vlie-infer/tests/companion_value_properties.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
@@ -580,6 +582,11 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/DefaultNamedImportsOutrankStarImports.kt,
   tests/diagnostics/kotlin/06-resolution/EnumCompanionExtensionWhenClean.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnsWithUnresolvedHierarchyAreClean.kt,
   tests/diagnostics/kotlin/16-delegation/GenericGetValueOnOtherTypeArgumentIsMissing.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualityNonLiteralIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,

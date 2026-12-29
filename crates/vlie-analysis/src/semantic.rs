@@ -302,7 +302,17 @@ impl<'db> SemanticContext<'db> {
             .class_at(&imports, node)
             .map(|class| vlie_def::class_and_enclosing(self.db, class))
             .unwrap_or_default();
-        vlie_def::type_alias_in_scope(self.db, imports.file, &enclosing, type_ref)
+        let path = enclosing_class_path(self.db, imports.file, node);
+        let header = header_class_id(self.db, &imports, node, &path);
+        vlie_def::type_alias_in_declaration_scope(
+            self.db,
+            vlie_def::TypeScope {
+                file: imports.file,
+                enclosing: &enclosing,
+                header,
+            },
+            type_ref,
+        )
     }
 
     /// Resolve a type name **as written at `node`'s position**, honouring the
@@ -352,6 +362,9 @@ impl<'db> SemanticContext<'db> {
                     name,
                 );
             }
+            if is_header_type_parameter(node, head) {
+                return None;
+            }
             // Walk lexical body scopes (enclosing blocks for local classes and
             // enclosing anonymous-class bodies for inherited/declared member
             // types) before falling back to item-tree class scope and file
@@ -398,12 +411,12 @@ impl<'db> SemanticContext<'db> {
                 child = anc;
             }
         }
-        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-            self.db,
-            &self.import_map(),
-            type_ref,
-            &enclosing_class_path(self.db, self.file.file_id(self.db), node),
-        )
+        let imports = self.import_map();
+        let path = enclosing_class_path(self.db, self.file.file_id(self.db), node);
+        if let Some(owner) = header_class_id(self.db, &imports, node, &path) {
+            return vlie_resolve::resolve_supertype_ref(self.db, owner, type_ref);
+        }
+        vlie_resolve::resolve_type_ref_to_id_in_class_scope(self.db, &imports, type_ref, &path)
     }
 
     /// The innermost named class around `node`.
@@ -711,47 +724,117 @@ fn declares_member_type(body: &SyntaxNode, name: &str) -> bool {
     })
 }
 
+/// Whether `node`, held by the child `part` of the type declaration `class`,
+/// is written in the class's header, where the member types the class
+/// declares or inherits are not in scope. In Java that is the `extends` and
+/// `implements` clauses and the type parameter section (JLS 6.3, 8.1.4); the
+/// `permits` clause does see them. In Kotlin it is the type parameters with
+/// their `where` constraints and the types of the supertype list, but not the
+/// constructor arguments or `by` expressions written there.
+fn written_in_header(class: &SyntaxNode, part: &SyntaxNode, node: &SyntaxNode) -> bool {
+    match part.kind() {
+        SyntaxKind::SUPER_CLASS
+        | SyntaxKind::EXTENDS_LIST
+        | SyntaxKind::IMPLEMENTS_LIST
+        | SyntaxKind::KT_TYPE_PARAM_LIST
+        | SyntaxKind::KT_TYPE_CONSTRAINT_LIST => true,
+        SyntaxKind::TYPE_PARAM_LIST => is_java_type_decl(class.kind()),
+        SyntaxKind::KT_SUPER_TYPE_LIST => node.ancestors().take_while(|a| a != part).any(|a| {
+            matches!(
+                a.kind(),
+                SyntaxKind::KT_USER_TYPE
+                    | SyntaxKind::KT_NULLABLE_TYPE
+                    | SyntaxKind::KT_FUNCTION_TYPE
+            ) && a
+                .parent()
+                .is_some_and(|p| p.kind() == SyntaxKind::KT_DELEGATION_SPECIFIER)
+        }),
+        _ => false,
+    }
+}
+
+/// The declaration whose header contains this type reference.
+fn class_header_at(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let mut part = node.clone();
+    for class in node.ancestors().skip(1) {
+        if crate::navigation::is_type_declaration(class.kind())
+            && written_in_header(&class, &part, node)
+        {
+            return Some(class);
+        }
+        part = class;
+    }
+    None
+}
+
+/// The Kotlin class whose header owns `node`, with its full declaration path.
+pub(crate) fn header_class_id<'db>(
+    db: &'db dyn Db,
+    imports: &FileImportMap<'db>,
+    node: &SyntaxNode,
+    enclosing: &[SmolStr],
+) -> Option<TypeId<'db>> {
+    if !imports.language.is_kotlin() {
+        return None;
+    }
+    let name = crate::navigation::type_name(&class_header_at(node)?)?;
+    let mut path = enclosing.to_vec();
+    path.push(name);
+    Some(vlie_resolve::class_on_path(db, imports, &path))
+}
+
+/// `node` and its ancestors, nearest first, without the declarations whose
+/// header holds `node` ([`written_in_header`]).
+pub(crate) fn scope_ancestors(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    let written = node.clone();
+    let mut part: Option<SyntaxNode> = None;
+    node.ancestors().filter(move |a| {
+        part.replace(a.clone())
+            .is_none_or(|part| !written_in_header(a, &part, &written))
+    })
+}
+
+/// Whether `name`, written at `node`, is a type parameter of a class whose
+/// header holds `node`. It hides every class of the name, and the class path
+/// of a header position does not reach it.
+pub(crate) fn is_header_type_parameter(node: &SyntaxNode, name: &str) -> bool {
+    let mut part: Option<SyntaxNode> = None;
+    node.ancestors().any(|class| {
+        part.replace(class.clone()).is_some_and(|part| {
+            written_in_header(&class, &part, node)
+                && crate::navigation::type_parameters(&class).any(|param| {
+                    crate::navigation::header_name(&param)
+                        .is_some_and(|param| vlie_parser::identifier_name(param.text()) == name)
+                })
+        })
+    })
+}
+
 /// The names of `node`'s enclosing type declarations, outermost-first — the
 /// class path a simple type name written at `node` is resolved against.
 ///
 /// `node` itself is included when it is a type declaration. A Java class's
 /// `extends` and `implements` clauses are not in its body, so the members it
 /// declares or inherits are not in scope there and the class is left out of
-/// the path of a name written in one (JLS 6.3, 8.1.4); a member type it
-/// inherits would otherwise be looked up through the very supertypes the
-/// clause declares. Its type parameter section is outside its body too, so a
-/// bound naming a member type the class declares names nothing (JLS 6.3).
-/// Its `permits` clause does see its member types.
+/// the path of a name written in one ([`written_in_header`]).
 pub(crate) fn enclosing_class_path(
     db: &dyn Db,
     file: vlie_salsa::FileId,
     node: &SyntaxNode,
 ) -> Vec<SmolStr> {
-    let mut path: Vec<SmolStr> = node
-        .ancestors()
-        .zip(std::iter::once(None).chain(node.ancestors().map(Some)))
-        .filter(|(a, from)| {
-            let in_header = from.as_ref().is_some_and(|f| {
-                matches!(
-                    f.kind(),
-                    SyntaxKind::SUPER_CLASS
-                        | SyntaxKind::EXTENDS_LIST
-                        | SyntaxKind::IMPLEMENTS_LIST
-                ) || (f.kind() == SyntaxKind::TYPE_PARAM_LIST && is_java_type_decl(a.kind()))
-            });
-            !in_header
-                && matches!(
-                    a.kind(),
-                    SyntaxKind::CLASS_DECL
-                        | SyntaxKind::INTERFACE_DECL
-                        | SyntaxKind::ENUM_DECL
-                        | SyntaxKind::RECORD_DECL
-                        | SyntaxKind::ANNOTATION_DECL
-                        | SyntaxKind::KT_CLASS_DECL
-                        | SyntaxKind::KT_OBJECT_DECL
-                )
+    let mut path: Vec<SmolStr> = scope_ancestors(node)
+        .filter(|a| {
+            matches!(
+                a.kind(),
+                SyntaxKind::CLASS_DECL
+                    | SyntaxKind::INTERFACE_DECL
+                    | SyntaxKind::ENUM_DECL
+                    | SyntaxKind::RECORD_DECL
+                    | SyntaxKind::ANNOTATION_DECL
+                    | SyntaxKind::KT_CLASS_DECL
+                    | SyntaxKind::KT_OBJECT_DECL
+            )
         })
-        .map(|(a, _)| a)
         .filter_map(|a| {
             // The compact unit's outer class has no NAME token. Its item tree
             // owns the file-derived name used by all nested declarations (JLS 7.3).
@@ -767,15 +850,7 @@ pub(crate) fn enclosing_class_path(
                     return class.name.as_ref().map(|n| SmolStr::new(n.as_str()));
                 }
             }
-            a.children()
-                .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
-                .and_then(|n| {
-                    n.children_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .filter(|t| t.kind() == SyntaxKind::IDENT)
-                        .last()
-                        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-                })
+            crate::navigation::type_name(&a)
         })
         .collect();
     path.reverse(); // `ancestors()` is innermost-first; a class path is outermost-first

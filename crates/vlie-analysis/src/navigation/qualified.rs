@@ -3,6 +3,7 @@
 
 //! Type names, imports, and annotation references in source files.
 
+use crate::semantic::{header_class_id, is_header_type_parameter, scope_ancestors};
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_hir::DefKind;
@@ -11,7 +12,9 @@ use vlie_salsa::{Db, SourceFile, TypeId};
 
 use crate::callables::{CallableLookup, CallableTarget};
 
-use super::{header_name, is_type_declaration, same_name, type_decl, type_parameters, view_of};
+use super::{
+    header_name, is_type_declaration, same_name, type_decl, type_name, type_parameters, view_of,
+};
 
 /// The declaration a name in an annotation names that isn't an expression
 /// (ADR-0762): a segment of the annotation's own name names a package or a
@@ -322,6 +325,10 @@ pub fn qualified_symbol<'db>(
         );
         let from = file.file_id(db);
         let imports = vlie_resolve::file_import_map(db, file);
+        let header = prefix
+            .first()
+            .and_then(|token| token.parent())
+            .and_then(|node| header_class_id(db, &imports, &node, enclosing));
         let enclosing = if enclosing.is_empty() {
             Vec::new()
         } else {
@@ -334,7 +341,15 @@ pub fn qualified_symbol<'db>(
                     .any(|param| header_name(&param).is_some_and(|param| same_name(&param, name)))
             });
         if !shadowed
-            && let Some(alias) = vlie_def::type_alias_in_scope(db, from, &enclosing, &reference)
+            && let Some(alias) = vlie_def::type_alias_in_declaration_scope(
+                db,
+                vlie_def::TypeScope {
+                    file: from,
+                    enclosing: &enclosing,
+                    header,
+                },
+                &reference,
+            )
         {
             return Some(alias_symbol(db, alias));
         }
@@ -440,6 +455,12 @@ pub fn resolve_segments<'db>(
     enclosing: &[smol_str::SmolStr],
 ) -> Option<TypeId<'db>> {
     let (name, qualifier) = segments.split_last()?;
+    let head = segments.first()?;
+    if head.parent().is_some_and(|node| {
+        is_header_type_parameter(&node, vlie_parser::identifier_name(head.text()))
+    }) {
+        return None;
+    }
     let type_ref = TypeRef::Named {
         qualifier: qualifier
             .iter()
@@ -452,15 +473,24 @@ pub fn resolve_segments<'db>(
         nullable: vlie_types::Nullability::NotNull,
     };
     let imports = vlie_resolve::file_import_map(db, file);
+    if let Some(owner) = head
+        .parent()
+        .and_then(|node| header_class_id(db, &imports, &node, enclosing))
+    {
+        return vlie_resolve::resolve_supertype_ref(db, owner, &type_ref);
+    }
     vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, &type_ref, enclosing)
 }
 
-/// The names of the classes around `token`, outermost first.
+/// The names of the classes around `token`, outermost first, leaving out
+/// those whose header holds it.
 pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
     let mut path: Vec<smol_str::SmolStr> = token
-        .parent_ancestors()
+        .parent()
+        .iter()
+        .flat_map(scope_ancestors)
         .filter(|n| is_type_declaration(n.kind()))
-        .filter_map(|n| header_name(&n).map(|t| t.text().into()))
+        .filter_map(|n| type_name(&n))
         .collect();
     path.reverse();
     path

@@ -1,0 +1,85 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f689b33a742687cf UNRESOLVED_REFERENCE_WRONG_RECEIVER@46:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@47:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@48:7 NONE_APPLICABLE@49:7 NONE_APPLICABLE@50:7 UNRESOLVED_REFERENCE@51:7 UNRESOLVED_REFERENCE@52:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@53:8 UNRESOLVED_REFERENCE_WRONG_RECEIVER@57:7 FUNCTION_CALL_EXPECTED@61:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@61:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@68:11
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: lib/Lib.kt =====
+package lib
+
+class Writer
+class Sink
+val Writer.imported: Int get() = 0
+val Writer.starred: Int get() = 0
+val Writer.two: Int get() = 0
+fun Writer.onlyFunction(): Int = 0
+var Writer.settable: Int
+    get() = 0
+    set(value) {}
+class Holder { val Writer.member: Int get() = 0 }
+
+// ===== file: lib2/Lib.kt =====
+package lib2
+
+val lib.Sink.two: Int get() = 0
+
+// ===== file: p/Other.kt =====
+package p
+
+import lib.Writer
+
+val Writer.samePackage: Int get() = 0
+val Writer.both: Int get() = 0
+
+// ===== file: p/Use.kt =====
+package p
+
+import lib.imported
+import lib.settable
+import lib.two
+import lib2.two
+import lib.*
+
+class Reader
+
+val Sink.both: Int get() = 0
+
+fun read(r: Reader) {
+    r.samePackage //~ K06011
+    r.imported //~ K06011
+    r.starred //~ K06011
+    r.two //~ K11003
+    r.both //~ K11003
+    r.member //~ K06004
+    r.lastIndex //~ K06004
+    r?.imported //~ K06011
+}
+
+fun write(r: Reader) {
+    r.settable = 1 //~ K06011
+}
+
+fun functionOnly(r: Reader) {
+    r.onlyFunction //~ K06011
+}
+
+class Outer {
+    val Writer.inner: Int get() = 0
+
+    fun member(r: Reader) {
+        r.inner //~ K06011
+    }
+}
+
+## Diagnostics
+  (count: 11)
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'samePackage' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  46:5..46:18   "r.samePackage"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'imported' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  47:5..47:15   "r.imported"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'starred' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  48:5..48:14   "r.starred"
+K11003    KInapplicableCandidate               None of the candidates for 'two' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  49:5..49:10   "r.two"
+K11003    KInapplicableCandidate               None of the candidates for 'both' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  50:5..50:11   "r.both"
+K06004    KUnresolvedReference                 Unresolved reference 'member'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  51:5..51:13   "r.member"
+K06004    KUnresolvedReference                 Unresolved reference 'lastIndex'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  52:5..52:16   "r.lastIndex"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'imported' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  53:5..53:16   "r?.imported"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'settable' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  57:5..57:15   "r.settable"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'onlyFunction' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  61:5..61:19   "r.onlyFunction"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'inner' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  68:9..68:16   "r.inner"

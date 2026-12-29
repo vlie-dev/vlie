@@ -1683,7 +1683,18 @@ pub(super) fn extensions_in_scope_matching<'db>(
     if given.is_empty() { found } else { given }
 }
 
-/// How kotlinc reports a Kotlin call through a receiver that no member and
+/// The access through a receiver that selects no declaration, which decides
+/// the extensions of the name that are its candidates.
+#[derive(Copy, Clone)]
+pub(super) enum ReceiverAccess {
+    /// A call, whose candidates are the extension functions.
+    Call,
+    /// A property read or write, whose candidates are the extension
+    /// properties and functions.
+    Property,
+}
+
+/// How kotlinc reports a Kotlin access through a receiver that no member and
 /// no extension in scope takes.
 pub(super) enum ReceiverMiss {
     /// `UNRESOLVED_REFERENCE`: no scope the file writes or declares has an
@@ -1711,7 +1722,7 @@ impl ReceiverMiss {
     }
 }
 
-/// How kotlinc reports the Kotlin call `expr` through `receiver` to `name`,
+/// How kotlinc reports the Kotlin access `expr` through `receiver` to `name`,
 /// which declares no member of the name and which no extension in scope
 /// takes. A receiver whose class or a supertype no source or library
 /// declares has members that can't all be known, so its miss is reported
@@ -1721,6 +1732,7 @@ pub(super) fn receiver_miss<'db>(
     expr: ExprId<'db>,
     name: &str,
     receiver: Type<'db>,
+    access: ReceiverAccess,
 ) -> ReceiverMiss {
     if !members_are_known(ctx, receiver) {
         return ReceiverMiss::Unresolved;
@@ -1736,24 +1748,35 @@ pub(super) fn receiver_miss<'db>(
             .copied()
             .unwrap_or(scopes.root),
     };
+    let given = super::receivers::all_member_extensions(ctx, expr, name, access);
     let extensions = |accepts: &dyn Fn(&ResolvedName<'db>) -> bool| {
-        vlie_resolve::resolve_extension_in_written_scopes(
+        let mut found = vlie_resolve::resolve_extension_in_written_scopes(
             ctx.db,
             &site,
             name,
             &ctx.resolution_facts(),
             &|candidate| is_extension_function(ctx, candidate) && accepts(candidate),
-        )
+        );
+        if let ReceiverAccess::Property = access {
+            found.extend(vlie_resolve::resolve_extension_property_in_written_scopes(
+                ctx.db,
+                &site,
+                name,
+                &ctx.resolution_facts(),
+                accepts,
+            ));
+        }
+        found.extend(given.iter().filter(|candidate| accepts(candidate)).cloned());
+        found
     };
     // A platform source set sees the `expect` functions its `actual` ones
     // stand for, and kotlinc counts each pair as the `actual` alone.
     let platform = !extensions(&|candidate| {
-        source_function_modifiers(ctx, candidate).contains(vlie_def::Modifiers::ACTUAL)
+        source_modifiers(ctx, candidate).contains(vlie_def::Modifiers::ACTUAL)
     })
     .is_empty();
     let counts = |candidate: &ResolvedName<'db>| {
-        !platform
-            || !source_function_modifiers(ctx, candidate).contains(vlie_def::Modifiers::EXPECT)
+        !platform || !source_modifiers(ctx, candidate).contains(vlie_def::Modifiers::EXPECT)
     };
     let mut nearest = extensions(&counts);
     // A receiver that is a type parameter is a class every value has until
@@ -1765,17 +1788,32 @@ pub(super) fn receiver_miss<'db>(
         &ctx.resolution_facts(),
         &|candidate| counts(candidate) && extends_its_type_parameter(ctx, candidate),
     ));
-    let Some(one) = nearest.first() else {
+    let Some(one) = nearest.first().map(declaration) else {
         return ReceiverMiss::Unresolved;
     };
     // kotlinc gathers the candidates of every scope, so a scope past the
     // nearest one's single extension may hold another.
-    if nearest.iter().all(|other| other == one)
-        && extensions(&|candidate| counts(candidate) && candidate != one).is_empty()
+    if nearest.iter().all(|other| declaration(other) == one)
+        && extensions(&|candidate| counts(candidate) && declaration(candidate) != one).is_empty()
     {
         ReceiverMiss::WrongReceiver
     } else {
         ReceiverMiss::NoneApplicable
+    }
+}
+
+/// `name` as the one declaration it names: lookup gives a member extension
+/// as a member of its class or as an extension, by the way it reaches it.
+fn declaration<'db>(name: &ResolvedName<'db>) -> ResolvedName<'db> {
+    match *name {
+        ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => ResolvedName::Member {
+            owner,
+            member_index,
+        },
+        _ => name.clone(),
     }
 }
 
@@ -1797,9 +1835,9 @@ fn extends_its_type_parameter<'db>(
         })
 }
 
-/// The modifiers of the top-level source function `name` names, none for
-/// any other declaration.
-fn source_function_modifiers<'db>(
+/// The modifiers of the top-level source function or property `name` names,
+/// none for any other declaration.
+fn source_modifiers<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> vlie_def::Modifiers {
@@ -1821,6 +1859,7 @@ fn source_function_modifiers<'db>(
         .and_then(|source| ctx.declarations(source).items.get(index as usize));
     match item {
         Some(vlie_def::Item::Function(function)) => function.modifiers,
+        Some(vlie_def::Item::Property(property)) => property.modifiers,
         _ => vlie_def::Modifiers::default(),
     }
 }
@@ -3416,7 +3455,7 @@ fn infer_call<'db>(
         }
         let kind = match &receiver_ty {
             Some(InferTy::Resolved(recv_t)) if kotlin && is_written_receiver_call(ctx, expr_id) => {
-                receiver_miss(ctx, expr_id, method_name, *recv_t).diagnostic()
+                receiver_miss(ctx, expr_id, method_name, *recv_t, ReceiverAccess::Call).diagnostic()
             }
             _ if kotlin => vlie_common::DiagnosticKind::KUnresolvedReference,
             _ => vlie_common::DiagnosticKind::UnresolvedMethod,
