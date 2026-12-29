@@ -1487,17 +1487,7 @@ pub(crate) enum ParamKeys {
     ClassFile,
 }
 
-/// Which fields a member closure includes.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum ClosureFieldScope {
-    /// Both instance and static fields (Java, static/class scopes, and
-    /// Kotlin enclosing-class scopes).
-    Any,
-    /// Instance members only: excludes Java `static` fields before shadowing
-    /// so a subclass's static field never hides an inherited instance field on
-    /// a Kotlin instance receiver.
-    InstanceOnly,
-}
+use vlie_def::FieldScope as ClosureFieldScope;
 
 /// [`members_over_type_closure`], filtered by access only when
 /// `enforce_visibility` is set.
@@ -2060,9 +2050,7 @@ fn declares_field_named<'db>(
         return vlie_hir::local_or_anon_members(db, tid).is_some_and(|members| {
             members.iter().any(|m| match m {
                 vlie_def::MemberItem::Field(f) => {
-                    f.name.as_str() == name
-                        && (field_scope == ClosureFieldScope::Any
-                            || !f.modifiers.contains(vlie_def::Modifiers::STATIC))
+                    f.name.as_str() == name && field_scope.allows_field(f.modifiers)
                 }
                 _ => false,
             })
@@ -2079,8 +2067,7 @@ fn declares_field_named<'db>(
                 .iter()
                 .any(|m| {
                     matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
-                        && (field_scope == ClosureFieldScope::Any
-                            || !m.modifiers.contains(vlie_def::Modifiers::STATIC))
+                        && field_scope.allows_field(m.modifiers)
                 })
         })
 }
@@ -2355,13 +2342,14 @@ fn visible_members_of<'db>(
                 if member_name(m) != Some(name) {
                     continue;
                 }
-                if field_scope == ClosureFieldScope::InstanceOnly
-                    && matches!(
-                        m,
-                        vlie_def::MemberItem::Field(f)
-                            if f.modifiers.contains(vlie_def::Modifiers::STATIC)
-                    )
-                {
+                let in_scope = match m {
+                    vlie_def::MemberItem::Field(f) => field_scope.allows_field(f.modifiers),
+                    vlie_def::MemberItem::Property(p) => {
+                        field_scope.allows_property(vlie_def::DeclKind::Class, p.modifiers)
+                    }
+                    _ => true,
+                };
+                if !in_scope {
                     continue;
                 }
                 let ns = match m {
@@ -2400,10 +2388,7 @@ fn visible_members_of<'db>(
             decl.members_named_in(db, language, &Name::new(name))
                 .iter()
                 .filter(|m| {
-                    if field_scope == ClosureFieldScope::InstanceOnly
-                        && matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
-                        && m.modifiers.contains(vlie_def::Modifiers::STATIC)
-                    {
+                    if !field_scope.allows_member(decl.kind(db), m) {
                         return false;
                     }
                     // A class file's member follows the access its class

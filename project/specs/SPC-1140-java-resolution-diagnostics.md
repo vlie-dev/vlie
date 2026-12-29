@@ -64,7 +64,7 @@ including negative cases.
 | `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-infer`, `vlie-analysis`                 |
 | `J06004` | `UnresolvedName`                   | Error | 51       | `vlie-infer`, `vlie-analysis`                 |
 | `J06005` | `UnresolvedMethod`                 | Error | 93       | `vlie-infer` (aggregated in `vlie-analysis`)  |
-| `J06006` | `UnresolvedField`                  | Error | 9        | `vlie-infer`, `vlie-analysis`                 |
+| `J06006` | `UnresolvedField`                  | Error | 10       | `vlie-infer`, `vlie-analysis`                 |
 | `J06007` | `UnresolvedTypeRef`                | Error | 110      | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
 | `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
@@ -361,6 +361,11 @@ classpath type) is reported rather than a spurious downstream type
 mismatch such as `J08001` naming `Object`. The trade-off is that real
 type errors further along an expression reading a held-back field remain
 silent while the guard suppresses `J06006`.
+
+A Kotlin binary enum's generated `entries` property has no JVM field and
+reports `J06006` when read as one. Java calls its real static
+`getEntries()` method when the class file declares that method
+(`SPC-0730`).
 
 In an annotation element value (`AnnotationValueNameCheck` in
 `vlie-analysis/src/semantic/java/annotation_values.rs`), whether inside
@@ -744,7 +749,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06005` | `lombok-config-renames-the-getter`                              | `lombok.accessors.fluent = true` in the package's `lombok.config` names the getter `size()`, so `getSize()` is unresolved (SPC-0331)                                                                                                                                                                                                                              |
 | `J06005` | `lombok-config-import-applies`                                  | `lombok.config`'s `import ../shared/base.config` brings that file's `lombok.accessors.fluent = true`, so `getSize()` is unresolved (REQ-1498)                                                                                                                                                                                                                     |
 | `J06005` | `lombok-extension-method-must-be-public-static`                 | an `@ExtensionMethod` class's package-private static method and its public instance method serve no call (REQ-1499)                                                                                                                                                                                                                                               |
-| `J06006` | `field-missing-from-class-file-type`                            | a field read on an `Object` and on a `String` that neither class file declares                                                                                                                                                                                                                                                                                    |
+| `J06006` | `field-missing-from-class-file-type`                            | a field read that an `Object` or `String` class file does not declare, or a Kotlin binary enum's generated `entries` property read as a Java field                                                                                                                                                                                                                |
 | `J06006` | `class-file-fields-and-constants`                               | near miss: `Point.x`, an array's `length`, `Integer.MAX_VALUE`, `String.CASE_INSENSITIVE_ORDER`, `System.out`, a nested enum's constant and `File.separator`                                                                                                                                                                                                      |
 | `J06006` | `receiver-takes-no-target`                                      | near miss: `p.apply(Euler::simplify)._2` initializes an `int` and is returned, its generic call `apply` inferring `U` from the method reference alone, because a field access's receiver is a standalone expression that the enclosing target never reaches (JLS 15.11.1, javac's `Attr.visitSelect` attributing the qualifier with no expected type)             |
 | `J06007` | `package-on-source-path`                                        | `p.Nope` where the source path holds `p/A.java`, so package `p` exists and `Nope` is the missing type                                                                                                                                                                                                                                                             |

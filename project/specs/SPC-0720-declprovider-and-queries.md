@@ -139,7 +139,9 @@ Notes on specific methods:
   `member_param_type_refs` give a type its own outermost nullability
   from the member's `nullability` and `param_nullability` when the stub
   states one (from Kotlin metadata or a nullability annotation), and the
-  class's `nullability_default` otherwise.
+  class's `nullability_default` otherwise. An enum constant has the
+  non-null type of its declaring enum, including metadata-only
+  constants; Java nullability enhancement does not change that type.
 - For Kotlin bytecode declarations, `annotations` and each member's
   `MemberDecl::annotations` return the qualified annotation names and
   decoded enum, class-literal, string, and boolean argument facts from
@@ -345,7 +347,11 @@ Key query invariants and contracts:
   concrete supertype arguments in their lexical scope and apply the
   reader's platform identity without downgrading a Kotlin reader to the
   Java platform view. Supertype argument lookup compares the resolved
-  supertype in that same view.
+  supertype in that same view. The class view also carries the reader's
+  enum-entries language gate. A declared Kotlin view below 1.9 omits the
+  appended generated enum property from its binary declaration,
+  preserving the other member indices and the pooled class stub
+  (REQ-9716).
 - **Signature types.** Inference resolves written types with the
   declaring file's imports and class path. A common declaration's
   signature therefore names only what the common source set's class path

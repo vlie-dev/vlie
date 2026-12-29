@@ -7,12 +7,14 @@
 use smol_str::SmolStr;
 
 use crate::class_stub::{
-    ClassStub, MemberKind, MemberNullability, MemberSignature, MemberStub, Modality,
+    ClassStub, KotlinClassInfo, MemberKind, MemberNullability, MemberSignature, MemberStub,
+    Modality,
 };
 use crate::kotlin_model::{
-    KotlinAnnotation, KotlinAnnotationValue, KotlinConstructor, KotlinFunction, KotlinMemberInfo,
+    JvmMemberSignature, JvmPropertySignature, KotlinAccessor, KotlinAnnotation,
+    KotlinAnnotationValue, KotlinConstructor, KotlinFunction, KotlinMemberInfo, KotlinMemberKind,
     KotlinModality, KotlinModifiers, KotlinProperty, KotlinPropertyRole, KotlinType,
-    KotlinValueParameter,
+    KotlinTypeProjection, KotlinValueParameter, KotlinVariance, KotlinVisibility,
 };
 
 // ── Member matching ──────────────────────────────────────────────────────────
@@ -318,6 +320,90 @@ pub(super) fn enrich_members(
     for prop in props {
         add_property(stub, &mut claimed, prop, package);
     }
+}
+
+/// Materialize the enum's generated Kotlin property, which the compiler
+/// does not serialize in the class's list of properties. The JVM accessor
+/// remains a separate method; there is no JVM field named `entries`.
+pub(crate) fn append_enum_entries(
+    members: &mut Vec<MemberStub>,
+    owner: &str,
+    info: &KotlinClassInfo,
+) {
+    let name = SmolStr::new_static("entries");
+    let mut return_type = KotlinType::class("kotlin.enums.EnumEntries");
+    return_type.arguments.push(KotlinTypeProjection::Type {
+        variance: KotlinVariance::Invariant,
+        ty: KotlinType::class(owner),
+    });
+    let getter = members.iter_mut().find(|member| {
+        info.has_enum_entries
+            && member.name == "getEntries"
+            && member.jvm_descriptor == "()Lkotlin/enums/EnumEntries;"
+            && matches!(
+                member.kind,
+                MemberKind::Method {
+                    is_static: true,
+                    ..
+                }
+            )
+            && member.kotlin_info.is_none()
+    });
+    let getter = getter.map(|member| {
+        member.kotlin_info = Some(KotlinMemberInfo::PropertyPart {
+            property: name.clone(),
+            role: KotlinPropertyRole::Getter,
+        });
+        member.nullability = MemberNullability::NonNull;
+        JvmMemberSignature {
+            name: member.name.clone(),
+            desc: member.jvm_descriptor.clone(),
+        }
+    });
+    let property = KotlinProperty {
+        name: name.clone(),
+        visibility: KotlinVisibility::Public,
+        modality: KotlinModality::Final,
+        member_kind: KotlinMemberKind::Synthesized,
+        modifiers: KotlinModifiers::default(),
+        type_parameters: Vec::new(),
+        receiver: None,
+        context_receivers: Vec::new(),
+        context_parameters: Vec::new(),
+        return_type,
+        getter: Some(KotlinAccessor {
+            visibility: KotlinVisibility::Public,
+            modality: KotlinModality::Final,
+            is_not_default: false,
+            is_external: false,
+            is_inline: false,
+        }),
+        getter_contract: None,
+        setter: None,
+        setter_parameter: None,
+        jvm: JvmPropertySignature {
+            getter: getter.clone(),
+            ..JvmPropertySignature::default()
+        },
+        annotations: Vec::new(),
+    };
+    members.push(MemberStub {
+        name,
+        kind: MemberKind::Property {
+            is_static: true,
+            is_var: false,
+            is_const: false,
+            is_lateinit: false,
+            getter: getter.map(|signature| signature.name),
+            setter: None,
+            backing_field: None,
+        },
+        visibility: crate::class_stub::Visibility::Public,
+        modality: Modality::Final,
+        nullability: MemberNullability::NonNull,
+        kotlin_info: Some(KotlinMemberInfo::Property(Box::new(property))),
+        ..MemberStub::default()
+    });
 }
 
 /// Add the property member `prop` declares, linked to the class file's own

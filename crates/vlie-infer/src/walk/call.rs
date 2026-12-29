@@ -897,7 +897,7 @@ pub(super) fn called_through_receiver<'db>(
                 ctx,
                 site,
                 name,
-                super::resolve::FieldScope::Any,
+                super::resolve::FieldScope::StaticOnly,
             )
             .map(|(_, ty)| InferTy::Resolved(ty));
         }
@@ -984,11 +984,8 @@ pub(super) fn report_function_expected<'db>(
 /// Whether the property `name` of the class type `class` is static, as an
 /// enum's entry is, so that the class's name reads it.
 fn has_static_property<'db>(ctx: &InferenceContext<'db>, class: Type<'db>, name: &str) -> bool {
-    matches!(
-        super::receivers::member_property(ctx, class, name, super::resolve::FieldScope::Any),
-        Some((ResolvedName::Extension { receiver: owner, member_index }, _))
-            if !super::resolve::is_instance_member(ctx, owner, member_index)
-    )
+    super::receivers::member_property(ctx, class, name, super::resolve::FieldScope::StaticOnly)
+        .is_some()
 }
 
 /// The Kotlin call `call` through the name of the class of type `class` as its
@@ -1016,7 +1013,7 @@ fn static_miss<'db>(
         ctx,
         class,
         call.method_name,
-        super::resolve::FieldScope::Any,
+        super::resolve::FieldScope::StaticOnly,
     )?;
     let callee_ty = InferTy::Resolved(ty);
     if value_not_invokable(ctx, call.expr_id, &callee_ty) {
@@ -1071,8 +1068,10 @@ fn property_of_receiver<'db>(
     if super::flow::is_java(ctx) {
         return None;
     }
-    let field_scope = if ctx.in_progress.is_type_name(receiver) {
-        super::resolve::FieldScope::Any
+    let field_scope = if super::receivers::class_qualifier(ctx, receiver).is_some_and(
+        |class| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if *base == class),
+    ) {
+        super::resolve::FieldScope::StaticOnly
     } else {
         super::resolve::FieldScope::InstanceOnly
     };

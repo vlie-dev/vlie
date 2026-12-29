@@ -403,19 +403,23 @@ fail silently).
   the name never shadows a Java synthetic getter, an extension property,
   or an outer property. Kotlin instance receivers (explicit, implicit
   extension, implicit lambda, smart-cast, and callable-property) exclude
-  Java `static` fields (`FieldScope::InstanceOnly`), so a static field
-  never shadows a synthetic or extension property on either a dispatch
-  or an extension receiver; static type qualifiers still select the
-  static field, and a bare name inside a Kotlin subclass of a Java class
-  falls back to an inherited static field only after synthetic and
-  extension properties. On compiled Kotlin classes with decoded
-  `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
-  for Kotlin readers, so both class-name lookups
-  (`declared_value_member`) and bare inherited reads in subclasses reach
-  the companion object's metadata-typed property (preserving value class
-  types such as `Duration.ZERO` and `UInt.MAX_VALUE`, nullability, and
-  visibility) rather than the outer class's erased JVM backing field
-  (`REQ-9716`).
+  Java `static` fields, enum constants, and Kotlin class-level static
+  properties (`FieldScope::InstanceOnly`) before candidate selection. An
+  object or companion property with a static JVM backing field remains
+  an instance property. Static-only members cannot shadow an extension
+  or outer property. Class-name qualifiers select the static scope
+  (`FieldScope::StaticOnly`) before considering the companion, even when
+  a same-named instance property exists. A bare name inside a Kotlin
+  subclass of a Java class falls back to an inherited static field only
+  after synthetic and extension properties. Both source and binary enum
+  constants have the non-null type of their enum. On compiled Kotlin
+  classes with decoded `@Metadata`, `TypeDecl::members_named_in`
+  excludes JVM `Field` entries for Kotlin readers, so both class-name
+  lookups (`declared_value_member`) and bare inherited reads in
+  subclasses reach the companion object's metadata-typed property
+  (preserving value class types such as `Duration.ZERO` and
+  `UInt.MAX_VALUE`, nullability, and visibility) rather than the outer
+  class's erased JVM backing field (`REQ-9716`).
 - **Members of classes declared in a Kotlin body**
   (`walk/receivers.rs`): A member of an object expression or a local
   class has its class as receiver, then the receivers of the function

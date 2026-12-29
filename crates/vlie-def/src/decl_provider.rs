@@ -721,6 +721,57 @@ impl From<ClassKind> for DeclKind {
     }
 }
 
+/// The value-member scope selected by the receiver of a member read.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FieldScope {
+    /// Both instance and static members: Java member access and lexical scopes.
+    Any,
+    /// Instance members only: Kotlin instance and implicit receivers never
+    /// expose Java `static` fields or enum constants, so a synthetic property
+    /// (`getRed()`), extension, or enclosing enum scope wins instead.
+    /// Class-level static Kotlin properties are also excluded.
+    InstanceOnly,
+    /// The static scope of a Kotlin class name, including
+    /// type-qualified static access (`Color.red`, `Color.RED`).
+    StaticOnly,
+}
+
+impl FieldScope {
+    /// Whether a field with these modifiers belongs to this scope.
+    pub fn allows_field(self, modifiers: Modifiers) -> bool {
+        self.allows_static(modifiers.contains(Modifiers::STATIC))
+    }
+
+    /// Whether a property belongs to this scope. Object and companion
+    /// properties can have static JVM backing fields while remaining values
+    /// of the object in Kotlin.
+    pub fn allows_property(self, owner: DeclKind, modifiers: Modifiers) -> bool {
+        self.allows_static(
+            modifiers.contains(Modifiers::STATIC)
+                && !matches!(owner, DeclKind::Object | DeclKind::CompanionObject),
+        )
+    }
+
+    /// Whether a value member belongs to this scope. Other member namespaces
+    /// are left to their own selection rules.
+    pub fn allows_member(self, owner: DeclKind, member: &MemberDecl) -> bool {
+        match member.kind {
+            MemberDeclKind::Field { .. } => self.allows_field(member.modifiers),
+            MemberDeclKind::Property { .. } => self.allows_property(owner, member.modifiers),
+            MemberDeclKind::EnumConstant { .. } => self.allows_static(true),
+            _ => true,
+        }
+    }
+
+    fn allows_static(self, is_static: bool) -> bool {
+        match self {
+            Self::Any => true,
+            Self::InstanceOnly => !is_static,
+            Self::StaticOnly => is_static,
+        }
+    }
+}
+
 /// A class source declares, holding its own class item and the header its
 /// file resolves names through, never the rest of the file: an edit to
 /// another class of the file leaves it equal, so `type_decl` backdates and
@@ -3394,6 +3445,14 @@ impl DeclProvider for BytecodeTypeDecl {
     /// otherwise.
     fn member_type_ref(&self, _db: &dyn Db, member_index: u32) -> Option<TypeRef> {
         let member = self.stub.members.get(member_index as usize)?;
+        if matches!(member.kind, vlie_stubs::MemberKind::EnumConstant) {
+            // An enum constant is an instance of the declaring enum in
+            // both source languages, including constants read from metadata.
+            return Some(stub_type_ref_to_def_type_ref_with(
+                &vlie_stubs::TypeRef::simple(self.stub.fqn.clone()),
+                crate::item_tree::Nullability::NotNull,
+            ));
+        }
         let stub_type_ref = member.signature.return_type.as_ref()?;
         let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability());
         Some(match stated_nullability(member.nullability) {
@@ -3458,6 +3517,9 @@ impl DeclProvider for BytecodeTypeDecl {
             return None;
         }
         let member = self.stub.members.get(member_index as usize)?;
+        if matches!(member.kind, vlie_stubs::MemberKind::EnumConstant) {
+            return None;
+        }
         let is_prim = |t: &vlie_stubs::TypeRef| {
             matches!(
                 t,
@@ -4244,6 +4306,41 @@ impl TypeDecl {
             }),
             None => Arc::clone(self),
         }
+    }
+
+    /// The declaration read by a Kotlin compilation below the language level
+    /// that exposes the generated enum property. Its stable member slots and
+    /// pooled stub stay intact; the generated property is appended last.
+    pub(crate) fn without_generated_enum_entries(self: &Arc<Self>) -> Arc<Self> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return Arc::clone(self);
+        };
+        if decl.stub.kind != vlie_stubs::ClassKind::Enum
+            || !decl.stub.members.last().is_some_and(|member| {
+                member.name == "entries"
+                    && member
+                        .kotlin_info
+                        .as_ref()
+                        .and_then(|info| info.property())
+                        .is_some_and(|property| {
+                            property.member_kind
+                                == vlie_stubs::kotlin_model::KotlinMemberKind::Synthesized
+                        })
+            })
+        {
+            return Arc::clone(self);
+        }
+        let mut stub = (*decl.stub).clone();
+        stub.members.pop();
+        Arc::new(Self::of(
+            self.type_index,
+            TypeDeclKind::Bytecode(BytecodeTypeDecl {
+                stub: Arc::new(stub),
+                origin: decl.origin.clone(),
+                copy: decl.copy.clone(),
+                compilation: decl.compilation.clone(),
+            }),
+        ))
     }
 
     /// Whether any type referenced by this bytecode declaration shares a name

@@ -437,6 +437,9 @@ pub(crate) fn enrich_class_stub_with_kotlin_metadata_with_discarded(
                 discarded,
             );
             enrich_constructors(stub, decoded.constructors);
+            if info.kind == KotlinClassKind::EnumClass {
+                reconcile::append_enum_entries(&mut stub.members, &stub.fqn, &info);
+            }
         }
         Payload::Package(package) => {
             info.module_name = package.module_name;
@@ -467,7 +470,8 @@ pub(crate) fn enrich_class_stub_with_kotlin_metadata_with_discarded(
 
 mod reconcile;
 pub(crate) use reconcile::{
-    DiscardedJvmMethod, fragment_members, jvm_accessor_names, stub_modality, type_nullability,
+    DiscardedJvmMethod, append_enum_entries, fragment_members, jvm_accessor_names, stub_modality,
+    type_nullability,
 };
 use reconcile::{enrich_constructors, enrich_members};
 

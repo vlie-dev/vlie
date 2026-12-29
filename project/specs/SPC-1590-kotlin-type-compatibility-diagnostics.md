@@ -11,8 +11,8 @@ states: [REQ-5951]
 ## Status
 
 - **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with
-  `Counterpart::Kotlinc`, and 60 gold fixtures under
-  `tests/diagnostics/kotlin/08-type-compatibility/`, 40 of which fire
+  `Counterpart::Kotlinc`, and 64 gold fixtures under
+  `tests/diagnostics/kotlin/08-type-compatibility/`, 44 of which fire
   `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in
@@ -96,6 +96,9 @@ Every descriptor in this theme has severity `Error` and carries
   the declared type is `Int`.
 - A package-qualified read of a Kotlin source property supplies the
   property's type to the initializer check.
+- A binary Kotlin enum's generated `entries` property supplies
+  `EnumEntries<Owner>` (`SPC-0730`), including the enum element type
+  when the initializer indexes the entries.
 - A generic method whose own type parameter shadows the declaring
   class's resolves its return type through the method's own type
   parameter across Kotlin source, classpath, local, and anonymous

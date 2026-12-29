@@ -587,6 +587,42 @@ fn enrich_class_stub_basic() {
     assert!(!info.is_data);
 }
 
+#[test]
+fn jvm_enum_without_entries_flag_has_generated_property() {
+    let mut stub = ClassStub::new(SmolStr::new("p.Old"));
+    stub.kind = crate::class_stub::ClassKind::Enum;
+    // UTF-8 marker, empty JVM string table, public enum class flags.
+    enrich_class_stub_with_kotlin_metadata(
+        &mut stub,
+        MetadataAnnotation {
+            kind: 1,
+            data1: vec!["\0\0\u{8}\u{86}\u{1}".into()],
+            ..MetadataAnnotation::default()
+        },
+    );
+    let info = stub.kotlin_info.as_ref().unwrap();
+    assert_eq!(info.kind, KotlinClassKind::EnumClass);
+    assert!(!info.has_enum_entries);
+    let [member] = stub.members.as_slice() else {
+        panic!("expected one generated property")
+    };
+    assert_eq!(member.name, "entries");
+    assert!(matches!(
+        member.kind,
+        MemberKind::Property {
+            is_static: true,
+            getter: None,
+            ..
+        }
+    ));
+    let property = member.kotlin_info.as_ref().unwrap().property().unwrap();
+    assert_eq!(
+        property.return_type.class_name(),
+        Some("kotlin.enums.EnumEntries")
+    );
+    assert!(property.jvm.getter.is_none());
+}
+
 /// A class whose `@Metadata` carries no payload or does not decode has
 /// lost its class-level facts, so they are recorded as unknown; a file
 /// facade has none to lose.

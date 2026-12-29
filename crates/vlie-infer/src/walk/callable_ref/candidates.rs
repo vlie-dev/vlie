@@ -369,7 +369,7 @@ fn collect_qualified_properties<'db>(
     {
         let member = super::member_of(ctx, &resolved);
         let is_static = member.is_some_and(|(owner, idx)| {
-            super::super::resolve::is_java_static_field(ctx, owner, idx)
+            super::super::resolve::is_class_static_value(ctx, owner, idx)
         });
         let receiver_param = (mode == ReceiverMode::Unbound && !is_static).then_some(receiver);
         out.push(property_candidate(
