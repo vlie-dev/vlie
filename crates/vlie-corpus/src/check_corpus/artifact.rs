@@ -69,6 +69,13 @@ pub(crate) struct ProjectArtifact {
     #[serde(default)]
     pub(crate) commit: String,
     pub(crate) sync: SyncStatus,
+    #[serde(default)]
+    pub(crate) model_incomplete: bool,
+    /// A determinism check compares two streams without counting against a baseline.
+    #[serde(default)]
+    pub(crate) determinism: bool,
+    #[serde(default)]
+    pub(crate) exclusions: Vec<ExclusionReport>,
     /// Wall time for this project's `vlie check`, excluding download and sync.
     pub(crate) duration_secs: f64,
     /// Peak resident set of the `vlie check` subprocess, in bytes; `0` when the
@@ -172,7 +179,49 @@ fn has_baseline_by_default() -> bool {
     true
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ExclusionReport {
+    pub(crate) prefix: String,
+    pub(crate) reason: String,
+    pub(crate) count: usize,
+}
+
+impl std::fmt::Display for ExclusionReport {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.count == 0 {
+            write!(
+                out,
+                "excluded path '{}' matched no diagnostics — remove it from the baseline ({})",
+                self.prefix, self.reason
+            )
+        } else {
+            write!(
+                out,
+                "excluded {} diagnostic(s) under '{}' — {}",
+                self.count, self.prefix, self.reason
+            )
+        }
+    }
+}
+
 impl ProjectArtifact {
+    pub(crate) fn measured(&self) -> bool {
+        !self.crashed && !self.determinism
+    }
+
+    pub(crate) fn sync_label(&self) -> &'static str {
+        if self.sync == SyncStatus::Unsynced {
+            "NOT SYNCED — no classpath"
+        } else if self.model_incomplete
+            || !self.failed_builds.is_empty()
+            || !self.unresolved_builds.is_empty()
+        {
+            "partly synced"
+        } else {
+            "synced"
+        }
+    }
+
     /// How `vlie check` ended when it crashed, in the words both the run's
     /// output and the report use.
     pub(crate) fn ending(&self) -> String {
@@ -188,7 +237,10 @@ impl ProjectArtifact {
 }
 
 pub(crate) fn observed_codes(projects: &[ProjectArtifact]) -> std::collections::BTreeSet<String> {
-    projects.iter().flat_map(|p| p.by_code.keys().cloned()).collect()
+    projects
+        .iter()
+        .flat_map(|p| p.by_code.keys().cloned())
+        .collect()
 }
 
 impl RunArtifact {
@@ -303,6 +355,9 @@ pub(crate) mod tests {
                     name: (*name).to_string(),
                     commit: commit.to_string(),
                     sync: SyncStatus::Synced,
+                    model_incomplete: false,
+                    determinism: false,
+                    exclusions: Vec::new(),
                     duration_secs: 1.0,
                     peak_rss_bytes: 0,
                     cache_hit: false,
@@ -355,18 +410,45 @@ pub(crate) mod tests {
     #[test]
     fn latest_is_written_merged_and_the_commit_file_alone() {
         let root = tempfile::tempdir().unwrap();
-        let full = run("aaa", &[("guava", 10), ("vavr", 3)]);
+        let mut full = run("aaa", &[("guava", 10), ("vavr", 3)]);
+        full.projects[0].by_code.insert("J06004".into(), 10);
+        full.projects[1].by_code.insert("J06005".into(), 3);
+        full.observed_codes = observed_codes(&full.projects);
         full.write(root.path(), None).unwrap();
-        let one = run("bbb", &[("vavr", 4)]);
+        let mut one = run("bbb", &[("vavr", 4)]);
+        one.projects[0].by_code.insert("K06004".into(), 4);
+        one.observed_codes = observed_codes(&one.projects);
+        let latest_path = root.path().join(ARTIFACT_DIR).join("latest.json");
+        let mut legacy: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&latest_path).unwrap()).unwrap();
+        legacy.as_object_mut().unwrap().remove("observed_codes");
+        std::fs::write(&latest_path, serde_json::to_string(&legacy).unwrap()).unwrap();
         let previous = RunArtifact::previous(root.path()).unwrap();
+        assert_eq!(
+            previous.observed_codes,
+            ["J06004".to_owned(), "J06005".to_owned()]
+                .into_iter()
+                .collect()
+        );
         one.write(root.path(), Some(&previous)).unwrap();
 
-        let latest = RunArtifact::previous(root.path()).unwrap();
+        let latest: RunArtifact =
+            serde_json::from_str(&std::fs::read_to_string(&latest_path).unwrap()).unwrap();
         assert_eq!(names(&latest), [("vavr", "bbb", 4), ("guava", "aaa", 10)]);
         let own: RunArtifact = serde_json::from_str(
             &std::fs::read_to_string(root.path().join(ARTIFACT_DIR).join("bbb.json")).unwrap(),
         )
         .unwrap();
+        assert_eq!(
+            latest.observed_codes,
+            ["J06004".to_owned(), "K06004".to_owned()]
+                .into_iter()
+                .collect()
+        );
+        assert_eq!(
+            own.observed_codes,
+            ["K06004".to_owned()].into_iter().collect()
+        );
         assert_eq!(names(&own), [("vavr", "bbb", 4)]);
     }
 
@@ -406,6 +488,14 @@ pub(crate) mod tests {
         history.projects[1].environment = Some(env("ci", "jdk21"));
         history.projects[2].environment = Some(env("laptop", "jdk17"));
         history.projects[3].environment = None;
+        history.projects[0].by_code.insert("J06004".into(), 1);
+        history.projects[1].by_code.insert("K06004".into(), 2);
+        history.observed_codes = observed_codes(&history.projects);
+        assert_eq!(
+            history.comparable_with(Some(&here)).observed_codes,
+            ["J06004".to_owned()].into_iter().collect()
+        );
+        assert!(history.comparable_with(None).observed_codes.is_empty());
         let kept: Vec<_> = history
             .comparable_with(Some(&here))
             .projects

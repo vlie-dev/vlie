@@ -170,7 +170,9 @@ the previous model.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/baseline.rs,
-  crates/vlie-corpus/src/check_corpus/check.rs]
+  crates/vlie-corpus/src/check_corpus/check.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-corpus/src/check_corpus/mod.rs]
 
 Every `excluded_paths` baseline entry MUST carry a non-blank `reason`,
 which the baseline loader enforces, and `check-corpus` prints each
@@ -353,14 +355,14 @@ not a corpus report MUST be rejected.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 When a change alters how `cargo xtask check-corpus` runs but not what it
 analyzes, the harness MUST produce identical per-project counted
-diagnostics, added entries, fixed entries and exit code before
-and after the change.
+diagnostics, added entries, fixed entries and exit code before and after
+the change.
 
 ## REQ-7022
 
@@ -377,7 +379,7 @@ project MUST NOT exceed the machine's core count.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
@@ -446,7 +448,8 @@ the same project from another source root SHOULD be analyzed once.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs,
+  crates/vlie-corpus/src/main.rs]
 
 The harness report MUST state for each project whether it was checked
 with a synced project model, so that a result on an unsynced project
@@ -482,6 +485,7 @@ severity, sync status and cache hit or miss.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness report MUST give, for each project, the raw error count, the
 number of distinct `(file, code)` pairs and the number of distinct
@@ -504,7 +508,9 @@ most diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/artifact.rs,
+  crates/vlie-corpus/src/check_corpus/mod.rs,
+  crates/vlie-corpus/src/check_corpus/report/tests.rs]
 
 The harness MUST report the implemented diagnostic codes, the codes
 observed at least once across the corpus, and the implemented codes
@@ -516,6 +522,7 @@ never observed.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness MUST report, for each project, the share of files with at
 least one syntax error and the unresolved references per thousand lines.
@@ -566,13 +573,13 @@ message and backtrace for that project in the run artifact.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness report SHOULD list regressions first, then added entries
-with their files, per-code deltas, fixed entries, health signals
-and timings, collapsing each unchanged project to one line.
+with their files, per-code deltas, fixed entries, health signals and
+timings, collapsing each unchanged project to one line.
 
 ## REQ-7044
 
@@ -613,7 +620,8 @@ measured per-project peak memory as well as from the core count.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs,
+  crates/vlie-corpus/src/main.rs, crates/vlie-corpus/tests/cli.rs]
 
 When run detached, the harness MUST deliver on completion the exit code,
 the report and the difference against the most recent earlier run's

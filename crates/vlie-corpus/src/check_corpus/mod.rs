@@ -28,9 +28,9 @@ mod sync;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
@@ -146,24 +146,37 @@ struct ProjectReport {
     artifact: artifact::ProjectArtifact,
 }
 
-fn select(project: Option<&str>, language: Option<projects::Language>) -> Vec<&'static projects::Project> {
+fn select(
+    project: Option<&str>,
+    language: Option<projects::Language>,
+) -> Vec<&'static projects::Project> {
     projects::all()
         .filter(|p| project.is_none_or(|name| name == p.name))
         .filter(|p| language.is_none_or(|lang| lang == p.language))
         .collect()
 }
 
-fn order_projects(prepared: &mut [(&projects::Project, PathBuf)], previous: Option<&artifact::RunArtifact>) {
+fn order_projects(
+    prepared: &mut [(&projects::Project, PathBuf)],
+    previous: Option<&artifact::RunArtifact>,
+) {
     if let Some(prev) = previous {
         let known = prev.by_name();
         prepared.sort_by(|(a, _), (b, _)| {
             let cost = |name: &str| known.get(name).map_or(f64::INFINITY, |p| p.duration_secs);
-            cost(b.name).total_cmp(&cost(a.name)).then_with(|| a.name.cmp(b.name))
+            cost(b.name)
+                .total_cmp(&cost(a.name))
+                .then_with(|| a.name.cmp(b.name))
         });
     }
 }
 
-fn job_count(requested: Option<usize>, cores: usize, memory: Option<u64>, previous: Option<&artifact::RunArtifact>) -> usize {
+fn job_count(
+    requested: Option<usize>,
+    cores: usize,
+    memory: Option<u64>,
+    previous: Option<&artifact::RunArtifact>,
+) -> usize {
     match requested {
         None | Some(0) => memory_bounded_jobs(previous, cores, memory),
         Some(n) => n.min(cores),
@@ -317,7 +330,16 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
                 // Progress on stderr, so a long run still says what it is doing
                 // even though the reports themselves are held back for ordering.
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                eprintln!("{}", progress_line(n, total, project.name, in_flight.load(Ordering::Relaxed), started.elapsed().as_secs_f64()));
+                eprintln!(
+                    "{}",
+                    progress_line(
+                        n,
+                        total,
+                        project.name,
+                        in_flight.load(Ordering::Relaxed),
+                        started.elapsed().as_secs_f64()
+                    )
+                );
                 report
             })
             .collect()
@@ -331,16 +353,27 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
         by_project.push((project, report?));
     }
     let commit = artifact::current_commit();
-    let RenderedRun { stdout, stderr, status, artifacts } = render_reports(by_project, &ReportContext {
-        previous: previous.as_ref(),
-        environment,
-        commit: &commit,
-        detail: if args.verify_determinism || args.update_baseline || std::env::var_os("VLIE_PHASES").is_some() {
-            Detail::All
-        } else {
-            Detail::Changes
+    let RenderedRun {
+        stdout,
+        stderr,
+        status,
+        artifacts,
+    } = render_reports(
+        by_project,
+        &ReportContext {
+            previous: previous.as_ref(),
+            environment,
+            commit: &commit,
+            detail: if args.verify_determinism
+                || args.update_baseline
+                || std::env::var_os("VLIE_PHASES").is_some()
+            {
+                Detail::All
+            } else {
+                Detail::Changes
+            },
         },
-    });
+    );
     print!("{stdout}");
     eprint!("{stderr}");
     let run = artifact::RunArtifact {
@@ -362,9 +395,13 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
 }
 
 fn exit_status(reports: &[artifact::ProjectArtifact]) -> u8 {
-    if reports.iter().any(|p| p.crashed) { 2 }
-    else if reports.iter().any(|p| p.regressed) { 1 }
-    else { 0 }
+    if reports.iter().any(|p| p.crashed) {
+        2
+    } else if reports.iter().any(|p| p.regressed) {
+        1
+    } else {
+        0
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -387,8 +424,15 @@ struct RenderedRun {
     artifacts: Vec<artifact::ProjectArtifact>,
 }
 
-fn render_reports(mut reports: Vec<(&projects::Project, ProjectReport)>, context: &ReportContext<'_>) -> RenderedRun {
-    reports.sort_by_key(|(project, _)| projects::all().position(|p| p.name == project.name).unwrap_or(usize::MAX));
+fn render_reports(
+    mut reports: Vec<(&projects::Project, ProjectReport)>,
+    context: &ReportContext<'_>,
+) -> RenderedRun {
+    reports.sort_by_key(|(project, _)| {
+        projects::all()
+            .position(|p| p.name == project.name)
+            .unwrap_or(usize::MAX)
+    });
     let mut artifacts = Vec::with_capacity(reports.len());
     for (_, report) in &mut reports {
         report.artifact.commit = context.commit.to_owned();
@@ -396,7 +440,10 @@ fn render_reports(mut reports: Vec<(&projects::Project, ProjectReport)>, context
         report.artifact.regressed = report.regressed;
         artifacts.push(report.artifact.clone());
     }
-    let history = context.previous.map(artifact::RunArtifact::by_name).unwrap_or_default();
+    let history = context
+        .previous
+        .map(artifact::RunArtifact::by_name)
+        .unwrap_or_default();
     let mut summary: Vec<_> = artifacts.iter().collect();
     summary.sort_by_key(|p| (!p.regressed, !p.crashed));
     let mut out = String::from("Since each project's previous run:\n");
@@ -410,13 +457,28 @@ fn render_reports(mut reports: Vec<(&projects::Project, ProjectReport)>, context
     }
     for (project, report) in reports {
         if matches!(context.detail, Detail::All) || !unchanged.contains(project.name) {
-            let _ = writeln!(out, "\n=== {} ({} {} at {}) ===", project.name, project.repo, project.branch, &project.commit[..12]);
+            let _ = writeln!(
+                out,
+                "\n=== {} ({} {} at {}) ===",
+                project.name,
+                project.repo,
+                project.branch,
+                &project.commit[..12]
+            );
             out.push_str(&report.stdout);
         }
-        err.push_str(&report.stderr);
+        if !report.stderr.is_empty() {
+            let _ = writeln!(err, "\n=== {} ===", project.name);
+            err.push_str(&report.stderr);
+        }
     }
     out.push_str(&report_coverage(&artifacts));
-    RenderedRun { stdout: out, stderr: err, status: exit_status(&artifacts), artifacts }
+    RenderedRun {
+        stdout: out,
+        stderr: err,
+        status: exit_status(&artifacts),
+        artifacts,
+    }
 }
 
 /// Re-run this command in the background, writing its output to a log.
@@ -433,13 +495,8 @@ fn detach() -> Result<()> {
         std::fs::File::create(&log).with_context(|| format!("creating {}", log.display()))?;
     let errors = handle.try_clone()?;
 
-    let args: Vec<String> = std::env::args()
-        .filter(|a| a != "--detach")
-        .skip(1)
-        .collect();
     let child = Command::new(std::env::current_exe()?)
-        .args(&args)
-        .arg("--detached-child")
+        .args(detached_args(std::env::args().skip(1)))
         .stdout(handle)
         .stderr(errors)
         .spawn()
@@ -449,6 +506,13 @@ fn detach() -> Result<()> {
     println!("  log:  {}", log.display());
     println!("  wait: tail -f {}", log.display());
     Ok(())
+}
+
+fn detached_args(args: impl IntoIterator<Item = String>) -> Vec<String> {
+    args.into_iter()
+        .filter(|arg| arg != "--detach")
+        .chain(std::iter::once("--detached-child".to_owned()))
+        .collect()
 }
 
 /// The workspace root, so cache and artifact paths do not depend on the cwd.
@@ -471,7 +535,11 @@ fn workspace_root() -> PathBuf {
 /// this falls back to the core count and the first run teaches the second.
 /// Peak memory is a safety bound, not a comparison, so measurements from any
 /// environment count.
-fn memory_bounded_jobs(previous: Option<&artifact::RunArtifact>, cores: usize, memory: Option<u64>) -> usize {
+fn memory_bounded_jobs(
+    previous: Option<&artifact::RunArtifact>,
+    cores: usize,
+    memory: Option<u64>,
+) -> usize {
     let Some(prev) = previous else { return cores };
     let peak = prev
         .projects
@@ -527,27 +595,54 @@ fn total_memory_bytes() -> Option<u64> {
 /// strength.
 fn report_coverage(projects: &[artifact::ProjectArtifact]) -> String {
     let observed = artifact::observed_codes(projects);
-    let implemented: BTreeSet<_> = vlie_common::DiagnosticKind::ALL.iter().map(|kind| kind.code()).collect();
-    let never: Vec<_> = implemented.iter().copied().filter(|code| !observed.contains(*code)).collect();
+    let implemented: BTreeSet<_> = vlie_common::DiagnosticKind::ALL
+        .iter()
+        .map(|kind| kind.code())
+        .collect();
+    let never: Vec<_> = implemented
+        .iter()
+        .copied()
+        .filter(|code| !observed.contains(*code))
+        .collect();
     format!(
         "\nCoverage: {} of {} implemented code(s) observed on the corpus ({} unexercised).\n  Implemented: {}\n  Observed: {}\n  Never observed: {}\n",
-        implemented.len() - never.len(), implemented.len(), never.len(),
+        implemented.len() - never.len(),
+        implemented.len(),
+        never.len(),
         implemented.into_iter().collect::<Vec<_>>().join(", "),
-        observed.into_iter().collect::<Vec<_>>().join(", "), never.join(", ")
+        observed.into_iter().collect::<Vec<_>>().join(", "),
+        never.join(", ")
     )
 }
 
-fn render_delta(out: &mut String, err: &mut String, project: &artifact::ProjectArtifact, before: Option<&artifact::ProjectArtifact>, environment: Option<&environment::Environment>) -> bool {
-    let comparable = before.filter(|p| environment::Environment::compare(p.environment.as_ref(), environment).is_comparable());
+fn render_delta(
+    out: &mut String,
+    err: &mut String,
+    project: &artifact::ProjectArtifact,
+    before: Option<&artifact::ProjectArtifact>,
+    environment: Option<&environment::Environment>,
+) -> bool {
+    let comparable = before.filter(|p| {
+        environment::Environment::compare(p.environment.as_ref(), environment).is_comparable()
+    });
     let unchanged = comparable.is_some_and(|p| {
-        !project.crashed && !project.regressed && project.sync_error.is_none()
-            && project.has_baseline && project.baseline_stale.is_none()
-            && p.counted == project.counted && p.by_code == project.by_code
-            && p.added_entries == project.added_entries && p.fixed_entries == project.fixed_entries
-            && p.added == project.added && p.fixed == project.fixed
-            && p.crashed == project.crashed && p.regressed == project.regressed
-            && p.sync == project.sync && p.sync_error == project.sync_error
-            && p.failed_builds == project.failed_builds && p.unresolved_builds == project.unresolved_builds
+        project.measured()
+            && !project.regressed
+            && p.measured()
+            && p.exclusions == project.exclusions
+            && p.model_incomplete == project.model_incomplete
+            && p.counted == project.counted
+            && p.by_code == project.by_code
+            && p.added_entries == project.added_entries
+            && p.fixed_entries == project.fixed_entries
+            && p.added == project.added
+            && p.fixed == project.fixed
+            && p.crashed == project.crashed
+            && p.regressed == project.regressed
+            && p.sync == project.sync
+            && p.sync_error == project.sync_error
+            && p.failed_builds == project.failed_builds
+            && p.unresolved_builds == project.unresolved_builds
             && p.parse_failure_files == project.parse_failure_files
             && p.unresolved_per_kloc == project.unresolved_per_kloc
             && p.top_files == project.top_files
@@ -558,24 +653,95 @@ fn render_delta(out: &mut String, err: &mut String, project: &artifact::ProjectA
             && p.baseline_stale == project.baseline_stale
     });
     if let Some(p) = comparable {
-        let _ = writeln!(err, "  {}: {:.2}s -> {:.2}s, peak RSS {} -> {} bytes", project.name, p.duration_secs, project.duration_secs, p.peak_rss_bytes, project.peak_rss_bytes);
+        let _ = writeln!(
+            err,
+            "  {}: {:.2}s -> {:.2}s, peak RSS {} -> {} bytes",
+            project.name,
+            p.duration_secs,
+            project.duration_secs,
+            p.peak_rss_bytes,
+            project.peak_rss_bytes
+        );
     } else {
-        let _ = writeln!(err, "  {}: {:.2}s, peak RSS {} bytes", project.name, project.duration_secs, project.peak_rss_bytes);
+        let _ = writeln!(
+            err,
+            "  {}: {:.2}s, peak RSS {} bytes",
+            project.name, project.duration_secs, project.peak_rss_bytes
+        );
+    }
+    if project.crashed {
+        let _ = writeln!(
+            out,
+            "  {} CRASH: {}; {}",
+            project.name,
+            project.ending(),
+            project.sync_label()
+        );
+        return false;
+    }
+    if project.determinism {
+        let outcome = if project.regressed {
+            "NONDETERMINISTIC"
+        } else {
+            "deterministic across two runs"
+        };
+        let _ = writeln!(
+            out,
+            "  {}: {outcome}; {}",
+            project.name,
+            project.sync_label()
+        );
+        return false;
     }
     if unchanged {
-        let _ = write!(out, "  {} unchanged ({} counted)", project.name, project.counted);
+        let _ = write!(
+            out,
+            "  {} unchanged ({} counted)",
+            project.name, project.counted
+        );
+        render_health(out, project);
+        render_conditions(out, project);
         for (file, count) in &project.top_files {
             let _ = write!(out, "; {file} ({count})");
+        }
+        for exclusion in &project.exclusions {
+            let _ = write!(
+                out,
+                "; {}",
+                exclusion.to_string().replace(['\r', '\n'], " ")
+            );
         }
         out.push('\n');
         return true;
     }
-    let status = if project.crashed { " CRASH" } else if project.regressed { " REGRESSION" } else { "" };
+    let comparable = comparable.filter(|p| p.measured());
+    let status = if project.regressed { " REGRESSION" } else { "" };
     let _ = write!(out, "  {}{status}: ", project.name);
     match (before, comparable) {
-        (_, Some(p)) => { let _ = writeln!(out, "{} -> {} counted since {}", p.counted, project.counted, p.commit); }
-        (None, _) => { let _ = writeln!(out, "first run ({} counted)", project.counted); }
-        (Some(p), _) => { let _ = writeln!(out, "previous run (since {}) was in another or an unknown environment", p.commit); }
+        (_, Some(p)) => {
+            let _ = writeln!(
+                out,
+                "{} -> {} counted since {}",
+                p.counted, project.counted, p.commit
+            );
+        }
+        (None, _) => {
+            let _ = writeln!(out, "first run ({} counted)", project.counted);
+        }
+        (Some(p), _) if !p.measured() => {
+            let _ = writeln!(
+                out,
+                "previous run (since {}) did not measure counted diagnostics; {} counted",
+                p.commit, project.counted
+            );
+        }
+        (Some(p), _) => {
+            let _ = writeln!(
+                out,
+                "previous run (since {}) was in another or an unknown environment",
+                p.commit
+            );
+        }
     }
     let _ = writeln!(out, "    {} added entries", project.added);
     render_entries(out, &project.added_entries);
@@ -584,10 +750,48 @@ fn render_delta(out: &mut String, err: &mut String, project: &artifact::ProjectA
             let _ = writeln!(out, "    {code}: {was} -> {now}");
         }
     }
-    let _ = writeln!(out, "    {} fixed entries", project.fixed);
-    render_entries(out, &project.fixed_entries);
-    let _ = writeln!(out, "    {:?}, {} failed builds, {} builds with unresolved dependencies, {} files with syntax errors, {:.2} unresolved/kloc", project.sync, project.failed_builds.len(), project.unresolved_builds.len(), project.parse_failure_files, project.unresolved_per_kloc);
+    if project.baseline_stale.is_none() && project.has_baseline {
+        let _ = writeln!(out, "    {} fixed entries", project.fixed);
+        render_entries(out, &project.fixed_entries);
+    }
+    out.push_str("    health");
+    render_health(out, project);
+    render_conditions(out, project);
+    out.push('\n');
     false
+}
+
+fn render_health(out: &mut String, project: &artifact::ProjectArtifact) {
+    let _ = write!(
+        out,
+        "; {}; {} failed builds, {} builds with unresolved dependencies; {} distinct (file, code), {} distinct code(s), {} file(s) with syntax errors, {:.2} unresolved/kloc",
+        project.sync_label(),
+        project.failed_builds.len(),
+        project.unresolved_builds.len(),
+        project.distinct_file_code,
+        project.distinct_codes,
+        project.parse_failure_files,
+        project.unresolved_per_kloc
+    );
+}
+
+fn render_conditions(out: &mut String, project: &artifact::ProjectArtifact) {
+    if let Some(error) = &project.sync_error {
+        let _ = write!(
+            out,
+            "; sync or model load failed: {}",
+            error.replace(['\r', '\n'], " ")
+        );
+    }
+    if let Some(stale) = &project.baseline_stale {
+        let _ = write!(
+            out,
+            "; baseline is stale: {}; fixed errors are not compared",
+            stale.replace(['\r', '\n'], " ")
+        );
+    } else if !project.has_baseline {
+        out.push_str("; no baseline; fixed errors are not compared");
+    }
 }
 
 fn render_entries(out: &mut String, entries: &[baseline::BaselineEntry]) {
@@ -595,7 +799,11 @@ fn render_entries(out: &mut String, entries: &[baseline::BaselineEntry]) {
         let _ = writeln!(out, "      {} {}:{}", entry.code, entry.file, entry.line);
     }
     if entries.len() > artifact::LISTED_ENTRIES {
-        let _ = writeln!(out, "      ... and {} more", entries.len() - artifact::LISTED_ENTRIES);
+        let _ = writeln!(
+            out,
+            "      ... and {} more",
+            entries.len() - artifact::LISTED_ENTRIES
+        );
     }
 }
 
@@ -619,7 +827,11 @@ mod tests {
     #[test]
     fn selection_and_scheduling() {
         let all = select(None, None);
-        for language in [projects::Language::Java, projects::Language::Kotlin, projects::Language::Mixed] {
+        for language in [
+            projects::Language::Java,
+            projects::Language::Kotlin,
+            projects::Language::Mixed,
+        ] {
             let chosen = select(None, Some(language));
             assert!(!chosen.is_empty());
             assert!(chosen.iter().all(|p| p.language == language));
@@ -631,11 +843,17 @@ mod tests {
         let mut prepared: Vec<_> = all.iter().take(3).map(|p| (*p, PathBuf::new())).collect();
         let names: Vec<_> = prepared.iter().map(|(p, _)| p.name).collect();
         order_projects(&mut prepared, None);
-        assert_eq!(prepared.iter().map(|(p, _)| p.name).collect::<Vec<_>>(), names);
+        assert_eq!(
+            prepared.iter().map(|(p, _)| p.name).collect::<Vec<_>>(),
+            names
+        );
         let mut history = artifact::tests::run("old", &[(names[0], 0), (names[1], 0)]);
         history.projects[1].duration_secs = 2.0;
         order_projects(&mut prepared, Some(&history));
-        assert_eq!(prepared.iter().map(|(p, _)| p.name).collect::<Vec<_>>(), [names[2], names[1], names[0]]);
+        assert_eq!(
+            prepared.iter().map(|(p, _)| p.name).collect::<Vec<_>>(),
+            [names[2], names[1], names[0]]
+        );
     }
 
     #[test]
@@ -657,7 +875,10 @@ mod tests {
         })();
         assert!(result.is_err());
         assert_eq!(count.load(Ordering::Relaxed), 0);
-        assert_eq!(progress_line(1, 3, "guava", 2, 4.0), "  [1/3] guava (2 in flight, 4s elapsed)");
+        assert_eq!(
+            progress_line(1, 3, "guava", 2, 4.0),
+            "  [1/3] guava (2 in flight, 4s elapsed)"
+        );
     }
 
     #[test]
@@ -670,13 +891,31 @@ mod tests {
         let history = latest.by_name();
         let mut out = String::new();
         let mut err = String::new();
-        assert!(render_delta(&mut out, &mut err, &current.projects[0], history.get("guava").copied(), Some(&env)));
+        assert!(render_delta(
+            &mut out,
+            &mut err,
+            &current.projects[0],
+            history.get("guava").copied(),
+            Some(&env)
+        ));
         current.projects[1].by_code.insert("J06004".into(), 4);
-        assert!(!render_delta(&mut out, &mut err, &current.projects[1], history.get("vavr").copied(), Some(&env)));
+        assert!(!render_delta(
+            &mut out,
+            &mut err,
+            &current.projects[1],
+            history.get("vavr").copied(),
+            Some(&env)
+        ));
         assert!(out.contains("4 -> 4 counted since bbb"));
         assert!(out.contains("J06004: 0 -> 4"));
         let other = environment::tests::env("ci", "jdk");
-        assert!(!render_delta(&mut out, &mut err, &current.projects[0], history.get("guava").copied(), Some(&other)));
+        assert!(!render_delta(
+            &mut out,
+            &mut err,
+            &current.projects[0],
+            history.get("guava").copied(),
+            Some(&other)
+        ));
         assert!(out.contains("another or an unknown environment"));
         let coverage = report_coverage(&current.projects);
         assert!(coverage.contains("Observed: J06004\n"));
@@ -684,9 +923,176 @@ mod tests {
         let mut current = artifact::tests::run("ccc", &[("guava", 1)]);
         current.projects[0].by_code.insert(implemented.into(), 1);
         let coverage = report_coverage(&current.projects);
-        let never = coverage.lines().find(|line| line.starts_with("  Never observed: ")).unwrap();
-        assert!(!never.trim_start_matches("  Never observed: ").split(", ").any(|code| code == implemented));
+        let never = coverage
+            .lines()
+            .find(|line| line.starts_with("  Never observed: "))
+            .unwrap();
+        assert!(
+            !never
+                .trim_start_matches("  Never observed: ")
+                .split(", ")
+                .any(|code| code == implemented)
+        );
         assert!(coverage.contains(&format!("  Observed: {implemented}\n")));
+    }
+
+    #[test]
+    fn collapsed_report_preserves_health_and_exclusions() {
+        let project = projects::all().next().unwrap();
+        let mut previous = artifact::tests::run("old", &[(project.name, 3)]);
+        let a = &mut previous.projects[0];
+        a.baseline_stale = Some("recorded elsewhere".into());
+        a.sync_error = Some("previous model retained".into());
+        a.unresolved_builds.push("app: dependency".into());
+        a.distinct_file_code = 2;
+        a.distinct_codes = 1;
+        a.parse_failure_files = 1;
+        a.unresolved_per_kloc = 2.5;
+        a.exclusions.push(artifact::ExclusionReport {
+            prefix: "gen".into(),
+            reason: "generated".into(),
+            count: 4,
+        });
+        let env = environment::tests::env("test", "jdk");
+        let reports = || {
+            vec![(
+                project,
+                ProjectReport {
+                    stdout: "full block\n".into(),
+                    stderr: "warning\n".into(),
+                    crashed: false,
+                    regressed: false,
+                    artifact: previous.projects[0].clone(),
+                },
+            )]
+        };
+        let mut context = ReportContext {
+            previous: Some(&previous),
+            environment: Some(&env),
+            commit: "new",
+            detail: Detail::Changes,
+        };
+        let rendered = render_reports(reports(), &context);
+        let line = rendered
+            .stdout
+            .lines()
+            .find(|line| line.contains("unchanged"))
+            .unwrap();
+        for text in [
+            "partly synced",
+            "2 distinct (file, code)",
+            "1 distinct code(s)",
+            "1 file(s) with syntax errors",
+            "2.50 unresolved/kloc",
+            "baseline is stale",
+            "fixed errors are not compared",
+            "previous model retained",
+            "excluded 4 diagnostic(s) under 'gen'",
+        ] {
+            assert!(line.contains(text), "missing {text}: {line}");
+        }
+        assert!(!rendered.stdout.contains("full block"));
+        assert!(
+            rendered
+                .stderr
+                .contains(&format!("=== {} ===\nwarning", project.name))
+        );
+        context.detail = Detail::All;
+        assert!(
+            render_reports(reports(), &context)
+                .stdout
+                .contains("full block")
+        );
+        let mut missing = previous.projects[0].clone();
+        missing.has_baseline = false;
+        missing.baseline_stale = None;
+        let mut out = String::new();
+        assert!(render_delta(
+            &mut out,
+            &mut String::new(),
+            &missing,
+            Some(&missing),
+            Some(&env)
+        ));
+        assert!(out.contains("no baseline"));
+    }
+
+    #[test]
+    fn delta_withholds_unmeasured_statistics() {
+        let previous = artifact::tests::run("old", &[("guava", 10)]);
+        let mut current = artifact::tests::run("new", &[("guava", 0)]);
+        let before = &previous.projects[0];
+        let now = &mut current.projects[0];
+        let env = environment::tests::env("test", "jdk");
+        now.crashed = true;
+        now.exit_code = Some(2);
+        let mut out = String::new();
+        assert!(!render_delta(
+            &mut out,
+            &mut String::new(),
+            now,
+            Some(before),
+            Some(&env)
+        ));
+        assert!(out.contains("CRASH: `vlie check` exited with code 2"));
+        assert!(
+            !out.contains("counted")
+                && !out.contains("fixed entries")
+                && !out.contains("syntax errors")
+        );
+        now.crashed = false;
+        now.determinism = true;
+        for (regressed, expected) in [
+            (false, "deterministic across two runs"),
+            (true, "NONDETERMINISTIC"),
+        ] {
+            now.regressed = regressed;
+            out.clear();
+            assert!(!render_delta(
+                &mut out,
+                &mut String::new(),
+                now,
+                Some(before),
+                Some(&env)
+            ));
+            assert!(out.contains(expected));
+            assert!(
+                !out.contains("counted")
+                    && !out.contains("fixed entries")
+                    && !out.contains("syntax errors")
+            );
+        }
+        out.clear();
+        assert!(!render_delta(
+            &mut out,
+            &mut String::new(),
+            before,
+            Some(now),
+            Some(&env)
+        ));
+        assert!(out.contains("did not measure counted diagnostics"));
+        assert!(!out.contains("0 -> 10"));
+        now.determinism = false;
+        now.baseline_stale = Some("unknown baseline environment".into());
+        out.clear();
+        assert!(!render_delta(
+            &mut out,
+            &mut String::new(),
+            now,
+            Some(before),
+            Some(&env)
+        ));
+        assert!(out.contains("fixed errors are not compared"));
+        assert!(!out.contains("0 fixed entries"));
+    }
+
+    #[test]
+    fn detached_child_arguments_replace_detach() {
+        let args = ["check-corpus", "--detach", "--project", "guava"].map(str::to_owned);
+        assert_eq!(
+            detached_args(args),
+            ["check-corpus", "--project", "guava", "--detached-child"]
+        );
     }
 
     #[test]
@@ -695,28 +1101,79 @@ mod tests {
         let names: Vec<_> = projects.iter().map(|p| (p.name, 1)).collect();
         let mut previous = artifact::tests::run("old", &names);
         previous.projects[2].added = 1;
-        previous.projects[2].added_entries.push(baseline::BaselineEntry { file: "A.java".into(), line: 1, code: "J06004".into() });
+        previous.projects[2]
+            .added_entries
+            .push(baseline::BaselineEntry {
+                file: "A.java".into(),
+                line: 1,
+                code: "J06004".into(),
+            });
         previous.projects[2].fixed = 1;
-        previous.projects[2].fixed_entries.push(baseline::BaselineEntry { file: "B.java".into(), line: 2, code: "J06004".into() });
+        previous.projects[2]
+            .fixed_entries
+            .push(baseline::BaselineEntry {
+                file: "B.java".into(),
+                line: 2,
+                code: "J06004".into(),
+            });
         let environment = environment::tests::env("test", "jdk");
-        let reports = || projects.iter().zip(previous.projects.iter()).enumerate().map(|(i, (p, a))| ProjectReport {
-            stdout: format!("details {}\n", p.name), stderr: String::new(), crashed: i == 1, regressed: i == 2, artifact: a.clone(),
-        }).zip(projects.iter().copied()).map(|(report, p)| (p, report)).collect::<Vec<_>>();
-        let context = ReportContext { previous: Some(&previous), environment: Some(&environment), commit: "new", detail: Detail::Changes };
-        let RenderedRun { stdout: out, status, artifacts, .. } = render_reports(reports(), &context);
-        let mut reversed = reports(); reversed.reverse();
-        let RenderedRun { stdout: other, status: other_status, artifacts: other_artifacts, .. } = render_reports(reversed, &context);
+        let reports = || {
+            projects
+                .iter()
+                .zip(previous.projects.iter())
+                .enumerate()
+                .map(|(i, (p, a))| ProjectReport {
+                    stdout: format!("details {}\n", p.name),
+                    stderr: String::new(),
+                    crashed: i == 1,
+                    regressed: i == 2,
+                    artifact: a.clone(),
+                })
+                .zip(projects.iter().copied())
+                .map(|(report, p)| (p, report))
+                .collect::<Vec<_>>()
+        };
+        let context = ReportContext {
+            previous: Some(&previous),
+            environment: Some(&environment),
+            commit: "new",
+            detail: Detail::Changes,
+        };
+        let RenderedRun {
+            stdout: out,
+            status,
+            artifacts,
+            ..
+        } = render_reports(reports(), &context);
+        let mut reversed = reports();
+        reversed.reverse();
+        let RenderedRun {
+            stdout: other,
+            status: other_status,
+            artifacts: other_artifacts,
+            ..
+        } = render_reports(reversed, &context);
         assert_eq!(out, other);
         assert_eq!(status, 2);
         assert_eq!(status, other_status);
-        assert_eq!(serde_json::to_value(&artifacts).unwrap(), serde_json::to_value(&other_artifacts).unwrap());
+        assert_eq!(
+            serde_json::to_value(&artifacts).unwrap(),
+            serde_json::to_value(&other_artifacts).unwrap()
+        );
         assert_eq!(exit_status(&artifacts[2..]), 1);
         assert_eq!(exit_status(&artifacts[..1]), 0);
         assert!(out.starts_with("Since each project's previous run:"));
         assert!(out.find("REGRESSION").unwrap() < out.find("CRASH").unwrap());
         assert_eq!(out.matches(projects[0].name).count(), 1);
         assert!(out.contains("J06004 A.java:1") && out.contains("J06004 B.java:2"));
-        assert!(out.find(&format!("details {}", projects[1].name)).unwrap() < out.find(&format!("details {}", projects[2].name)).unwrap());
-        assert!(out.contains("Implemented:") && out.contains("Observed:") && out.contains("Never observed:"));
+        assert!(
+            out.find(&format!("details {}", projects[1].name)).unwrap()
+                < out.find(&format!("details {}", projects[2].name)).unwrap()
+        );
+        assert!(
+            out.contains("Implemented:")
+                && out.contains("Observed:")
+                && out.contains("Never observed:")
+        );
     }
 }

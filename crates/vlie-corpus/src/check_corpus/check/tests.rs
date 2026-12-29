@@ -423,7 +423,7 @@ fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
     let path = files.path().join("baseline.json");
 
     // No file yet: the update starts from an empty baseline.
-    check_with(
+    let updated = check_with(
         project.path(),
         ONE_ERROR,
         true,
@@ -436,6 +436,7 @@ fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
     let written = load_existing_baseline(&path).unwrap().unwrap();
     assert_eq!(written.environment.as_ref(), Some(&here));
     assert_eq!(written.entries.len(), 1);
+    assert_eq!(updated.artifact.baseline, 1);
 
     // Invalid files stay byte for byte.
     for invalid in [
@@ -492,6 +493,15 @@ fn each_exclusion_prints_its_drop_count_or_a_stale_notice() {
         report.stdout
     );
     assert!(!report.regressed, "a stale prefix does not fail the run");
+    assert_eq!(
+        report
+            .artifact
+            .exclusions
+            .iter()
+            .map(|e| e.count)
+            .collect::<Vec<_>>(),
+        [1, 0]
+    );
 }
 
 #[test]

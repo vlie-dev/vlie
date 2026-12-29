@@ -94,13 +94,27 @@ mod tests {
 
     #[test]
     fn detached_completion_records_every_status() {
-        let Command::CheckCorpus(args) = Cli::parse_from(["vlie-corpus", "check-corpus", "--detached-child"]).command else {
+        let Command::CheckCorpus(args) =
+            Cli::parse_from(["vlie-corpus", "check-corpus", "--detached-child"]).command
+        else {
             panic!("expected check-corpus");
         };
-        for (result, code) in [(Ok(0), 0), (Ok(1), 1), (Ok(2), 2), (Err(anyhow::anyhow!("failed")), 1)] {
+        for (result, code) in [
+            (Ok(0), 0),
+            (Ok(1), 1),
+            (Ok(2), 2),
+            (Err(anyhow::anyhow!("failed")), 1),
+        ] {
             let mut log = Vec::new();
-            assert_eq!(finish_check_corpus(&args, result, &mut log).unwrap(), ExitCode::from(code));
-            assert!(String::from_utf8(log).unwrap().ends_with(&format!("check-corpus exit: {code}\n")));
+            assert_eq!(
+                finish_check_corpus(&args, result, &mut log).unwrap(),
+                ExitCode::from(code)
+            );
+            assert!(
+                String::from_utf8(log)
+                    .unwrap()
+                    .ends_with(&format!("check-corpus exit: {code}\n"))
+            );
         }
     }
 }

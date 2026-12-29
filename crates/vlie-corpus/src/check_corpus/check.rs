@@ -10,9 +10,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-use super::baseline::{
-    Baseline, BaselineEntry, compare, is_under, load_existing_baseline, write_baseline,
-};
+use super::baseline::{Baseline, BaselineEntry, compare, load_existing_baseline, write_baseline};
 use super::environment::Environment;
 use super::{CheckCorpusArgs, DiagnosticRecord, ProjectReport, artifact, cache, projects, stats};
 
@@ -347,20 +345,22 @@ pub(super) fn check_one(
                 run.diagnostics.len()
             );
         }
+        let mut artifact = blank_artifact(
+            project.name,
+            sync,
+            started,
+            &run,
+            cache_hit,
+            &incomplete,
+            prepared,
+        );
+        artifact.determinism = true;
         return Ok(ProjectReport {
             stdout: out,
             stderr: err,
             crashed: false,
             regressed: differs,
-            artifact: blank_artifact(
-                project.name,
-                sync,
-                started,
-                &run,
-                cache_hit,
-                &incomplete,
-                prepared,
-            ),
+            artifact,
         });
     }
 
@@ -419,14 +419,11 @@ pub(super) fn check_one(
     if args.update_baseline {
         // Only a missing baseline starts empty; one that exists but doesn't
         // load is an error, so an update never overwrites it.
-        let existing = load_existing_baseline(path)?;
-        // Carry the existing not-part-of-the-build exclusions through the
-        // recompute, so an excluded diagnostic doesn't come back as an entry.
-        let excluded_paths = existing.map(|b| b.excluded_paths).unwrap_or_default();
-        let diagnostics: Vec<DiagnosticRecord> = diagnostics
-            .into_iter()
-            .filter(|d| !excluded_paths.iter().any(|e| is_under(&d.file, &e.prefix)))
-            .collect();
+        let existing = load_existing_baseline(path)?.unwrap_or_default();
+        let comparison = compare(&diagnostics, &existing);
+        let exclusions = exclusion_reports(&existing, &comparison.excluded_counts);
+        let diagnostics = comparison.counted;
+        let excluded_paths = existing.excluded_paths;
         let stats = stats::Stats::of(&diagnostics);
         let mut entries: Vec<BaselineEntry> = diagnostics.iter().map(BaselineEntry::of).collect();
         entries.sort();
@@ -452,6 +449,11 @@ pub(super) fn check_one(
             prepared,
         );
         apply_stats(&mut artifact, &stats, run.lines, diagnostics.len(), 0);
+        artifact.baseline = baseline.entries.len();
+        artifact.exclusions = exclusions;
+        for exclusion in &artifact.exclusions {
+            let _ = writeln!(out, "  {exclusion}");
+        }
         return Ok(ProjectReport {
             stdout: out,
             stderr: err,
@@ -524,20 +526,9 @@ pub(super) fn check_one(
     // exclusion that is never shown is an exclusion nobody re-reviews, and the
     // whole point of the `reason` field is that it stays in front of the
     // person reading the report.
-    for (excluded, count) in baseline.excluded_paths.iter().zip(&result.excluded_counts) {
-        if *count == 0 {
-            let _ = writeln!(
-                out,
-                "  excluded path '{}' matched no diagnostics — remove it from the baseline ({})",
-                excluded.prefix, excluded.reason
-            );
-        } else {
-            let _ = writeln!(
-                out,
-                "  excluded {count} diagnostic(s) under '{}' — {}",
-                excluded.prefix, excluded.reason
-            );
-        }
+    let exclusions = exclusion_reports(&baseline, &result.excluded_counts);
+    for exclusion in &exclusions {
+        let _ = writeln!(out, "  {exclusion}");
     }
     // Per-code attribution: which rule moved, not merely that a number did.
     let stats = stats::Stats::of(&result.counted);
@@ -593,6 +584,7 @@ pub(super) fn check_one(
     );
     artifact.regressed = regressed;
     artifact.has_baseline = has_baseline;
+    artifact.exclusions = exclusions;
     artifact.baseline = baseline.entries.len();
     if stale.is_none() {
         artifact.fixed = result.fixed.len();
@@ -621,13 +613,17 @@ fn staleness(baseline: &Baseline, current: Option<&Environment>) -> Option<Strin
 /// The builds a model is incomplete in, each as `path: error`.
 #[derive(Default)]
 struct IncompleteBuilds {
+    model_incomplete: bool,
     failed: Vec<String>,
     unresolved: Vec<String>,
 }
 
 impl IncompleteBuilds {
     fn of(model: Option<&vlie_project::ProjectConfig>) -> Self {
-        let mut builds = Self::default();
+        let mut builds = Self {
+            model_incomplete: model.is_some_and(|config| !config.is_complete()),
+            ..Self::default()
+        };
         for build in model.iter().flat_map(|config| &config.failed_builds) {
             let list = if build.unresolved_only {
                 &mut builds.unresolved
@@ -654,6 +650,9 @@ fn blank_artifact(
         name: name.to_string(),
         commit: String::new(),
         sync,
+        model_incomplete: incomplete.model_incomplete,
+        determinism: false,
+        exclusions: Vec::new(),
         duration_secs: started.elapsed().as_secs_f64(),
         peak_rss_bytes: run.peak_rss,
         cache_hit,
@@ -682,6 +681,19 @@ fn blank_artifact(
         failed_builds: incomplete.failed.clone(),
         unresolved_builds: incomplete.unresolved.clone(),
     }
+}
+
+fn exclusion_reports(baseline: &Baseline, counts: &[usize]) -> Vec<artifact::ExclusionReport> {
+    baseline
+        .excluded_paths
+        .iter()
+        .zip(counts)
+        .map(|(excluded, count)| artifact::ExclusionReport {
+            prefix: excluded.prefix.clone(),
+            reason: excluded.reason.clone(),
+            count: *count,
+        })
+        .collect()
 }
 
 fn apply_stats(

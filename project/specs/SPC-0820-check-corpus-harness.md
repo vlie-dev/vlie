@@ -355,9 +355,9 @@ they mutate shared Git, Maven, and Gradle caches:
   `REQ-7046`, `REQ-7049`).** Projects are scheduled
   longest-processing-time first using durations from
   `tests/.cache/check-corpus/.artifacts/latest.json` (unmeasured
-  projects first, with declaration order when history is absent). Explicit
-  `--jobs` is clamped to available cores with a stderr note. Default
-  harness `--jobs` is
+  projects first, with declaration order when history is absent).
+  Explicit `--jobs` is clamped to available cores with a stderr note.
+  Default harness `--jobs` is
   `min(cores, max(1, (physical_memory / 2) / max_measured_peak_rss))`,
   falling back to core count when no prior RSS exists; bounding
   `memory_bounded_jobs` to half of physical memory preserves host
@@ -568,7 +568,7 @@ load fails the update without being overwritten.
   and unnamed errors, records `baseline_stale` in the artifact, and
   withholds fixed counts and per-code movement; the exact
   `(file, line, code)` gate is unchanged, so an unnamed error still
-  fails. Scheduling durations and `report_delta` use only previous
+  fails. Scheduling durations and the local delta use only previous
   measurements from the current environment; the memory-derived job cap
   uses every previous measurement, because peak memory is a safety bound
   and not a comparison, and a project whose previous run is from another
@@ -597,22 +597,28 @@ load fails the update without being overwritten.
   `vlie_project::load_project_config(dir)`, a model that doesn't load
   counting as unsynced, and the console reports
   `"NOT SYNCED — no classpath"` for a missing or unreadable model,
-  `"partly synced"` for one with `failed_builds`, whose run artifact
-  lists failed builds in `failed_builds` and builds with only unresolved
-  dependencies in `unresolved_builds`, worded and listed apart in the
-  report, and `"synced"` for a complete model. Every run writes
+  `"partly synced"` for a model whose `is_complete()` is false, and
+  `"synced"` for a complete model. The run artifact records
+  `model_incomplete`, failed builds in `failed_builds`, and builds with
+  only unresolved dependencies in `unresolved_builds`. Every run writes
   `tests/.cache/check-corpus/.artifacts/<short-commit>.json` for that
   run's projects and merges into `latest.json` so partial runs retain
   every other project's last measurement (`REQ-7055`). Console output
   leads with each project's delta against its last comparable run,
-  regressions first, including added and fixed entries, per-code movement
-  and health signals. Unchanged projects occupy one line in the default
-  report. Changed projects retain their full blocks in declaration order.
-  Baseline updates, determinism checks, and phase measurements retain all
-  detail blocks. Timing is
-  written to stderr. Affected files are shown even for one diagnostic.
-  Coverage lists sorted implemented, observed, and never-observed
-  codes, and the artifact records `observed_codes`.
+  regressions first, including added and fixed entries, per-code
+  movement and health signals. Unchanged projects occupy one line in the
+  default report. Changed projects retain their full blocks in
+  declaration order. Baseline updates, determinism checks, and phase
+  measurements retain all detail blocks. Collapsed lines retain model
+  completeness, distinct counts, health signals, exclusion drop counts,
+  and baseline conditions. Crashes report the process ending;
+  determinism checks report their outcome. Neither supplies counted
+  diagnostics for comparison in this or a later run. A stale baseline
+  withholds fixed entries, while comparable run-to-run per-code movement
+  remains available. Timing is written to stderr. Affected files are
+  shown even for one diagnostic. Coverage lists sorted implemented,
+  observed, and never-observed codes, and the artifact records
+  `observed_codes`.
 - **Detached mode (`mod.rs`).** `--detach` re-spawns the current
   executable without `--detach`, redirecting stdout and stderr to
   `tests/.cache/check-corpus/.artifacts/check-corpus.log` and printing

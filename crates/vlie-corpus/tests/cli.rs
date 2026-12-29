@@ -306,3 +306,20 @@ fn corpus_compare_rejects_unreadable_and_malformed_reports() {
             .success()
     );
 }
+
+#[test]
+fn detached_child_records_error_at_entry_point() {
+    let output = Command::new(vlie_corpus_bin())
+        .args([
+            "check-corpus",
+            "--detached-child",
+            "--project",
+            "no-such-project",
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("no corpus project"), "{stderr}");
+    assert_eq!(stderr.lines().last(), Some("check-corpus exit: 1"));
+}
