@@ -40,6 +40,27 @@ pub(crate) struct Reported {
     pub(crate) kind: Option<String>,
 }
 
+/// The level verdict of one diagnostic or paired line (`REQ-9747`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LevelVerdict {
+    Agree,
+    /// Compiler warns and Vlie reports an error.
+    FalsePositive,
+    /// Compiler reports an error and Vlie reports only a warning.
+    FalseNegative,
+}
+
+impl LevelVerdict {
+    pub(crate) fn compare(compiler: Level, vlie: Level) -> Self {
+        match (compiler, vlie) {
+            (Level::Warning, Level::Error) => Self::FalsePositive,
+            (Level::Error, Level::Warning) => Self::FalseNegative,
+            _ => Self::Agree,
+        }
+    }
+}
+
 /// The diagnostics both tools report on one line.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct LineVerdict {
@@ -55,10 +76,13 @@ pub(crate) struct LineVerdict {
     /// For a paired line, `agree` when the levels agree, `false_positive`
     /// when the compiler warns and Vlie reports an error, and
     /// `false_negative` when the compiler reports an error and Vlie warns
-    /// (REQ-9747). The levels compared are those of a matching pair when the
-    /// line has one, and each side's highest level otherwise.
+    /// (REQ-9747). On a warning-only compiler line, any Vlie error produces
+    /// `false_positive` regardless of whether a matching warning is also
+    /// present; otherwise comparison uses a matching pair when the line has
+    /// one (preferring agreeing levels) and each side's highest level when
+    /// none matches.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) level: Option<&'static str>,
+    pub(crate) level: Option<LevelVerdict>,
     /// Every Vlie code the line's compiler keys map to, so a key with several
     /// codes shows all of them when the descriptors can't tell them apart.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -207,7 +231,7 @@ pub(crate) fn compare(
                 let codes = classify_codes(&compiler_here, &vlie_here, key_map);
                 verdict.position = "paired";
                 verdict.code = Some(codes.verdict);
-                verdict.level = Some(classify_levels(codes.levels));
+                verdict.level = Some(LevelVerdict::compare(codes.levels.0, codes.levels.1));
                 verdict.candidates = codes.candidates;
             }
             (false, true) => verdict.position = "compiler_only",
@@ -225,9 +249,9 @@ pub(crate) fn compare(
             None => {}
         }
         match verdict.level {
-            Some("agree") => summary.level_agree += 1,
-            Some("false_positive") => summary.level_false_positive += 1,
-            Some(_) => summary.level_false_negative += 1,
+            Some(LevelVerdict::Agree) => summary.level_agree += 1,
+            Some(LevelVerdict::FalsePositive) => summary.level_false_positive += 1,
+            Some(LevelVerdict::FalseNegative) => summary.level_false_negative += 1,
             None => {}
         }
         line_verdicts.push(verdict);
@@ -385,7 +409,13 @@ fn classify_codes(compiler: &[Reported], vlie: &[Reported], key_map: &KeyMap) ->
     } else {
         "differ"
     };
-    let levels = matched.unwrap_or_else(|| (highest(compiler), highest(vlie)));
+    let compiler_highest = highest(compiler);
+    let vlie_highest = highest(vlie);
+    let levels = if compiler_highest == Level::Warning && vlie_highest == Level::Error {
+        (Level::Warning, Level::Error)
+    } else {
+        matched.unwrap_or((compiler_highest, vlie_highest))
+    };
     CodeVerdict {
         verdict,
         levels,
@@ -399,14 +429,6 @@ fn highest(reported: &[Reported]) -> Level {
         Level::Error
     } else {
         Level::Warning
-    }
-}
-
-fn classify_levels((compiler, vlie): (Level, Level)) -> &'static str {
-    match (compiler, vlie) {
-        (Level::Warning, Level::Error) => "false_positive",
-        (Level::Error, Level::Warning) => "false_negative",
-        _ => "agree",
     }
 }
 
@@ -587,10 +609,30 @@ mod tests {
         );
 
         assert_eq!(report.lines[0].code, Some("match"));
-        assert_eq!(report.lines[0].level, Some("false_positive"));
+        assert_eq!(report.lines[0].level, Some(LevelVerdict::FalsePositive));
         assert_eq!(report.summary.level_false_positive, 1);
         assert_eq!(report.summary.level_agree, 0);
         // The compiler only warned, so it accepts the file Vlie rejects.
+        assert!(report.files[0].compiler_accepts);
+        assert_eq!(report.files[0].acceptance, "false_positive");
+    }
+
+    #[test]
+    fn a_warning_only_line_with_a_matching_warning_and_a_vlie_error_is_a_level_false_positive() {
+        let compiler = [warning("A.java", 3, "compiler.warn.redundant.cast")];
+        let vlie = [warning("A.java", 3, "J46010"), error("A.java", 3, "J08001")];
+        let report = compare(
+            &files(&["A.java"]),
+            &compiler,
+            &vlie,
+            &key_map(),
+            BTreeMap::new(),
+        );
+
+        assert_eq!(report.lines[0].code, Some("match"));
+        assert_eq!(report.lines[0].level, Some(LevelVerdict::FalsePositive));
+        assert_eq!(report.summary.level_false_positive, 1);
+        assert_eq!(report.summary.level_agree, 0);
         assert!(report.files[0].compiler_accepts);
         assert_eq!(report.files[0].acceptance, "false_positive");
     }
@@ -607,7 +649,7 @@ mod tests {
             BTreeMap::new(),
         );
 
-        assert_eq!(report.lines[0].level, Some("false_negative"));
+        assert_eq!(report.lines[0].level, Some(LevelVerdict::FalseNegative));
         assert_eq!(report.summary.level_false_negative, 1);
         assert_eq!(report.files[0].acceptance, "false_negative");
     }
@@ -625,7 +667,7 @@ mod tests {
         );
 
         assert_eq!(report.lines[0].code, Some("match"));
-        assert_eq!(report.lines[0].level, Some("agree"));
+        assert_eq!(report.lines[0].level, Some(LevelVerdict::Agree));
         assert!(report.files[0].compiler_accepts);
         assert!(report.files[0].vlie_accepts);
         assert_eq!(report.summary.files_compiler_accepts, 1);
@@ -647,7 +689,7 @@ mod tests {
         );
 
         assert_eq!(report.lines[0].code, Some("match"));
-        assert_eq!(report.lines[0].level, Some("agree"));
+        assert_eq!(report.lines[0].level, Some(LevelVerdict::Agree));
     }
 
     #[test]

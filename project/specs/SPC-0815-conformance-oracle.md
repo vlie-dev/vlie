@@ -172,9 +172,11 @@ compare diagnostics through `oracle::report::compare`
   every mapped Vlie code for that line's compiler keys (`REQ-9724`).
 - **Level (`REQ-9747`):** per paired line, `agree`, `false_positive`
   (compiler warns, Vlie errors), or `false_negative` (compiler errors,
-  Vlie warns). Comparison uses a matching `(compiler, vlie)` pair when
-  one exists (preferring a pair whose levels agree), otherwise each
-  side's highest severity.
+  Vlie warns). On a warning-only compiler line, any Vlie error produces
+  `false_positive` regardless of whether a matching warning is also
+  present; otherwise comparison uses a matching `(compiler, vlie)` pair
+  when one exists (preferring a pair whose levels agree), and each
+  side's highest severity when no pair matches.
 - **Vlie-only diagnostics (`REQ-9745`).** Any Vlie diagnostic whose
   descriptor declares `Counterpart::VlieOnly` is partitioned into
   `Report::vlie_only` before pairing and excluded from all parity
@@ -484,9 +486,9 @@ keeps compiler diagnostics cleanly separated from build output:
 
 ### javac diagnostic examples (`--javac-examples`)
 
-`--javac-examples <dir>` (`crates/vlie-oracle/src/oracle/examples.rs`)
-runs Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples`
-tree:
+`--javac-examples <dir>`
+(`crates/vlie-oracle/src/oracle/examples/mod.rs` and `pair.rs`) runs
+Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 
 - **Header and role handling.** Parses `// key:`, `// options:`
   (substituting `${jdk.version}` with the pinned JDK major version), and
@@ -513,34 +515,63 @@ tree:
   trailing `vlie.verdict.parsed` note indicating whether javac judged
   source files (`REQ-6929`). A nonzero helper exit with no compiler
   diagnostics records the helper's stderr in `setup_failure`.
-- **Per-diagnostic verdicts (`REQ-9797`, `REQ-9798`, `REQ-9998`).**
-  Pairs each javac error/warning with Vlie's diagnostics (using
-  `Span::marks`, `reportedAt`, and `Related::marks`) into `match`,
-  `misplaced`, `wrong_code`, `missed`, or `no_code`. The oracle and gold
-  harness share a resolution of javac's one-based, tab-expanded UTF-16
-  columns to byte offsets (tabs advance to the next eight-column stop).
-  The oracle converts those offsets to UTF-16 columns (SPC-0760), and
-  the gold harness converts them to Unicode scalar columns before
-  positional comparisons. A `javac` diagnostic is classified `misplaced`
-  when a Vlie diagnostic on the same file and line has a code naming
-  `javac`'s key, none of them marks `javac`'s position (`Span::marks` —
-  inside `[start, end)`, equal to `start` when empty, or equal to
-  `reportedAt`), and at least one does not already mark another `javac`
-  diagnostic of its codes on that line; when Vlie's matching diagnostic
-  already answers another `javac` diagnostic on that line (two `javac`
-  diagnostics on one line, one Vlie diagnostic), the extra `javac`
-  diagnostic is classified `missed` rather than `misplaced`. A code
-  naming two javac keys on the same line matches the second key when it
-  marks the first (`REQ-9797`); a related location matches a distinct
-  javac location key when its primary diagnostic matches another key
-  (`REQ-9798`); line-0 position-less javac diagnostics match a mapped
-  Vlie code anywhere in the example (`REQ-9998`). Vlie diagnostics on
-  files that javac never parsed (`vlie.verdict.parsed == 0`) are
-  separated into `unjudged` rather than `vlie_only` (`REQ-6929`),
-  because when `javac` aborts at option validation it gives no verdict
-  on source files and counting Vlie's file-level findings as `vlie_only`
-  would misreport real findings as false positives. Results are tallied
-  per key and written to the report path.
+- **Per-diagnostic verdicts (`REQ-9797`, `REQ-9798`, `REQ-9998`,
+  `REQ-9747`).** Pairs each javac error/warning with Vlie's diagnostics
+  (using `Span::marks`, `reportedAt`, and `Related::marks`) into
+  `match`, `misplaced`, `wrong_code`, `missed`, or `no_code`. Each
+  `javac` diagnostic records its `level` (`error` or `warning`) and an
+  optional `level_verdict` (`agree`, `false_positive` when javac warns
+  and Vlie errors, or `false_negative` when javac errors and Vlie
+  warns):
+  - **Independent warning-only source-line check:** every distinct
+    non-zero `(file, line)` where `javac` reports at least one warning
+    and zero errors, yet Vlie reports at least one error, is recorded in
+    `ExampleReport::warning_only_error_lines` and assigns
+    `level_verdict = false_positive` to every `javac` warning on that
+    line (even when a matching Vlie warning is also present or the key's
+    code verdict is `missed` or `no_code`).
+  - **Counterpart and fallback checks:** outside warning-only error
+    lines, `match` and `misplaced` compare `javac`'s level against the
+    exact counterpart candidates returned by pairing (positional mark,
+    sibling-key follow, related-location primary, or line-0 mapped
+    code), preferring an agreeing level among those candidates;
+    `wrong_code` on a non-zero line falls back to the highest Vlie
+    severity on that line; `missed` and `no_code` carry no
+    `level_verdict`. Line-0 position-less diagnostics compare only
+    against their own mapped codes so unrelated line-0 errors do not
+    contaminate line-0 warnings.
+  - **Counting units:** `level_agree`, `level_false_positive`, and
+    `level_false_negative` tally per-diagnostic `level_verdict` values
+    across all compared `javac` diagnostics, whereas
+    `warning_only_lines_with_vlie_error` counts distinct non-zero
+    warning-only source lines carrying a Vlie error. Both are written to
+    the JSON report and printed in the console summary.
+
+  The oracle and gold harness share a resolution of javac's one-based,
+  tab-expanded UTF-16 columns to byte offsets (tabs advance to the next
+  eight-column stop). The oracle converts those offsets to UTF-16
+  columns (SPC-0760), and the gold harness converts them to Unicode
+  scalar columns before positional comparisons. A `javac` diagnostic is
+  classified `misplaced` when a Vlie diagnostic on the same file and
+  line has a code naming `javac`'s key, none of them marks `javac`'s
+  position (`Span::marks` — inside `[start, end)`, equal to `start` when
+  empty, or equal to `reportedAt`), and at least one does not already
+  mark another `javac` diagnostic of its codes on that line; when Vlie's
+  matching diagnostic already answers another `javac` diagnostic on that
+  line (two `javac` diagnostics on one line, one Vlie diagnostic), the
+  extra `javac` diagnostic is classified `missed` rather than
+  `misplaced`. A code naming two javac keys on the same line matches the
+  second key when it marks the first (`REQ-9797`); a related location
+  matches a distinct javac location key when its primary diagnostic
+  matches another key (`REQ-9798`); line-0 position-less javac
+  diagnostics match a mapped Vlie code anywhere in the example
+  (`REQ-9998`). Vlie diagnostics on files that javac never parsed
+  (`vlie.verdict.parsed == 0`) are separated into `unjudged` rather than
+  `vlie_only` (`REQ-6929`), because when `javac` aborts at option
+  validation it gives no verdict on source files and counting Vlie's
+  file-level findings as `vlie_only` would misreport real findings as
+  false positives. Results are tallied per key and written to the report
+  path.
 
 ### Reference JDK, caching, network, and CI
 
