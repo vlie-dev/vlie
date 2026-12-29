@@ -25,7 +25,7 @@ use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
-use crate::declaration_resolver::{DirectSupertypes, class_named, nested_type_in};
+use crate::declaration_resolver::{DirectSupertypes, class_named};
 use crate::item_tree::{
     Annotation, ClassItem, ClassKind, FileHeader, Item, ItemTree, Modifiers, Name, TypeRef,
     Visibility,
@@ -1646,41 +1646,17 @@ fn enclosing_type_param<'db>(
     })
 }
 
-/// The type `ty` stands for when it names a typealias in `file`, the member
-/// types of the `enclosing` classes shadowing the file's aliases.
+/// The type `ty` stands for when it names a typealias in `file`, with
+/// enclosing classes shadowing the file's aliases through the shared
+/// classifier lookup.
 pub(crate) fn expand_alias_in(
     db: &dyn Db,
     file: FileId,
     ty: &TypeRef,
     enclosing: &[TypeId<'_>],
 ) -> Option<TypeRef> {
-    if let Some(aliased) = crate::expand_enclosing_type_alias(db, file, enclosing, ty) {
-        return Some(aliased);
-    }
-    let aliased = crate::expand_type_alias(db, file, ty)?;
-    if let TypeRef::Named {
-        qualifier, name, ..
-    } = ty.unannotated()
-        && qualifier.is_empty()
-        && member_type_of_any(db, file, enclosing, name.as_str()).is_some()
-    {
-        return None;
-    }
-    Some(aliased)
-}
-
-/// The member type `name` the innermost of the `enclosing` classes that has
-/// one declares or inherits.
-pub(crate) fn member_type_of_any<'db>(
-    db: &'db dyn Db,
-    file: FileId,
-    enclosing: &[TypeId<'db>],
-    name: &str,
-) -> Option<TypeId<'db>> {
-    let view = crate::ClassViewKey::of_file(db, file);
-    enclosing
-        .iter()
-        .find_map(|&outer| nested_type_in(db, view, outer, name))
+    let loc = crate::type_alias_in_scope(db, file, enclosing, ty)?;
+    crate::expand_type_alias_loc(db, file, loc, ty)
 }
 
 /// Compute the fully-qualified name of the class at `loc` within `tree`: the

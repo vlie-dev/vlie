@@ -1303,25 +1303,115 @@ arms.
   header, so `class X extends D { class D {} }` resolves `D` outside
   `X`), while keeping `owner` in scope for its `permits` clause and body
   (`REQ-2518`).
-- **Kotlin top-level and library type aliases
-  (`vlie-def/src/type_aliases.rs`, `REQ-5854`)**: A simple name is
-  looked up scope by scope in the order the file sees names: its named
-  imports, its package, the default named imports, its star imports,
-  then the default star imports (`type_alias_in_file`). In each scope a
-  class is taken before an alias, and the first scope that holds either
-  decides, so an alias in a nearer scope hides a class in a later one. A
-  source alias is a `TypeAliasLoc::Source`, and a private one is found
-  only in its own file. An alias in the metadata of a classpath file
-  facade, such as `kotlin.collections.ArrayList`, is a
-  `TypeAliasLoc::Library`, which `type_alias_decl` reads as its type
-  parameters and the type it expands to, every name qualified.
-  `expand_type_alias` substitutes a use's type arguments into that type
-  and keeps the use's nullability, and `vlie-infer` resolves the
-  expansion in place of the reference, so a member use, a supertype and
-  a type argument written through an alias behave as the aliased type
-  does. Navigation reads the declaration through `type_alias_in_scope`,
-  which retains the alias identity and honors class and type-parameter
-  shadowing.
+- **Kotlin typealias classifier lookup, identity, and expansion
+  (`vlie-def/src/type_aliases/`, `REQ-5854`, `REQ-6953`)**: Alias
+  identity (`type_alias_named`, `enclosing_type_alias_named`,
+  `type_alias_in_scope`), alias right-hand-side expansion, and
+  declaration-level alias expansion (`expand_alias_in`) all resolve
+  written classifier names through one shared lookup
+  (`lookup_kotlin_classifier`) in a `ClassifierScope` (file, enclosing
+  classes innermost first, and lexical type parameters). Inherited
+  class hierarchy edges come through `DeclarationResolver`, keeping
+  `vlie-def` strictly below `vlie-resolve`. For a simple name, the
+  shared lookup searches in Kotlin's precedence order:
+  1. Lexical type parameters of the current declaration (such as the
+     alias's own type parameters).
+  2. Each enclosing class, innermost first: its own type parameters
+     (while still in the innermost class or an `inner` class chain; a
+     non-inner nested class hides outer class type parameters), its own
+     declared nested classes and member aliases, its own companion
+     object's declared classifiers, and its superclass chain's
+     accessible declared classifiers (nearest superclass first;
+     interfaces pass no classifiers on to subtypes).
+  3. File scopes in the scope's file (`file_classifier`): explicit
+     named imports (including renamed `import a.B as C` targeting
+     classes, package aliases, nested classes, or declared member
+     aliases), same-package declarations visible to that file
+     (preferring the file's own declarations and skipping another
+     file's `private` declarations), default named imports
+     (`KOTLIN_DEFAULT_NAMED_IMPORTS`), user star imports (`import a.*`
+     and `import a.Outer.*`), default star imports in platform priority
+     order, and modeled Kotlin builtins when no standard library jar
+     provides them.
+  Within any single scope a class is taken before an alias; multiple
+  distinct visible matches in the explicit-import or user-star-import
+  tier yield `ClassifierLookup::Ambiguous` and halt fallback to
+  lower-priority scopes rather than picking one arbitrarily. For a
+  qualified name (`Q.Name`), the leading segment is resolved in scope;
+  when it names a class, remaining qualifier segments walk member
+  classes (`DeclarationResolver::nested_type`) and the final segment
+  resolves to a member class or a member alias declared on that owner
+  (a typealias qualifies no nested classifier, and inherited aliases
+  are not reachable via `Sub.Alias`). When the scoped head walk does
+  not resolve, the full path is resolved from the root package across
+  package-level classes, package aliases, modeled builtins, and
+  nested-class splits.
+  A source alias is `TypeAliasLoc::Source`, a class member alias is
+  `TypeAliasLoc::Member`, and an alias in the metadata of a classpath
+  file facade or class (such as `kotlin.collections.ArrayList`) is
+  `TypeAliasLoc::Library`. Source, member, and library aliases all
+  expand into one shared resolved representation in `vlie-def`,
+  `ExpandedAliasType` (paired with declared parameter names in
+  `ExpandedAlias`, queried via `expanded_alias_decl` and
+  `expand_type_alias_loc_resolved`). Each `ExpandedAliasType::Class`
+  retains the resolved `TypeId`, its own `ExpandedTypeArg` slice,
+  three-state `Nullability`, and, for an `inner` class, its resolved
+  enclosing class type `outer` (`Option<Arc<ExpandedAliasType>>`)
+  derived either from a written qualifier (including renamed imports,
+  qualified paths, and subclass qualifiers lifted along the superclass
+  chain) or implicitly from the declaring enclosing class's superclass
+  chain via `TypeDecl::supertype_type_args`. Remaining lexical type
+  parameters are retained as `AliasParam` (alias's own) and
+  `EnclosingTypeParam` (enclosing class's); function types preserve
+  `context`, `receiver`, `params`, `ret`, `suspend`, and `nullable`.
+  Library aliases lower directly from decoded Kotlin metadata
+  (`KotlinType`, including `KotlinType::outer`) across all metadata
+  versions. A source or member alias always expands its right-hand side
+  in its declaring file, compilation view, and enclosing classes,
+  wherever it is referenced. `expand_type_alias`,
+  `expand_enclosing_type_alias`, `expand_type_alias_loc`,
+  `aliased_type`, and `aliased_with_params` project
+  `ExpandedAliasType` to `TypeRef` (populating `qualifier_args` from
+  the resolved `outer` chain), substitute a use's type arguments, and
+  preserve use-site nullability.
+  - **DAG sharing, bounds, and recovery contract**: Every child of
+    `ExpandedAliasType` is held in `Arc` and substitution memoizes by
+    `(Arc::as_ptr, Nullability)`, so repeated occurrences of a type
+    parameter or nested alias share subgraphs in `O(n)` unique nodes
+    and `O(n)` time (including doubling chains such as
+    `A1 = Pair<A0, A0>; ...; A30 = Pair<A29, A29>` whose naive tree
+    has `2^30` leaves). `PartialEq`, `Eq`, `Hash`, and depth queries on
+    `ExpandedAliasType` are DAG-memoized with explicit worklists.
+    Expansion enforces explicit budgets: `MAX_ALIAS_EXPANSION_DEPTH`
+    (`64`, bounding both nested alias-chain hops and DAG height),
+    `MAX_ALIAS_EXPANSION_NODES` (`4_096` unique DAG nodes allocated in
+    one expansion or substitution), and `MAX_TYPE_REF_NODES` (`4_096`
+    materialized tree nodes when projecting to `TypeRef` or mapping
+    `TypeRef` arguments). Recovery follows three explicit `AliasError`
+    outcomes:
+    - `AliasError::Unresolved`: missing classifier, ambiguous import,
+      or malformed syntax; projects to `TypeRef::Error`.
+    - `AliasError::Recursive`: any cycle in alias expansion (direct,
+      mutual, in a type argument, or through a supertype, import, or
+      nested alias), caught by Salsa's `cycle_result` on
+      `source_alias_expansion`; matching kotlinc, the alias stands for
+      no type and projects to `TypeRef::Error`.
+    - `AliasError::LimitExceeded`: expansion exceeded
+      `MAX_ALIAS_EXPANSION_DEPTH` or `MAX_ALIAS_EXPANSION_NODES`;
+      expansion stops immediately without panicking and projects to
+      `TypeRef::Error` (projection exceeding `MAX_TYPE_REF_NODES` also
+      returns `TypeRef::Error`). `TypeRef::Error` lowers to the poison
+      `Type::Error` in inference, absorbing operations without
+      cascading diagnostics, and `KotlinUnresolvedTypeRefCheck`
+      (`K06001`) emits no spurious unresolved-type diagnostic for a
+      declared alias whose expansion is bounded rather than unresolved
+      or recursive.
+  Navigation reads the declaration through `type_alias_in_scope`,
+  retaining alias identity while honoring the same shadowing rules. The
+  class an alias expands to is what a constructor call (`P(1)`,
+  `C.P(1)`) and a class literal of the alias name, which `vlie-infer`
+  reads with `qualified_nested_class` and `member_alias_in_body`
+  (`walk/resolve.rs`).
 - **Kotlin package type aliases**. The module tables read each Kotlin
   source's `file_top_levels` result. When the file has a matching
   archive, the per-file query reads the archived item tree in place and
@@ -1330,21 +1420,6 @@ arms.
   declaration index, so body edits leave the module tables memoized.
   Name resolution reads the selected alias declaration from its file and
   declaration index.
-- **Kotlin nested type aliases (`vlie-def/src/type_aliases.rs`,
-  `REQ-6953`)**: A `typealias` declared in a class is a classifier of
-  that class, `TypeAliasLoc::Member`. A simple name asks each enclosing
-  class innermost first (`enclosing_type_alias`), and each class for its
-  own classifiers, those of its superclasses, and those of its own
-  companion object (`classifier_in_class`); a class or type parameter
-  found nearer hides an alias further out. An interface passes no
-  classifier on to its subtypes. A qualified name (`C.P`,
-  `qualified_type_alias`) finds only an alias that `C` declares, and an
-  alias qualifies no nested class. An import names an alias as
-  `import a.C.P` or through `import a.C.*`. The class an alias expands
-  to is what a constructor call (`P(1)`, `C.P(1)`) and a class literal
-  of the alias name, which `vlie-infer` reads with
-  `qualified_nested_class` and `member_alias_in_body`
-  (`walk/resolve.rs`).
 - **On-demand ambiguity (`on_demand_types`)**. Java collects every
   distinct accessible match for `name` across `on_demand`. Only when
   that tier yields no match does it search `module_on_demand`. For

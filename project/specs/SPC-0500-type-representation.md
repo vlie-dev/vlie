@@ -225,9 +225,15 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   `NotNull`, so substituting `String?` for `T` gives `String`.
 - **Type aliases**: `TypeKind::Alias { alias_id, expansion }` is
   transparent to subtyping and prints the alias name. No production path
-  constructs it: `vlie_def::expand_type_alias` replaces a reference to
-  one, generic or not, with its expansion before the reference becomes a
-  type, so two spellings of one type are one interned `Type`.
+  constructs it: Kotlin typealiases expand in `vlie-def` into an
+  `Arc`-shared `ExpandedAliasType` DAG (`SPC-0600`) retaining resolved
+  `TypeId` class and inner-class enclosing identities (`outer`),
+  `ExpandedTypeArg` slices, three-state `Nullability`, remaining lexical
+  parameters (`AliasParam`, `EnclosingTypeParam`), function types, and
+  explicit `AliasError` recovery nodes; `vlie_def::expand_type_alias`
+  and its sibling entry points project that resolved shape to `TypeRef`
+  (preserving `qualifier_args` from `outer`) so two spellings of one
+  type become one interned `Type`.
 - **Null literal types**: `Type::null_type` constructs
   `Never + Nullable` (Kotlin `Nothing?`), while `Type::java_null_type`
   constructs `Never + Unknown` (Java `null`, JLS 4.1/4.10.2). Using

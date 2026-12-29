@@ -66,6 +66,7 @@ fn render_resolve(writer: &GoldWriter) -> String {
     let (_, mut out) = vlie_gold::resolve::run_import_map(db, primary);
     out.push_str(&vlie_gold::resolve::run_resolution(db, primary, content));
     out.push_str(&vlie_gold::resolve::run_visible_names(db, primary, content).concat());
+    out.push_str(&vlie_gold::resolve::run_type_aliases(db, primary));
     out
 }
 

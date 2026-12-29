@@ -1,0 +1,93 @@
+## Source
+// ===== file: dep/Types.kt =====
+package dep
+
+class RenamedTarget
+class StarTarget
+class QualTarget
+
+// ===== file: base/Base.kt =====
+package base
+
+open class Base {
+    class InheritedMember
+}
+
+// ===== file: decl/Aliases.kt =====
+package decl
+
+import dep.RenamedTarget as RT
+import dep.*
+import base.Base
+
+class Box<T>
+class Shadowed
+
+typealias ViaRenamed = RT
+typealias ViaStar = StarTarget
+typealias ViaDefault = String
+typealias ViaQualified = dep.QualTarget
+typealias ViaParam<Shadowed> = Box<Shadowed>
+
+class Sub : Base() {
+    class NestedMember
+    typealias ViaNested = NestedMember
+    typealias ViaInherited = InheritedMember
+}
+
+// ===== file: user/Use.kt =====
+package user
+
+import decl.ViaRenamed
+import decl.ViaStar
+import decl.ViaDefault
+import decl.ViaQualified
+import decl.ViaParam
+import decl.Sub
+
+class RT
+class StarTarget
+class String
+class NestedMember
+class InheritedMember
+
+typealias UseRenamed = ViaRenamed
+typealias UseStar = ViaStar
+typealias UseDefault = ViaDefault
+typealias UseQualified = ViaQualified
+typealias UseParam = ViaParam<Int>
+typealias UseNested = Sub.ViaNested
+typealias UseInherited = Sub.ViaInherited
+
+## FileImportMap
+language: Kotlin
+package: user
+
+explicit:
+  Sub -> Type(<resolved>)
+  ViaDefault -> TypeAlias(<resolved>)
+  ViaParam -> TypeAlias(<resolved>)
+  ViaQualified -> TypeAlias(<resolved>)
+  ViaRenamed -> TypeAlias(<resolved>)
+  ViaStar -> TypeAlias(<resolved>)
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)
+
+## TypeAliases
+  UseRenamed = dep.RenamedTarget
+  UseStar = dep.StarTarget
+  UseDefault = kotlin.String
+  UseQualified = dep.QualTarget
+  UseParam = decl.Box<kotlin.Int>
+  UseNested = decl.Sub.NestedMember
+  UseInherited = base.Base.InheritedMember
