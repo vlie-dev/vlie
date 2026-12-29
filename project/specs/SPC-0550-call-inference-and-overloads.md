@@ -285,11 +285,16 @@ formal types once to the check phase:
    `apply_expected_argument_mapping`, giving array expected types to
    named or `*spread` `vararg` arguments and propagating expected types
    to named arguments after omitted defaults and trailing lambdas).
-   Candidates are filtered by `potentially_applicable` (excluding
-   non-functional primitive, array, and non-`Any`/`Object` class
-   parameters per REQ-5770, Kotlin interfaces declared without `fun`,
-   and interfaces whose complete hierarchy declares zero or more than
-   one abstract method, so `value { v -> v.length }` beside
+   Candidates are filtered by `explicit_type_arg_count_fits` inside
+   `apply_expected_argument_mapping` (for Kotlin calls with explicit
+   type arguments, keeping only non-constructor candidates that declare
+   that many type parameters before selecting a receiver or scope level
+   so wrong-count candidates neither block later tower levels nor
+   introduce spurious callback disagreements), `potentially_applicable`
+   (excluding non-functional primitive, array, and non-`Any`/`Object`
+   class parameters per REQ-5770, Kotlin interfaces declared without
+   `fun`, and interfaces whose complete hierarchy declares zero or more
+   than one abstract method, so `value { v -> v.length }` beside
    `value(handler: Handler)` takes `value(handler: (String) -> Int)`;
    Kotlin reflective callable interfaces such as `KFunctionN` and
    `KPropertyN` remain potentially applicable for callable-reference
@@ -409,6 +414,20 @@ types, and a `Double` beats a `Float`
 (`kotlin_view::is_preferred_number`). So `f(1)` picks `f(Short)` over
 `f(Byte)`, while `f(Long)` against `f(Short)` is ambiguous (`K06008`).
 
+- **Explicit type arguments in Kotlin selection (`walk/kotlin_call.rs`,
+  `walk/kotlin_call/mapping.rs`, `walk/kotlin_call/selection.rs`,
+  `walk/kotlin_call/diagnostics.rs`)**: A Kotlin call with explicit type
+  arguments filters candidates through `explicit_type_arg_count_fits`
+  across expected-target collection (`apply_expected_argument_mapping`),
+  scope/extension lookup, disagreement detection, and final selection
+  (`with_explicit_type_args`). In final selection, matching candidates
+  have their witnesses substituted and wrong-count candidates are
+  dropped; when no candidate matches, all candidates are retained as
+  `TypeArgFit::WrongCount` for recovery and excluded from applicability
+  and callback-shape filtering. Recovery typing (`typed_candidate`) and
+  call-application diagnostics (`recovery_entries`) prefer matching
+  type-parameter-arity candidates when any exist and fall back to
+  wrong-count candidates only when none match.
 - **Varargs in overload selection (`walk/kotlin_call/selection.rs`)**: A
   function with a `vararg` parameter competes with the others, each of
   its arguments checked against the element type. Between two equally

@@ -42,12 +42,19 @@ semantic analysis MUST report K07002 SuperNotAvailable.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenInterfacesIsFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperClassAndInterfaceIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AmbiguousDefaultSuperCallIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallBesideInterfacesIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallConcreteOverBinaryInterfaceIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallDiamondReabstractedPicksOtherConcreteIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSkipsInheritedAbstractIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSkipsRedeclaredAbstractIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSubsumedConcreteSelectsRemainingTypeIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperAccessThroughInheritingInterfaceIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAbstractBaseAndConcreteInterfaceIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAnyMethodsOverAbstractInterfacesIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallToAnyMethodIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperPropertyIgnoresSameNamedFunctionIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenClassAndInterfaceIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperPropertyIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperOfAbstractMembersIsFlagged.kt,
@@ -55,6 +62,7 @@ semantic analysis MUST report K07002 SuperNotAvailable.
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSkipsObjectOnlyMethodIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperWithInheritedPrivateMembersIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallPastDelegationIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallPicksConcreteOverAbstractIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenDelegationAndOverrideIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallBesideConcreteSuperclassIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperWithUnreadableParameterTypesIsFlagged.kt,
@@ -94,6 +102,7 @@ analysis MUST report K07004 InaccessibleOuterClassReceiver.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/07-context-and-receivers/AbstractSuperCallIsFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSubsumedConcreteFlagsAbstractSuperCall.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/QualifiedAbstractSuperCallIsFlagged.kt]
 
 When a Kotlin super call resolves to a member that the named supertype

@@ -392,6 +392,7 @@ pub(in crate::walk) struct KotlinSelection<'db> {
     applicable: Vec<usize>,
     best: Option<usize>,
     compare_converted: bool,
+    filtered_by_type_args: bool,
 }
 
 impl<'db> KotlinSelection<'db> {
@@ -405,15 +406,12 @@ impl<'db> KotlinSelection<'db> {
         witnesses: &[Type<'db>],
     ) -> Self {
         let types: Vec<_> = arg_tys.iter().map(|ty| arg_type(ctx, ty)).collect();
-        Self::select(
-            ctx,
-            with_explicit_type_args(ctx, candidates, witnesses),
-            Some(call),
-            &types,
-            args,
-            witnesses,
-            true,
-        )
+        let raw_count = candidates.len();
+        let prepared = with_explicit_type_args(ctx, candidates, witnesses);
+        let filtered_by_type_args = !witnesses.is_empty() && prepared.len() < raw_count;
+        let mut selection = Self::select(ctx, prepared, Some(call), &types, args, witnesses, true);
+        selection.filtered_by_type_args = filtered_by_type_args;
+        selection
     }
 
     /// Select already prepared candidates when the written call is unavailable.
@@ -443,9 +441,10 @@ impl<'db> KotlinSelection<'db> {
         let shapes: Vec<_> = candidates
             .iter()
             .map(|c| {
-                c.effective_params
-                    .as_ref()
-                    .is_some_and(|p| callback_shapes_fit(ctx, &c.signature, p, args))
+                c.signature.type_args_fit()
+                    && c.effective_params
+                        .as_ref()
+                        .is_some_and(|p| callback_shapes_fit(ctx, &c.signature, p, args))
             })
             .collect();
         let known_shape = shapes.iter().any(|&matches| matches);
@@ -497,6 +496,7 @@ impl<'db> KotlinSelection<'db> {
             applicable,
             best: None,
             compare_converted,
+            filtered_by_type_args: false,
         };
         selection.best = selection.find_best(ctx);
         if discriminate_generics && !selection.is_unique(ctx) {
@@ -554,11 +554,6 @@ impl<'db> KotlinSelection<'db> {
         self.candidates.iter().map(|c| &c.signature)
     }
 
-    /// The evaluated candidates of the level, including their argument mapping outcomes.
-    pub(super) fn entries(&self) -> &[KotlinCandidate<'db>] {
-        &self.candidates
-    }
-
     /// Applicable candidates of the winning level.
     pub(super) fn applicable(&self) -> Vec<&Candidate<'db>> {
         self.applicable
@@ -608,21 +603,45 @@ impl<'db> KotlinSelection<'db> {
             .map(|i| &self.candidates[i].signature)
     }
 
+    /// The evaluated candidates of the level, preferring those whose
+    /// type-parameter count matches the call's explicit type arguments when
+    /// any exist and falling back to all candidates otherwise.
+    pub(super) fn recovery_entries(&self) -> Vec<&KotlinCandidate<'db>> {
+        let matching: Vec<_> = self
+            .candidates
+            .iter()
+            .filter(|c| c.signature.type_args_fit())
+            .collect();
+        if matching.is_empty() {
+            self.candidates.iter().collect()
+        } else {
+            matching
+        }
+    }
+
     /// The candidate for typing, including recovery when none applies.
+    /// Prefers candidates whose type-parameter count matches any explicit type
+    /// arguments before falling back to wrong-count candidates.
     pub(in crate::walk) fn typed_candidate(&self, count: usize) -> Option<&Candidate<'db>> {
-        self.applicable_candidate()
-            .or_else(|| {
-                self.candidates
-                    .iter()
-                    .find(|c| {
-                        matches!(
-                            c.mapping,
-                            CandidateMapping::Mapped | CandidateMapping::Unmapped
-                        )
-                    })
-                    .map(|c| &c.signature)
+        if let Some(applicable) = self.applicable_candidate() {
+            return Some(applicable);
+        }
+        let entries = self.recovery_entries();
+        entries
+            .iter()
+            .find(|c| {
+                matches!(
+                    c.mapping,
+                    CandidateMapping::Mapped | CandidateMapping::Unmapped
+                )
             })
-            .or_else(|| self.candidates().find(|c| c.takes_arity(count)))
+            .or_else(|| entries.iter().find(|c| c.signature.takes_arity(count)))
+            .or_else(|| {
+                (self.filtered_by_type_args || entries.len() < self.candidates.len())
+                    .then(|| entries.first())
+                    .flatten()
+            })
+            .map(|c| &c.signature)
     }
 
     /// Context parameters of the declaration selected for typing.
