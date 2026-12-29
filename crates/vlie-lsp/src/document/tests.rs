@@ -696,6 +696,35 @@ async fn an_unchanged_or_empty_batch_writes_nothing() {
     }
 }
 
+#[tokio::test]
+async fn stale_document_changes_do_not_replace_newer_text() {
+    for name in ["A.java", "A.kt"] {
+        let path = PathBuf::from("/w").join(name);
+        let mut state = ServerState::for_test();
+        open(&mut state, path.to_str().unwrap(), "class A {}");
+        let change = |state: &mut ServerState, version, text: &str| {
+            state.did_change(DidChangeTextDocumentParams {
+                text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+                    text_document_identifier: TextDocumentIdentifier { uri: uri::from_path(&path) },
+                    version,
+                },
+                content_changes: vec![TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+                    gen_lsp_types::TextDocumentContentChangeWholeDocument { text: text.to_owned() }
+                )],
+            });
+        };
+        change(&mut state, 3, "class Edited {}");
+        let file = state.open[&path].file;
+        let before = state.workspace.db_mutations;
+        change(&mut state, 2, "class Old {}");
+        change(&mut state, 3, "class Duplicate {}");
+        assert_eq!(state.open[&path].version, 3);
+        assert_eq!(state.workspace.db_mutations, before);
+        let source = state.workspace.db.lookup_file(file).unwrap();
+        assert_eq!(source.content(&state.workspace.db).as_ref(), "class Edited {}");
+    }
+}
+
 #[test]
 fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
     let empty = coalesce_changes(Encoding::Utf8, "ab", Vec::new());

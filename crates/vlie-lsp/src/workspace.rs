@@ -236,23 +236,12 @@ fn file_language(path: &Path) -> FileLanguage {
     }
 }
 
-/// Whether the editor holds the file at `path` open. The open documents are
-/// keyed by the path the editor gave, and a watcher or the VFS may name the
-/// same file by another, such as its canonical path through a symbolic link,
-/// so the file is matched by the identity the VFS gives it too.
-fn is_open(state: &ServerState, path: &Path) -> bool {
-    state.open.contains_key(path)
-        || state
-            .workspace
-            .vfs
-            .lookup(path)
-            .is_some_and(|file| state.open.values().any(|document| document.file == file))
-}
-
 /// Bring the source file at `path` into the workspace from disk, or take it
 /// out when it no longer exists. An open document keeps its editor text.
 pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind) {
-    if !is_source(path) || is_open(state, path) {
+    if !is_source(path)
+        || state.workspace.vfs.lookup(path).is_some_and(|file| state.workspace.vfs.has_overlay(file))
+    {
         return;
     }
     state.synced_from_disk(path);
@@ -361,62 +350,6 @@ pub(crate) fn resync_after_indexing(state: &mut ServerState) {
     }
 }
 
-/// Bring every source file a change to `path` affects into line with the
-/// disk: the change names a file or a whole directory, as a file watcher, a
-/// file operation or a rename reports it.
-fn sync_path(state: &mut ServerState, path: &Path, kind: ChangeKind) {
-    for source in affected_sources(state, path, kind) {
-        sync_source(state, &source, kind);
-    }
-}
-
-/// The source files a change of `kind` to `path` affects. A deleted file or
-/// directory is gone from the disk, so the VFS names what it held, by its
-/// canonical path; a created one is read from the disk; a modified
-/// directory changes no file's text.
-fn affected_sources(state: &ServerState, path: &Path, kind: ChangeKind) -> Vec<PathBuf> {
-    match kind {
-        ChangeKind::Deleted => {
-            let path = Vfs::canonical_path(path);
-            state
-                .workspace
-                .vfs
-                .all_files()
-                .map(|id| state.workspace.vfs.file_path(id).to_path_buf())
-                .filter(|p| p.starts_with(&path))
-                .collect()
-        }
-        ChangeKind::Created => sources_under(path),
-        _ if path.is_dir() => Vec::new(),
-        _ => vec![path.to_path_buf()],
-    }
-}
-
-/// Every source file under `path`, when it is a directory, or `path`.
-fn sources_under(path: &Path) -> Vec<PathBuf> {
-    if path.is_dir() {
-        walk(path)
-    } else {
-        vec![path.to_path_buf()]
-    }
-}
-
-fn walk(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            out.extend(walk(&path));
-        } else if is_source(&path) {
-            out.push(path);
-        }
-    }
-    out
-}
-
 fn path_of(uri: &Uri) -> Option<PathBuf> {
     uri::to_path(uri)
 }
@@ -496,36 +429,35 @@ pub fn register(router: &mut Router<ServerState>) {
             ControlFlow::Continue(())
         })
         .notification::<DidCreateFilesNotification>(|state, params| {
-            let uris: Vec<Uri> = params.files.iter().map(|file| file.uri.clone()).collect();
-            for file in params.files {
-                if let Some(path) = path_of(&file.uri) {
-                    sync_path(state, &path, ChangeKind::Created);
-                    crate::staleness::changed(state, [path.as_path()]);
-                }
-            }
+            let uris: Vec<Uri> = params.files.into_iter().map(|file| file.uri).collect();
+            files_changed(
+                state,
+                uris.iter().filter_map(|uri| path_of(uri).map(|path| (path, ChangeKind::Created))),
+            );
             seed_created_files(state, &uris);
             ControlFlow::Continue(())
         })
         .notification::<DidDeleteFilesNotification>(|state, params: DeleteFilesParams| {
-            for file in params.files {
-                if let Some(path) = path_of(&file.uri) {
-                    state.file_ops.clear_deleted(&Vfs::canonical_path(&path));
-                    sync_path(state, &path, ChangeKind::Deleted);
-                    crate::staleness::changed(state, [path.as_path()]);
-                }
+            let paths: Vec<_> = params.files.iter().filter_map(|file| path_of(&file.uri)).collect();
+            for path in &paths {
+                state.file_ops.clear_deleted(&Vfs::canonical_path(path));
             }
+            files_changed(state, paths.into_iter().map(|path| (path, ChangeKind::Deleted)));
             ControlFlow::Continue(())
         })
         .notification::<DidRenameFilesNotification>(|state, params: RenameFilesParams| {
-            for file in params.files {
-                let (Some(old), Some(new)) = (path_of(&file.old_uri), path_of(&file.new_uri))
-                else {
-                    continue;
-                };
-                sync_path(state, &old, ChangeKind::Deleted);
-                sync_path(state, &new, ChangeKind::Created);
-                crate::staleness::changed(state, [old.as_path(), new.as_path()]);
+            let changes: Vec<_> = params.files.iter().filter_map(|file| {
+                Some([
+                    (path_of(&file.old_uri)?, ChangeKind::Deleted),
+                    (path_of(&file.new_uri)?, ChangeKind::Created),
+                ])
+            }).flatten().collect();
+            for (path, kind) in &changes {
+                if *kind == ChangeKind::Deleted {
+                    state.file_ops.clear_deleted(&Vfs::canonical_path(path));
+                }
             }
+            files_changed(state, changes);
             ControlFlow::Continue(())
         })
         .notification::<DidChangeWatchedFilesNotification>(|state, params| {
@@ -582,6 +514,78 @@ mod tests {
             Some(PathBuf::from("/w"))
         );
         assert_eq!(folder_holding(&roots, Path::new("/x/pom.xml")), None);
+    }
+
+    /// File operations use the same validated, batched pipeline as
+    /// watcher notifications, even before a watcher reports the paths.
+    #[tokio::test]
+    async fn file_operations_share_disk_validation() {
+        use async_lsp::LspService;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let a = root.join("A.java");
+        let b = root.join("B.java");
+        let c = root.join("C.java");
+        let kt = root.join("K.kt");
+        std::fs::write(&a, "class A {}").unwrap();
+        std::fs::write(&b, "class B {}").unwrap();
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.to_path_buf()];
+        state.workspace.vfs = Vfs::new().with_max_file_size(32);
+        vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, root);
+        let filter = state.client().filter().clone();
+        let mut router = Router::new(state, filter);
+        register(&mut router);
+        let uri = |path: &Path| uri::from_path(path);
+        std::fs::rename(&b, &c).unwrap();
+        std::fs::rename(&a, &b).unwrap();
+        let before = router.state().workspace.internal_changes;
+        let renamed = serde_json::from_value(json!({
+            "method": "workspace/didRenameFiles",
+            "params": {"files": [
+                {"oldUri": uri(&b), "newUri": uri(&c)},
+                {"oldUri": uri(&a), "newUri": uri(&b)}
+            ]}
+        })).unwrap();
+        let _ = router.notify(renamed);
+        let state = router.state();
+        assert_eq!(state.workspace.internal_changes, before + 1);
+        for (path, text) in [(&b, "class A {}"), (&c, "class B {}")] {
+            let file = state.workspace.vfs.lookup(path).unwrap();
+            let input = state.workspace.db.lookup_file(file).unwrap();
+            assert_eq!(input.content(&state.workspace.db).as_ref(), text);
+        }
+        // Both languages obey the reader's size limit, including paths
+        // named directly by the editor rather than by a watch.
+        std::fs::write(&a, " ".repeat(64)).unwrap();
+        std::fs::write(&kt, " ".repeat(64)).unwrap();
+        let created = serde_json::from_value(json!({
+            "method": "workspace/didCreateFiles",
+            "params": {"files": [{"uri": uri(&a)}, {"uri": uri(&kt)}]}
+        })).unwrap();
+        let _ = router.notify(created);
+        let vfs = &router.state().workspace.vfs;
+        assert!(vfs.lookup(&a).is_none_or(|file| vfs.is_deleted(file)));
+        assert!(vfs.lookup(&kt).is_none());
+    }
+
+    #[tokio::test]
+    async fn resync_after_indexing_preserves_another_connections_overlay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("A.kt");
+        std::fs::write(&path, "class A").unwrap();
+        let mut state = ServerState::for_test();
+        vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, dir.path());
+        let file = state.workspace.vfs.lookup(&path).unwrap();
+        let editor: Arc<str> = Arc::from("class A { val editor = 1 }");
+        state.workspace.vfs.set_overlay(file, editor.clone());
+        state.set_text(file, &editor, salsa::Durability::LOW);
+        assert!(state.open.is_empty());
+        std::fs::remove_file(&path).unwrap();
+        sync_source(&mut state, &path, ChangeKind::Deleted);
+        let source = state.workspace.db.lookup_file(file).unwrap();
+        assert_eq!(source.content(&state.workspace.db), &editor);
     }
 
     /// REQ-9950: unrelated and unchanged events cause no database write;

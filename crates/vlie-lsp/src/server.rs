@@ -578,7 +578,9 @@ impl ServerState {
             open: self
                 .open
                 .iter()
-                .map(|(path, doc)| (doc.file, path.clone()))
+                .flat_map(|(path, doc)| {
+                    self.workspace.vfs.ids_of(doc.file).into_iter().map(move |id| (id, path.clone()))
+                })
                 .collect(),
             // This connection's own spelling of a folder comes before the
             // one another connection of the workspace gave it.

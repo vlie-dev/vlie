@@ -4182,6 +4182,30 @@ async fn file_operations_reach_the_workspace_at_once() {
     assert!(reported.contains(&created_uri.as_str()), "{pulled}");
 }
 
+#[tokio::test]
+async fn refused_file_watcher_registration_is_reported() {
+    let workspace = tempfile::tempdir().unwrap();
+    let (mut client, _server) = start();
+    client.withheld.push("client/registerCapability".to_owned());
+    client.request(1, "initialize", json!({
+        "processId": null,
+        "rootUri": vlie_lsp::uri::from_path(workspace.path()).0,
+        "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    })).await;
+    client.notify("initialized", json!({})).await;
+    let registration = client.server_request("client/registerCapability").await;
+    client.fail(&registration);
+    let deadline = deadline();
+    loop {
+        let logged = client.notification_by("window/logMessage", deadline).await;
+        if logged["params"]["message"].as_str().is_some_and(|message| {
+            message.contains("could not register file watchers")
+        }) {
+            break;
+        }
+    }
+}
+
 /// REQ-9867: `initialize` advertises `willCreate` only when the client lacks
 /// `workspace.applyEdit` and declares the `create` resource operation.
 #[tokio::test]
@@ -4415,6 +4439,29 @@ async fn did_create_files_seeds_java_and_kotlin_via_apply_edit() {
         legacy_edit["params"]["edit"]["changes"][&legacy_uri][0]["newText"], "package p\n",
         "{legacy_edit}"
     );
+}
+
+/// REQ-9867: seeding an empty open document names the editor's
+/// version, so an edit typed while the request travels cannot be overwritten.
+#[tokio::test]
+async fn did_create_files_versions_open_empty_buffers() {
+    let (mut client, workspace, _) = session_on(
+        &[("p/Existing.java", "package p; class Existing {}")],
+        json!({"workspace": {"applyEdit": true, "workspaceEdit": {"documentChanges": true}}}),
+    ).await;
+    for (name, language) in [("New.java", "java"), ("New.kt", "kotlin")] {
+        let path = workspace.path().join("p").join(name);
+        let uri = vlie_lsp::uri::from_path(&path).0;
+        std::fs::write(&path, "").unwrap();
+        client.notify("textDocument/didOpen", json!({
+            "textDocument": {"uri": uri, "languageId": language, "version": 7, "text": ""}
+        })).await;
+        client.notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]})).await;
+        let request = client.server_request("workspace/applyEdit").await;
+        let document = &request["params"]["edit"]["documentChanges"][0]["textDocument"];
+        assert_eq!(document["uri"], uri);
+        assert_eq!(document["version"], 7);
+    }
 }
 
 /// REQ-9867: a client without `applyEdit` that raises `willCreateFiles` for

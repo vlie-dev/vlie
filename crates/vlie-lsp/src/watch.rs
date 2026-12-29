@@ -370,22 +370,35 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
         // registration waits for this one and replaces what it left.
         let mut registered = registered.lock().await;
         if *registered {
-            let _ = client
+            if let Err(error) = client
                 .request::<UnregistrationRequest>(UnregistrationParams {
                     unregisterations: vec![Unregistration {
                         id: WATCHERS.to_owned(),
                         method: "workspace/didChangeWatchedFiles".to_owned(),
                     }],
                 })
-                .await;
+                .await
+            {
+                window::log_error(
+                    &client,
+                    format!("could not unregister file watchers: {error}; restart the editor session to refresh coverage"),
+                );
+                return;
+            }
             *registered = false;
         }
-        *registered = client
+        match client
             .request::<RegistrationRequest>(RegistrationParams {
                 registrations: vec![registration],
             })
             .await
-            .is_ok();
+        {
+            Ok(_) => *registered = true,
+            Err(error) => window::log_error(
+                &client,
+                format!("could not register file watchers: {error}; restart the editor session to refresh coverage"),
+            ),
+        }
     });
 }
 

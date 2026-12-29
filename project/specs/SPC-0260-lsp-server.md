@@ -537,7 +537,9 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   Neovim and Helix. `PositionCodec` performs all boundary conversions
   and clamps out-of-range lines and columns to end while mapping
   positions inside a multi-unit character or UTF-16 surrogate pair to
-  the character's start.
+  the character's start. Byte offsets within a UTF-8 character also map
+  to its start, and offsets within a CRLF break map to the end of its
+  preceding line.
 - **Empty-file, EOF, and empty-result safety (`REQ-8801`)**: Every LSP
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
@@ -572,8 +574,9 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   guards, and parses the whole file otherwise, such as for an edit that
   spans two bodies. A batch that holds a whole-document change, leaves
   the text unchanged or is empty replaces the text instead, and an
-  unchanged text writes no input. Every notification records its
-  document version.
+  unchanged text writes no input. Each accepted notification records
+  its document version. A notification with a non-increasing version
+  is logged and ignored.
 - `didClose` drops cached semantic tokens and served library state,
   removes the VFS overlay (`Vfs::remove_overlay`, which reloads current
   on-disk content through `Vfs::load_file`), and then acts on its

@@ -345,7 +345,8 @@ immediately, bypassing the edit debounce.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+- tests: [crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
 The server MUST apply the changes of one `didChange` notification in
 order, interpreting each change's range in the coordinates left by the
@@ -1439,6 +1440,7 @@ declare `workspace.applyEdit`, or via `workspace/willCreateFiles`
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-lsp/src/workspace.rs,
   crates/vlie-workspace/tests/changes.rs]
 
 When the client reports created, renamed or deleted files through

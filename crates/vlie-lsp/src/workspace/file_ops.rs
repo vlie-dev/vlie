@@ -11,7 +11,7 @@ use gen_lsp_types::{
     ApplyWorkspaceEditParams, ApplyWorkspaceEditRequest, CreateFilesParams, RenameFilesParams, Uri,
     WorkspaceEdit,
 };
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::json;
 use vlie_service::formatting::ImportLayout;
 use vlie_vfs::Vfs;
@@ -26,13 +26,14 @@ const MAX_IN_FLIGHT: usize = 1024;
 #[derive(Debug, Default)]
 pub(crate) struct FileOpsGuard {
     will_create_in_flight: FxHashSet<PathBuf>,
-    did_create_in_flight: FxHashSet<PathBuf>,
+    did_create_in_flight: FxHashMap<PathBuf, u64>,
+    next_seed: u64,
 }
 
 impl FileOpsGuard {
     fn begin_will_create(&mut self, canonical: PathBuf) -> bool {
         if self.will_create_in_flight.len() >= MAX_IN_FLIGHT {
-            self.will_create_in_flight.clear();
+            return false;
         }
         self.will_create_in_flight.insert(canonical)
     }
@@ -41,28 +42,34 @@ impl FileOpsGuard {
         self.will_create_in_flight.remove(canonical)
     }
 
-    fn begin_did_create(&mut self, canonical: PathBuf) -> bool {
-        if self.did_create_in_flight.len() >= MAX_IN_FLIGHT {
-            self.did_create_in_flight.clear();
+    fn begin_did_create(&mut self, canonical: PathBuf) -> Option<u64> {
+        if self.did_create_in_flight.len() >= MAX_IN_FLIGHT
+            || self.did_create_in_flight.contains_key(&canonical)
+        {
+            return None;
         }
-        self.did_create_in_flight.insert(canonical)
+        self.next_seed += 1;
+        self.did_create_in_flight.insert(canonical, self.next_seed);
+        Some(self.next_seed)
     }
 
-    pub(super) fn finish_did_create(&mut self, paths: &[PathBuf]) {
-        for path in paths {
-            self.did_create_in_flight.remove(path);
+    pub(super) fn finish_did_create(&mut self, seeds: &[(PathBuf, u64)]) {
+        for (path, generation) in seeds {
+            if self.did_create_in_flight.get(path) == Some(generation) {
+                self.did_create_in_flight.remove(path);
+            }
         }
     }
 
     pub(super) fn clear_deleted(&mut self, canonical: &Path) {
-        self.will_create_in_flight.remove(canonical);
-        self.did_create_in_flight.remove(canonical);
+        self.will_create_in_flight.retain(|path| !path.starts_with(canonical));
+        self.did_create_in_flight.retain(|path, _| !path.starts_with(canonical));
     }
 }
 
 /// Internal event emitted when a `workspace/applyEdit` request seeding newly
 /// created files has finished.
-pub(super) struct SeedFinished(pub(super) Vec<PathBuf>);
+pub(super) struct SeedFinished(pub(super) Vec<(PathBuf, u64)>);
 
 /// The package a source file at `path` belongs to, from the deepest source
 /// root that holds it, canonicalizing both the candidate roots and `path` so
@@ -133,22 +140,28 @@ pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
     Some(text)
 }
 
-/// Whether the source file at `path` is empty, checking any open editor
-/// buffer first and falling back to disk metadata.
-fn is_empty_source(state: &mut ServerState, path: &Path, must_exist: bool) -> bool {
-    let open_file = state.open.get(path).map(|d| d.file).or_else(|| {
+/// The open document and the connection's spelling of its path.
+fn open_document<'a>(
+    state: &'a ServerState,
+    path: &Path,
+) -> Option<(&'a PathBuf, &'a crate::server::OpenDocument)> {
+    state.open.get_key_value(path).or_else(|| {
         let id = state.workspace.vfs.lookup(path)?;
-        state.open.values().find(|d| d.file == id).map(|d| d.file)
-    });
-    if let Some(file) = open_file {
-        return match state.workspace.db.lookup_file(file) {
-            Some(source) => source.content(&state.workspace.db).is_empty(),
-            None => state.workspace.vfs.content(file).is_empty(),
-        };
+        state.open.iter().find(|(_, document)| document.file == id)
+    })
+}
+
+/// Whether the source file at `path` is empty, checking editor
+/// buffers first and falling back to disk metadata.
+fn is_empty_source(state: &mut ServerState, path: &Path, must_exist: bool) -> bool {
+    if let Some(file) = state.workspace.vfs.lookup(path)
+        && state.workspace.vfs.has_overlay(file)
+    {
+        return state.workspace.vfs.content(file).is_empty();
     }
     match std::fs::metadata(path) {
         Ok(meta) => meta.is_file() && meta.len() == 0,
-        Err(_) => !must_exist,
+        Err(error) => !must_exist && error.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -226,17 +239,21 @@ pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
         if text.is_empty() {
             continue;
         }
-        if !state.file_ops.begin_did_create(canonical.clone()) {
+        let Some(generation) = state.file_ops.begin_did_create(canonical.clone()) else {
             continue;
-        }
+        };
+        let (target, version) = open_document(state, &path)
+            .map_or_else(|| (uri.clone(), None), |(path, doc)| {
+                (uri::from_path(path), Some(doc.version))
+            });
         changes.push(json!({
-            "textDocument": {"uri": uri.0, "version": null},
+            "textDocument": {"uri": target.0, "version": version},
             "edits": [{
                 "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
                 "newText": text
             }]
         }));
-        seeded.push(canonical);
+        seeded.push((canonical, generation));
     }
     if changes.is_empty() {
         return;
@@ -362,6 +379,31 @@ pub(super) fn moved_files_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creation_guard_preserves_pending_paths_and_generations() {
+        let path = PathBuf::from("src/New.java");
+        let mut guard = FileOpsGuard::default();
+        let first = guard.begin_did_create(path.clone()).unwrap();
+        guard.clear_deleted(Path::new("src"));
+        let second = guard.begin_did_create(path.clone()).unwrap();
+        guard.finish_did_create(&[(path.clone(), first)]);
+        assert!(guard.begin_did_create(path.clone()).is_none());
+        guard.finish_did_create(&[(path.clone(), second)]);
+        assert!(guard.begin_did_create(path.clone()).is_some());
+
+        assert!(guard.begin_will_create(path.clone()));
+        for index in 1..MAX_IN_FLIGHT {
+            let other = PathBuf::from(format!("New{index}.kt"));
+            assert!(guard.begin_will_create(other.clone()));
+            assert!(guard.begin_did_create(other).is_some());
+        }
+        let overflow = PathBuf::from("Overflow.kt");
+        assert!(!guard.begin_will_create(overflow.clone()));
+        assert!(guard.begin_did_create(overflow).is_none());
+        assert!(!guard.begin_will_create(path.clone()));
+        assert!(guard.begin_did_create(path).is_none());
+    }
 
     /// REQ-9867: a new file starts with the package its directory implies,
     /// and a Java file with a class named after it.

@@ -116,7 +116,9 @@ configuration across a daemon restart (SPC-0755).
 - **First sync (`REQ-9953`)**: Folders present at `initialized` or added
   later that were never synced are offered a sync once the latest
   settings request is answered; an answer to an earlier request is
-  ignored (`SPC-0264`).
+  ignored (`SPC-0264`). A delayed sync acceptance starts no build for
+  a folder that has left the workspace or become untrusted. A progress
+  reply for a removed or superseded sync ends without running its build.
 - **Reading settings**: At `initialized` and on
   `workspace/didChangeConfiguration`, the server requests the `vlie`
   section per folder via `workspace/configuration` (or reads
@@ -251,7 +253,10 @@ configuration across a daemon restart (SPC-0755).
   indexed, leaves that database, so the main loop replays the buffer
   onto it and starts the background scanner and trust monitor again. A
   client that registers watchers answers asynchronously, and the scan
-  never waits for it.
+  never waits for it. A rejected registration or unregistration is logged
+  with instructions to restart the editor session. A rejected
+  unregistration leaves the existing registration recorded, without
+  attempting to register the same identifier again.
 - **Background scanner and batching**: In both dynamic-watcher and
   native-watcher modes, `watch::indexed` spawns, once indexing has
   installed the classpath, `vlie_vfs::BackgroundScanner` over
@@ -316,9 +321,13 @@ configuration across a daemon restart (SPC-0755).
   doesn't list, or one that discovery left waiting while it was open,
   waits on the same discovery. Every applied background or finite
   discovery replaces the source layout in workspace folder order,
-  clearing resolved unread paths. A finite command that refreshes that
-  workspace reports an error if verification or discovery cannot read a
-  source file or directory for a reason other than confirmed absence.
+  clearing resolved unread paths. Rereading paths settled during
+  indexing also preserves overlays held by any attached editor. A disk
+  batch records unread source paths in the layout and logs the read
+  failure, so discovery can retry them. A finite command that refreshes
+  that workspace reports an error if verification or discovery cannot
+  read a source file or directory for a reason other than confirmed
+  absence.
   The next refresh discovers an incomplete layout again (`SPC-0140`,
   `SPC-0755`).
 
@@ -346,9 +355,13 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   prefixes, and differing drive-letter cases resolve cleanly. A
   per-connection in-flight guard prevents duplicate
   `workspace/didCreateFiles` notifications from double-inserting
-  starting text, and clears on edit completion or
-  `workspace/didDeleteFiles`. Rejection or transport failure of
-  `workspace/applyEdit` is logged at `warn`.
+  starting text. An open document named by the notification, including
+  through a path alias, receives its current URI and version in the edit
+  when the client supports document changes.
+  The guard clears on completion of that specific edit or deletion of
+  the file or an enclosing directory, including a rename away from that
+  path. A delayed completion cannot release a newer guard. Rejection or
+  transport failure of `workspace/applyEdit` is logged at `warn`.
 - **`workspace/willCreateFiles` (`REQ-9867`)**: Returns `None` for
   clients declaring `workspace.applyEdit`. For clients that do not
   declare `workspace.applyEdit` and declare the `create` resource
@@ -356,6 +369,8 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   `CreateFile { ignoreIfExists: true }` + text insert) at most once per
   canonical path until `workspace/didCreateFiles` or
   `workspace/didDeleteFiles` arrives, preventing re-entrant loops.
+  Each creation guard holds at most 1,024 paths. When full, it skips
+  additional starting-text edits until a guarded path is released.
 - **`workspace/willRenameFiles` (`REQ-9865`, `REQ-9866`)**: Runs via
   `executor::on_snapshot_to_completion` (`Reruns::TO_COMPLETION`) after
   `FullSemantic` is reached, over
@@ -396,8 +411,11 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   package declaration before the imports. The editor performs the move.
 - **`workspace/willDeleteFiles` (`REQ-9869`)**: Always returns `None`.
 - **`workspace/didCreateFiles`, `didRenameFiles`, `didDeleteFiles`
-  (`REQ-9868`)**: Synchronize affected files and directories into the
-  VFS and Salsa immediately, before file-watcher notifications arrive.
+  (`REQ-9868`)**: Feed the entire notification through the same
+  coalesced, validated disk-event pipeline as file watchers. Individual
+  source files reach the VFS and Salsa before a watcher reports them.
+  Directory creations use background rescans, and events during
+  indexing wait for replay.
   The LSP tracks each added file in the store for its canonical folder,
   including the destination of a rename. If the editor opens a workspace
   source first, `include_open_file` adds it to the workspace file list

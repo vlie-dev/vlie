@@ -501,7 +501,8 @@ each file's URI and line index across a batch.
   with each open document's version
   (`OptionalVersionedTextDocumentIdentifier`, `REQ-8761`) when the
   client declares `documentChanges`, and falls back to
-  `changes: HashMap<Uri, Vec<TextEdit>>` otherwise.
+  `changes: HashMap<Uri, Vec<TextEdit>>` otherwise. Every compilation
+  view of an open source uses that document's version and client URI.
 - **Operation ordering**: emits `CreateFile` + initial
   `TextDocumentEdit` (mapping each created path through
   `UriMapper::path_uri` after `vlie_common::path_from_logical`), then

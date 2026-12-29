@@ -426,6 +426,15 @@ impl ServerState {
         let Some(document) = self.open.get_mut(&path) else {
             return;
         };
+        if params.text_document.version <= document.version {
+            tracing::warn!(
+                path = %path.display(),
+                current = document.version,
+                received = params.text_document.version,
+                "ignored a document change with a non-increasing version"
+            );
+            return;
+        }
         let Some(source) = self.workspace.db.lookup_file(document.file) else {
             return;
         };

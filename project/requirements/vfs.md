@@ -16,6 +16,7 @@ revised: 2026-12-20
   crates/vlie-vfs/tests/change_pipeline.rs,
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs,
+  crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs]
 
 While a file has an editor overlay, the VFS MUST ignore disk events for
@@ -64,7 +65,7 @@ without debouncing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/validate.rs,
+- tests: [crates/vlie-lsp/src/workspace.rs, crates/vlie-vfs/src/validate.rs,
   crates/vlie-vfs/src/exclusion.rs, crates/vlie-vfs/src/reader.rs,
   crates/vlie-vfs/tests/vfs.rs, crates/vlie-workspace/tests/changes.rs]
 

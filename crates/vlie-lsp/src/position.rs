@@ -103,12 +103,18 @@ impl<'a> PositionCodec<'a> {
         end
     }
 
-    /// The position of byte `offset`, which is clamped to the text.
+    /// The position of byte `offset`, clamped to the text, a character's
+    /// start, or the end of the line when inside a CRLF break.
     pub fn position(&self, offset: u32) -> Position {
-        let offset = offset.min(self.text.len() as u32);
-        let (line, byte_col) = self.lines.line_col(offset);
-        let start = self.lines.line_start(line) as usize;
-        let prefix = &self.text[start..start + byte_col as usize];
+        let mut offset = offset.min(self.text.len() as u32);
+        while !self.text.is_char_boundary(offset as usize) {
+            offset -= 1;
+        }
+        let (line, _) = self.lines.line_col(offset);
+        let start = self.lines.line_start(line);
+        let end = offset.min(self.line_end(line));
+        let byte_col = end - start;
+        let prefix = &self.text[start as usize..end as usize];
         let character = match self.encoding {
             Encoding::Utf8 => byte_col,
             _ => prefix.chars().map(|c| self.encoding.width(c)).sum(),
@@ -215,6 +221,26 @@ mod tests {
         assert_eq!(codec.offset(pos(0, 99)), 2);
         assert_eq!(codec.offset(pos(9, 0)), 5);
         assert_eq!(codec.position(99), pos(1, 2));
+    }
+
+    #[test]
+    fn byte_positions_inside_characters_and_crlf_clamp() {
+        let text = "é😀\r\nx";
+        let lines = LineIndex::new(text);
+        for (encoding, emoji_start, line_end) in [
+            (Encoding::Utf8, 2, 6),
+            (Encoding::Utf16, 1, 3),
+            (Encoding::Utf32, 1, 2),
+        ] {
+            let codec = PositionCodec::new(encoding, text, &lines);
+            assert_eq!(codec.position(1), pos(0, 0));
+            for offset in 2..6 {
+                assert_eq!(codec.position(offset), pos(0, emoji_start));
+            }
+            assert_eq!(codec.position(6), pos(0, line_end));
+            assert_eq!(codec.position(7), pos(0, line_end));
+            assert_eq!(codec.position(8), pos(1, 0));
+        }
     }
 
     /// A UTF-16 position inside a surrogate pair maps to the character's
