@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-8875,
@@ -177,23 +177,31 @@ no `-encoding` (or an unknown Java charset name, reported as `J33001`),
 a file under no registered root, and every Kotlin file decode as UTF-8
 (`REQ-8270`).
 
-| Java encoding name                                                                                                                                                                                                                             | Decoder (`crates/vlie-vfs/src/encoding.rs`)                                                             | Undecodable sequences recorded |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `UTF-8`                                                                                                                                                                                                                                        | Custom UTF-8 decoder matching Java's malformed-sequence grouping; strips leading UTF-8 BOM (`REQ-1093`) | Every malformed sequence       |
-| `US-ASCII`                                                                                                                                                                                                                                     | Custom decoder                                                                                          | Every byte `> 0x7F`            |
-| `ISO-8859-1`                                                                                                                                                                                                                                   | Custom 1:1 byte-to-codepoint decoder                                                                    | None                           |
-| `windows-1252`                                                                                                                                                                                                                                 | Custom Java mapping (`0x81`, `0x8D`, `0x8F`, `0x90`, `0x9D` unmapped)                                   | Those 5 unmapped bytes         |
-| `UTF-16`                                                                                                                                                                                                                                       | `encoding_rs`, byte order from BOM (big-endian if absent)                                               | None                           |
-| `UTF-16BE`, `UTF-16LE`, `windows-1250`/`1251`/`1253`–`1258`, `ISO-8859-2`–`8`/`13`/`15`/`16`, `KOI8-R`/`U`, `IBM866`, `x-MacRoman`, `x-MacCyrillic`, `x-windows-874`, `Shift_JIS`, `EUC-JP`, `ISO-2022-JP`, `EUC-KR`, `GBK`, `GB18030`, `Big5` | `encoding_rs` under the matching WHATWG label (no BOM handling)                                         | None                           |
-| Any other Java charset (e.g. EBCDIC, `UTF-32`) or unknown name                                                                                                                                                                                 | UTF-8 fallback                                                                                          | None                           |
+| Java encoding name                                                                                                                                                                                                     | Decoder (`crates/vlie-vfs/src/encoding.rs`)                                                                                                | Undecodable sequences recorded                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `UTF-8`                                                                                                                                                                                                                | Custom UTF-8 decoder matching Java's malformed-sequence grouping; strips leading UTF-8 BOM (`REQ-1093`)                                    | Every malformed sequence                                                                               |
+| `US-ASCII`                                                                                                                                                                                                             | Custom decoder                                                                                                                             | Every byte `> 0x7F`                                                                                    |
+| `ISO-8859-1`                                                                                                                                                                                                           | Custom 1:1 byte-to-codepoint decoder                                                                                                       | None                                                                                                   |
+| `windows-1252`                                                                                                                                                                                                         | Custom Java mapping (`0x81`, `0x8D`, `0x8F`, `0x90`, `0x9D` unmapped)                                                                      | Those 5 unmapped bytes                                                                                 |
+| `UTF-16`, `UTF-16BE`, `UTF-16LE`                                                                                                                                                                                       | Custom UTF-16 decoder matching Java's `UnicodeDecoder` (`UTF-16` reads byte order from BOM, big-endian if absent)                          | Every malformed sequence (unpaired surrogate, 4-byte high-surrogate + non-low pair, odd trailing byte) |
+| `windows-1250`/`1251`/`1253`–`1258`, `ISO-8859-2`–`8`/`13`/`15`/`16`, `KOI8-R`/`U`, `IBM866`, `x-MacRoman`, `x-MacCyrillic`, `x-windows-874`, `Shift_JIS`, `EUC-JP`, `ISO-2022-JP`, `EUC-KR`, `GBK`, `GB18030`, `Big5` | `encoding_rs` streaming decoder under the matching WHATWG label (no BOM handling; standalone `0x80` in `Shift_JIS` rejected as unmappable) | Every malformed sequence                                                                               |
+| Any other Java charset (e.g. EBCDIC, `UTF-32`) or unknown name                                                                                                                                                         | UTF-8 fallback                                                                                                                             | None                                                                                                   |
 
-- **Why only custom decoders report undecodable sequences**: Only Vlie's
-  four custom decoders (`UTF-8`, `US-ASCII`, `ISO-8859-1`,
-  `windows-1252`) report undecodable byte sequences, while `encoding_rs`
-  charsets report none, because WHATWG labels diverge from JDK decoders
-  (`iso-8859-1` aliases `windows-1252`, `windows-1252` maps the five
-  unmapped C1 bytes, and `encoding_rs` UTF-8 splits encoded surrogates
-  such as `ED A0 80` into three sequences instead of Java's one).
+- **Why custom decoders remain for UTF-8, US-ASCII, ISO-8859-1,
+  windows-1252, and UTF-16**: `UTF-8`, `US-ASCII`, `ISO-8859-1`,
+  `windows-1252`, and `UTF-16`/`UTF-16BE`/`UTF-16LE` use custom decoders
+  because WHATWG labels diverge from JDK decoders (`iso-8859-1` aliases
+  `windows-1252`, `windows-1252` maps the five unmapped C1 bytes,
+  `encoding_rs` UTF-8 splits encoded surrogates such as `ED A0 80` into
+  three sequences instead of Java's one, and `encoding_rs` UTF-16 splits
+  a high surrogate followed by a non-low code unit into two bytes plus
+  the following character instead of Java's four-byte sequence). The
+  remaining supported Java charsets decode with
+  `encoding_rs::Decoder::decode_to_string_without_replacement` (with
+  `Shift_JIS` also rejecting standalone `0x80` as unmappable to match
+  JDK `SJIS`) and record each malformed sequence at the `U+FFFD` that
+  replaces it. Only the UTF-8 fallback for unknown or unsupported
+  charsets suppresses undecodable sequences.
 - **Undecodable sequence storage and propagation**: Each undecodable
   byte sequence is replaced by `U+FFFD` in the decoded text and recorded
   in `Undecodable { encoding, sequences }` on `VfsEntry` (`REQ-8269`),

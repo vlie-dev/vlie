@@ -19,7 +19,7 @@
 use std::io;
 use std::sync::Arc;
 
-use encoding_rs::Encoding;
+use encoding_rs::{DecoderResult, Encoding};
 use smol_str::SmolStr;
 use vlie_common::{Undecodable, UndecodableSequence};
 
@@ -39,6 +39,18 @@ pub struct SourceEncoding {
     charset: Charset,
 }
 
+/// Byte order selection for Java's UTF-16 charsets.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Utf16Order {
+    /// Java's `UTF-16`: a byte order mark chooses the byte order, and big
+    /// endian otherwise.
+    Bom,
+    /// Java's `UTF-16BE`: big endian with no byte order mark handling.
+    Be,
+    /// Java's `UTF-16LE`: little endian with no byte order mark handling.
+    Le,
+}
+
 /// How a [`SourceEncoding`] decodes.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Charset {
@@ -52,11 +64,12 @@ enum Charset {
     Latin1,
     /// windows-1252 as the Java platform maps it.
     Windows1252,
-    /// Java's `UTF-16`: a byte order mark chooses the byte order, and big
-    /// endian otherwise.
-    Utf16,
+    /// Java's `UTF-16`, `UTF-16BE`, and `UTF-16LE`, grouping malformed
+    /// surrogates and trailing bytes as the Java platform's `UnicodeDecoder`
+    /// does.
+    Utf16(Utf16Order),
     /// An encoding `encoding_rs` decodes under a WHATWG label for the same
-    /// character set, which reports no sequence (ADR-0546).
+    /// character set.
     Whatwg(&'static Encoding),
 }
 
@@ -85,8 +98,6 @@ const WHATWG: &[(&str, &Encoding)] = &[
     ("KOI8-R", encoding_rs::KOI8_R),
     ("KOI8-U", encoding_rs::KOI8_U),
     ("Shift_JIS", encoding_rs::SHIFT_JIS),
-    ("UTF-16BE", encoding_rs::UTF_16BE),
-    ("UTF-16LE", encoding_rs::UTF_16LE),
     ("windows-1250", encoding_rs::WINDOWS_1250),
     ("windows-1251", encoding_rs::WINDOWS_1251),
     ("windows-1253", encoding_rs::WINDOWS_1253),
@@ -164,7 +175,9 @@ impl SourceEncoding {
             Some("US-ASCII") => Charset::UsAscii,
             Some("ISO-8859-1") => Charset::Latin1,
             Some("windows-1252") => Charset::Windows1252,
-            Some("UTF-16") => Charset::Utf16,
+            Some("UTF-16") => Charset::Utf16(Utf16Order::Bom),
+            Some("UTF-16BE") => Charset::Utf16(Utf16Order::Be),
+            Some("UTF-16LE") => Charset::Utf16(Utf16Order::Le),
             Some(canonical) => WHATWG
                 .iter()
                 .find(|(java, _)| *java == canonical)
@@ -188,7 +201,7 @@ impl SourceEncoding {
     /// so a NUL byte marks a binary file.
     fn ascii_compatible(&self) -> bool {
         match self.charset {
-            Charset::Utf16 => false,
+            Charset::Utf16(_) => false,
             Charset::Whatwg(encoding) => encoding.is_ascii_compatible(),
             _ => true,
         }
@@ -226,24 +239,27 @@ impl SourceEncoding {
                     }
                 }
             }
-            Charset::Utf16 => {
-                let (encoding, rest) = if let Some(rest) = bytes.strip_prefix(UTF_16LE_BOM) {
-                    (encoding_rs::UTF_16LE, rest)
-                } else if let Some(rest) = bytes.strip_prefix(UTF_16BE_BOM) {
-                    (encoding_rs::UTF_16BE, rest)
-                } else {
-                    (encoding_rs::UTF_16BE, bytes)
+            Charset::Utf16(order) => {
+                let (big_endian, rest) = match order {
+                    Utf16Order::Bom => {
+                        if let Some(rest) = bytes.strip_prefix(UTF_16LE_BOM) {
+                            (false, rest)
+                        } else if let Some(rest) = bytes.strip_prefix(UTF_16BE_BOM) {
+                            (true, rest)
+                        } else {
+                            (true, bytes)
+                        }
+                    }
+                    Utf16Order::Be => (true, bytes),
+                    Utf16Order::Le => (false, bytes),
                 };
-                out.text = encoding.decode_without_bom_handling(rest).0.into_owned();
+                decode_utf16(rest, big_endian, &mut out);
             }
             Charset::Whatwg(encoding) => {
-                out.text = encoding.decode_without_bom_handling(bytes).0.into_owned();
+                decode_encoding_rs(encoding, bytes, &mut out);
             }
         }
-        let reports = !matches!(
-            self.charset,
-            Charset::Utf8 { reports: false } | Charset::Utf16 | Charset::Whatwg(_)
-        );
+        let reports = !matches!(self.charset, Charset::Utf8 { reports: false });
         Decoded {
             undecodable: (reports && !out.sequences.is_empty()).then(|| {
                 Arc::new(Undecodable {
@@ -283,8 +299,8 @@ impl EditableSource {
                 ));
             }
             Charset::Utf8 { .. } if bytes.starts_with(UTF_8_BOM) => UTF_8_BOM,
-            Charset::Utf16 if bytes.starts_with(UTF_16LE_BOM) => UTF_16LE_BOM,
-            Charset::Utf16 if bytes.starts_with(UTF_16BE_BOM) => UTF_16BE_BOM,
+            Charset::Utf16(Utf16Order::Bom) if bytes.starts_with(UTF_16LE_BOM) => UTF_16LE_BOM,
+            Charset::Utf16(Utf16Order::Bom) if bytes.starts_with(UTF_16BE_BOM) => UTF_16BE_BOM,
             _ => &[],
         };
         let decoded = encoding.decode(bytes);
@@ -293,8 +309,8 @@ impl EditableSource {
             encoding,
             bom,
         };
-        // Binary input decodes to empty text. Some decoders also replace
-        // invalid sequences without reporting their offsets.
+        // Binary input decodes to empty text, and a lossless round-trip also
+        // requires the re-encoded bytes to match the original disk bytes.
         if decoded.undecodable.is_some() || source.bytes(&source.text)? != bytes {
             return Err(source.invalid_data());
         }
@@ -353,19 +369,14 @@ impl EditableSource {
                     bytes.push(u8::try_from(ch).map_err(|_| self.invalid_data())?);
                 }
             }
-            // encoding_rs only decodes UTF-16. Its encoder emits UTF-8.
-            Charset::Utf16 => {
-                if self.bom == UTF_16LE_BOM {
+            Charset::Utf16(order) => {
+                let little_endian = matches!(order, Utf16Order::Le)
+                    || (matches!(order, Utf16Order::Bom) && self.bom == UTF_16LE_BOM);
+                if little_endian {
                     bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
                 } else {
                     bytes.extend(text.encode_utf16().flat_map(u16::to_be_bytes));
                 }
-            }
-            Charset::Whatwg(enc) if enc == encoding_rs::UTF_16LE => {
-                bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
-            }
-            Charset::Whatwg(enc) if enc == encoding_rs::UTF_16BE => {
-                bytes.extend(text.encode_utf16().flat_map(u16::to_be_bytes));
             }
             Charset::Whatwg(_) | Charset::Windows1252 => {
                 let enc = if let Charset::Whatwg(enc) = self.encoding.charset {
@@ -413,6 +424,105 @@ impl Output {
             bytes: Box::from(bytes),
         });
         self.text.push(REPLACEMENT);
+    }
+}
+
+/// Decode UTF-16 (`UTF-16`, `UTF-16BE`, or `UTF-16LE`) as the Java platform's
+/// `UnicodeDecoder` does: a high surrogate followed by a low surrogate decodes
+/// to its supplementary scalar value; a high surrogate followed by any
+/// non-low-surrogate code unit consumes all four bytes as one malformed
+/// sequence; a high surrogate at EOF (with or without one odd trailing byte),
+/// an unpaired low surrogate, or a lone odd trailing byte is one malformed
+/// sequence.
+fn decode_utf16(bytes: &[u8], big_endian: bool, out: &mut Output) {
+    let read_unit = |pair: [u8; 2]| {
+        if big_endian {
+            u16::from_be_bytes(pair)
+        } else {
+            u16::from_le_bytes(pair)
+        }
+    };
+    let mut i = 0;
+    while i + 2 <= bytes.len() {
+        let unit = read_unit([bytes[i], bytes[i + 1]]);
+        match unit {
+            0xD800..=0xDBFF => {
+                if i + 4 <= bytes.len() {
+                    let low = read_unit([bytes[i + 2], bytes[i + 3]]);
+                    if (0xDC00..=0xDFFF).contains(&low) {
+                        let code_point =
+                            0x10000 + ((u32::from(unit - 0xD800) << 10) | u32::from(low - 0xDC00));
+                        if let Some(c) = char::from_u32(code_point) {
+                            out.text.push(c);
+                        }
+                    } else {
+                        out.undecodable(&bytes[i..i + 4]);
+                    }
+                    i += 4;
+                } else {
+                    out.undecodable(&bytes[i..]);
+                    return;
+                }
+            }
+            0xDC00..=0xDFFF => {
+                out.undecodable(&bytes[i..i + 2]);
+                i += 2;
+            }
+            _ => {
+                if let Some(c) = char::from_u32(u32::from(unit)) {
+                    out.text.push(c);
+                }
+                i += 2;
+            }
+        }
+    }
+    if i < bytes.len() {
+        out.undecodable(&bytes[i..]);
+    }
+}
+
+/// Decode `bytes` with `encoding_rs`, recording each malformed byte sequence
+/// at the U+FFFD that replaces it.
+fn decode_encoding_rs(encoding: &'static Encoding, bytes: &[u8], out: &mut Output) {
+    let mut decoder = encoding.new_decoder_without_bom_handling();
+    if let Some(cap) = decoder.max_utf8_buffer_length_without_replacement(bytes.len()) {
+        out.text.reserve(cap);
+    }
+    let mut pos = 0;
+    loop {
+        let chunk_start = out.text.len();
+        let (result, read) =
+            decoder.decode_to_string_without_replacement(&bytes[pos..], &mut out.text, true);
+        pos += read;
+        // WHATWG Shift_JIS maps standalone 0x80 to U+0080, while JDK's Shift_JIS
+        // rejects 0x80 as unmappable. No other Shift_JIS sequence decodes to
+        // U+0080, so replacing U+0080 preserves valid two-byte sequences that
+        // use 0x80 as a trail byte (such as 0x81 0x80 -> '÷').
+        if encoding == encoding_rs::SHIFT_JIS && out.text[chunk_start..].contains('\u{0080}') {
+            let chunk = out.text.split_off(chunk_start);
+            for ch in chunk.chars() {
+                if ch == '\u{0080}' {
+                    out.undecodable(&[0x80]);
+                } else {
+                    out.text.push(ch);
+                }
+            }
+        }
+        match result {
+            DecoderResult::InputEmpty => return,
+            DecoderResult::OutputFull => {
+                let extra = decoder
+                    .max_utf8_buffer_length_without_replacement(bytes.len() - pos)
+                    .unwrap_or(64)
+                    .max(64);
+                out.text.reserve(extra);
+            }
+            DecoderResult::Malformed(len, extra) => {
+                let end = pos.saturating_sub(usize::from(extra));
+                let start = end.saturating_sub(usize::from(len));
+                out.undecodable(&bytes[start..end]);
+            }
+        }
     }
 }
 
@@ -527,6 +637,8 @@ mod tests {
     fn edits_reject_lossy_input_and_output() {
         for (name, bytes) in [
             ("UTF-16LE", b"X".as_slice()),
+            ("UTF-16", b"\xfe\xff\xdc\x00"),
+            ("Shift_JIS", b"\x81\x30"),
             ("unknown", b"X"),
             ("UTF-8", b"\0"),
         ] {
@@ -618,13 +730,84 @@ mod tests {
     }
 
     #[test]
-    fn an_encoding_only_encoding_rs_decodes_reports_nothing() {
+    fn encoding_rs_charsets_report_unmappable_bytes() {
         let (text, sequences) = decode(&SourceEncoding::javac(Some("windows-1251")), b"\xc0");
         assert_eq!(text, "А");
         assert!(sequences.is_empty());
-        let (text, sequences) = decode(&SourceEncoding::javac(Some("ISO-8859-3")), b"\xa5");
+        let (text, sequences) = decode(&SourceEncoding::javac(Some("ISO-8859-3")), b"a\xa5b");
+        assert_eq!(text, "a\u{fffd}b");
+        assert_eq!(sequences, ["1:A5"]);
+    }
+
+    #[test]
+    fn shift_jis_reports_invalid_lead_trail_and_eof_bytes() {
+        let encoding = SourceEncoding::javac(Some("Shift_JIS"));
+        let (text, sequences) = decode(&encoding, b"a\x82\xa0\x81\x30\x82\xa2");
+        assert_eq!(text, "aあ\u{fffd}0い");
+        assert_eq!(sequences, ["4:81"]);
+        // Standalone 0x80 is unmappable in JDK Shift_JIS, while 0x81 0x80 is '÷'.
+        let (text, sequences) = decode(&encoding, b"\x80\x81\x80\xfd\xfe");
+        assert_eq!(text, "\u{fffd}÷\u{fffd}\u{fffd}");
+        assert_eq!(sequences, ["0:80", "5:FD", "8:FE"]);
+        let (text, sequences) = decode(&encoding, b"a\x81");
+        assert_eq!(text, "a\u{fffd}");
+        assert_eq!(sequences, ["1:81"]);
+    }
+
+    #[test]
+    fn utf16_reports_unpaired_surrogates_and_odd_trailing_byte() {
+        let utf16 = SourceEncoding::javac(Some("UTF-16"));
+        let (text, sequences) = decode(&utf16, b"\xfe\xff\x00a\xdc\x00\x00b\x42");
+        assert_eq!(text, "a\u{fffd}b\u{fffd}");
+        assert_eq!(sequences, ["1:DC00", "5:42"]);
+        let (text, sequences) = decode(&utf16, b"\xff\xfe\x61\x00\x00\xdc\x62\x00\x42");
+        assert_eq!(text, "a\u{fffd}b\u{fffd}");
+        assert_eq!(sequences, ["1:00DC", "5:42"]);
+        // High surrogate at EOF (with and without odd trailing byte).
+        let (text, sequences) = decode(&utf16, b"\x00a\xd8\x00");
+        assert_eq!(text, "a\u{fffd}");
+        assert_eq!(sequences, ["1:D800"]);
+        let (text, sequences) = decode(&utf16, b"\x00a\xd8\x00\x42");
+        assert_eq!(text, "a\u{fffd}");
+        assert_eq!(sequences, ["1:D80042"]);
+        // High surrogate followed by non-low surrogate consumes all four bytes,
+        // matching JDK UnicodeDecoder.decodeLoop.
+        let (text, sequences) = decode(&utf16, b"\xfe\xff\xd8\x00\x00a");
         assert_eq!(text, "\u{fffd}");
-        assert!(sequences.is_empty());
+        assert_eq!(sequences, ["0:D8000061"]);
+        let (text, sequences) = decode(&utf16, b"\xff\xfe\x00\xd8\x61\x00");
+        assert_eq!(text, "\u{fffd}");
+        assert_eq!(sequences, ["0:00D86100"]);
+        let (text, sequences) = decode(&utf16, b"\xfe\xff\xd8\x00\xd8\x3c\xdf\x0d");
+        assert_eq!(text, "\u{fffd}\u{fffd}");
+        assert_eq!(sequences, ["0:D800D83C", "3:DF0D"]);
+        // Fixed-endian siblings UTF-16LE and UTF-16BE share the same decoder.
+        let (text, sequences) = decode(
+            &SourceEncoding::javac(Some("UTF-16LE")),
+            b"\x00\xd8\x61\x00\x42",
+        );
+        assert_eq!(text, "\u{fffd}\u{fffd}");
+        assert_eq!(sequences, ["0:00D86100", "3:42"]);
+        let (text, sequences) = decode(
+            &SourceEncoding::javac(Some("UTF-16BE")),
+            b"\x00a\xd8\x00\x00b\xdc\x00",
+        );
+        assert_eq!(text, "a\u{fffd}\u{fffd}");
+        assert_eq!(sequences, ["1:D8000062", "4:DC00"]);
+    }
+
+    #[test]
+    fn clean_utf16_with_and_without_bom_reports_nothing() {
+        let utf16 = SourceEncoding::javac(Some("UTF-16"));
+        for bytes in [
+            b"\xff\xfeH\x00i\x00\x3c\xd8\x0d\xdf".as_slice(),
+            b"\xfe\xff\x00H\x00i\xd8\x3c\xdf\x0d",
+            b"\x00H\x00i\xd8\x3c\xdf\x0d",
+        ] {
+            let (text, sequences) = decode(&utf16, bytes);
+            assert_eq!(text, "Hi🌍");
+            assert!(sequences.is_empty());
+        }
     }
 
     #[test]
