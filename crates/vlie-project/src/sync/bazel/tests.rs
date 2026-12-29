@@ -378,6 +378,13 @@ exit 0
     assert_eq!(loaded.module_edges_complete, Some(true));
     assert!(loaded.is_complete());
     assert_eq!(loaded.modules.len(), 4);
+    assert!(
+        loaded
+            .modules
+            .iter()
+            .flat_map(|module| &module.compilations)
+            .all(|compilation| compilation.kmp_metadata_visibility.is_none())
+    );
 
     // Verify shared jar_pool deduplicates guava.jar across //lib:lib and //app:app.
     let guava_entries: Vec<_> = loaded

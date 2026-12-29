@@ -1590,9 +1590,10 @@ fn a_composite_archive_declares_its_structure() {
             .expect("a composite metadata archive");
     assert_eq!(archive.source_sets, ["webMain", "nonJvmMain", "commonMain"]);
     assert_eq!(
-        archive
-            .structure
-            .visible_source_sets(&[Some(&["jsApiElements-published"][..])]),
+        archive.structure.visible_source_sets(
+            &[Some(&["jsApiElements-published"][..])],
+            vlie_common::KmpMetadataVisibility::AllPlatforms
+        ),
         ["webMain", "nonJvmMain", "commonMain"]
     );
     assert!(vlie_stubs::CompositeArchive::open(&kotlin_fixture_jar()).is_none());

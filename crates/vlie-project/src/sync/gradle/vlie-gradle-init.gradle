@@ -2650,7 +2650,9 @@ allprojects {
                             return null
                         }
                     }
-                    // The version is a fallback that no dependency hangs on.
+                    // The plugin version also selects the metadata visibility rule.
+                    def metadataVisibility = null
+                    def experimentalMetadataResolution = false
                     try {
                         def version = read(kotlin,'kotlinPluginVersion')
                         if (!version) {
@@ -2660,7 +2662,27 @@ allprojects {
                                 version = api.getKotlinPluginVersion(proj)
                             }
                         }
-                        if (version) module.compiler.kotlin_version = version.toString()
+                        if (version) {
+                            module.compiler.kotlin_version = version.toString()
+                            // SourceSetVisibilityProvider ignores omitted platforms through
+                            // 2.3.10 in standard resolution. The experimental interlibrary
+                            // scheme introduced in 2.2 requires every platform; 2.3.20
+                            // applies that requirement to standard resolution too.
+                            def match = version.toString() =~ /^(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?$/
+                            if (match.matches()) {
+                                def major = match[0][1].toInteger()
+                                def minor = match[0][2].toInteger()
+                                def patch = (match[0][3] ?: '0').toInteger()
+                                def strategy = proj.findProperty('kotlin.internal.kmp.kmpResolutionStrategy')?.toString()
+                                def uklibs = 'true'.equalsIgnoreCase(proj.findProperty('kotlin.internal.kmp.enableUKlibs')?.toString())
+                                experimentalMetadataResolution = major == 2 && minor >= 2 &&
+                                    (strategy == 'interlibraryUklibAndPSMResolution_PreferUklibs' ||
+                                    (minor >= 3 && strategy != 'standardKMPResolution' && uklibs))
+                                def allPlatforms = major > 2 || (major == 2 &&
+                                    (minor > 3 || (minor == 3 && patch >= 20))) || experimentalMetadataResolution
+                                metadataVisibility = allPlatforms ? 'all-platforms' : 'resolved-platforms'
+                            }
+                        }
                     } catch (Throwable failure) {
                         logger.warn("Cannot read Kotlin plugin version for ${proj.path}: $failure")
                     }
@@ -2699,6 +2721,7 @@ allprojects {
                         def platform = sets[name]?.platform ?: (targets ? 'common' : 'jvm')
                         c.target_platform = platform.contains('android') || (android && !targets) ? 'android' :
                             (platform in ['jvm','js','native','wasm'] ? platform : 'common')
+                        if (c.target_platform == 'common' && metadataVisibility != null) c.kmp_metadata_visibility = metadataVisibility
                         c.kmp_depends_on = (read(ss,'dependsOn') ?: []).collect { read(it,'name') }.findAll { it }
                         c.friend_compilations = []
                         ss.kotlin.srcDirs.each { dir -> rootFor(c,dir,'kotlin',dir.toPath().startsWith(proj.buildDir.toPath())) }
@@ -2874,7 +2897,10 @@ allprojects {
                                     def id = component.id
                                     if (!(id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier)) return
                                     def names = component.variants.findAll { v ->
-                                        v.attributes.keySet().any { it.name == 'org.jetbrains.kotlin.platform.type' }
+                                        v.attributes.keySet().any { attribute ->
+                                            attribute.name == 'org.jetbrains.kotlin.platform.type' &&
+                                                (!experimentalMetadataResolution || v.attributes.getAttribute(attribute)?.toString() != 'common')
+                                        }
                                     }.collect { it.displayName.toString() }.unique().sort()
                                     if (names) variants["${id.group}:${id.module}".toString()] = names
                                 }

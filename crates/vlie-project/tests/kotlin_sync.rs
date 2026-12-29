@@ -91,3 +91,38 @@ fn kotlin_variant_records_name_their_library_and_variant() {
         );
     }
 }
+
+/// Both visibility rules survive model round trips; older models retain
+/// all-platform visibility and invalid policy names are rejected.
+#[test]
+fn metadata_visibility_policy_is_an_optional_enum() {
+    use vlie_common::KmpMetadataVisibility;
+    for (field, expected) in [
+        ("", None),
+        (
+            r#", "kmp_metadata_visibility":"resolved-platforms""#,
+            Some(KmpMetadataVisibility::ResolvedPlatforms),
+        ),
+        (
+            r#", "kmp_metadata_visibility":"all-platforms""#,
+            Some(KmpMetadataVisibility::AllPlatforms),
+        ),
+    ] {
+        let root = model(&format!(
+            r#"{{"version":4,"modules":[{{"id":"app","source_roots":[],"compilations":[{{"name":"commonMain","target_platform":"common","source_roots":[],"scopes":[]{field}}}]}}]}}"#
+        ));
+        let config = load_project_config(root.path()).unwrap().unwrap();
+        let compilation = &config.modules[0].compilations[0];
+        assert_eq!(compilation.kmp_metadata_visibility, expected);
+        let json = serde_json::to_string(&config).unwrap();
+        let round_trip: vlie_project::ProjectConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            round_trip.modules[0].compilations[0].kmp_metadata_visibility,
+            expected
+        );
+    }
+    let invalid = model(
+        r#"{"version":4,"modules":[{"id":"app","source_roots":[],"compilations":[{"name":"commonMain","target_platform":"common","source_roots":[],"scopes":[],"kmp_metadata_visibility":"invented"}]}]}"#,
+    );
+    assert!(load_project_config(invalid.path()).is_err());
+}

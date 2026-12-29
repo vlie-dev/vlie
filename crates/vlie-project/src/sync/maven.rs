@@ -502,6 +502,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 (!extra_args.is_empty() && extra_args != main_compiler_args).then_some(extra_args);
             let mut compilation = super::config::CompilationConfig {
                 kmp_variants: None,
+                kmp_metadata_visibility: None,
                 kmp_default_source_set: false,
                 name: extra.name.clone(),
                 source_roots: roots,

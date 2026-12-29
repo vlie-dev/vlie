@@ -634,9 +634,15 @@ pub struct CompilationConfig {
     /// `group:module`, as Gradle names them, such as
     /// `jvmApiElements-published`. A metadata compilation this one compiles
     /// reads, of the library's composite metadata archive, the source sets
-    /// those variants include. `None` when the sync records none.
+    /// those variants include. Experimental interlibrary resolution omits
+    /// fallback common metadata variants, as the plugin does. `None` when
+    /// the sync records none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kmp_variants: Option<BTreeMap<String, Vec<String>>>,
+    /// The consuming Kotlin Gradle plugin's metadata visibility rule for
+    /// this shared source set. An absent field uses the all-platform rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kmp_metadata_visibility: Option<vlie_common::KmpMetadataVisibility>,
     /// Whether this source set is the default source set of a Kotlin
     /// target's compilation, the one the compilation is named after, as
     /// `jvmMain` is of the jvm target's `main` compilation. A shared source
@@ -847,6 +853,7 @@ impl ModuleConfig {
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_metadata_visibility: None,
             kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
@@ -864,6 +871,7 @@ impl ModuleConfig {
         let has_main = !main.source_roots.is_empty();
         let test = CompilationConfig {
             kmp_variants: None,
+            kmp_metadata_visibility: None,
             kmp_default_source_set: false,
             name: "test".into(),
             source_roots: roots(true),
@@ -1722,6 +1730,7 @@ mod tests {
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_metadata_visibility: None,
             kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,
@@ -1756,6 +1765,7 @@ mod tests {
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_metadata_visibility: None,
             kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: None,

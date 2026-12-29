@@ -2164,6 +2164,10 @@ mod tests {
         );
         assert!(set("commonMain").kotlin_compiler_args.is_none());
         assert_eq!(
+            set("commonMain").kmp_metadata_visibility,
+            Some(vlie_common::KmpMetadataVisibility::ResolvedPlatforms)
+        );
+        assert_eq!(
             set("androidMain").target_platform,
             vlie_common::TargetPlatform::Android
         );
@@ -2315,6 +2319,11 @@ mod tests {
             ]))
         );
         assert_eq!(set("commonMain").kmp_variants, None);
+        assert_eq!(
+            set("commonMain").kmp_metadata_visibility,
+            Some(vlie_common::KmpMetadataVisibility::AllPlatforms)
+        );
+        assert_eq!(set("jvmMain").kmp_metadata_visibility, None);
         assert!(set("jvmMain").kmp_default_source_set);
         assert!(!set("commonMain").kmp_default_source_set);
     }

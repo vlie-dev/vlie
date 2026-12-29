@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_common::TargetPlatform;
+use vlie_common::{KmpMetadataVisibility, TargetPlatform};
 use vlie_project::{CompilationConfig, ModuleConfig, ProjectConfig};
 use vlie_stubs::CompositeArchive;
 
@@ -76,6 +76,7 @@ pub(crate) fn kmp_source_sets(
             &composite.structure,
             &platforms,
             library.map(String::as_str),
+            compilation.kmp_metadata_visibility.unwrap_or_default(),
         );
         views.insert(path.clone(), visible.into());
     }
@@ -85,13 +86,14 @@ pub(crate) fn kmp_source_sets(
 /// The source sets of the library `library`, a `group:module`, with
 /// structure metadata `structure`, that a metadata compilation compiled by
 /// `platforms` sees, most specific first: each platform contributes the
-/// variants its `kmp_variants` record names for the library, none when the
-/// record omits it, and an unknown resolution when it has no record or the
-/// library has no coordinates.
+/// variants its `kmp_variants` record names for the library. A library
+/// omitted from a present record has no usable variant. A platform with
+/// no record, or a library without coordinates, has an unknown resolution.
 fn library_source_sets(
     structure: &vlie_stubs::ProjectStructure,
     platforms: &[&CompilationConfig],
     library: Option<&str>,
+    visibility: KmpMetadataVisibility,
 ) -> Vec<SmolStr> {
     let resolved: Vec<Option<&[String]>> = platforms
         .iter()
@@ -100,7 +102,7 @@ fn library_source_sets(
             Some(recorded.get(library?).map_or(&[][..], Vec::as_slice))
         })
         .collect();
-    structure.visible_source_sets(&resolved)
+    structure.visible_source_sets(&resolved, visibility)
 }
 
 /// The platform compilations of `compilations` that compile `compilation`,
@@ -261,23 +263,6 @@ mod tests {
         .unwrap()
     }
 
-    /// The variants each platform of `consumer` records for kotlin-test,
-    /// `None` for a platform that records none.
-    fn recorded<'a>(build: &'a [CompilationConfig], consumer: &str) -> Vec<Option<&'a [String]>> {
-        let consumer = build.iter().find(|c| c.name == consumer).unwrap();
-        depending_platforms(build, consumer)
-            .into_iter()
-            .map(|p| {
-                let variants = p.kmp_variants.as_ref()?;
-                Some(
-                    variants
-                        .get("org.jetbrains.kotlin:kotlin-test")
-                        .map_or(&[][..], Vec::as_slice),
-                )
-            })
-            .collect()
-    }
-
     /// An Android unit test compilation whose classpath the build couldn't
     /// resolve records no variants, and `commonTest` still reads
     /// kotlin-test's assertions through the jvm test compilation.
@@ -295,9 +280,15 @@ mod tests {
                 )]));
             }
         }
-        let platforms = recorded(&build, "commonTest");
+        let consumer = build.iter().find(|c| c.name == "commonTest").unwrap();
+        let platforms = depending_platforms(&build, consumer);
         assert_eq!(platforms.len(), 2);
-        let mut visible = kotlin_test().visible_source_sets(&platforms);
+        let mut visible = library_source_sets(
+            &kotlin_test(),
+            &platforms,
+            Some("org.jetbrains.kotlin:kotlin-test"),
+            KmpMetadataVisibility::AllPlatforms,
+        );
         visible.sort();
         assert_eq!(
             visible,
@@ -306,6 +297,56 @@ mod tests {
                 "assertionsCommonMain",
                 "commonMain"
             ]
+        );
+    }
+
+    /// A library with a target named `native` can still be genuinely absent
+    /// from a different native platform. The consuming rule decides whether
+    /// its JVM-only resolution contributes shared metadata.
+    #[test]
+    fn omitted_platforms_obey_the_consuming_visibility_rule() {
+        let structure = vlie_stubs::ProjectStructure::parse(
+            br#"{"projectStructure":{"variants":[
+              {"name":"jvmApiElements","sourceSet":["commonMain","sharedMain"]},
+              {"name":"nativeApiElements","sourceSet":["commonMain"]}],
+              "sourceSets":[{"name":"commonMain"},
+              {"name":"sharedMain","dependsOn":["commonMain"]}]}}"#,
+        )
+        .unwrap();
+        let library = "fixture:library";
+        let mut jvm = compilation("jvmMain", TargetPlatform::Jvm, &["commonMain"]);
+        jvm.kmp_variants = Some(BTreeMap::from([(
+            library.to_owned(),
+            vec!["jvmApiElements".to_owned()],
+        )]));
+        let mut native = compilation("iosArm64Main", TargetPlatform::Native, &["commonMain"]);
+        native.kmp_variants = Some(BTreeMap::new());
+        assert_eq!(
+            library_source_sets(
+                &structure,
+                &[&jvm, &native],
+                Some(library),
+                KmpMetadataVisibility::ResolvedPlatforms
+            ),
+            ["sharedMain", "commonMain"]
+        );
+        assert!(
+            library_source_sets(
+                &structure,
+                &[&jvm, &native],
+                Some(library),
+                KmpMetadataVisibility::AllPlatforms
+            )
+            .is_empty()
+        );
+        assert!(
+            library_source_sets(
+                &structure,
+                &[&native],
+                Some(library),
+                KmpMetadataVisibility::ResolvedPlatforms
+            )
+            .is_empty()
         );
     }
 
@@ -347,8 +388,12 @@ mod tests {
                             .iter()
                             .any(|a| a.as_str() == Some(set.as_str()))
                     };
-                    let mut ours: Vec<SmolStr> =
-                        library_source_sets(&structure(id), &platforms, Some(library));
+                    let mut ours: Vec<SmolStr> = library_source_sets(
+                        &structure(id),
+                        &platforms,
+                        Some(library),
+                        compilation.kmp_metadata_visibility.unwrap_or_default(),
+                    );
                     ours.retain(archived);
                     ours.sort();
                     let theirs: Vec<SmolStr> = gradle[library]
@@ -377,6 +422,15 @@ mod tests {
     #[test]
     fn a_recorded_build_sees_what_its_gradle_build_transforms() {
         matches_gradle(include_str!("../tests/fixtures/kmp/decompose.json"));
+    }
+
+    /// A Kotlin 2.1.21 JVM/JS build declares the common test dependency
+    /// through the legacy test modules. JS resolves kotlin-test-js, while
+    /// JVM resolves the root test module. The plugin's own common-test
+    /// transform still selects both components of the root metadata archive.
+    #[test]
+    fn kotlin_21_sees_what_its_gradle_build_transforms() {
+        matches_gradle(include_str!("../tests/fixtures/kmp/kotlin-2.1.21.json"));
     }
 
     /// Haze, a Compose Multiplatform library whose source sets include

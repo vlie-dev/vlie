@@ -387,6 +387,7 @@ pub(super) fn build_project_config(
             friend_compilations: Vec::new(),
             kmp_depends_on: Vec::new(),
             kmp_variants: None,
+            kmp_metadata_visibility: None,
             kmp_default_source_set: false,
             kotlin_compiler_args: None,
             java_release: compiler.java_release,
