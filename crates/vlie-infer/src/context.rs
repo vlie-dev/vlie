@@ -667,9 +667,16 @@ pub(crate) struct InferenceContext<'db> {
     /// See [`vlie_hir::InferenceExtras::ruled_out`].
     pub(crate) ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir::Narrowing<'db>]>>,
     /// The `when`s of `ruled_out` whose subject is a local that a closure
-    /// writes, with the read that has to be stable.
-    pub(crate) ruled_out_locals:
-        FxHashMap<ExprId<'db>, (vlie_hir::BindingId<'db>, crate::refinements::LocalRead<'db>)>,
+    /// writes, with the body declaring it and the read that has to be
+    /// stable.
+    pub(crate) ruled_out_locals: FxHashMap<
+        ExprId<'db>,
+        (
+            FunctionLoc<'db>,
+            vlie_hir::BindingId<'db>,
+            crate::refinements::LocalRead<'db>,
+        ),
+    >,
     /// The function each Kotlin operator calls, see
     /// [`vlie_hir::InferenceResult::operator_resolutions_of`].
     pub(crate) operator_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
@@ -1924,13 +1931,10 @@ impl<'db> InferenceContext<'db> {
 
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
 
-        for (when, (binding, read)) in std::mem::take(&mut self.ruled_out_locals) {
-            if self.captured_mutable_locals.is_unstable(
-                binding,
-                &self.bwsm.scopes,
-                &read,
-                |lambda| self.in_place_closures.contains(&lambda),
-            ) {
+        for (when, (owner, binding, read)) in std::mem::take(&mut self.ruled_out_locals) {
+            if self.local_read_unstable(owner, binding, &read, |lambda| {
+                self.in_place_closures.contains(&lambda)
+            }) {
                 self.ruled_out.remove(&when);
             }
         }

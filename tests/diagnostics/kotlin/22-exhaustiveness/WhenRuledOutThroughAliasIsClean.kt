@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=8b09da225e8f5bcd
+//! verdict: kotlinc 2.4.20 accept h=52a9ab3a265356bb
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
@@ -66,6 +66,16 @@ fun closureAfter(x: E, z: E): Int {
     val write = { v = z }
     write()
     return result
+}
+
+fun capturedUnwritten(x: E) {
+    var v = x
+    if (v == E.A) return
+    class Local {
+        fun read() = when (v) {
+            E.B -> 1
+        }
+    }
 }
 
 fun inClasses(x: E, flag: Boolean) {

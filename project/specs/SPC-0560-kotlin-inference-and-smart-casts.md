@@ -924,9 +924,10 @@ pub(crate) enum Narrowing<'db> {
   subject as `InferenceResult::ruled_out`, from language version 2.3 or
   under `-Xdata-flow-based-exhaustiveness`
   (`DataFlowBasedExhaustiveness`), only for a subject that is a stable
-  sink (`narrow_places::is_stable_sink`). A local that a closure writes
-  is judged as a smart cast of it is, once the in-place closures are
-  known.
+  sink (`narrow_places::is_stable_sink`). A local or captured local that
+  a closure writes is judged as a smart cast of it is, once the in-place
+  closures are known, as a read that needs the variable's identity: any
+  such write breaks it, also one that keeps the type.
 - A Kotlin local initialized from a stable place, or assigned one, holds
   the same value: the refinement layer links the two, so a fact about
   either holds for both (`TypeRefinementMap::alias`). A write to one

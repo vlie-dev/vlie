@@ -1049,19 +1049,36 @@ fn record_ruled_out<'db>(
     {
         return;
     }
-    // Which closures run in place is known once the body is walked.
-    if let NarrowTarget::Local(binding) = target
-        && ctx.captured_mutable_locals.has_captures(binding)
+    // Which closures run in place is known once the body is walked. Any
+    // write can store an excluded value, so the read needs the variable's
+    // identity, not only its type.
+    if let Some((owner, binding)) = local_of(ctx, &target)
+        && ctx.has_capture_candidates(owner, binding)
     {
-        let at = crate::refinements::LocalRead {
+        let read = crate::refinements::LocalRead {
+            body: ctx.func,
+            expr: subject,
             scope: ctx.bwsm.scopes.scope_of(subject),
             at: ctx.expr_diagnostic_range(subject).start(),
-            narrowed_to_non_null: true,
+            narrowed: None,
         };
-        ctx.ruled_out_locals.insert(when_expr, (binding, at));
+        ctx.ruled_out_locals
+            .insert(when_expr, (owner, binding, read));
     }
     ctx.ruled_out
         .insert(when_expr, exclusions.into_boxed_slice());
+}
+
+/// The local `target` is, with the body that declares it.
+fn local_of<'db>(
+    ctx: &InferenceContext<'db>,
+    target: &NarrowTarget<'db>,
+) -> Option<(vlie_hir::FunctionLoc<'db>, vlie_hir::BindingId<'db>)> {
+    match *target {
+        NarrowTarget::Local(binding) => Some((ctx.func, binding)),
+        NarrowTarget::Captured { owner, binding } => Some((owner, binding)),
+        _ => None,
+    }
 }
 
 /// Record that `target`, which now holds the value of `value`, shares what is
@@ -1079,9 +1096,13 @@ pub(super) fn alias_assigned<'db>(
         return;
     };
     let reassigned = [target, &source].into_iter().any(|place| {
-        place
-            .root_local()
-            .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
+        local_of(ctx, place).is_some_and(|(owner, binding)| {
+            if owner == ctx.func {
+                super::resolve::closure_reassigns(ctx, binding)
+            } else {
+                ctx.has_capture_candidates(owner, binding)
+            }
+        })
     });
     if source.is_within(target) || reassigned {
         return;

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=6bad80c9f9b48509 NO_ELSE_IN_WHEN@12:12 NO_ELSE_IN_WHEN@19:12 NO_ELSE_IN_WHEN@27:12 NO_ELSE_IN_WHEN@36:12 NO_ELSE_IN_WHEN@46:12 NO_ELSE_IN_WHEN@55:12 NO_ELSE_IN_WHEN@63:23 NO_ELSE_IN_WHEN@67:23
+//! verdict: kotlinc 2.4.20 reject h=6f21126b24c66d44 NO_ELSE_IN_WHEN@12:12 NO_ELSE_IN_WHEN@19:12 NO_ELSE_IN_WHEN@27:12 NO_ELSE_IN_WHEN@36:12 NO_ELSE_IN_WHEN@46:12 NO_ELSE_IN_WHEN@56:22 NO_ELSE_IN_WHEN@66:12 NO_ELSE_IN_WHEN@74:23 NO_ELSE_IN_WHEN@78:23
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 enum class E { A, B }
@@ -45,6 +45,17 @@ fun writtenByClosure(x: E, z: E): Int {
     write()
     return when (v) { //~ K22006
         E.B -> 1
+    }
+}
+
+fun writtenBeforeClass(x: E, z: E) {
+    var v = x
+    if (v == E.A) return
+    val write = { v = z }
+    class Local {
+        fun read() = when (v) { //~ K22006
+            E.B -> 1
+        }
     }
 }
 

@@ -291,7 +291,8 @@ pub(super) fn receiver_chain_stability<'db>(
 
 /// Whether a later read of `expr` gives the value this one did, as a smart
 /// cast needs of the place it casts (Kotlin specification, "Smart cast sink
-/// stability"). A local that a closure reassigns is for the caller to judge.
+/// stability"). A local, captured or not, that a closure reassigns is for the
+/// caller to judge.
 pub(super) fn is_stable_sink<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
     let body = &ctx.bwsm.body;
     let read = place_read(body, expr);
@@ -313,10 +314,9 @@ pub(super) fn is_stable_sink<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>
         );
     }
     match resolve_narrow_target(ctx, read) {
-        Some(NarrowTarget::Local(_) | NarrowTarget::ImplicitIt(_)) => true,
-        Some(NarrowTarget::Captured { owner, binding }) => {
-            !vlie_hir::function_body(ctx.db, owner).body.bindings[binding].is_mutable
-        }
+        Some(
+            NarrowTarget::Local(_) | NarrowTarget::Captured { .. } | NarrowTarget::ImplicitIt(_),
+        ) => true,
         Some(NarrowTarget::Property { .. }) => match ctx.in_progress.path_resolutions.get(read) {
             Some(
                 ResolvedName::Member {
