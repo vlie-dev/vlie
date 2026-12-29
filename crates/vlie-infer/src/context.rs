@@ -1487,10 +1487,14 @@ impl<'db> InferenceContext<'db> {
     /// the expression is, because javac captures a member access's site
     /// (`Attr.visitSelect`, JLS 15.11.1, 15.12.3), so `a[i].get()` on a
     /// `List<?>[]` reads `get` through a capture as `l.get()` does.
+    /// An unadapted Kotlin callable reference supplies its reflective type.
     pub(crate) fn receiver_ty(&self, id: ExprId<'db>) -> InferTy<'db> {
         match self.expr_ty(id) {
             InferTy::Resolved(t) if self.captures_java_values() => {
                 InferTy::Resolved(crate::walk::capture_at_expression(self, id, t))
+            }
+            InferTy::Resolved(t) if self.file_import_map.language.is_kotlin() => {
+                InferTy::Resolved(crate::walk::reference_type(self, id, t))
             }
             other => other,
         }

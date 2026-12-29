@@ -59,7 +59,8 @@ the functions' parameters alone.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
+  [tests/diagnostics/kotlin/11-call-application/BoundObjectReferencePredicateIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/StdlibReplaceStringDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StdlibReplaceCharDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StdlibReplaceFirstDefaultIsClean.kt,

@@ -93,9 +93,6 @@ impl<'db> KotlinCandidate<'db> {
         let Some((owner, declared_bounds)) = generics else {
             return true;
         };
-        if open.is_empty() {
-            return true;
-        }
         if !self.extension_receiver_has_error
             && let (Some(ext_recv), Some(called_on)) =
                 (self.extension_receiver, self.signature.called_on)
@@ -103,6 +100,9 @@ impl<'db> KotlinCandidate<'db> {
             && ext_recv.mentions_type_param_of(ctx.db, owner)
         {
             open.push((ext_recv, called_on));
+        }
+        if open.is_empty() {
+            return true;
         }
         let sol = solve::solve_for_kotlin_applicability(
             ctx,

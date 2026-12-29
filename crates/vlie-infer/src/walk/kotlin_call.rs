@@ -27,7 +27,9 @@ pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
     kt_candidate_params, map_arguments,
 };
-pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
+pub(super) use selection::{
+    KotlinCandidate, KotlinSelection, select_reference, signature_types_at_least_as_specific,
+};
 
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;

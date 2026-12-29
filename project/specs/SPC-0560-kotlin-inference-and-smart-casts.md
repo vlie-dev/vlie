@@ -545,11 +545,13 @@ return the property's type with receiver arguments substituted.
   `KMutableProperty`, `kotlin.Function`), or Kotlin SAM type
   (`SPC-0550`). Bound references (`x::f`, `x::prop`, `x::ext`,
   `outer::Inner`) evaluate their receiver expression standalone and omit
-  the receiver parameter; unbound references (`T::f`, `T::prop`,
-  `T::ext`, `Outer::Inner`) prepend the qualifier receiver parameter
-  (instantiating an unparameterized generic qualifier from the expected
-  first parameter when available), while Java static references (`J::m`)
-  and non-inner nested constructors omit the receiver parameter.
+  the receiver parameter. A singleton classifier, including an explicit
+  companion object, supplies its own bound instance; unbound references
+  (`T::f`, `T::prop`, `T::ext`, `Outer::Inner`) prepend the qualifier
+  receiver parameter (instantiating an unparameterized generic qualifier
+  from the expected first parameter when available), while Java static
+  references (`J::m`) and non-inner nested constructors omit the receiver
+  parameter.
   Unqualified `::name` resolves local function declarations (including
   generic local functions, while rejecting local variable bindings),
   top-level and enclosing-class functions and properties, and accessible
@@ -575,17 +577,21 @@ return the property's type with receiver arguments substituted.
   `branches::reference_type` lifts unadapted references to their
   recorded `KFunctionN`/`KSuspendFunctionN` or
   `KPropertyN`/`KMutablePropertyN` class and leaves adapted references
-  as plain function types. Candidate collection and read-only target
-  checks probe implicit return types without recording implicit-return
-  edges until a candidate is selected, and track completeness across
-  qualifiers, enclosing-class supertypes, bounds, receivers, and
-  declarations. Candidate selection prefers unadapted matches over
-  adapted ones, members over extensions, fewer omitted defaults, and
-  strictly more specific parameter types (including numeric preference
-  and non-generic over generic); incomparable or tied winners report
-  `K06008` when complete rather than `K11003`. A function value does not
-  adapt. An integer or floating-point literal passed beside a reference
-  (`ap(1, ::conv)`) takes the reference's parameter type when it fits.
+  as plain function types. Receiver expressions use this same reflective
+  type during member and extension lookup. Candidate collection and
+  read-only target checks probe implicit return types without recording
+  implicit-return edges until a candidate is selected, and track
+  completeness across qualifiers, enclosing-class supertypes, bounds,
+  receivers, and declarations. Candidate selection prefers unadapted
+  matches over adapted ones, members over extensions, fewer omitted
+  defaults, and strictly more specific parameter types (including
+  numeric preference and non-generic over generic). Extension specificity
+  includes the declared extension receiver, independently of the
+  qualifier type that supplies the unbound reference's first parameter.
+  Incomparable or tied winners report `K06008` when complete rather than
+  `K11003`. A function value does not adapt. An integer or floating-point
+  literal passed beside a reference (`ap(1, ::conv)`) takes the
+  reference's parameter type when it fits.
   An overloaded reference whose complete concrete candidates fit no
   overload of a concrete expected callable type reports `K11003`; an
   overloaded or generic reference with no expected callable type has an

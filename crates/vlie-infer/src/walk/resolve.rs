@@ -5608,6 +5608,16 @@ fn classify_classifier_value<'db>(
     }
 }
 
+/// Whether a Kotlin classifier itself denotes a singleton value.
+pub(super) fn is_singleton_classifier<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            matches!(classify_classifier_value(ctx, *base), ClassifierValue::Object)
+        }
+        _ => false,
+    }
+}
+
 /// True when the Kotlin classifier path `expr` stands in **bare value
 /// position** — not the receiver of a dot access, the callee of a call, or the
 /// left side of a callable reference. Those three are the only qualifier uses
