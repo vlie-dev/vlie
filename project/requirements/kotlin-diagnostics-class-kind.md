@@ -415,11 +415,12 @@ IncompatibleEnumComparison.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_calls_are_flagged.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_constructor_calls.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/NonInstantiableCallableConstructor.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassBareCallIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassCallWithArgsIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassExpressionBodyCallIsFlagged.kt,
@@ -429,23 +430,27 @@ When a Kotlin call constructs an abstract class that is not sealed,
 through a receiverless callee, a package-qualified callee, or a nested
 class's name qualified by its outer class with no `invoke` that takes
 the call, the type inference MUST report K14031
-AbstractClassInstantiated.
+AbstractClassInstantiated. A callable reference to a visible abstract
+class constructor that no other callable answers MUST report it too.
 
 ## REQ-6282
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassBareCallIsFlagged.kt,
+  [tests/diagnostics/kotlin/14-class-kind-semantics/NonInstantiableCallableConstructor.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassBareCallIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassCallWithArgsIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassExpressionBodyCallIsFlagged.kt]
 
 When a Kotlin call constructs a sealed class, through a receiverless
 callee, a package-qualified callee, or a nested class's name qualified
 by its outer class with no `invoke` that takes the call, the type
-inference MUST report K14032 SealedClassInstantiated.
+inference MUST report K14032 SealedClassInstantiated. A callable
+reference to a visible sealed class constructor that no other callable
+answers MUST report it too.
 
 ## REQ-6283
 

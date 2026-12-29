@@ -10,12 +10,12 @@ states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 
 ## Status
 
-| Field                | Value                                                                                                                                                          |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                |
-| Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                   |
-| Reserved codes       | **0**                                                                                                                                                          |
-| Emitting crates      | `vlie-analysis` (`semantic/kotlin/visibility.rs`), `vlie-infer` (`walk/resolve.rs`, `walk/call.rs`, `walk/setter_access.rs`), `vlie-resolve` (`import_map.rs`) |
+| Field                | Value                                                                                                                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                        |
+| Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                                           |
+| Reserved codes       | **0**                                                                                                                                                                                  |
+| Emitting crates      | `vlie-analysis` (`semantic/kotlin/visibility.rs`), `vlie-infer` (`walk/resolve.rs`, `walk/call.rs`, `walk/callable_ref.rs`, `walk/setter_access.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 4 descriptors are declared in
 `crates/vlie-common/src/diagnostics/kind.rs` with
@@ -125,6 +125,11 @@ Every code in this theme has `Error` severity and is non-configurable.
   each. A member function or property of a companion and a constructor
   are checked alike, and a private top-level declaration of another file
   is reported with that file's name, such as `'One.kt'`.
+- A callable reference to a class constructor keeps its inaccessible
+  declarations for access reporting when no visible callable candidate
+  answers. This applies to unqualified references, nested constructors
+  and bound inner constructors. A protected Kotlin constructor can be
+  referenced from its declaring class or a subclass.
 - **Import map (`vlie-resolve`)**: `resolve_kotlin_named_import` rejects
   a named import when every matched source top-level declaration is
   `private` in another file or `internal` to a module the file is no
@@ -258,6 +263,11 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K04002` | `private-top-level-import`                                            | `fires`      | A named import targets a private top-level declaration in another file.                                                                          |
 | `K04002` | `private-top-level-property-read`                                     | `fires`      | A private top-level property is read from another file of its package.                                                                           |
 | `K04002` | `object-literal`                                                      | `fires`      | The name resolves in the object literal case, but the resolved declaration is inaccessible.                                                      |
+| `K04002` | `private-callable-constructor`                                        | `fires`      | An unqualified constructor reference resolves only to private constructors outside their declaring class.                                        |
+| `K04002` | `private-nested-callable-constructor`                                 | `fires`      | An unbound nested constructor reference resolves only to inaccessible private constructors.                                                      |
+| `K04002` | `private-inner-callable-constructor`                                  | `fires`      | A bound inner constructor reference resolves only to inaccessible private constructors.                                                          |
+| `K04002` | `protected-callable-constructor`                                      | `fires`      | A constructor reference outside a protected constructor's class and subclasses cannot access it.                                                 |
+| `K04002` | `accessible-callable-constructor`                                     | `near-miss`  | A visible overload, a reference inside the declaring class, or a protected constructor reference in a subclass resolves cleanly.                 |
 | `K04002` | `only-constructor`                                                    | `fires`      | The name resolves in the only constructor case, but the resolved declaration is inaccessible.                                                    |
 | `K04002` | `supertype-call`                                                      | `fires`      | The name resolves in the supertype call case, but the resolved declaration is inaccessible.                                                      |
 | `K04002` | `the-one-that-takes-the-argument`                                     | `fires`      | The name resolves in the the one that takes the argument case, but the resolved declaration is inaccessible.                                     |

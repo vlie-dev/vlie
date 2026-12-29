@@ -446,7 +446,7 @@ pub(super) fn lower_kt_callable_ref<'db>(
         (None, None)
     };
     let method_name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("ref"));
-    ctx.alloc_expr_with_ptr(
+    let expression = ctx.alloc_expr_with_ptr(
         Expr::MethodRef {
             receiver,
             type_ref,
@@ -454,7 +454,11 @@ pub(super) fn lower_kt_callable_ref<'db>(
             type_args: Box::default(),
         },
         node,
-    )
+    );
+    if let Some(name) = node_ident_range(node) {
+        ctx.source_map.member_names.insert(expression, name);
+    }
+    expression
 }
 
 pub(super) fn lower_kt_string_template<'db>(

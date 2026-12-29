@@ -4281,6 +4281,8 @@ pub(super) fn is_kotlin_inner_class(ctx: &InferenceContext<'_>, class: TypeId<'_
 pub(super) struct KotlinConstructorCandidates<'db> {
     pub(super) available: Vec<super::candidate::Candidate<'db>>,
     pub(super) rejected: Vec<super::candidate::Candidate<'db>>,
+    /// Constructor declarations inaccessible to a callable reference.
+    pub(super) reference_hidden: Vec<(ResolvedName<'db>, vlie_def::Visibility)>,
 }
 
 /// The enclosing instance supplied to a Kotlin inner-class constructor.
@@ -4345,6 +4347,7 @@ pub(super) fn kotlin_constructor_candidates<'db>(
     let mut result = KotlinConstructorCandidates {
         available: Vec::new(),
         rejected: Vec::new(),
+        reference_hidden: Vec::new(),
     };
     let constructible = matches!(
         kind,
@@ -4398,7 +4401,42 @@ pub(super) fn kotlin_constructor_candidates<'db>(
             .collect()
     };
     let direct = constructible && !modifiers.is_sealed();
+    let kotlin_source =
+        !matches!(class.origin(ctx.db), DeclOrigin::Bytecode) && !owner_is_java(ctx, class);
     for mut candidate in candidates {
+        let visibility = match candidate.name {
+            ResolvedName::Member { member_index, .. } => match &local {
+                Some(item) => match item.members.get(member_index as usize) {
+                    Some(vlie_def::MemberItem::Constructor(ctor)) => Some(ctor.visibility),
+                    _ => None,
+                },
+                None => decl
+                    .member(ctx.db, member_index)
+                    .map(|member| member.visibility),
+            },
+            ResolvedName::Type(_) => Some(vlie_def::Visibility::Public),
+            _ => None,
+        };
+        // A Kotlin sealed class's default constructor is protected. A
+        // reference can also reach a protected constructor from a subclass,
+        // where an ordinary creation call could only be a super-call.
+        let reference_hidden = if kotlin_source
+            && (visibility == Some(vlie_def::Visibility::Protected)
+                || visibility == Some(vlie_def::Visibility::Public) && modifiers.is_sealed())
+        {
+            super::resolve::member_access_denied(ctx, class, vlie_def::Visibility::Protected)
+                .then_some(vlie_def::Visibility::Protected)
+        } else {
+            constructors
+                .hidden
+                .iter()
+                .find_map(|(name, visibility)| (*name == candidate.name).then_some(*visibility))
+        };
+        if let Some(visibility) = reference_hidden {
+            result
+                .reference_hidden
+                .push((candidate.name.clone(), visibility));
+        }
         // Constructor parameters and their bounds can name the enclosing
         // class's type parameters, independently of the inner class's own.
         for param in &mut candidate.params {
@@ -6631,17 +6669,27 @@ fn report_hidden_constructors<'db>(
             vlie_def::Visibility::Private | vlie_def::Visibility::Internal
         )
     {
-        let name = class.fqn(ctx.db).class_path.last().cloned();
-        super::resolve::report_inaccessible_member(
-            ctx,
-            call.expr_id,
-            class,
-            visibility,
-            smol_str::format_smolstr!("{}()", name.unwrap_or_default()),
-        );
+        report_inaccessible_constructor(ctx, call.expr_id, class, visibility);
         return true;
     }
     false
+}
+
+/// Report the access failure of a resolved constructor declaration.
+pub(super) fn report_inaccessible_constructor<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    class: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+) {
+    let name = class.fqn(ctx.db).class_path.last().cloned();
+    super::resolve::report_inaccessible_member(
+        ctx,
+        expr_id,
+        class,
+        visibility,
+        smol_str::format_smolstr!("{}()", name.unwrap_or_default()),
+    );
 }
 
 /// Whether `owner` is declared in Java, in source or on the classpath.

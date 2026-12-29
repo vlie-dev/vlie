@@ -167,6 +167,7 @@ type inference MUST report K06007 FunctionExpected.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/kotlin_source_sets.rs, crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_equally_specific_extensions.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review_ambiguity.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_collection_bound_receiver_ambiguity.kt,
@@ -215,7 +216,8 @@ ExpressionExpectedPackageFound.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_actual_of_another_receiver.kt,
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_actual_of_another_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_receiver_safe_call.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extensions_of_other_receivers_fire_none_applicable.kt,

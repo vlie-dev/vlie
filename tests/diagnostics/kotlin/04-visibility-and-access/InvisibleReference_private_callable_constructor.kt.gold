@@ -1,0 +1,31 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=89ca1e37bad75445 INVISIBLE_REFERENCE@13:32 INVISIBLE_REFERENCE@14:43 INVISIBLE_REFERENCE@15:42 INVISIBLE_REFERENCE@16:15 INVISIBLE_REFERENCE@17:15 INVISIBLE_REFERENCE@18:15 INVISIBLE_REFERENCE@19:15
+class Secret private constructor(val x: Int)
+class Outer {
+    class Nested private constructor(val x: Int)
+    inner class Inner private constructor(val x: Int)
+}
+open class Protected protected constructor()
+abstract class HiddenAbstract private constructor()
+sealed class Closed protected constructor()
+sealed class DefaultClosed
+
+fun references(outer: Outer) {
+    val a: (Int) -> Secret = ::Secret //~ K04002 private-callable-constructor
+    val b: (Int) -> Outer.Nested = Outer::Nested //~ K04002 private-nested-callable-constructor
+    val c: (Int) -> Outer.Inner = outer::Inner //~ K04002 private-inner-callable-constructor
+    val d = ::Protected //~ K04002 protected-callable-constructor
+    val e = ::HiddenAbstract //~ K04002 private-callable-constructor
+    val f = ::Closed //~ K04002 protected-callable-constructor
+    val g = ::DefaultClosed //~ K04002 protected-callable-constructor
+}
+
+## Diagnostics
+  (count: 7)
+K04002    KInvisibleReference                  Cannot access 'Secret()': it is private in 'Secret'. Widen its visibility, or move the access into scope.  13:32..13:38  "Secret"
+K04002    KInvisibleReference                  Cannot access 'Nested()': it is private in 'Nested'. Widen its visibility, or move the access into scope.  14:43..14:49  "Nested"
+K04002    KInvisibleReference                  Cannot access 'Inner()': it is private in 'Inner'. Widen its visibility, or move the access into scope.  15:42..15:47  "Inner"
+K04002    KInvisibleReference                  Cannot access 'Protected()': it is protected in 'Protected'. Widen its visibility, or move the access into scope.  16:15..16:24  "Protected"
+K04002    KInvisibleReference                  Cannot access 'HiddenAbstract()': it is private in 'HiddenAbstract'. Widen its visibility, or move the access into scope.  17:15..17:29  "HiddenAbstract"
+K04002    KInvisibleReference                  Cannot access 'Closed()': it is protected in 'Closed'. Widen its visibility, or move the access into scope.  18:15..18:21  "Closed"
+K04002    KInvisibleReference                  Cannot access 'DefaultClosed()': it is protected in 'DefaultClosed'. Widen its visibility, or move the access into scope.  19:15..19:28  "DefaultClosed"

@@ -553,25 +553,30 @@ return the property's type with receiver arguments substituted.
   Unqualified `::name` resolves local function declarations (including
   generic local functions, while rejecting local variable bindings),
   top-level and enclosing-class functions and properties, and accessible
-  constructible class constructors via `call::kotlin_constructors`
-  (`::Box`, `::GenericBox`, preserving constructor-owned type parameters
-  and inner-class enclosing types), reporting `K06012` on annotation
-  classes. Generic function, generic extension, and generic constructor
-  references infer their type arguments from the expected parameter
-  types and concrete return type through the Kotlin constraint solver.
-  Parameter matching checks the full declared signature first (with any
-  `vararg` slot taking its Kotlin array type, supporting non-trailing
-  `vararg` with required or defaulted trailing parameters, and
-  optionally omitting trailing defaults) before falling back to `vararg`
-  element expansion when all parameters after the `vararg` slot have
-  defaults. Against non-reflection expected types, callable references
-  also adapt by coercing return types to `Unit`, converting
-  non-`suspend` functions to `suspend` function types, and aligning
-  receiver-function types with a leading parameter. Reflective targets
-  enforce family (`KFunction`/`kotlin.Function` vs
-  `KProperty`/`KMutableProperty` vs `KCallable`), mutability (`var` for
-  `KMutableProperty*`), invariance of `KMutableProperty*` value types
-  and projections via `SubtypeChecker`, and reject adapted references;
+  constructible class constructors via
+  `call::kotlin_constructor_candidates` (`::Box`, `::GenericBox`,
+  preserving constructor-owned type parameters and inner-class enclosing
+  types), reporting `K06012` on annotation classes. The shared
+  constructor collector retains access rejection information for
+  references. With no visible callable candidate, a known hidden
+  constructor reports `K04002`; a visible constructor of an abstract or
+  sealed class reports `K14031` or `K14032`. Generic function, generic
+  extension, and generic constructor references infer their type
+  arguments from the expected parameter types and concrete return type
+  through the Kotlin constraint solver. Parameter matching checks the
+  full declared signature first (with any `vararg` slot taking its
+  Kotlin array type, supporting non-trailing `vararg` with required or
+  defaulted trailing parameters, and optionally omitting trailing
+  defaults) before falling back to `vararg` element expansion when all
+  parameters after the `vararg` slot have defaults. Against
+  non-reflection expected types, callable references also adapt by
+  coercing return types to `Unit`, converting non-`suspend` functions to
+  `suspend` function types, and aligning receiver-function types with a
+  leading parameter. Reflective targets enforce family
+  (`KFunction`/`kotlin.Function` vs `KProperty`/`KMutableProperty` vs
+  `KCallable`), mutability (`var` for `KMutableProperty*`), invariance
+  of `KMutableProperty*` value types and projections via
+  `SubtypeChecker`, and reject adapted references;
   `branches::reference_type` lifts unadapted references to their
   recorded `KFunctionN`/`KSuspendFunctionN` or
   `KPropertyN`/`KMutablePropertyN` class and leaves adapted references

@@ -30,6 +30,7 @@ use crate::context::{CallableRefMeta, Expected, InferenceContext};
 use self::candidates::{
     CallableCandidates, CallableKind, RefCandidate, RefSite, collect_candidates,
 };
+use self::declarations::ConstructorFailure;
 use self::matching::{
     MatchedCandidate, SelectionOutcome, is_concrete_type, match_candidate, result_type_for,
     select_matched, single_candidate_fallback_type, standalone_params,
@@ -417,6 +418,7 @@ fn infer_with_expected<'db>(
         .and_then(|p| p.first().copied());
     let CallableCandidates {
         candidates,
+        constructor_failure,
         candidates_complete,
     } = collect_candidates(
         ctx,
@@ -432,13 +434,43 @@ fn infer_with_expected<'db>(
 
     if candidates.is_empty() {
         if diagnose && candidates_complete {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::KUnresolvedReference,
-                    ctx.selected_name_range(expr_id),
-                    [SmolStr::new(method_name)],
-                ));
+            match constructor_failure {
+                Some(ConstructorFailure::Inaccessible {
+                    owner,
+                    member_index,
+                    visibility,
+                }) => {
+                    if let Some(member_index) = member_index {
+                        ctx.in_progress
+                            .method_ref_resolutions
+                            .insert(expr_id, Some((owner, member_index)));
+                    } else {
+                        ctx.in_progress
+                            .path_resolutions
+                            .insert(expr_id, ResolvedName::Type(owner));
+                    }
+                    super::call::report_inaccessible_constructor(ctx, expr_id, owner, visibility);
+                }
+                Some(ConstructorFailure::NonInstantiable(kind)) => {
+                    let range = if kind == vlie_common::DiagnosticKind::KSealedClassInstantiated {
+                        ctx.expr_diagnostic_range(expr_id)
+                    } else {
+                        ctx.selected_name_range(expr_id)
+                    };
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::new(kind, range));
+                }
+                None => {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::KUnresolvedReference,
+                            ctx.selected_name_range(expr_id),
+                            [SmolStr::new(method_name)],
+                        ));
+                }
+            }
         }
         return ctx.error_ty();
     }

@@ -528,8 +528,8 @@ source callees.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/BinaryMultifileOptionConvertDelegatesAreClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionWithInapplicableReceiverIsNotSelected.kt,
-  tests/diagnostics/kotlin/06-resolution/GenericExtensionOnOtherTypeArgumentIsNotTaken.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_equally_specific_extensions.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
   tests/diagnostics/kotlin/10-type-inference/ExtensionWinsOverAnEnclosingMemberOnAReceiver.kt,
   tests/diagnostics/kotlin/16-delegation/GenericGetValueOnOtherTypeArgumentIsMissing.kt,
   tests/pipeline/kotlin/01-expressions/MultiIndex.kt,

@@ -497,6 +497,9 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
   6.3.1), `invocation_sites`, `selection_sites`,
   `method_selection_sites`, `resource_closes`
   (`ResourceClose::{Declared, Expression}`), and `parenthesized`.
+  `member_names` includes a Kotlin callable reference's selected
+  identifier, including when its qualifier is absent; access and
+  missing-name diagnostics point at that identifier.
 - Java lowering unwraps `PAREN_EXPR` to its inner `ExprId` and records
   the outermost parenthesized `TextRange` in
   `BodySourceMap::parenthesized` rather than adding an `Expr::Paren` HIR

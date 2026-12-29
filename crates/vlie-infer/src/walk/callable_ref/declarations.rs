@@ -4,7 +4,8 @@
 //! Local-function and constructor candidate collection for Kotlin callable
 //! references.
 
-use vlie_def::{DeclKind, KotlinValueParam, Modifiers, TypeRef};
+use vlie_common::DiagnosticKind;
+use vlie_def::{DeclKind, KotlinValueParam, Modifiers, TypeRef, Visibility};
 use vlie_hir::Expr;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
@@ -186,16 +187,28 @@ fn generic_local_function_candidate<'db>(
     })
 }
 
+/// Why a known constructor declaration cannot answer a callable reference.
+#[derive(Copy, Clone)]
+pub(super) enum ConstructorFailure<'db> {
+    Inaccessible {
+        owner: TypeId<'db>,
+        member_index: Option<u32>,
+        visibility: Visibility,
+    },
+    NonInstantiable(DiagnosticKind),
+}
+
 /// Collect accessible constructor references for `class`, attaching `outer`
 /// for inner classes and preserving constructor-owned and class type
-/// parameters via [`super::super::call::kotlin_constructors`].
+/// parameters via `call::kotlin_constructor_candidates`.
+/// Return the reason a known constructor was rejected for diagnostics.
 pub(super) fn collect_class_constructors_with_outer<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     receiver_param: Option<Type<'db>>,
     outer: Option<Type<'db>>,
     out: &mut Vec<RefCandidate<'db>>,
-) {
+) -> Option<ConstructorFailure<'db>> {
     let db = ctx.db;
     let decl = ctx.type_decl(class);
     let local = vlie_hir::local_class_item(db, class);
@@ -208,11 +221,43 @@ pub(super) fn collect_class_constructors_with_outer<'db>(
     if !matches!(
         kind,
         DeclKind::Class | DeclKind::Record | DeclKind::ValueClass
-    ) || modifiers.contains(Modifiers::ABSTRACT)
-    {
-        return;
+    ) {
+        return None;
     }
-    for mut cand in super::super::call::kotlin_constructors(ctx, class, outer) {
+    let constructors = super::super::call::kotlin_constructor_candidates(ctx, class, outer);
+    let non_instantiable = if modifiers.is_sealed() {
+        Some(DiagnosticKind::KSealedClassInstantiated)
+    } else if modifiers.contains(Modifiers::ABSTRACT) {
+        Some(DiagnosticKind::KAbstractClassInstantiated)
+    } else {
+        None
+    };
+    let mut hidden = None;
+    let mut non_instantiable_failure = None;
+    for mut cand in constructors
+        .available
+        .into_iter()
+        .chain(constructors.rejected)
+    {
+        if let Some((_, visibility)) = constructors
+            .reference_hidden
+            .iter()
+            .find(|(name, _)| *name == cand.name)
+        {
+            hidden.get_or_insert(ConstructorFailure::Inaccessible {
+                owner: class,
+                member_index: match cand.name {
+                    ResolvedName::Member { member_index, .. } => Some(member_index),
+                    _ => None,
+                },
+                visibility: *visibility,
+            });
+            continue;
+        }
+        if let Some(kind) = non_instantiable {
+            non_instantiable_failure = Some(ConstructorFailure::NonInstantiable(kind));
+            continue;
+        }
         // `Candidate::of` on a non-generic constructor leaves `ret` as `Error`
         // (source) or `Unit` (bytecode `<init>`); replace any non-class result
         // with the constructed class type while preserving
@@ -248,4 +293,5 @@ pub(super) fn collect_class_constructors_with_outer<'db>(
             false,
         ));
     }
+    non_instantiable_failure.or(hidden)
 }

@@ -235,14 +235,16 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   through those receiver scopes resolve without this diagnostic.
   (REQ-7341, REQ-9716)
 - Callable reference (`callable_ref::infer_with_expected`): a complete
-  candidate collection with no callable reports the missing name; an
-  incomplete collection or speculative selection stays silent.
-  Completeness requires a resolved applied receiver (including the class
-  view of an array) and its supertypes. Function types, primitive types,
-  type parameters, intersections, and receivers containing inference
-  variables do not establish exhaustive member lookup. An unqualified
-  reference requires every implicit receiver to be a resolved applied
-  type with a complete supertype chain.
+  candidate collection with no callable declaration reports the missing
+  name; an incomplete collection or speculative selection stays silent.
+  A resolved constructor rejected for access or class kind reports its
+  visibility or instantiation diagnostic instead (`SPC-1550`,
+  `SPC-1650`). Completeness requires a resolved applied receiver
+  (including the class view of an array) and its supertypes. Function
+  types, primitive types, type parameters, intersections, and receivers
+  containing inference variables do not establish exhaustive member
+  lookup. An unqualified reference requires every implicit receiver to
+  be a resolved applied type with a complete supertype chain.
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves
@@ -943,7 +945,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `unresolved-static-getter-as-property`                       | `fires`     | The unresolved static getter as property lookup has no binding in the applicable value or receiver scope.                             |
 | `K06004` | `unresolved-type-in-property`                                | `fires`     | The unresolved type in property lookup has no binding in the applicable value or receiver scope.                                      |
 | `K06004` | `val-initializer-does-not-see-own-binding`                   | `near-miss` | The val initializer does not see own binding lookup resolves in its applicable lexical or receiver scope.                             |
-| `K06004` | `missing-callable-reference`                                 | `fires`     | An unqualified callable reference has no function, property, or constructor candidate.                                                |
+| `K06004` | `missing-callable-reference`                                 | `fires`     | An unqualified callable reference has no resolved function, property, or constructor declaration.                                     |
 | `K06004` | `missing-qualified-callable-reference`                       | `fires`     | A fully resolved receiver has no matching callable-reference member.                                                                  |
 | `K06004` | `missing-source-class-callable-reference`                    | `fires`     | A resolved source class has no member matching the callable reference.                                                                |
 | `K06004` | `callable-reference-function-receiver`                       | `near-miss` | A function value has a valid reference to its `invoke` member.                                                                        |
@@ -996,6 +998,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06007` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                      |
 | `K06008` | `comparison`                                                 | `fires`     | Equally applicable candidates compete for the comparison operator or assignment convention.                                           |
 | `K06008` | `contains`                                                   | `fires`     | Equally applicable candidates compete for the contains operator or assignment convention.                                             |
+| `K06008` | `equally-specific-extensions`                                | `fires`     | Two overloads with the same applicable extension receiver and equally specific signatures have no unique winner.                      |
 | `K06008` | `extension-receivers`                                        | `fires`     | Equally applicable candidates compete for the extension receivers operator or assignment convention.                                  |
 | `K06008` | `extensions`                                                 | `fires`     | Equally applicable candidates compete for the extensions operator or assignment convention.                                           |
 | `K06008` | `get`                                                        | `fires`     | Equally applicable candidates compete for the get operator or assignment convention.                                                  |
@@ -1128,6 +1131,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06011` | `matching-receiver-extension`                                | `near-miss` | The matching receiver extension access selects an extension or member applicable to the receiver.                                     |
 | `K06011` | `package-extension-that-does-not-fit-leaves-default-import`  | `near-miss` | The package extension that does not fit leaves default import access selects an extension or member applicable to the receiver.       |
 | `K06011` | `read-of-unfit-extension-function`                           | `fires`     | The read of unfit extension function call or access finds an extension whose receiver cannot accept the actual receiver.              |
+| `K06011` | `receiver-type-argument`                                     | `fires`     | A generic extension receiver requires a different invariant type argument from the actual receiver.                                   |
 | `K06011` | `receiver-meets-type-parameter-bounds`                       | `fires`     | The receiver meets type parameter bounds call or access finds an extension whose receiver cannot accept the actual receiver.          |
 | `K06011` | `subtype-receiver-extension`                                 | `near-miss` | The subtype receiver extension access selects an extension or member applicable to the receiver.                                      |
 | `K06011` | `wrong-receiver-extension`                                   | `fires`     | The wrong receiver extension call or access finds an extension whose receiver cannot accept the actual receiver.                      |

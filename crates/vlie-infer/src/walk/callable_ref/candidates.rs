@@ -13,7 +13,9 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 use crate::context::{InferenceContext, resolve_type_ref_with_type_params};
 use crate::walk::candidate::{Candidate, CandidateResult, OwnTypeParams, Site};
 
-use super::declarations::{collect_class_constructors_with_outer, local_function_candidate};
+use super::declarations::{
+    ConstructorFailure, collect_class_constructors_with_outer, local_function_candidate,
+};
 
 /// The kind of declaration a Kotlin callable-reference candidate denotes.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -81,6 +83,8 @@ pub(super) struct RefCandidate<'db> {
 /// The candidates collected for one Kotlin callable reference.
 pub(super) struct CallableCandidates<'db> {
     pub(super) candidates: Vec<RefCandidate<'db>>,
+    /// A known constructor that was rejected during collection.
+    pub(super) constructor_failure: Option<ConstructorFailure<'db>>,
     /// Whether the qualifier, its supertypes, and every discovered candidate
     /// declaration resolved cleanly so that a lack of matching candidates can
     /// be diagnosed soundly.
@@ -100,6 +104,7 @@ pub(super) fn collect_candidates<'db>(
     else {
         return CallableCandidates {
             candidates: Vec::new(),
+            constructor_failure: None,
             candidates_complete: false,
         };
     };
@@ -112,6 +117,7 @@ pub(super) fn collect_candidates<'db>(
     if self_ty.has_error(ctx.db) {
         return CallableCandidates {
             candidates: Vec::new(),
+            constructor_failure: None,
             candidates_complete: false,
         };
     }
@@ -155,7 +161,7 @@ pub(super) fn collect_candidates<'db>(
         &mut candidates,
         &mut candidates_complete,
     );
-    collect_nested_constructors(
+    let constructor_failure = collect_nested_constructors(
         ctx,
         effective_receiver,
         mode,
@@ -164,6 +170,7 @@ pub(super) fn collect_candidates<'db>(
     );
     CallableCandidates {
         candidates,
+        constructor_failure,
         candidates_complete,
     }
 }
@@ -182,6 +189,7 @@ fn collect_unqualified<'db>(
             // in Kotlin and must not be treated as function declarations.
             return CallableCandidates {
                 candidates: Vec::new(),
+                constructor_failure: None,
                 candidates_complete: false,
             };
         }
@@ -193,6 +201,7 @@ fn collect_unqualified<'db>(
         let candidates_complete = !candidates.is_empty();
         return CallableCandidates {
             candidates,
+            constructor_failure: None,
             candidates_complete,
         };
     }
@@ -225,14 +234,15 @@ fn collect_unqualified<'db>(
         }
     }
 
-    if let Some(class) =
+    let constructor_failure =
         super::super::resolve::resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
-    {
-        collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates);
-    }
+            .and_then(|class| {
+                collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates)
+            });
 
     CallableCandidates {
         candidates,
+        constructor_failure,
         candidates_complete,
     }
 }
@@ -462,20 +472,18 @@ fn collect_nested_constructors<'db>(
     mode: ReceiverMode,
     name: &str,
     out: &mut Vec<RefCandidate<'db>>,
-) {
+) -> Option<ConstructorFailure<'db>> {
     let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
-        return;
+        return None;
     };
-    let Some(nested) = crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, name) else {
-        return;
-    };
+    let nested = crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, name)?;
     let is_inner = super::super::call::is_kotlin_inner_class(ctx, nested);
     if mode == ReceiverMode::Bound && !is_inner {
-        return;
+        return None;
     }
     let receiver_param = (mode == ReceiverMode::Unbound && is_inner).then_some(receiver);
     let outer_for_ctor = is_inner.then_some(receiver);
-    collect_class_constructors_with_outer(ctx, nested, receiver_param, outer_for_ctor, out);
+    collect_class_constructors_with_outer(ctx, nested, receiver_param, outer_for_ctor, out)
 }
 
 fn property_candidate<'db>(

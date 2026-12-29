@@ -51,8 +51,8 @@ states:
 - **Implemented codes:** 37 descriptors in
   `crates/vlie-common/src/diagnostics/kind.rs` (`K14001`–`K14037`), all
   `Error` with `Counterpart::Kotlinc`. All 37 are actively emitted; 33
-  are covered by 161 gold fixtures under
-  `tests/diagnostics/kotlin/14-class-kind-semantics/` (83 emitting a
+  are covered by 162 gold fixtures under
+  `tests/diagnostics/kotlin/14-class-kind-semantics/` (84 emitting a
   theme-14 code, 3 emitting only K06001 and 75 clean), while
   `K14001`–`K14004` have 0 theme-14 gold fixtures.
 - **Emitting crates:**
@@ -64,9 +64,9 @@ states:
   (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`): 9
   semantic-analysis checks (`K14007` inherited-member facet, `K14018`,
   `K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`).
-- `vlie-infer` (`crates/vlie-infer/src/walk/flow.rs` and
-  `walk/call.rs`): 4 inference codes (`K14030`, `K14031`, `K14032`,
-  `K14035`).
+- `vlie-infer` (`crates/vlie-infer/src/walk/flow.rs` and `walk/call.rs`,
+  `walk/callable_ref.rs`): 4 inference codes (`K14030`, `K14031`,
+  `K14032`, `K14035`).
 
 ## Scope
 
@@ -145,8 +145,8 @@ code.
 | `K14028` | `KSealedInheritorInDifferentPackage`            | Error    | `kotlinc["SEALED_INHERITOR_IN_DIFFERENT_PACKAGE"]`                                                                                                    | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 1        |
 | `K14029` | `KSealedSupertypeInLocalClass`                  | Error    | `kotlinc["SEALED_SUPERTYPE_IN_LOCAL_CLASS"]`                                                                                                          | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
 | `K14030` | `KIncompatibleEnumComparison`                   | Error    | `kotlinc["INCOMPATIBLE_ENUM_COMPARISON_ERROR", "EQUALITY_NOT_APPLICABLE"]`                                                                            | `vlie-infer` (`walk/flow.rs`)                                                         | 4        |
-| `K14031` | `KAbstractClassInstantiated`                    | Error    | `kotlinc["CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS"]`                                                                                                   | `vlie-infer` (`walk/call.rs`)                                                         | 3        |
-| `K14032` | `KSealedClassInstantiated`                      | Error    | `kotlinc["SEALED_CLASS_CONSTRUCTOR_CALL"]`                                                                                                            | `vlie-infer` (`walk/call.rs`)                                                         | 3        |
+| `K14031` | `KAbstractClassInstantiated`                    | Error    | `kotlinc["CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS"]`                                                                                                   | `vlie-infer` (`walk/call.rs`, `walk/callable_ref.rs`)                                 | 4        |
+| `K14032` | `KSealedClassInstantiated`                      | Error    | `kotlinc["SEALED_CLASS_CONSTRUCTOR_CALL"]`                                                                                                            | `vlie-infer` (`walk/call.rs`, `walk/callable_ref.rs`)                                 | 4        |
 | `K14033` | `KDataClassInheritedMemberConflict`             | Error    | `kotlinc["DATA_CLASS_OVERRIDE_CONFLICT"]`                                                                                                             | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 3        |
 | `K14034` | `KDataClassCopyOverrideDefaultValues`           | Error    | `kotlinc["DATA_CLASS_OVERRIDE_DEFAULT_VALUES"]`                                                                                                       | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
 | `K14035` | `KObjectOrInterfaceInstantiated`                | Error    | `kotlinc["INTERFACE_AS_FUNCTION", "FUNCTION_EXPECTED"]`                                                                                               | `vlie-infer` (`walk/call.rs`)                                                         | 3        |
@@ -441,7 +441,11 @@ its companion's `invoke`; only a call no `invoke` takes reports:
 - **K14032 SealedClassInstantiated:** The callee is a `sealed` class.
   Message:
   `"A sealed class cannot be instantiated directly. Instantiate one of its permitted subclasses instead."`
-  FIR: `SEALED_CLASS_CONSTRUCTOR_CALL`. (REQ-6282)
+  FIR: `SEALED_CLASS_CONSTRUCTOR_CALL`. (REQ-6282) Callable references
+  to a visible abstract or sealed class constructor report the
+  corresponding instantiation diagnostic. `K14031` points at the
+  selected name and `K14032` at the reference expression. A hidden
+  constructor reports `K04002`.
 - **K14035 ObjectOrInterfaceInstantiated:** The callee is a source
   `DeclKind::Object`, `CompanionObject`, or `Interface` whose item-tree
   body declares neither an `operator` member named `invoke` nor a direct

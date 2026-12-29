@@ -37,7 +37,7 @@ when a class extends a class or an interface extends an interface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterNearMiss.kt,
@@ -55,6 +55,8 @@ when a class extends a class or an interface extends an interface.
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_inaccessible_function_typed_property_call.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_extension_beside_inaccessible_member.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_extension_beside_hidden_member.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_callable_constructor.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_accessible_callable_constructor.kt,
   crates/vlie-service/tests/invisible_reference.rs]
 
 When a Kotlin member access on a directly typed receiver resolves to a
@@ -65,6 +67,12 @@ MUST report K04002 InvisibleReference. A call through a receiver with no
 member of the name that resolves only to an extension its visibility
 hides, private to another file or internal to a module that is no
 friend, MUST report it as well.
+
+A constructor reference whose constructors are inaccessible and whose
+name has no available callable candidate MUST report K04002. A visible
+constructor overload or competing callable candidate prevents that
+access diagnostic. A protected Kotlin constructor is visible to a
+reference in its class or a subclass.
 
 A call or a property access that an extension in scope answers in the
 inaccessible member's place MUST NOT report K04002, as kotlinc selects

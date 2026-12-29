@@ -19,6 +19,6 @@ fun sourceQualified(value: Present) {
 
 ## Diagnostics
   (count: 3)
-K06004    KUnresolvedReference                 Unresolved reference 'Missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:21..6:30    "::Missing"
-K06004    KUnresolvedReference                 Unresolved reference 'absent'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:21..10:34  "value::absent"
-K06004    KUnresolvedReference                 Unresolved reference 'absent'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  16:21..16:34  "value::absent"
+K06004    KUnresolvedReference                 Unresolved reference 'Missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:23..6:30    "Missing"
+K06004    KUnresolvedReference                 Unresolved reference 'absent'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:28..10:34  "absent"
+K06004    KUnresolvedReference                 Unresolved reference 'absent'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  16:28..16:34  "absent"

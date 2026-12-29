@@ -137,8 +137,8 @@ pub struct BodySourceMap<'db> {
     /// reports a pattern control falls into there (JLS 14.11.1).
     pub binding_pattern_heads: FxHashMap<ExprId<'db>, (TextRange, bool)>,
     /// The identifier naming the member of a Java method call or field
-    /// access, or what a Kotlin call or access selects, keyed by the call or
-    /// access.
+    /// access, or what a Kotlin call, access, or callable reference selects,
+    /// keyed by the expression.
     pub member_names: FxHashMap<ExprId<'db>, TextRange>,
     /// Each name two operands of one Java `&&`, `||` or `?:` both introduce
     /// a pattern variable of where neither sees the other's, at the
