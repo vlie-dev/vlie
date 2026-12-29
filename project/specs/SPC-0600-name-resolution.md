@@ -536,18 +536,19 @@ pub struct FileImportMap<'db> {
   `source_package_members` (emitting `K04002` if all matches are
   `private` in another file or `internal` to a module the file is no
   friend of, and binding them for recovery), or classpath top-level
-  members via `classpath_package_members` when no source one matches; a
-  common source set therefore can't import a declaration only a source
-  set refining it declares; (3) nested types, members of an
-  `object`/`companion object`, enum entries, or static members of a Java
-  class (all eligible overloads). An object and a Java class, from
-  source or a class file, also give the members they inherit, through
-  the member closure a Java static import reads: a superclass's static
-  methods and fields and an interface's constants, but no interface's
-  static method. A Kotlin class gives only the static members it
-  declares, so a Java static doesn't import through a Kotlin subclass.
-  It emits `K03003` when only instance members of a non-object match,
-  and `K04002` when every Java member it binds is private, or
+  members via `classpath_package_members` (from single-file facades and
+  multi-file parts, skipping `@Metadata(k = 4)` multi-file facade
+  dispatchers) when no source one matches; a common source set therefore
+  can't import a declaration only a source set refining it declares; (3)
+  nested types, members of an `object`/`companion object`, enum entries,
+  or static members of a Java class (all eligible overloads). An object
+  and a Java class, from source or a class file, also give the members
+  they inherit, through the member closure a Java static import reads: a
+  superclass's static methods and fields and an interface's constants,
+  but no interface's static method. A Kotlin class gives only the static
+  members it declares, so a Java static doesn't import through a Kotlin
+  subclass. It emits `K03003` when only instance members of a non-object
+  match, and `K04002` when every Java member it binds is private, or
   package-private in another package, keeping the binding for recovery;
   (4) existing bare package (emitting `KPackageCannotBeImported`); (5)
   otherwise `K03001` (`KUnresolvedImport`). An empty recovered import
@@ -867,7 +868,9 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   Change-signature refactorings use this value for Java arguments. For
   compiled properties, Kotlin readers use property metadata to recover
   the unsigned type and reinterpret the bits of the linked JVM field,
-  including fields stored on a companion’s enclosing class. Java readers
+  including fields stored on a companion’s enclosing class or on the
+  `@Metadata(k = 4)` multi-file facade named by a `k = 5` part’s
+  `multifile_facade` in the same archive and reading view. Java readers
   receive the signed `byte`, `short`, `int`, or `long` JVM field value
   for an unsigned constant, matching the class file's `ConstantValue`
   attribute.
@@ -1172,12 +1175,14 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
   (`crates/vlie-def/src/decl_queries.rs`) to resolve compiled top-level
   functions and properties (such as `kotlin.StandardKt`'s
   `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`,
-  and `run`, `REQ-2515`). Lookup accepts only classes marked as Kotlin
-  file facades (`is_kotlin_file_facade`, `@Metadata` container kind `k`
-  in `{2, 4, 5}`) and never returns `public static` members of ordinary
-  Java classes (`REQ-2516`), preventing unrelated Java utility methods
-  in star-imported or implicitly imported packages (such as
-  `java.lang.*`) from answering unqualified Kotlin calls.
+  and `run`, `REQ-2515`). Lookup accepts single-file facades (`k = 2`),
+  multi-file parts (`k = 5`), and built-ins facades while skipping
+  multi-file facade dispatchers (`k = 4`) — `is_kotlin_file_facade`
+  itself remains true for `{2, 4, 5}` — and never returns
+  `public static` members of ordinary Java classes (`REQ-2516`),
+  preventing unrelated Java utility methods in star-imported or
+  implicitly imported packages (such as `java.lang.*`) from answering
+  unqualified Kotlin calls.
 
 A Kotlin package-qualified call uses `source_package_members` and
 `classpath_package_members` in the reading file's compilation view to

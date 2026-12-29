@@ -245,3 +245,191 @@ class Use {
     }
     assert_eq!(selected_params, vec!["Factory"]);
 }
+
+/// A Kotlin `@file:JvmMultifileClass` overload family (`flowOf(vararg T)` +
+/// `flowOf(T)`) must select the non-vararg overload for a single argument,
+/// the vararg overload for multiple arguments and zero arguments, and report
+/// zero `K06008` ambiguities, while a genuinely ambiguous overload pair in the
+/// same multifile facade still reports `K06008`.
+#[test]
+fn kotlin_selects_multifile_class_file_overloads_by_arity_and_specificity() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let jar_path = fixtures.join("kotlin-multifile-overloads.jar");
+    let content = std::fs::read(&jar_path).expect("kotlin-multifile-overloads.jar fixture");
+    let hash = vlie_common::ContentHash::of_bytes(&content);
+    let mut jars = vec![JarEntry::new(jar_path, *hash.as_bytes())];
+    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
+        let fp = vlie_stubs::archive_version_fingerprint(&stdlib);
+        jars.push(JarEntry::new(stdlib, fp));
+    }
+    if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+        jars.push(JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]));
+    }
+
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"
+import lib.flow.Flow
+import lib.flow.flowOf
+
+fun single(): Flow<Int> = flowOf(1)
+fun many(): Flow<Int> = flowOf(1, 2)
+fun empty(): Flow<Int> = flowOf<Int>()
+"#,
+    );
+    let classpath = ClasspathInput::new(db.db(), Arc::from(jars.as_slice()));
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let db = db.db();
+    let view = vlie_def::ClassViewKey::of_file(db, sf.file_id(db));
+    let mut selected_param_names = Vec::new();
+    for func in vlie_hir::file_functions(db, sf) {
+        let result = vlie_infer::inference(db, func);
+        assert!(
+            !result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity),
+            "multifile flowOf calls must not report K06008, got {:?}",
+            result.diagnostics
+        );
+        assert!(
+            result.diagnostics.is_empty(),
+            "expected no diagnostics for multifile flowOf calls, got {:?}",
+            result.diagnostics
+        );
+        for (_, def) in result.call_resolutions.iter() {
+            if let vlie_hir::DefKind::Function(member) = def.kind {
+                let decl = vlie_def::type_decl_in(db, view, member.owner);
+                let names = decl
+                    .kotlin_value_parameter_names(member.index)
+                    .expect("selected multifile overload must carry parameter metadata");
+                selected_param_names.push(names);
+            }
+        }
+    }
+    assert_eq!(
+        selected_param_names,
+        vec![
+            vec!["value".to_string()],
+            vec!["elements".to_string()],
+            vec!["elements".to_string()],
+        ]
+    );
+
+    let (mut amb_db, amb_sf) = TestDb::single_kotlin(
+        r#"
+import lib.flow.Both
+import lib.flow.pick
+
+fun ambiguous(b: Both): Int = pick(b)
+"#,
+    );
+    let classpath = ClasspathInput::new(amb_db.db(), Arc::from(jars.as_slice()));
+    amb_db.db_mut().set_classpath(classpath);
+    amb_db.seal_workspace();
+
+    let amb_diags: Vec<_> = vlie_hir::file_functions(amb_db.db(), amb_sf)
+        .into_iter()
+        .flat_map(|func| vlie_infer::inference(amb_db.db(), func).diagnostics.clone())
+        .collect();
+    assert!(
+        amb_diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity),
+        "genuinely ambiguous multifile overloads must still report K06008, got {amb_diags:?}"
+    );
+}
+
+/// Star-imported and package-qualified calls to a `@file:JvmMultifileClass`
+/// overload family share `classpath_package_members` and must also select
+/// each overload once without `K06008`, while preserving genuine ambiguity.
+#[test]
+fn kotlin_selects_multifile_overloads_via_star_import_and_package_qualifier() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let jar_path = fixtures.join("kotlin-multifile-overloads.jar");
+    let content = std::fs::read(&jar_path).expect("kotlin-multifile-overloads.jar fixture");
+    let hash = vlie_common::ContentHash::of_bytes(&content);
+    let mut jars = vec![JarEntry::new(jar_path, *hash.as_bytes())];
+    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
+        let fp = vlie_stubs::archive_version_fingerprint(&stdlib);
+        jars.push(JarEntry::new(stdlib, fp));
+    }
+    if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+        jars.push(JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]));
+    }
+
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"
+import lib.flow.*
+
+fun starSingle(): Flow<Int> = flowOf(1)
+fun starMany(): Flow<Int> = flowOf(1, 2)
+fun starEmpty(): Flow<Int> = flowOf<Int>()
+
+fun qualSingle(): Flow<Int> = lib.flow.flowOf(1)
+fun qualMany(): Flow<Int> = lib.flow.flowOf(1, 2)
+fun qualEmpty(): Flow<Int> = lib.flow.flowOf<Int>()
+"#,
+    );
+    let classpath = ClasspathInput::new(db.db(), Arc::from(jars.as_slice()));
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let db = db.db();
+    let view = vlie_def::ClassViewKey::of_file(db, sf.file_id(db));
+    let mut selected_param_names = Vec::new();
+    for func in vlie_hir::file_functions(db, sf) {
+        let result = vlie_infer::inference(db, func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "expected no diagnostics for star/package-qualified multifile flowOf calls, got {:?}",
+            result.diagnostics
+        );
+        for (_, def) in result.call_resolutions.iter() {
+            if let vlie_hir::DefKind::Function(member) = def.kind {
+                let decl = vlie_def::type_decl_in(db, view, member.owner);
+                let names = decl
+                    .kotlin_value_parameter_names(member.index)
+                    .expect("selected multifile overload must carry parameter metadata");
+                selected_param_names.push(names);
+            }
+        }
+    }
+    assert_eq!(
+        selected_param_names,
+        vec![
+            vec!["value".to_string()],
+            vec!["elements".to_string()],
+            vec!["elements".to_string()],
+            vec!["value".to_string()],
+            vec!["elements".to_string()],
+            vec!["elements".to_string()],
+        ]
+    );
+
+    let (mut amb_db, amb_sf) = TestDb::single_kotlin(
+        r#"
+import lib.flow.*
+
+fun starAmbiguous(b: Both): Int = pick(b)
+fun qualAmbiguous(b: Both): Int = lib.flow.pick(b)
+"#,
+    );
+    let classpath = ClasspathInput::new(amb_db.db(), Arc::from(jars.as_slice()));
+    amb_db.db_mut().set_classpath(classpath);
+    amb_db.seal_workspace();
+
+    let amb_diags: Vec<_> = vlie_hir::file_functions(amb_db.db(), amb_sf)
+        .into_iter()
+        .flat_map(|func| vlie_infer::inference(amb_db.db(), func).diagnostics.clone())
+        .collect();
+    let amb_count = amb_diags
+        .iter()
+        .filter(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity)
+        .count();
+    assert_eq!(
+        amb_count, 2,
+        "expected K06008 on both star-imported and package-qualified ambiguous calls, got {amb_diags:?}"
+    );
+}

@@ -377,27 +377,27 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 - Trigger: `kotlin_overload_ambiguity` reads the applicable candidates
   from the selected Kotlin scope level, including imported library
-  overloads, constructors, written receiver calls, and ordinary calls
-  through a lambda receiver. Synthesized convention calls use `K06015`.
-  At least two signatures apply and there is no unique most specific
-  signature. The applicable pool excludes lower-priority Kotlin
-  declarations requiring Java SAM conversion when an ordinary candidate
-  applies at the same level (SPC-0550). Specificity compares the
-  function types of converted SAM parameters. If no unique winner
-  emerges, selection tries non-generic declarations and then the SAM
-  conversion preference and declared parameter types (SPC-0550). Between
-  mutually specific signatures, non-generic declarations take precedence
-  over generic declarations, followed by fixed arity over variable arity
-  and fewer omitted defaults. Distinct source overloads whose argument
-  mapping yields the same formal types still compete. Extension
-  candidates on a type-parameter, intersection, captured, aliased, or
-  flexible receiver are filtered against all reachable upper-bound
-  classes (`walk/receiver_bounds.rs`, `SPC-0550`): declared extensions
-  check both receiver class membership and receiver type arguments
-  (`walk/call.rs::takes_receiver`), while extension-function values and
-  local extensions apply a class-only prefilter
-  (`walk/extension.rs::receiver_accepts`), so extensions whose receivers
-  do not match the bound (such as array overloads on a
+  overloads, package-qualified calls, constructors, written receiver
+  calls, and ordinary calls through a lambda receiver. Synthesized
+  convention calls use `K06015`. At least two signatures apply and there
+  is no unique most specific signature. The applicable pool excludes
+  lower-priority Kotlin declarations requiring Java SAM conversion when
+  an ordinary candidate applies at the same level (SPC-0550).
+  Specificity compares the function types of converted SAM parameters.
+  If no unique winner emerges, selection tries non-generic declarations
+  and then the SAM conversion preference and declared parameter types
+  (SPC-0550). Between mutually specific signatures, non-generic
+  declarations take precedence over generic declarations, followed by
+  fixed arity over variable arity and fewer omitted defaults. Distinct
+  source overloads whose argument mapping yields the same formal types
+  still compete. Extension candidates on a type-parameter, intersection,
+  captured, aliased, or flexible receiver are filtered against all
+  reachable upper-bound classes (`walk/receiver_bounds.rs`, `SPC-0550`):
+  declared extensions check both receiver class membership and receiver
+  type arguments (`walk/call.rs::takes_receiver`), while
+  extension-function values and local extensions apply a class-only
+  prefilter (`walk/extension.rs::receiver_accepts`), so extensions whose
+  receivers do not match the bound (such as array overloads on a
   collection-bounded receiver) do not compete while genuinely ambiguous
   extensions that accept the bound report `K06008`. Mapped library
   extensions with the same formal types and specificity rank are grouped
@@ -412,7 +412,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   are given types with no common value. A common source set's function
   is one candidate in every source set that refines it, because
   `source_package_members` gives it once, under its declaring file
-  (`SPC-0600`).
+  (`SPC-0600`). A bytecode `@file:JvmMultifileClass` declaration is also
+  one candidate, read from its declaring multi-file part (`k = 5`) while
+  skipping the multi-file facade dispatcher (`k = 4`) (`SPC-0720`).
 - Operators: an operator that several `operator` functions of one tier
   take, none of them the most specific, reports at the operator. So does
   a compound assignment whose assignment and value operators both apply

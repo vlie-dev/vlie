@@ -570,7 +570,9 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainFinally.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericOverloadKeepsReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericCallback.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt]
+  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt,
+  crates/vlie-infer/tests/java_kotlin_overload.rs,
+  tests/diagnostics/kotlin/06-resolution/VarargAndFixedGenericOverloadAritiesAreClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -593,7 +595,9 @@ features.
   tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt,
-  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassNearMiss.kt]
+  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassNearMiss.kt,
+  tests/diagnostics/kotlin/06-resolution/VarargOverloadGenuineAmbiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedOverloadAmbiguity.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file
 at the project's language version and enabled features, Vlie MUST report

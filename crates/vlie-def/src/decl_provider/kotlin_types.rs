@@ -124,6 +124,11 @@ impl TypeDecl {
                         m.name == *name && matches!(m.kind, MemberKind::Field { .. })
                     })?;
                     self.member_constant(db, field as u32)?
+                } else if let Some(facade) = self.multifile_facade_decl(db, from) {
+                    // A multi-file part's public `const val` stores its static
+                    // JVM field and ConstantValue on its multi-file facade.
+                    let field = facade.kotlin_property_field(property)?;
+                    facade.member_constant(db, field)?
                 } else {
                     // A companion's const property stores its field on the
                     // enclosing JVM class.
@@ -221,6 +226,34 @@ impl TypeDecl {
                     .last()
                     .is_some_and(|simple| simple.as_str() == name.as_str())
             })
+    }
+
+    /// The multi-file facade class holding this `k = 5` part's public `const`
+    /// fields, verified to come from the same archive and reading view.
+    fn multifile_facade_decl(&self, db: &dyn Db, from: FileId) -> Option<Arc<TypeDecl>> {
+        let TypeDeclKind::Bytecode(part) = &self.kind else {
+            return None;
+        };
+        let facade_fqn = part
+            .stub
+            .kotlin_info
+            .as_ref()
+            .filter(|info| info.container == 5)
+            .and_then(|info| info.multifile_facade.as_deref())?;
+        let (package, simple) = facade_fqn.rsplit_once('.').unwrap_or(("", facade_fqn));
+        let view = crate::ClassViewKey::of_file(db, from);
+        let facade_id = crate::classpath_type_id(db, package, simple)?;
+        let facade = crate::type_decl_in(db, view, facade_id);
+        let TypeDeclKind::Bytecode(facade_decl) = &facade.kind else {
+            return None;
+        };
+        (facade_decl.copy.jar_index == part.copy.jar_index
+            && facade_decl
+                .stub
+                .kotlin_info
+                .as_ref()
+                .is_some_and(|info| info.container == 4))
+        .then_some(facade)
     }
 
     fn companion_decl<'db>(

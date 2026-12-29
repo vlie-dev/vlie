@@ -473,3 +473,90 @@ fn enclosing_type_param_reads_view_archive() {
         }]
     );
 }
+
+/// A `@file:JvmMultifileClass` facade (`@Metadata(k = 4)`) repeats its parts'
+/// static JVM methods without Kotlin member metadata. `classpath_package_members`
+/// must yield each top-level overload once from its multi-file part (`k = 5`)
+/// and skip the dispatcher class (`k = 4`).
+#[test]
+fn classpath_package_members_skips_multifile_facade_dispatcher() {
+    let jar_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/kotlin-multifile-overloads.jar");
+    let content = std::fs::read(&jar_path).expect("kotlin-multifile-overloads.jar fixture");
+    let hash = vlie_common::ContentHash::of_bytes(&content);
+    let mut db = TestDb::new();
+    let classpath = ClasspathInput::new(
+        db.db(),
+        Arc::from([JarEntry::new(jar_path, *hash.as_bytes())]),
+    );
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let db = db.db();
+    let members: Vec<_> =
+        vlie_def::classpath_package_members(db, ClassViewKey::POOL, "lib.flow", "flowOf").collect();
+    assert_eq!(
+        members.len(),
+        2,
+        "expected exactly the two flowOf overloads from FlowKt__BuildersKt, got {members:?}"
+    );
+    for (owner, index) in members {
+        let decl = type_decl_in(db, ClassViewKey::POOL, owner);
+        assert!(
+            decl.kotlin_class_info()
+                .is_some_and(|info| info.container == 5),
+            "expected multi-file part (k = 5), got {:?}",
+            owner.fqn(db)
+        );
+        assert!(
+            decl.kotlin_value_parameter_names(index).is_some(),
+            "each returned overload must carry Kotlin parameter metadata"
+        );
+    }
+}
+
+/// Public `const val`s declared across multiple parts of a
+/// `@file:JvmMultifileClass` store their JVM `ConstantValue` fields only on the
+/// `k = 4` facade class. `classpath_package_members` returns the `k = 5` part
+/// property and `kotlin_member_constant` reads the folded value from the
+/// facade in the same archive.
+#[test]
+fn classpath_package_members_folds_multifile_const_vals_from_facade() {
+    let jar_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/kotlin-multifile-overloads.jar");
+    let content = std::fs::read(&jar_path).expect("kotlin-multifile-overloads.jar fixture");
+    let hash = vlie_common::ContentHash::of_bytes(&content);
+    let (mut db, file) = TestDb::single_kotlin("import lib.flow.FIRST\nimport lib.flow.SECOND\n");
+    let classpath = ClasspathInput::new(
+        db.db(),
+        Arc::from([JarEntry::new(jar_path, *hash.as_bytes())]),
+    );
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let db = db.db();
+    let from = file.file_id(db);
+    let view = ClassViewKey::of_file(db, from);
+    for (name, expected) in [("FIRST", 7), ("SECOND", 11)] {
+        let members: Vec<_> =
+            vlie_def::classpath_package_members(db, view, "lib.flow", name).collect();
+        assert_eq!(
+            members.len(),
+            1,
+            "expected one multifile part property for {name}, got {members:?}"
+        );
+        let (owner, index) = members[0];
+        let decl = type_decl_in(db, view, owner);
+        assert!(
+            decl.kotlin_class_info()
+                .is_some_and(|info| info.container == 5),
+            "expected multi-file part (k = 5) for {name}, got {:?}",
+            owner.fqn(db)
+        );
+        assert_eq!(
+            decl.kotlin_member_constant(db, from, owner, index),
+            Some(vlie_types::constant::Constant::Int(expected)),
+            "expected folded constant {expected} for multifile const val {name}"
+        );
+    }
+}
