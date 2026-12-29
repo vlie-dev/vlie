@@ -424,12 +424,14 @@ reports `compiler.err.intf.expected.here` there (JLS 4.4).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries_interface.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_002.java]
 
 Semantic analysis MUST report J14039 PermitsSelf at a `permits` entry
@@ -438,13 +440,14 @@ that names a type variable in scope, J14038 PermitsEntryDuplicated at
 one listed twice, and J14040 PermitsNonSubtype at one naming a resolved
 type that does not directly extend or implement the sealed type, because
 javac 25 reports `compiler.err.invalid.permits.clause` there (JLS 8.1.6,
-9.1.4).
+9.1.4). A release that reads no `permits` clause (REQ-5252) reports none
+of these.
 
 ## REQ-6024
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
@@ -455,7 +458,8 @@ javac 25 reports `compiler.err.invalid.permits.clause` there (JLS 8.1.6,
 Semantic analysis MUST report J14015 PermitsClauseOnUnsealedType once at
 the first entry when a class or interface that is not declared `sealed`
 declares a `permits` clause, because javac 25 reports
-`compiler.err.invalid.permits.clause` there (JLS 8.1.6, 9.1.4).
+`compiler.err.invalid.permits.clause` there (JLS 8.1.6, 9.1.4). A
+release that reads no `permits` clause reports REQ-5252's code instead.
 
 ## REQ-6830
 

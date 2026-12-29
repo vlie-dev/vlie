@@ -30,11 +30,22 @@ When a record declaration appears and the target Java version is below
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [tests/diagnostics/java/27-version-gates/SealedClass.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_permits_on_unsealed_interface.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_permits_without_modifier.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries_interface.java]
 
-When a `permits` clause appears and the target Java version is below 17,
-the syntax analysis MUST report J27003 SealedClassBelowMinVersion.
+When a `permits` clause appears on a class or interface declared
+`sealed` or `non-sealed` and the target Java version is below 17, the
+syntax analysis MUST report J27003 SealedClassBelowMinVersion.
+
+When a `permits` clause appears on a class or interface with neither
+modifier and the release reads no such clause, the syntax analysis MUST
+report J01021 ExpectedLBrace where the clause starts, because javac 25
+reports `compiler.err.expected` there.
 
 ## REQ-5253
 

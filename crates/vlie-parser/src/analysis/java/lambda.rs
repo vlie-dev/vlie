@@ -76,39 +76,3 @@ impl SyntaxCheck for MixedLambdaParameterTypes {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use vlie_common::DiagnosticKind;
-
-    use super::*;
-    use crate::analysis::test_support::check_java;
-
-    #[test]
-    fn mixed_var_and_inferred_detected() {
-        let diags = check_java(
-            "class T { void f() { java.util.function.BiFunction<Integer,Integer,Integer> g = (var x, y) -> x + y; } }",
-            MixedLambdaParameterTypes,
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::JMixedLambdaParameterTypes);
-    }
-
-    #[test]
-    fn all_inferred_no_diagnostic() {
-        let diags = check_java(
-            "class T { void f() { java.util.function.BiFunction<Integer,Integer,Integer> g = (x, y) -> x + y; } }",
-            MixedLambdaParameterTypes,
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn single_param_no_diagnostic() {
-        let diags = check_java(
-            "class T { void f() { java.util.function.Function<Integer,Integer> g = x -> x; } }",
-            MixedLambdaParameterTypes,
-        );
-        assert!(diags.is_empty());
-    }
-}

@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=456b2e33e1685fdb compiler.err.catch.without.try@4:9 compiler.err.finally.without.try@4:32
+class Foo {
+    void f() {
+        catch (Exception e) {} finally {}
+//~^ J01069 catch-followed-by-finally
+//~^^ J01070 finally-after-orphaned-catch
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01069    JCatchWithoutTry                     A 'catch' block must follow a 'try' block. Add a matching 'try' or remove the 'catch'.  4:9..4:14     "catch"
+J01070    JFinallyWithoutTry                   A 'finally' block must follow a 'try' block. Add a matching 'try' or remove the 'finally'.  4:32..4:39    "finally"

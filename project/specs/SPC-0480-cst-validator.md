@@ -339,12 +339,18 @@ subnormals (`REQ-5518`, `REQ-5519`).
 
 ### Testing
 
-Unit tests instantiate a single check directly via
-`analysis::test_support::{check_java, check_java_with_version, check_kotlin, check_kotlin_with_version}`.
-`TargetVersions::default` targets the latest Java and Kotlin releases;
-version-gate tests pass explicit older targets. `builtin_syntax_checks`
-is verified by targeted unit and gold fixtures without arbitrary-CST
-property tests.
+Java checks are tested through diagnostics fixtures under
+`tests/diagnostics/java/`; a fixture's `//! release:` line sets an older
+target. Kotlin unit tests instantiate a single check directly via
+`analysis::test_support::{check_kotlin, check_kotlin_with_version}`.
+`TargetVersions::default` targets the latest Java and Kotlin releases.
+`builtin_syntax_checks` is verified by targeted unit tests and gold
+fixtures without arbitrary-CST property tests.
+
+`SealedClassVersionCheck` also visits `PERMITS_LIST`: on a declaration
+with neither `sealed` nor `non-sealed`, at a release that reads no
+`permits` clause, it reports `J01021` over the `permits` keyword, with
+javac's position after the preceding token.
 
 ## Failure paths
 

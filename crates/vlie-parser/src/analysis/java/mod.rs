@@ -214,7 +214,7 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 ),
                 kind_scoped_check(
                     version_gates::SealedClassVersionCheck,
-                    &[SyntaxKind::MODIFIER_LIST],
+                    &[SyntaxKind::MODIFIER_LIST, SyntaxKind::PERMITS_LIST],
                 ),
                 kind_scoped_check(
                     version_gates::SwitchExpressionVersionCheck,

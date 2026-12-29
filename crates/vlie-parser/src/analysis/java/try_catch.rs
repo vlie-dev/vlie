@@ -99,36 +99,3 @@ impl SyntaxCheck for InvalidTryResourceExpression {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use vlie_common::DiagnosticKind;
-
-    use super::*;
-    use crate::analysis::test_support::check_java;
-
-    #[test]
-    fn try_without_catch_or_finally_detected() {
-        let diags = check_java("class T { void f() { try {} } }", TryWithoutCatchFinally);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::JTryWithoutCatchFinally);
-    }
-
-    #[test]
-    fn try_with_catch_ok() {
-        let diags = check_java(
-            "class T { void f() { try {} catch (Exception e) {} } }",
-            TryWithoutCatchFinally,
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn try_with_finally_ok() {
-        let diags = check_java(
-            "class T { void f() { try {} finally {} } }",
-            TryWithoutCatchFinally,
-        );
-        assert!(diags.is_empty());
-    }
-}

@@ -1,0 +1,8 @@
+## Source
+//! verdict: javac 25.0.5 reject h=710fe2042afe0d07 compiler.err.int.number.too.large@2:20
+class A { long x = 0x1FFFFFFFFFFFFFFFFL; }
+//~^ J00028 long-hex-literal-above-range
+
+## Diagnostics
+  (count: 1)
+J00028    JIntegerOverflow                     This integer literal is out of range for its type. Use a long suffix (L) or a smaller value.  2:20..2:40    "0x1FFFFFFFFFFFFFFFFL"

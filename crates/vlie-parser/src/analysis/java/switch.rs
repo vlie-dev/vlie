@@ -294,39 +294,3 @@ fn guard_binds(case: &SyntaxNode) -> bool {
     }
     false
 }
-
-#[cfg(test)]
-mod tests {
-    use vlie_common::DiagnosticKind;
-
-    use super::*;
-    use crate::analysis::test_support::check_java;
-
-    #[test]
-    fn mixed_styles_detected() {
-        let diags = check_java(
-            "class T { void f(int x) { switch(x) { case 1 -> {} case 2: break; } } }",
-            MixedSwitchStyles,
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::JMixedSwitchStyles);
-    }
-
-    #[test]
-    fn all_arrow_no_diagnostic() {
-        let diags = check_java(
-            "class T { void f(int x) { switch(x) { case 1 -> {} case 2 -> {} } } }",
-            MixedSwitchStyles,
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn all_colon_no_diagnostic() {
-        let diags = check_java(
-            "class T { void f(int x) { switch(x) { case 1: break; case 2: break; } } }",
-            MixedSwitchStyles,
-        );
-        assert!(diags.is_empty());
-    }
-}

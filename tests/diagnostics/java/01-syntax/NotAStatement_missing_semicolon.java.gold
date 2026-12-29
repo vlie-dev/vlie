@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 25.0.5 reject h=7aaaa56db2eafeef compiler.err.not.stmt@2:24 compiler.err.expected@2:27
+class A { void m() { 1 + 2 } }
+//~^ J01073 missing-semicolon-is-a-second-fault
+//~^^ J01001
+
+## Diagnostics
+  (count: 2)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  2:22..2:27    "1 + 2"
+          reported  2:24
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:27..2:27    ""

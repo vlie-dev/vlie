@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 25.0.5 reject h=937675132bbcae69 compiler.err.expected@4:27 compiler.err.illegal.start.of.expr@4:28 compiler.err.not.stmt@4:30
+class C {
+    void m() {
+        var a = 1, b = 1 + ) x;
+//                         ^ J01008 reported-at-the-token-after-the-second
+//~^^ J01073
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  4:28..4:29    ")"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  4:30..4:31    "x"

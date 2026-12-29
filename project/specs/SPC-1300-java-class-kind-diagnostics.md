@@ -399,7 +399,10 @@ same type match.
 ### J14015 PermitsClauseOnUnsealedType
 
 A type that is not sealed has a `permits` clause (`REQ-6023`,
-`REQ-6024`).
+`REQ-6024`). A release that reads no `permits` clause, below 17 and not
+the compiler's own preview release, reports `J01021` instead
+(`REQ-5252`). At such a release the clause's entries aren't checked
+either: `J14015` and `J14037`–`J14040` stay silent on a sealed type too.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
