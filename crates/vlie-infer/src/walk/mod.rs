@@ -84,6 +84,7 @@ pub(crate) use kind_check::check_unexpected_type;
 pub(crate) use lint::check_lints;
 pub(crate) use named_arguments::nameable_parameters;
 pub(crate) use narrow_places::resolve_narrow_target;
+pub(crate) use operator_call::convention_argument;
 pub(crate) use overload::{ReceiverSelection, explicit_type_arg_types};
 pub(crate) use property::typing_body;
 pub(crate) use serial_access::check_serializable_access;

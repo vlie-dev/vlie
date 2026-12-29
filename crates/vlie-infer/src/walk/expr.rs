@@ -78,10 +78,12 @@ fn eval_one_counted<'db>(
 
         Expr::Index { base, index } => {
             push_post(stack, PostStep::Expr(expr_id));
-            // Neither the array nor the index is a poly context.
-            let java = super::flow::is_java(ctx);
-            super::operator_call::schedule_argument(ctx, stack, expr_id, *index, java);
-            super::drive::sched_operand(stack, *base, java);
+            // Neither the base nor the index takes the enclosing expression's
+            // expected type: in Java it is not a poly context, and in Kotlin
+            // `base[index]` desugars to `base.get(index)` where `base` is the
+            // receiver and `index` is the call's argument.
+            super::operator_call::schedule_argument(ctx, stack, expr_id, *index, true);
+            super::drive::sched_operand(stack, *base, true);
         }
 
         Expr::UnaryOp { op, expr: inner } => {
@@ -123,8 +125,8 @@ fn eval_one_counted<'db>(
                 // recorded for requests that read what a name names.
                 match &hir.body.exprs[*target] {
                     Expr::Index { base, index } => {
-                        sched_child(stack, *index);
-                        sched_child(stack, *base);
+                        super::drive::sched_operand(stack, *index, true);
+                        super::drive::sched_operand(stack, *base, true);
                     }
                     Expr::Call {
                         receiver: Some(base),
@@ -132,9 +134,9 @@ fn eval_one_counted<'db>(
                         ..
                     } if super::call::is_index_call(ctx, *target) => {
                         for &index in args.iter().rev() {
-                            sched_child(stack, index);
+                            super::drive::sched_operand(stack, index, true);
                         }
-                        sched_child(stack, *base);
+                        super::drive::sched_operand(stack, *base, true);
                     }
                     _ => sched_child(stack, *target),
                 }
@@ -499,9 +501,11 @@ fn eval_one_counted<'db>(
             // Java they take no target from whatever encloses the operator.
             // An operator that narrows its right operand schedules it once
             // the left is typed.
-            // Kotlin's arithmetic is a call through its left operand, which
-            // takes none either.
-            let standalone = super::flow::is_java(ctx) || is_arithmetic(*op);
+            // Kotlin's convention operators (`+`, `-`, `*`, `/`, `%`, `in`,
+            // `!in`) desugar to calls whose receiver and argument take no
+            // target from whatever encloses the operator.
+            let standalone =
+                super::flow::is_java(ctx) || super::operator_call::binary_convention(*op).is_some();
             if !super::flow::narrows_rhs(*op) {
                 super::operator_call::schedule_argument(ctx, stack, expr_id, *rhs, standalone);
             }
@@ -2291,12 +2295,6 @@ fn infer_literal<'db>(ctx: &InferenceContext<'db>, kind: &LiteralKind) -> InferT
             InferTy::Resolved(crate::kotlin_view::builtin(ctx.db, ctx.view, "ULong"))
         }
     }
-}
-
-/// Whether `op` computes a number.
-fn is_arithmetic(op: vlie_hir::BinaryOp) -> bool {
-    use vlie_hir::BinaryOp as Op;
-    matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod)
 }
 
 /// The type of a Kotlin literal `value` with the suffix `u`: the unsigned

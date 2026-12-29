@@ -88,7 +88,13 @@ pub(super) fn select<'db>(
     operand: ExprId<'db>,
     receiver: &InferTy<'db>,
 ) -> Selection<'db> {
-    if is_unknown(ctx.db, receiver) || call.arg_tys.iter().any(|arg| is_unknown(ctx.db, arg)) {
+    if is_unknown(ctx.db, receiver)
+        || call
+            .args
+            .iter()
+            .zip(call.arg_tys)
+            .any(|(expr, arg)| is_unknown(ctx.db, arg) && !ctx.nested_calls.contains_key(expr))
+    {
         return Selection::Unknown;
     }
     let receiver = super::overload::arg_type(ctx, receiver);

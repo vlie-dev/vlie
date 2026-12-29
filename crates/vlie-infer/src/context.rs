@@ -1105,6 +1105,16 @@ impl<'db> InferenceContext<'db> {
             })
             .collect();
         let java = file_import_map.language == vlie_common::Language::Java;
+        if !java {
+            // Kotlin single-index (`a[i]`) and binary convention operators
+            // (`a + b`, `a in b`) desugar to calls, so their argument operands
+            // enter partial completion alongside `Expr::Call` arguments.
+            for (_, expr) in bwsm.body.exprs.iter() {
+                if let Some(arg) = crate::walk::convention_argument(expr) {
+                    call_arguments.insert(arg);
+                }
+            }
+        }
         let kotlin_resumable_arguments = if java {
             FxHashSet::default()
         } else {

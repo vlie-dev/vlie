@@ -85,6 +85,21 @@ pub(super) fn unary_convention(op: UnaryOp) -> Option<ConventionName> {
     }
 }
 
+/// The argument operand of a Kotlin operator expression that desugars to a
+/// convention call (`a[i]` -> `a.get(i)`, `a + b` -> `a.plus(b)`,
+/// `a in b` -> `b.contains(a)`), so it participates in partial completion
+/// and nested-call refresh like an `Expr::Call` argument.
+pub(crate) fn convention_argument<'db>(expr: &Expr<'db>) -> Option<ExprId<'db>> {
+    match expr {
+        Expr::Index { index, .. } => Some(*index),
+        Expr::BinaryOp { lhs, rhs, op } => match binary_convention(*op)? {
+            (_, Receives::Left) => Some(*rhs),
+            (_, Receives::Right) => Some(*lhs),
+        },
+        _ => None,
+    }
+}
+
 /// Schedule `operand`, the argument of the call that the operator
 /// `operator` stands for, to run after the operand scheduled next, which
 /// receives the call. A callback waits for the receiver's type, which says
@@ -236,6 +251,18 @@ fn infer_with_types<'db>(
             receiver,
             &receiver_ty,
         );
+        if convention == ConventionName::Plus
+            && matches!(receiver_ty, InferTy::Resolved(ty) if is_string(ctx.db, ty))
+        {
+            let any_nullable = crate::kotlin_view::top_class(ctx.db, ctx.view)
+                .with_top_nullability(ctx.db, vlie_types::Nullability::Nullable);
+            super::call::finalize_nested_kotlin_args_against_params(
+                ctx,
+                &[any_nullable],
+                false,
+                args,
+            );
+        }
         return None;
     }
     let call = ReceiverCall {
@@ -336,6 +363,42 @@ pub(super) fn record<'db>(
     }
 }
 
+/// Type `call` as a call of `function` on `receiver` under `Expected::Nothing`
+/// without overwriting the target expression's recorded `call_resolutions` or
+/// `method_type_args`. When `keep_diagnostics` is `false`, any diagnostics
+/// emitted during the call are truncated so write-backs and probes do not
+/// repeat reports already emitted for the read.
+fn type_selected_preserving_target<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: &InferTy<'db>,
+    function: Selected<'db>,
+    keep_diagnostics: bool,
+) -> InferTy<'db> {
+    let resolved = ctx.in_progress.call_resolutions.remove(call.expr_id);
+    let type_args = ctx.in_progress.method_type_args.remove(&call.expr_id);
+    let reported = ctx.in_progress.diagnostics.len();
+    ctx.push_expected(Expected::Nothing);
+    let ty = function.type_call(ctx, call, receiver);
+    ctx.pop_expected();
+    if !keep_diagnostics {
+        ctx.in_progress.diagnostics.truncate(reported);
+    }
+    ctx.in_progress.call_resolutions.remove(call.expr_id);
+    if let Some(resolved) = resolved {
+        ctx.in_progress
+            .call_resolutions
+            .insert(call.expr_id, resolved);
+    }
+    ctx.in_progress.method_type_args.remove(&call.expr_id);
+    if let Some(type_args) = type_args {
+        ctx.in_progress
+            .method_type_args
+            .insert(call.expr_id, type_args);
+    }
+    ty
+}
+
 /// The type `function` gives `call` on a value of type `receiver`, for an
 /// operator that stores its result: nothing is recorded or reported for it.
 pub(super) fn result_type<'db>(
@@ -344,19 +407,7 @@ pub(super) fn result_type<'db>(
     receiver: &InferTy<'db>,
     function: Selected<'db>,
 ) -> InferTy<'db> {
-    let resolved = ctx.in_progress.call_resolutions.remove(call.expr_id);
-    let reported = ctx.in_progress.diagnostics.len();
-    ctx.push_expected(Expected::Nothing);
-    let ty = function.type_call(ctx, call, receiver);
-    ctx.pop_expected();
-    ctx.in_progress.diagnostics.truncate(reported);
-    ctx.in_progress.call_resolutions.remove(call.expr_id);
-    if let Some(resolved) = resolved {
-        ctx.in_progress
-            .call_resolutions
-            .insert(call.expr_id, resolved);
-    }
-    ty
+    type_selected_preserving_target(ctx, call, receiver, function, false)
 }
 
 /// Resolve the `inc` or `dec`, `convention`, that the Kotlin operator
@@ -399,7 +450,7 @@ pub(super) fn record_increment<'db>(
     if let Some(write) = IndexedWrite::of(ctx, target, expr_id, stored.clone()) {
         let at = Reported::at(ctx.expr_diagnostic_range(expr_id));
         let selection = write.select(ctx);
-        write.settle(ctx, &selection, at);
+        write.settle(ctx, selection, at, WriteKind::WriteBack);
     }
     Some(stored)
 }
@@ -416,7 +467,13 @@ pub(super) fn record_indexed_assignment<'db>(
     if let Some(write) = IndexedWrite::of(ctx, target, value, stored) {
         let at = reported(ctx, target);
         let selection = write.select(ctx);
-        write.settle(ctx, &selection, at);
+        write.settle(ctx, selection, at, WriteKind::Plain);
+    } else if let Some((base, indices)) = index_target(ctx, target)
+        && let InferTy::Resolved(ty) = ctx.call_receiver_ty(target, base)
+        && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
+    {
+        let int_ty = ctx.value_type(PrimitiveType::Int);
+        super::call::finalize_nested_kotlin_args_against_params(ctx, &[int_ty], false, &indices);
     }
 }
 
@@ -435,6 +492,17 @@ pub(super) fn index_target<'db>(
         } if super::call::is_index_call(ctx, target) => Some((*base, args.to_vec())),
         _ => None,
     }
+}
+
+/// Whether an indexed write is a plain assignment (`a[i] = v`) or a
+/// write-back (`a[i] += v`, `a[i]++`) whose target was already typed as `get`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum WriteKind {
+    /// A plain `a[i] = v` assignment whose `set` owns the target's reports.
+    Plain,
+    /// A compound assignment or increment whose `get` already reported on the
+    /// target, so `set` completes nested arguments without repeating reports.
+    WriteBack,
 }
 
 /// The `set` call a write through the index expression `target` stands for.
@@ -494,12 +562,14 @@ impl<'db> IndexedWrite<'db> {
     }
 
     /// Record the function that `selection`, the write's own, selects at the
-    /// write's target, or report that it selects none.
+    /// write's target and complete its constraint system against its
+    /// arguments, or report that it selects none.
     pub(super) fn settle(
         &self,
         ctx: &mut InferenceContext<'db>,
-        selection: &Selection<'db>,
+        selection: Selection<'db>,
         at: Reported,
+        kind: WriteKind,
     ) {
         match selection {
             Selection::Unique(function) => {
@@ -517,10 +587,18 @@ impl<'db> IndexedWrite<'db> {
                         },
                     );
                 }
-                record(ctx, self.target, function);
+                record(ctx, self.target, &function);
+                let call = self.call();
+                let _ = type_selected_preserving_target(
+                    ctx,
+                    &call,
+                    &self.receiver,
+                    *function,
+                    matches!(kind, WriteKind::Plain),
+                );
             }
             selection => {
-                operator_selection::report(ctx, &self.call(), &self.receiver, selection, at);
+                operator_selection::report(ctx, &self.call(), &self.receiver, &selection, at);
             }
         }
     }

@@ -882,7 +882,21 @@ compiled declarations.
   assignability or solving the candidate's generic constraints;
   partially completed nested call arguments recorded in
   `ctx.nested_calls` are joined into the candidate's constraint session
-  for both generic and non-generic overloads. A Kotlin call uses one
+  for both generic and non-generic overloads. Kotlin index reads and
+  writes (`a[i]`, `a[i, j]`, `a[i] = v`, `a[i, j] = v`) and binary
+  convention operators (`+`, `-`, `*`, `/`, `%`, `in`, `!in`) isolate
+  their receiver and argument operands from the enclosing expected type,
+  include their argument operands (`operator_call::convention_argument`)
+  in `ctx.call_arguments` so nested generic arguments participate in
+  partial completion, and accept open `ctx.nested_calls` arguments
+  during `operator_selection::select`. Array index reads (`infer_index`)
+  and writes (`record_indexed_assignment`) finalize nested index
+  arguments against `Int`, built-in `String.plus` finalizes nested
+  arguments against `Any?`, and `IndexedWrite::settle` completes the
+  selected `set` candidate against its arguments while preserving
+  `call_resolutions` and `method_type_args` (keeping diagnostics for
+  plain `a[i] = v` writes and suppressing duplicate diagnostics on
+  `a[i] op= v` / `a[i]++` write-backs). A Kotlin call uses one
   applicability rule for fixed and variable arity. Java's phase
   functions assert that their caller is Java.
 - When a Kotlin call writes type arguments, only candidates declaring

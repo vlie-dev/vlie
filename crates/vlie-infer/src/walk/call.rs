@@ -7214,7 +7214,7 @@ fn nested_call_has_error_arg<'db>(
 /// Finalize any partially completed nested Kotlin arguments passed to a
 /// non-generic enclosing Kotlin call against its concrete parameter types,
 /// recording their solved type arguments and expression types at every depth.
-fn finalize_nested_kotlin_args_against_params<'db>(
+pub(super) fn finalize_nested_kotlin_args_against_params<'db>(
     ctx: &mut InferenceContext<'db>,
     params: &[Type<'db>],
     is_vararg: bool,

@@ -197,11 +197,15 @@ flowchart LR
   invocations join the enclosing session via `solve_joint` and
   `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); in Kotlin,
   partially completed and suspended nested calls
-  (`KotlinCompletionMode::Partial`) store a `NestedCall` in
-  `ctx.nested_calls` and join the enclosing call's overload
-  applicability check, postponed-atom completion, and
-  `solve_kotlin_call` session. Sessions never outlive one `inference`
-  query run (`REQ-2410`).
+  (`KotlinCompletionMode::Partial`) — including arguments of
+  `Expr::Call`, `Expr::Index` (reads, writes, and array indexing), and
+  binary convention operators (`+`, `-`, `*`, `/`, `%`, `in`, `!in`) —
+  store a `NestedCall` in `ctx.nested_calls` and join the enclosing
+  call's overload applicability check, postponed-atom completion, and
+  `solve_kotlin_call` session (or finalize against concrete parameter
+  types for non-generic calls, array `Int` indices, and selected `set`
+  writes). Sessions never outlive one `inference` query run
+  (`REQ-2410`).
 - **Structural variable operations (`infer/substitution.rs`)**:
   `mentions` supplies the occurs check and ground-bound test. It
   examines all compound type children, including enclosing types, both
