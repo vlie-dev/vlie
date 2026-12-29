@@ -15,7 +15,6 @@ revised: 2026-12-20
 - tests:
   [tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_002.java,
-  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_003.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_static_initializers.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_this_and_super.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_this_and_super_negative.java]
@@ -34,7 +33,6 @@ even when the class is created in static code.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired.java,
-  tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired_002.java,
   tests/diagnostics/java/07-context-and-receivers/EnclosingInstanceRequired_003.java]
 
 Semantic analysis MUST report J07002 EnclosingInstanceRequired whenever
@@ -74,9 +72,7 @@ the use has an instance receiver.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/07-context-and-receivers/QualifiedNewOfStaticClass.java,
-  tests/diagnostics/java/07-context-and-receivers/QualifiedNewOfStaticClass_002.java,
-  tests/diagnostics/java/07-context-and-receivers/QualifiedNewOfStaticClass_003.java]
+  [tests/diagnostics/java/07-context-and-receivers/QualifiedNewOfStaticClass.java]
 
 When a qualified `outer.new S()` targets a nested class declared
 `static`, the semantic analysis MUST report J07004
@@ -93,9 +89,7 @@ interface's anonymous class is J07008's.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly.java,
-  tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_002.java,
-  tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_003.java]
+  [tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly.java]
 
 When `super.m()` or another direct access resolves to a member declared
 `abstract`, the inference MUST report J07005
@@ -311,8 +305,7 @@ override (JLS 15.12.3) and javac 25 reports
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext.java,
-  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_002.java,
-  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_003.java]
+  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_002.java]
 
 A qualified Java class instance creation `q.new Inner(...)` MUST NOT
 report J07001 for `Inner`, whatever static context encloses it, so

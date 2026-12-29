@@ -498,8 +498,8 @@ classes, which main compiles against its own stubs.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/UnexpectedInImport_003.java,
-  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
+- tests:
+  [tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_002.java]
 
 Each archive a compilation's javac arguments name on `--module-path`,

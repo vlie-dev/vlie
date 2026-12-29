@@ -12,9 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 When a local-variable declaration, expression statement, `import`,
 `package`, or module directive is not terminated by `;` before end of
@@ -42,7 +40,6 @@ J01002 ExpectedRParen.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedRBracket.java,
-  tests/diagnostics/java/01-syntax/ExpectedRBracket_002.java,
   tests/diagnostics/java/01-syntax/ExpectedRBracket_003.java,
   tests/diagnostics/java/01-syntax/ParameterizedTypeWithoutMethodReference.java]
 
@@ -59,11 +56,7 @@ when a dimension is nonempty.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java,
-  tests/diagnostics/java/00-lexical/IllegalLineContinuation_end.java,
-  tests/diagnostics/java/00-lexical/IllegalLineContinuation_multi.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_public.java,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_protected.java,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_private.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_annotated_member.java]
 
 When a block, class, enum, or record body's member or statement loop
@@ -122,8 +115,6 @@ that cannot start a type, the parser MUST report J01007 ExpectedType.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java,
-  tests/diagnostics/java/01-syntax/ExpectedExpr.java,
-  tests/diagnostics/java/01-syntax/ExpectedExpr_002.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_local_empty_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_annotation_trailing_comma.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_003.java]
@@ -137,9 +128,7 @@ start one, the parser MUST report J01008 ExpectedExpr.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedColon.java,
-  tests/diagnostics/java/01-syntax/ExpectedColon_002.java,
-  tests/diagnostics/java/01-syntax/ExpectedColon_003.java]
+- tests: [tests/diagnostics/java/01-syntax/ExpectedColon.java]
 
 When a conditional `?:` expression's true branch is followed by a token
 other than `:`, the parser MUST report J01009 ExpectedColon.
@@ -151,7 +140,6 @@ other than `:`, the parser MUST report J01009 ExpectedColon.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedArrow.java,
-  tests/diagnostics/java/01-syntax/ExpectedArrow_002.java,
   tests/diagnostics/java/01-syntax/ExpectedArrow_003.java]
 
 When a `case` value list in a switch label is followed by neither `->`
@@ -177,9 +165,7 @@ a type, the parser MUST report J01011 ExpectedExtendsImplements.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedIn.java,
-  tests/diagnostics/java/01-syntax/ExpectedIn_002.java,
-  tests/diagnostics/java/01-syntax/ExpectedIn_003.java]
+- tests: [tests/diagnostics/java/01-syntax/ExpectedIn.java]
 
 When an enhanced `for` header's loop variable is followed by a token
 other than `:`, the parser MUST report J01012 ExpectedIn.
@@ -191,7 +177,6 @@ other than `:`, the parser MUST report J01012 ExpectedIn.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedDot.java,
-  tests/diagnostics/java/01-syntax/ExpectedDot_002.java,
   tests/diagnostics/java/01-syntax/ExpectedDot_003.java]
 
 When an identifier in a qualified name is followed by another identifier
@@ -242,9 +227,7 @@ identifier, the parser MUST report J01018 ExpectedAnnotationName.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 When a recognized member declaration in a class body has no token that
 can name the member, the parser MUST report J01019 ExpectedMemberName.
@@ -255,9 +238,7 @@ can name the member, the parser MUST report J01019 ExpectedMemberName.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedModuleDirective.java,
-  tests/diagnostics/java/01-syntax/ExpectedModuleDirective_002.java,
-  tests/diagnostics/java/01-syntax/ExpectedModuleDirective_003.java]
+- tests: [tests/diagnostics/java/01-syntax/ExpectedModuleDirective.java]
 
 When a module body holds a token that is none of the directive keywords
 (`requires`, `exports`, `opens`, `uses`, `provides`), the parser MUST
@@ -270,7 +251,6 @@ report J01020 ExpectedModuleDirective.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedLBrace.java,
-  tests/diagnostics/java/01-syntax/ExpectedLBrace_002.java,
   tests/diagnostics/java/01-syntax/ExpectedLBrace_003.java]
 
 When a type, method, or block production that requires a body is not
@@ -296,8 +276,7 @@ When an `if`, `while`, `for`, or `switch` keyword is not followed by
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedWhileKeyword.java,
-  tests/diagnostics/java/01-syntax/ExpectedWhileKeyword_002.java,
-  tests/diagnostics/java/01-syntax/ExpectedWhileKeyword_003.java]
+  tests/diagnostics/java/01-syntax/ExpectedWhileKeyword_002.java]
 
 When a `do` statement's body block is followed by a token other than
 `while`, the parser MUST report J01023 ExpectedWhileKeyword.
@@ -321,9 +300,7 @@ cannot begin an annotation, the parser MUST report J01024 ExpectedAt.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedEq.java,
-  tests/diagnostics/java/01-syntax/ExpectedEq_002.java,
-  tests/diagnostics/java/01-syntax/ExpectedEq_003.java]
+- tests: [tests/diagnostics/java/01-syntax/ExpectedEq.java]
 
 When a declarator or for-init clause that requires `=` before its
 initializer holds a different token, the parser MUST report J01025
@@ -336,7 +313,6 @@ ExpectedEq.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedGt.java,
-  tests/diagnostics/java/01-syntax/ExpectedGt_002.java,
   tests/diagnostics/java/01-syntax/ExpectedGt_003.java]
 
 When a type-argument or type-parameter list is not closed by `>`, the
@@ -349,7 +325,6 @@ parser MUST report J01026 ExpectedGt.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedGt_003.java,
-  tests/diagnostics/java/01-syntax/ExpectedLBrace_002.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_002.java]
 
 When a declaration position holds a token that starts no declaration
@@ -362,8 +337,7 @@ form, the parser MUST report J01027 UnexpectedInDeclaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInStatement.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInStatement_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInStatement_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInStatement_002.java]
 
 When a statement position holds a token that matches no statement form,
 the parser MUST report J01028 UnexpectedInStatement.
@@ -392,8 +366,7 @@ expression position lacks the method-reference suffix.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInType.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInType_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInType_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInType_002.java]
 
 When a type position holds a token from which no type can start, the
 parser MUST report J01030 UnexpectedInType.
@@ -406,8 +379,7 @@ parser MUST report J01030 UnexpectedInType.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedAfterCaseLabel.java,
-  tests/diagnostics/java/01-syntax/UnexpectedAfterCaseLabel_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedAfterCaseLabel_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedAfterCaseLabel_002.java]
 
 When the token after a case label's value is neither `->`, `:`, nor a
 valid statement start, the parser MUST report J01031
@@ -420,9 +392,7 @@ UnexpectedAfterCaseLabel.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/UnexpectedColonInForEach.java,
-  tests/diagnostics/java/01-syntax/UnexpectedColonInForEach_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedColonInForEach_003.java]
+  [tests/diagnostics/java/01-syntax/UnexpectedColonInForEach.java]
 
 When a `for` header committed to the three-clause form has `:` where a
 `;` separator is expected, the parser MUST report J01032
@@ -435,8 +405,7 @@ UnexpectedColonInForEach.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInClassBody.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInClassBody_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInClassBody_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInClassBody_002.java]
 
 When a class-body position holds a token that starts no member, the
 parser MUST report J01033 UnexpectedInClassBody.
@@ -464,8 +433,7 @@ J01034 UnexpectedAfterMethodRef.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInAnnotationArg.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInAnnotationArg_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInAnnotationArg_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInAnnotationArg_002.java]
 
 When an annotation argument list holds a token that cannot continue the
 element value, the parser MUST report J01035 UnexpectedInAnnotationArg.
@@ -490,8 +458,7 @@ qualified path, the parser MUST report J01036 UnexpectedInImport.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInRecordComponent.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInRecordComponent_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInRecordComponent_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInRecordComponent_002.java]
 
 When a record component list holds a token that cannot continue a
 component declaration, the parser MUST report J01037
@@ -517,8 +484,7 @@ the parser MUST report J01038 UnexpectedInEnumBody.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInModule.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInModule_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInModule_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInModule_002.java]
 
 When a module body holds a token that cannot start a directive and the
 directive loop bumps past it, the parser MUST report J01039
@@ -531,8 +497,7 @@ UnexpectedInModule.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInTypeParams.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTypeParams_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTypeParams_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInTypeParams_002.java]
 
 When a type-parameter list holds a token that cannot begin a type
 parameter, the parser MUST report J01040 UnexpectedInTypeParams.
@@ -544,8 +509,7 @@ parameter, the parser MUST report J01040 UnexpectedInTypeParams.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInRecordBody.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInRecordBody_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInRecordBody_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInRecordBody_002.java]
 
 When a record body holds a token that starts no record member, the
 parser MUST report J01041 UnexpectedInRecordBody.
@@ -571,9 +535,7 @@ UnexpectedInSwitchBody.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/UnexpectedInReturnStatement.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInReturnStatement_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInReturnStatement_003.java]
+  [tests/diagnostics/java/01-syntax/UnexpectedInReturnStatement.java]
 
 When expression parsing after `return` fails on a token other than `;`,
 `}`, or end of file, the parser MUST report J01043
@@ -586,9 +548,7 @@ UnexpectedInReturnStatement.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/UnexpectedInThrowStatement.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInThrowStatement_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInThrowStatement_003.java]
+  [tests/diagnostics/java/01-syntax/UnexpectedInThrowStatement.java]
 
 When expression parsing after `throw` fails on a token other than `;` or
 end of file, the parser MUST report J01044 UnexpectedInThrowStatement.
@@ -614,9 +574,7 @@ the parser MUST report J01045 UnexpectedInParameterList.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/UnexpectedInAssertStatement.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInAssertStatement_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInAssertStatement_003.java]
+  [tests/diagnostics/java/01-syntax/UnexpectedInAssertStatement.java]
 
 When expression parsing after `assert` fails on a token other than `:`,
 `;`, or end of file, the parser MUST report J01046
@@ -628,9 +586,7 @@ UnexpectedInAssertStatement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/UnexpectedInTryBlock.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTryBlock_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTryBlock_003.java]
+- tests: [tests/diagnostics/java/01-syntax/UnexpectedInTryBlock.java]
 
 When statement parsing fails on a token inside a `try` block's statement
 loop, the parser MUST report J01047 UnexpectedInTryBlock.
@@ -657,8 +613,7 @@ loop, the parser MUST report J01048 UnexpectedInMethodDeclaration.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInFieldDeclaration.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInFieldDeclaration_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInFieldDeclaration_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInFieldDeclaration_002.java]
 
 When a field declaration holds a token that cannot continue its
 declarator, the parser MUST report J01049 UnexpectedInFieldDeclaration.
@@ -669,9 +624,7 @@ declarator, the parser MUST report J01049 UnexpectedInFieldDeclaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/UnexpectedInIfBody.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInIfBody_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInIfBody_003.java]
+- tests: [tests/diagnostics/java/01-syntax/UnexpectedInIfBody.java]
 
 When the body statement after `if (condition)` cannot be parsed from the
 current token, the parser MUST report J01050 UnexpectedInIfBody.
@@ -682,9 +635,7 @@ current token, the parser MUST report J01050 UnexpectedInIfBody.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/UnexpectedInWhileBody.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInWhileBody_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInWhileBody_003.java]
+- tests: [tests/diagnostics/java/01-syntax/UnexpectedInWhileBody.java]
 
 When the body statement after `while (condition)` cannot be parsed from
 the current token, the parser MUST report J01051 UnexpectedInWhileBody.
@@ -695,9 +646,7 @@ the current token, the parser MUST report J01051 UnexpectedInWhileBody.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/UnexpectedInForBody.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInForBody_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInForBody_003.java]
+- tests: [tests/diagnostics/java/01-syntax/UnexpectedInForBody.java]
 
 When the body statement after a `for (...)` header cannot be parsed from
 the current token, the parser MUST report J01052 UnexpectedInForBody.
@@ -709,7 +658,6 @@ the current token, the parser MUST report J01052 UnexpectedInForBody.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/00-lexical/UnterminatedTextBlock.java,
-  tests/diagnostics/java/00-lexical/UnterminatedTextBlock_content.java,
   tests/diagnostics/java/00-lexical/UnterminatedTextBlock_empty.java,
   tests/diagnostics/java/01-syntax/PrematureEOFAfterUnicode.java]
 
@@ -724,8 +672,7 @@ parser MUST report J01053 PrematureEOF exactly once per file.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/MissingTypeInDeclaration.java,
-  tests/diagnostics/java/01-syntax/MissingTypeInDeclaration_002.java,
-  tests/diagnostics/java/01-syntax/MissingTypeInDeclaration_003.java]
+  tests/diagnostics/java/01-syntax/MissingTypeInDeclaration_002.java]
 
 When a modified local-variable declarator has a name that is not `var`,
 followed by `=`, `;`, or `,`, and no preceding type, the parser MUST
@@ -739,8 +686,7 @@ report J01054 MissingTypeInDeclaration.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInTernaryExpression.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTernaryExpression_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTernaryExpression_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInTernaryExpression_002.java]
 
 When parsing a ternary expression's `?` or `:` branch fails on the
 current token, the parser MUST report J01056
@@ -753,9 +699,7 @@ UnexpectedInTernaryExpression.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/UnexpectedInCastExpression.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInCastExpression_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInCastExpression_003.java]
+  [tests/diagnostics/java/01-syntax/UnexpectedInCastExpression.java]
 
 When the operand after a cast's parenthesized type cannot be parsed, the
 parser MUST report J01057 UnexpectedInCastExpression.
@@ -768,8 +712,7 @@ parser MUST report J01057 UnexpectedInCastExpression.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInSwitchExpression.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInSwitchExpression_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInSwitchExpression_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInSwitchExpression_002.java]
 
 When statement or expression parsing fails inside a switch-expression
 arrow body, the parser MUST report J01058 UnexpectedInSwitchExpression.
@@ -782,8 +725,7 @@ arrow body, the parser MUST report J01058 UnexpectedInSwitchExpression.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_002.java]
 
 When expression parsing fails inside an argument list or a parenthesized
 expression, the parser MUST report J01059 UnexpectedInPrimaryExpression.
@@ -810,8 +752,7 @@ argument, the parser MUST report J01060 UnexpectedInTypeArgumentList.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInTypeParameterList.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTypeParameterList_002.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInTypeParameterList_003.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInTypeParameterList_002.java]
 
 When the token between two type parameters is neither `,`, `>`, nor a
 parameter start, the parser MUST report J01061
@@ -852,9 +793,7 @@ component, the parser MUST report J01063 UnexpectedInIntersectionType.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/YieldMissingValue.java,
-  tests/diagnostics/java/01-syntax/YieldMissingValue_002.java,
-  tests/diagnostics/java/01-syntax/YieldMissingValue_003.java]
+- tests: [tests/diagnostics/java/01-syntax/YieldMissingValue.java]
 
 When a `yield` statement has no value expression before its terminating
 `;`, the parser MUST report J01064 YieldMissingValue.
@@ -881,7 +820,6 @@ MixedSwitchStyles.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes.java,
-  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_002.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_003.java]
 
 When a lambda parameter list mixes `var`, explicitly typed, and inferred
@@ -894,9 +832,7 @@ MixedLambdaParameterTypes once on the list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/TryWithoutCatchFinally.java,
-  tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_002.java,
-  tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_003.java]
+- tests: [tests/diagnostics/java/01-syntax/TryWithoutCatchFinally.java]
 
 When a `try` statement has no `catch` clause, no `finally` clause, and
 no resource list, the syntax analysis MUST report J01068
@@ -908,9 +844,7 @@ TryWithoutCatchFinally.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/CatchWithoutTry.java,
-  tests/diagnostics/java/01-syntax/CatchWithoutTry_002.java,
-  tests/diagnostics/java/01-syntax/CatchWithoutTry_003.java]
+- tests: [tests/diagnostics/java/01-syntax/CatchWithoutTry.java]
 
 When a `catch` keyword is not attached to a `try` and parser recovery
 leaves it as a bare token directly under a block, the syntax analysis
@@ -922,9 +856,7 @@ MUST report J01069 CatchWithoutTry.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/FinallyWithoutTry.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_002.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java]
+- tests: [tests/diagnostics/java/01-syntax/FinallyWithoutTry.java]
 
 When a `finally` keyword is not attached to a `try` and parser recovery
 leaves it as a bare token directly under a block, the syntax analysis
@@ -937,8 +869,7 @@ MUST report J01070 FinallyWithoutTry.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ElseWithoutIf.java,
-  tests/diagnostics/java/01-syntax/ElseWithoutIf_002.java,
-  tests/diagnostics/java/01-syntax/ElseWithoutIf_003.java]
+  tests/diagnostics/java/01-syntax/ElseWithoutIf_002.java]
 
 When an `else` keyword has no owning `if` and parser recovery leaves it
 as a bare token directly under a block, the syntax analysis MUST report
@@ -951,8 +882,7 @@ J01071 ElseWithoutIf.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/VoidNotAllowedHere.java,
-  tests/diagnostics/java/01-syntax/VoidNotAllowedHere_002.java,
-  tests/diagnostics/java/01-syntax/VoidNotAllowedHere_003.java]
+  tests/diagnostics/java/01-syntax/VoidNotAllowedHere_002.java]
 
 When `void` is the type of a local variable, field, cast, parameter, or
 array element type, the syntax analysis MUST report J01072
@@ -979,8 +909,7 @@ the syntax analysis MUST report J01075 StatementNotExpected.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault.java,
-  tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_002.java,
-  tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_003.java]
+  tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_002.java]
 
 When a `case` or `default` label appears outside every switch body, the
 syntax analysis MUST report J01076 OrphanedCaseOrDefault.
@@ -1519,9 +1448,7 @@ included.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 The Java front end MUST read type annotations where javac reads them as
 part of a type: before a method reference's qualifier, `@A T::new`
@@ -1562,9 +1489,7 @@ without a parameter list.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 When an import's name is followed, with no `;`, by `import`, `@`, a
 modifier keyword, `class`, `interface`, `enum`, `record` before a name
@@ -1583,9 +1508,7 @@ skipping a token and `parseCompilationUnit` reads on from the next one.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 When a `(` in expression position is followed by tokens that javac 25's
 `JavacParser.analyzeParens` reads as a parenthesized expression, such as
@@ -1605,9 +1528,7 @@ parentheses alone.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java,
-  tests/diagnostics/java/01-syntax/ExpectedExpr.java,
-  tests/diagnostics/java/01-syntax/ExpectedExpr_002.java]
+  [tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java]
 
 When a prefix operator, `++`, `--`, `+`, `-`, `~` or `!`, is followed by
 `)`, `;`, `}` or `,`, the parser MUST report J01008 ExpectedExpr at that
@@ -1622,9 +1543,7 @@ token that starts no expression.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 When a member of a class, an interface or an enum is written as a name
 followed by `{`, the parser MUST read the name as the member's type and
@@ -1642,9 +1561,7 @@ name is missing.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedEq.java,
-  tests/diagnostics/java/01-syntax/ExpectedEq_002.java,
-  tests/diagnostics/java/01-syntax/ExpectedEq_003.java]
+- tests: [tests/diagnostics/java/01-syntax/ExpectedEq.java]
 
 When a field declarator in the body of an interface or an annotation
 interface has no initializer and a `,` or `;` follows its name, the CST
@@ -1663,9 +1580,7 @@ in an interface gets it at the `,`.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 The Java parser MUST read `yield (` followed, after the matching `)`, by
 `->` as a `yield` statement whose value is a lambda, whatever the

@@ -74,8 +74,8 @@ inference MUST report J20004 MissingReturnValue.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedExpr_002.java,
-  tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue.java,
+- tests:
+  [tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue.java,
   tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue_002.java]
 
 When a `return` with an operand, outside any lambda body, appears in a

@@ -1,6 +1,7 @@
+//! varies: standalone varargs calls without raw arguments
 //! tests: J09016 declared-non-reifiable-element
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=9ed7fc8526e1e29e compiler.warn.unchecked.generic.array.creation@19:14 compiler.warn.unchecked.generic.array.creation@21:16 compiler.warn.unchecked.generic.array.creation@23:16 compiler.warn.unchecked.generic.array.creation@25:16
+//! verdict: javac 25.0.5 accept h=9ed7fc8526e1e29e compiler.warn.unchecked.generic.array.creation@20:14 compiler.warn.unchecked.generic.array.creation@22:16 compiler.warn.unchecked.generic.array.creation@24:16 compiler.warn.unchecked.generic.array.creation@26:16
 import java.util.List;
 
 class Box<E> {

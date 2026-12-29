@@ -54,13 +54,13 @@ reserved codes**: 12 `Error`-level codes (`J09001`–`J09009`,
 | -------- | ------------------------------------- | ------- | ----------- | -------- | ------------------------------ |
 | `J09001` | `CannotSelectFromTypeVariable`        | Error   | —           | 4        | `vlie-analysis`                |
 | `J09002` | `StaticClassFromParameterizedType`    | Error   | —           | 3        | `vlie-analysis`                |
-| `J09003` | `TypeArgumentNotWithinBounds`         | Error   | —           | 6        | `vlie-analysis`                |
-| `J09004` | `WrongNumberOfTypeArguments`          | Error   | —           | 5        | `vlie-analysis`                |
-| `J09005` | `TypeDoesNotTakeParameters`           | Error   | —           | 4        | `vlie-analysis`                |
-| `J09006` | `GenericArrayCreation`                | Error   | —           | 5        | `vlie-analysis`                |
-| `J09007` | `GenericThrowable`                    | Error   | —           | 4        | `vlie-analysis`                |
-| `J09008` | `ImproperlyFormedType`                | Error   | —           | 5        | `vlie-analysis`                |
-| `J09009` | `MalformedTypeParameterBounds`        | Error   | —           | 3        | `vlie-analysis`                |
+| `J09003` | `TypeArgumentNotWithinBounds`         | Error   | —           | 5        | `vlie-analysis`                |
+| `J09004` | `WrongNumberOfTypeArguments`          | Error   | —           | 4        | `vlie-analysis`                |
+| `J09005` | `TypeDoesNotTakeParameters`           | Error   | —           | 5        | `vlie-analysis`                |
+| `J09006` | `GenericArrayCreation`                | Error   | —           | 4        | `vlie-analysis`                |
+| `J09007` | `GenericThrowable`                    | Error   | —           | 3        | `vlie-analysis`                |
+| `J09008` | `ImproperlyFormedType`                | Error   | —           | 3        | `vlie-analysis`                |
+| `J09009` | `MalformedTypeParameterBounds`        | Error   | —           | 2        | `vlie-analysis`                |
 | `J09010` | `RawTypeUse`                          | Warning | `rawtypes`  | 18       | `vlie-analysis`, `vlie-infer`  |
 | `J09011` | `UncheckedAssignment`                 | Warning | `unchecked` | 28       | `vlie-infer`                   |
 | `J09012` | `UncheckedCast`                       | Warning | `unchecked` | 16       | `vlie-infer`                   |

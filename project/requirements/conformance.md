@@ -819,9 +819,7 @@ representable in a plain source project—are excluded.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_002.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_003.java]
+  [tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters.java]
 
 A type declared in one project module MUST be visible from another
 project module only when the second module depends on the first.

@@ -1791,13 +1791,10 @@ undefined behavior.
   crates/vlie-parser/src/parser/reparse.rs,
   crates/vlie-service/src/structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_public.java,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_protected.java,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_private.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_annotated_member.java,
   crates/vlie-def/src/collector/mod.rs,
   crates/vlie-service/src/hover.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_002.java,
   tests/diagnostics/java/02-modifiers-and-declaration/ModifierNotAllowed_patterns.java]
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass

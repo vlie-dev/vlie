@@ -68,9 +68,7 @@ J08002 LossyConversion.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/CannotDereference.java,
-  tests/diagnostics/java/08-type-compatibility/CannotDereference_002.java,
-  tests/diagnostics/java/08-type-compatibility/CannotDereference_003.java]
+  [tests/diagnostics/java/08-type-compatibility/CannotDereference.java]
 
 When a `.member` selection's receiver infers to a primitive type, the
 inference MUST report J08003 CannotDereference.
@@ -83,8 +81,6 @@ inference MUST report J08003 CannotDereference.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/08-type-compatibility/ArrayRequired.java,
-  tests/diagnostics/java/08-type-compatibility/ArrayRequired_002.java,
-  tests/diagnostics/java/08-type-compatibility/ArrayRequired_003.java,
   tests/diagnostics/java/08-type-compatibility/ArraySwitchJoin.java]
 
 When an index `[]` operation's indexed value infers to a non-array type,
@@ -97,9 +93,7 @@ the inference MUST report J08004 ArrayRequired.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/IncomparableTypes.java,
-  tests/diagnostics/java/08-type-compatibility/IncomparableTypes_002.java,
-  tests/diagnostics/java/08-type-compatibility/IncomparableTypes_003.java]
+  [tests/diagnostics/java/08-type-compatibility/IncomparableTypes.java]
 
 When Java `==` or `!=` compares two reference operands, neither `Error`
 nor `null`, the inference MUST report J08005 IncomparableTypes if and
@@ -135,8 +129,6 @@ the inference MUST report J08006 UnexpectedType.
 - tests:
   [tests/diagnostics/java/08-type-compatibility/InconvertibleCast_boolean_and_numeric_primitive.java,
   tests/diagnostics/java/08-type-compatibility/InconvertibleCast.java,
-  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_002.java,
-  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_003.java,
   tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java,
   tests/diagnostics/java/08-type-compatibility/ConditionalSameBoxedCast.java,
   tests/diagnostics/java/08-type-compatibility/SwitchSameBoxedCast.java]
@@ -939,7 +931,6 @@ every component, and javac 25 accepts the first.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 Java inference MUST type a read of a field an anonymous class declares

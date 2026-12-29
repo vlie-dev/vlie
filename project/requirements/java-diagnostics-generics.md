@@ -56,8 +56,7 @@ StaticClassFromParameterizedType.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_002.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_003.java]
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_002.java]
 
 When an explicit type argument does not satisfy the declared bound of
 its type variable, the semantic analysis MUST report J09003
@@ -71,8 +70,7 @@ TypeArgumentNotWithinBounds.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/WrongNumberOfTypeArguments.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/WrongNumberOfTypeArguments_002.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/WrongNumberOfTypeArguments_003.java]
+  tests/diagnostics/java/09-generics-and-type-arguments/WrongNumberOfTypeArguments_002.java]
 
 When a type reference that is not a legal raw or diamond form supplies a
 number of type arguments different from the declaration's type-parameter
@@ -102,7 +100,6 @@ TypeDoesNotTakeParameters.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/GenericArrayCreation.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/GenericArrayCreation_002.java,
   tests/diagnostics/java/09-generics-and-type-arguments/GenericArrayCreation_003.java]
 
 When an array creation's element type is a parameterized type or a type
@@ -116,8 +113,7 @@ variable, the semantic analysis MUST report J09006 GenericArrayCreation.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/GenericThrowable.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/GenericThrowable_002.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/GenericThrowable_003.java]
+  tests/diagnostics/java/09-generics-and-type-arguments/GenericThrowable_002.java]
 
 When a class that declares type parameters has `java.lang.Throwable` in
 its resolved supertype chain, the semantic analysis MUST report J09007
@@ -130,9 +126,7 @@ GenericThrowable.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/ImproperlyFormedType.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/ImproperlyFormedType_002.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/ImproperlyFormedType_003.java]
+  [tests/diagnostics/java/09-generics-and-type-arguments/ImproperlyFormedType.java]
 
 When a nested generic type omits its inner type parameters, or type
 arguments are given on a member of a raw outer type, the semantic
@@ -150,7 +144,6 @@ reports `compiler.err.improperly.formed.type.param.missing` there.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/MalformedTypeParameterBounds.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/MalformedTypeParameterBounds_002.java,
   tests/diagnostics/java/09-generics-and-type-arguments/MalformedTypeParameterBounds_003.java]
 
 When a type-parameter declaration's first bound resolves to a type

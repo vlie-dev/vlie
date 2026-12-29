@@ -1,7 +1,8 @@
 ## Source
+//! varies: standalone varargs calls without raw arguments
 //! tests: J09016 declared-non-reifiable-element
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=9ed7fc8526e1e29e compiler.warn.unchecked.generic.array.creation@19:14 compiler.warn.unchecked.generic.array.creation@21:16 compiler.warn.unchecked.generic.array.creation@23:16 compiler.warn.unchecked.generic.array.creation@25:16
+//! verdict: javac 25.0.5 accept h=9ed7fc8526e1e29e compiler.warn.unchecked.generic.array.creation@20:14 compiler.warn.unchecked.generic.array.creation@22:16 compiler.warn.unchecked.generic.array.creation@24:16 compiler.warn.unchecked.generic.array.creation@26:16
 import java.util.List;
 
 class Box<E> {
@@ -30,7 +31,7 @@ class Calls {
 
 ## Diagnostics
   (count: 4)
-J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  19:14..19:15  "("
-J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'Class<? extends Exception>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  21:16..21:17  "("
-J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'Class<? extends Exception>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  23:16..23:17  "("
-J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  25:16..25:17  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  20:14..20:15  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'Class<? extends Exception>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  22:16..22:17  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'Class<? extends Exception>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  24:16..24:17  "("
+J09016    UncheckedGenericArrayCreation        This varargs call creates an array of the non-reifiable type 'List<String>[]', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe.  26:16..26:17  "("

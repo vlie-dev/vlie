@@ -32,6 +32,8 @@
 //! - `verdict:` holds the reference compiler's recorded verdict, written by
 //!   `cargo xtask verdict` in the grammar of [`vlie_common::Verdict`].
 //! - `from:` names the upstream test a reduced fixture came from.
+//! - `varies:` states what a second fixture for one condition varies when its
+//!   other `//!` headers, file layout or name suffix do not already show it.
 //! - `xlint:` turns on javac lint categories, separated by commas or spaces,
 //!   such as `unchecked`: the harness's compiler options and the verdict's
 //!   javac both take `-Xlint:<category>`, so the warnings in them that are
@@ -178,6 +180,8 @@ pub struct FixtureHeader {
     pub verdict: Option<Verdict>,
     /// The upstream test named by `from:`.
     pub from: Option<String>,
+    /// What a second fixture for one condition varies, from `varies:`.
+    pub varies: Option<String>,
     /// The javac lint categories `xlint:` turns on, as `-Xlint:<category>`
     /// turns them on for javac.
     pub xlint: Vec<String>,
@@ -309,6 +313,12 @@ impl FixtureHeader {
                     set_once(&mut header.verdict, verdict, "verdict").map_err(error)?;
                 }
                 "from" => set_once(&mut header.from, value.to_string(), "from").map_err(error)?,
+                "varies" => {
+                    if value.is_empty() {
+                        return Err(error("`varies:` needs a nonempty description".into()));
+                    }
+                    set_once(&mut header.varies, value.to_string(), "varies").map_err(error)?;
+                }
                 "module-source-path" => match value {
                     "none" => header.no_module_source_path = true,
                     _ => {
@@ -680,6 +690,14 @@ mod tests {
         assert_eq!(verdict.diagnostics[0].key, "compiler.err.expected");
         assert_eq!(verdict.diagnostics[0].line, 3);
         assert_eq!(header.from.as_deref(), Some("upstream/T.java"));
+    }
+
+    #[test]
+    fn varies_records_a_nonempty_description_once() {
+        let header = FixtureHeader::parse("//! varies: nested generic receiver\n").unwrap();
+        assert_eq!(header.varies.as_deref(), Some("nested generic receiver"));
+        assert!(FixtureHeader::parse("//! varies:\n").is_err());
+        assert!(FixtureHeader::parse("//! varies: a\n//! varies: b\n").is_err());
     }
 
     #[test]

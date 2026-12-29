@@ -1,5 +1,6 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=ae899bf1a7e527fc compiler.err.invalid.lambda.parameter.declaration(compiler.misc.var.and.implicit.not.allowed,-)@2:82 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:90 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:100
+//! varies: var parameter with implicit parameter
+//! verdict: javac 25.0.5 reject h=ae899bf1a7e527fc compiler.err.invalid.lambda.parameter.declaration(compiler.misc.var.and.implicit.not.allowed,-)@3:82 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@3:90 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@3:100
 import java.util.function.*; class Foo { BiFunction<Integer,Integer,Integer> f = (var x, y) -> x + y; }
 //                                                                               ^^^^^^^^^^ J01066 var-with-implicit
 //~^^ J06007 untyped-lambda-parameter-read-as-a-type
@@ -7,6 +8,6 @@ import java.util.function.*; class Foo { BiFunction<Integer,Integer,Integer> f =
 
 ## Diagnostics
   (count: 3)
-J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  2:82..2:92    "(var x, y)"
-J06007    UnresolvedTypeRef                    Cannot resolve type 'y'. Import it, add the dependency, or correct the name.  2:90..2:91    "y"
-J06004    UnresolvedName                       Cannot find symbol 'y'. Check the spelling, import the type, or declare the variable.  2:100..2:101  "y"
+J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  3:82..3:92    "(var x, y)"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'y'. Import it, add the dependency, or correct the name.  3:90..3:91    "y"
+J06004    UnresolvedName                       Cannot find symbol 'y'. Check the spelling, import the type, or declare the variable.  3:100..3:101  "y"

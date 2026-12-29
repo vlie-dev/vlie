@@ -1,5 +1,6 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=2da645246f914495 compiler.err.mod.not.allowed.here@4:12 compiler.err.mod.not.allowed.here@8:20 compiler.err.illegal.combination.of.modifiers@11:7
+//! varies: combined with enum constructor and final interface checks
+//! verdict: javac 25.0.5 reject h=2da645246f914495 compiler.err.mod.not.allowed.here@5:12 compiler.err.mod.not.allowed.here@9:20 compiler.err.illegal.combination.of.modifiers@12:7
 enum E {
     A;
     public E() {}
@@ -14,9 +15,9 @@ final interface J {}
 
 ## Diagnostics
   (count: 3)
-J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  4:5..4:11     "public"
-          reported  4:12
-J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  8:5..8:14     "protected"
-          reported  8:20
-J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  11:1..11:6    "final"
-          reported  11:7
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  5:5..5:11     "public"
+          reported  5:12
+J02010    JModifierNotAllowed                  This modifier is not allowed on this kind of declaration. Remove it, or change the declaration.  9:5..9:14     "protected"
+          reported  9:20
+J02009    JConflictingModifiers                These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them.  12:1..12:6    "final"
+          reported  12:7

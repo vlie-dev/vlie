@@ -472,10 +472,7 @@ explicit `@Override` on a static method, which overrides nothing (JLS
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative_003.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_003.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized_003.java,
-  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
+  [tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_distinct_substituted_signatures.java]
 
 When a class that isn't abstract, whether named, local, anonymous or an

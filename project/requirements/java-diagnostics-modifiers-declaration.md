@@ -13,9 +13,7 @@ revised: 2026-12-19
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter_002.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter_003.java]
+  [tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter.java]
 
 When a method or constructor parameter list has a non-vararg parameter
 after a vararg (`...`) parameter, the syntax analysis MUST report J02004
@@ -29,7 +27,6 @@ VarargNotLastParameter on each later non-vararg parameter.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters_002.java,
   tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters_003.java]
 
 When a method or constructor parameter list declares a second vararg
@@ -44,8 +41,6 @@ MultipleVarargParameters once on the list.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_002.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_003.java,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java]
 
 When a method declaration outside an interface or annotation interface
@@ -60,8 +55,7 @@ J02006 AbstractMethodWithBody.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/NativeMethodWithBody.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/NativeMethodWithBody_002.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/NativeMethodWithBody.java]
 
 When a method declaration carries `native` and has a body block, the
 syntax analysis MUST report J02007 NativeMethodWithBody.
@@ -74,8 +68,7 @@ syntax analysis MUST report J02007 NativeMethodWithBody.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_003.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java]
 
 When the same modifier keyword appears twice in one modifier list, the
 syntax analysis MUST report J02008 DuplicateModifier on the repeated
@@ -122,9 +115,7 @@ report J02010 ModifierNotAllowed on the offending token.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/ModifierOnLocalVariable.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/ModifierOnLocalVariable_002.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/ModifierOnLocalVariable_003.java]
+  [tests/diagnostics/java/02-modifiers-and-declaration/ModifierOnLocalVariable.java]
 
 When a local-variable declaration carries a modifier keyword other than
 `final`, the syntax analysis MUST report J02011 ModifierOnLocalVariable.
@@ -136,8 +127,7 @@ When a local-variable declaration carries a modifier keyword other than
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative_003.java]
+  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative.java]
 
 When a method is declared both `abstract` and `native`, the syntax
 analysis MUST report J02012 AbstractNative.
@@ -149,8 +139,7 @@ analysis MUST report J02012 AbstractNative.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized_003.java]
+  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized.java]
 
 When a method is declared both `abstract` and `synchronized`, the syntax
 analysis MUST report J02013 AbstractSynchronized.
@@ -163,7 +152,6 @@ analysis MUST report J02013 AbstractSynchronized.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_002.java,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_003.java]
 
 When a catch parameter carries a modifier keyword other than `final`,
@@ -217,8 +205,7 @@ release and only `Lint`'s defaults depend on it.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_002.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_003.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_002.java]
 
 When the target release is 10 or later and a local-variable declaration
 whose type is `var` introduces more than one declarator with no array
@@ -239,8 +226,7 @@ instead, and below release 10 `var` is an ordinary type name so
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_after_typed.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer_002.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer.java]
 
 When the target release is 10 or later and a local-variable declaration
 whose type is `var` has one declarator with no `=` initializer and no
@@ -260,8 +246,7 @@ named `var` and MUST NOT report J02002.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers/VarWithArrayNotation_lambda_parameter.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_002.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation.java]
 
 When the target release is 10 or later and `var` is combined with array
 brackets, either as `var[]` or as `var name[]` in a declaration's first
@@ -281,7 +266,6 @@ forms denote arrays of a type named `var` and MUST NOT report J02003.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes.java,
-  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_002.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_003.java]
 
 When a lambda's parameter list starts with a typed parameter and a later

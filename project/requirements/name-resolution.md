@@ -770,8 +770,7 @@ instead.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_002.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java]
 
 A Java class MUST NOT inherit a private member type of a supertype, so a
 simple name the private type shares resolves on past it, and `Entry` in

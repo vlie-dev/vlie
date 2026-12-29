@@ -113,25 +113,25 @@ category `lossy-conversions`, off by default), matching
 The Fixtures column counts distinct files across `tests/diagnostics/`
 that explicitly name a condition for the code in an annotation or a
 `//! tests:` header (REQ-9433, REQ-9434). Each file counts once per
-code, even when it targets several conditions. For `J08001`, 193 files
-in theme `08` and eleven files in other themes target the rule.
+code, even when it targets several conditions. For `J08001`, 191 files
+in theme `08` and 11 files in other themes target the rule.
 
 | Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates               |
 | -------- | ----------------------------------------------- | ------- | ------------------- | -------- | ----------------------------- |
-| `J08001` | `TypeMismatch`                                  | Error   | —                   | 204      | `vlie-infer`, `vlie-analysis` |
-| `J08002` | `LossyConversion`                               | Error   | —                   | 10       | `vlie-infer`                  |
-| `J08003` | `CannotDereference`                             | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08004` | `ArrayRequired`                                 | Error   | —                   | 4        | `vlie-infer`                  |
-| `J08005` | `IncomparableTypes`                             | Error   | —                   | 8        | `vlie-infer`                  |
+| `J08001` | `TypeMismatch`                                  | Error   | —                   | 202      | `vlie-infer`, `vlie-analysis` |
+| `J08002` | `LossyConversion`                               | Error   | —                   | 13       | `vlie-infer`                  |
+| `J08003` | `CannotDereference`                             | Error   | —                   | 1        | `vlie-infer`                  |
+| `J08004` | `ArrayRequired`                                 | Error   | —                   | 3        | `vlie-infer`                  |
+| `J08005` | `IncomparableTypes`                             | Error   | —                   | 6        | `vlie-infer`                  |
 | `J08006` | `UnexpectedType`                                | Error   | —                   | 8        | `vlie-infer`, `vlie-parser`   |
-| `J08007` | `InconvertibleCast`                             | Error   | —                   | 15       | `vlie-infer`                  |
+| `J08007` | `InconvertibleCast`                             | Error   | —                   | 19       | `vlie-infer`                  |
 | `J08008` | `OperatorNotApplicable`                         | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 15       | `vlie-infer`                  |
+| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 17       | `vlie-infer`                  |
 | `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 1        | `vlie-infer`                  |
-| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 4        | `vlie-infer`                  |
-| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 5        | `vlie-infer`                  |
+| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 5        | `vlie-infer`                  |
+| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 6        | `vlie-infer`                  |
 | `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 1        | `vlie-infer`                  |
-| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 14       | `vlie-infer`                  |
+| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 15       | `vlie-infer`                  |
 | `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 1        | `vlie-infer`                  |
 | `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 1        | `vlie-infer`                  |
 | `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 1        | `vlie-infer`                  |
@@ -150,7 +150,7 @@ in theme `08` and eleven files in other themes target the rule.
 | `J08023` | `IncompatibleFunctionDescriptors`               | Error   | —                   | 2        | `vlie-infer`                  |
 | `J08024` | `GenericLambdaTarget`                           | Error   | —                   | 2        | `vlie-infer`                  |
 | `J08025` | `IntersectionTargetComponentNotInterface`       | Error   | —                   | 1        | `vlie-infer`                  |
-| `J08026` | `LambdaParameterTypesMismatch`                  | Error   | —                   | 6        | `vlie-infer`                  |
+| `J08026` | `LambdaParameterTypesMismatch`                  | Error   | —                   | 7        | `vlie-infer`                  |
 | `J08027` | `MethodReferenceReturnIncompatible`             | Error   | —                   | 5        | `vlie-infer`                  |
 | `J08028` | `NoFunctionalInterfaceInstance`                 | Error   | —                   | 2        | `vlie-infer`                  |
 | `J08029` | `BadForEachVariable`                            | Error   | —                   | 1        | `vlie-parser`                 |

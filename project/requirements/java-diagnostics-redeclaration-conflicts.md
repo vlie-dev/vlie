@@ -14,8 +14,6 @@ revised: 2026-12-19
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_002.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_003.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_mixed_scope_negative.java,
   crates/vlie-analysis/src/semantic/java/redeclaration.rs,
   tests/it/smoke.rs]
@@ -51,9 +49,7 @@ on the second and each later declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/TypePackageNameClash.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/TypePackageNameClash_002.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/TypePackageNameClash_003.java]
+  [tests/diagnostics/java/05-redeclaration-and-conflicts/TypePackageNameClash.java]
 
 When a top-level type's fully-qualified name equals a package in which
 some other type is declared, the semantic analysis MUST report J05003

@@ -40,9 +40,8 @@ outside a literal, the lexer MUST report J00002 IllegalChar.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/IllegalNonAsciiDigit.java,
-  tests/diagnostics/java/00-lexical/IllegalNonAsciiDigit_arabic.java,
-  tests/diagnostics/java/00-lexical/IllegalNonAsciiDigit_mixed.java]
+- tests:
+  [tests/diagnostics/java/00-lexical/IllegalNonAsciiDigit_mixed.java]
 
 When a numeric literal contains a Unicode decimal digit (`Nd`) that is
 not ASCII `0`-`9`, the lexer MUST report J00003 IllegalNonAsciiDigit.
@@ -54,9 +53,7 @@ not ASCII `0`-`9`, the lexer MUST report J00003 IllegalNonAsciiDigit.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java,
-  tests/diagnostics/java/00-lexical/IllegalLineContinuation_end.java,
-  tests/diagnostics/java/00-lexical/IllegalLineContinuation_multi.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
 
 When a string or character literal reaches a line terminator or end of
 file before its closing quote, the lexer MUST report J00004
@@ -82,9 +79,7 @@ the lexer MUST report J00005 UnterminatedBlockComment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/EmptyCharLiteral.java,
-  tests/diagnostics/java/00-lexical/EmptyCharLiteral_assign.java,
-  tests/diagnostics/java/00-lexical/EmptyCharLiteral_return.java]
+- tests: [tests/diagnostics/java/00-lexical/EmptyCharLiteral.java]
 
 When a character literal has its closing quote immediately after its
 opening quote, the lexer MUST report J00008 EmptyCharLiteral.
@@ -97,8 +92,7 @@ opening quote, the lexer MUST report J00008 EmptyCharLiteral.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit.java,
-  tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_cr.java,
-  tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_return.java]
+  tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_cr.java]
 
 When a line terminator follows the opening quote of a character literal
 before any content, the lexer MUST report J00009
@@ -110,9 +104,7 @@ IllegalLineEndInCharLit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/MultipleSurrogates.java,
-  tests/diagnostics/java/00-lexical/MultipleSurrogates_return.java,
-  tests/diagnostics/java/00-lexical/MultipleSurrogates_wave.java]
+- tests: [tests/diagnostics/java/00-lexical/MultipleSurrogates.java]
 
 When a character literal holds a code point above U+FFFF, which needs
 more than one UTF-16 code unit, the lexer MUST report J00010
@@ -139,9 +131,7 @@ J00011 InvalidNumericLiteral.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_q.java,
-  tests/diagnostics/java/00-lexical/ExpectedHexDigit_z.java]
+- tests: [tests/diagnostics/java/00-lexical/ExpectedHexDigit.java]
 
 When a `0x` prefix is followed by no hex digit and then by a non-hex,
 non-whitespace character, the lexer MUST report J00012 ExpectedHexDigit.
@@ -166,9 +156,7 @@ ExpectedDigit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/IllegalBinaryDigit.java,
-  tests/diagnostics/java/00-lexical/IllegalBinaryDigit_3.java,
-  tests/diagnostics/java/00-lexical/IllegalBinaryDigit_9.java]
+- tests: [tests/diagnostics/java/00-lexical/IllegalBinaryDigit.java]
 
 When a binary literal after `0b` or `0B` contains a digit other than `0`
 or `1`, the lexer MUST report J00015 IllegalBinaryDigit.
@@ -222,8 +210,7 @@ underscores, the lexer MUST report J00014 NumericUnderscoreSequence.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/00-lexical/InvalidEscape.java,
-  tests/diagnostics/java/00-lexical/InvalidEscape_char.java,
-  tests/diagnostics/java/00-lexical/InvalidEscape_eof.java]
+  tests/diagnostics/java/00-lexical/InvalidEscape_char.java]
 
 When the character after a backslash in a literal is outside the set
 `b t n f r " ' \ s`, `0`-`7`, `x`, and `u`, or a lone backslash ends the
@@ -275,7 +262,6 @@ report J00027 LexerInvalidHexDigits.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/00-lexical/UnterminatedTextBlock.java,
-  tests/diagnostics/java/00-lexical/UnterminatedTextBlock_content.java,
   tests/diagnostics/java/00-lexical/UnterminatedTextBlock_empty.java]
 
 When a text block opened with `"""` reaches end of file without a
@@ -302,9 +288,7 @@ the lexer MUST report J00019 IllegalTextBlockOpen.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/HexFloatWithoutExponent.java,
-  tests/diagnostics/java/00-lexical/HexFloatWithoutExponent_float.java,
-  tests/diagnostics/java/00-lexical/HexFloatWithoutExponent_long.java]
+  [tests/diagnostics/java/00-lexical/HexFloatWithoutExponent.java]
 
 When a hexadecimal literal has a `.` after its hex digits and no `p` or
 `P` binary exponent, the lexer MUST report J00021
@@ -317,9 +301,7 @@ HexFloatWithoutExponent.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java,
-  tests/diagnostics/java/00-lexical/IllegalLineContinuation_end.java,
-  tests/diagnostics/java/00-lexical/IllegalLineContinuation_multi.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
 
 When a backslash inside a normal string literal is immediately followed
 by a line terminator, the lexer MUST report J00022

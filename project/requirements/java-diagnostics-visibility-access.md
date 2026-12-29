@@ -47,7 +47,6 @@ TypeNotVisibleAcrossModule.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/PackageNotVisible.java,
-  tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_003.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_all_unnamed_unresolved.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_all_unnamed_resolved_negative.java]
@@ -99,8 +98,7 @@ builder MUST report J04005 CannotAccessClassFile.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_002.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java]
 
 When a bare or imported type reference, or a non-leading qualifier
 segment of a dotted name (such as `Hidden` in `a.Hidden.field`),
