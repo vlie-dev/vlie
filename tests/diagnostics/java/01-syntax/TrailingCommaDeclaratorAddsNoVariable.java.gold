@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=03fba4babad67f3c compiler.err.expected@4:19 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@4:20 compiler.err.expected@5:19
+class C {
+    void m() {
+        var d = 1, ; //~ J01006
+        int e = 1, ; //~ J01006
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  4:19..4:19    ""
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  5:19..5:19    ""
