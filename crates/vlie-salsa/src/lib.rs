@@ -60,7 +60,7 @@ pub use inputs::{
     Producer, ProjectConfig, ProjectModel, ReparseBase, SharedArtifacts, SharedContent, SourceFile,
     SourcePaths, SourceRoot, TokenCacheSnapshot, UsageCounts, Workspace,
 };
-pub use inputs::{compact_profile_of, is_source_path_file, javac_options_of};
+pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
 pub use interned::{InternedPath, JarId, MemberId, Name, ScopeId, TypeId};
 pub use javac_options::{
     AddExports, DiagsForm, HiddenOptions, JavacOptions, JavacPlugin, LintOptions, Profile,

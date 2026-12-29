@@ -31,6 +31,10 @@
 //! | A compilation reads source path classes through its own source path alone, in entry order | configuration, project-model or command-line parsing | REQ-9509 | `tests/source_paths.rs::a_compilation_reads_the_classes_of_its_own_source_path_in_entry_order` |
 //! | A descriptor counts only for the compilation whose source path holds it | configuration, project-model or command-line parsing | REQ-6836 | `tests/source_paths.rs::a_descriptor_puts_only_the_compilation_whose_source_path_holds_it_in_its_module` |
 //! | A missing platform dependency constrains metadata visibility according to the consuming plugin rule. | pure data structure or algorithm | REQ-9716 | `kmp_metadata::tests::omitted_platforms_obey_the_consuming_visibility_rule` |
+//! | Maven and convention source roots supply test membership. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_maven_and_conventions` |
+//! | Gradle and Kotlin test compilations use their model marking. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_gradle_and_kotlin_compilations` |
+//! | Bazel Starlark test targets retain their test marking through bootstrap. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_bazel_starlark_targets` |
+//! | Test-source membership follows the file-to-compilation and test-compilation inputs. | incremental recomputation | REQ-9204 | `tests/test_sources.rs::test_sources_follow_input_changes_and_unknown_compilations` |
 
 mod attach;
 mod baseline;

@@ -62,7 +62,7 @@ mod tests {
 
     const MAIN: &str = "// ===== file: a/module-info.java =====\n// MODULE: :a ->\nmodule a {}\n";
     const TEST: &str =
-        "// ===== file: test/a/module-info.java =====\n// MODULE: :t -> :a\nmodule a {}\n";
+        "// ===== file: checks/a/module-info.java =====\n// MODULE: :t -> :a\nmodule a {}\n";
 
     fn load(source: &str) -> Result<GoldWriter, String> {
         GoldWriter::try_new(source, "module-info.java", Language::Java).map_err(|e| e.message)
@@ -76,10 +76,7 @@ mod tests {
         let marked: Vec<bool> = gold
             .file_ids
             .iter()
-            .map(|&file| {
-                let id = compilations.compilation_of(db, file).unwrap();
-                compilations.compiles_tests(db, &id)
-            })
+            .map(|&file| vlie_salsa::is_test_source(db, file))
             .collect();
         assert_eq!(marked, [false, true]);
         let names: Vec<SmolStr> = compilations
@@ -88,6 +85,19 @@ mod tests {
             .map(|id| id.module.clone())
             .collect();
         assert_eq!(names, [":a", ":t"]);
+
+        // The module-import regression has both a descriptor and an
+        // ordinary source file in its marked compilation.
+        let gold = load(include_str!(
+            "../../../tests/diagnostics/java/06-resolution/UnresolvedTypeRef_module_import_of_own_test_descriptor_negative.java"
+        ))
+        .unwrap();
+        let marked: Vec<bool> = gold
+            .file_ids
+            .iter()
+            .map(|&file| vlie_salsa::is_test_source(gold.db.db(), file))
+            .collect();
+        assert_eq!(marked, [false, false, false, true, true]);
     }
 
     /// The harness rejects each fixture the verdict would compile otherwise

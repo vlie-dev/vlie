@@ -697,6 +697,16 @@ impl FileCompilations {
     }
 }
 
+/// Whether the project model assigns this file to a test compilation.
+/// Files without a known compilation count as production sources.
+pub fn is_test_source(db: &dyn crate::Db, file: FileId) -> bool {
+    db.file_compilations().is_some_and(|compilations| {
+        compilations
+            .compilation_of(db, file)
+            .is_some_and(|id| compilations.compiles_tests(db, &id))
+    })
+}
+
 /// How often the workspace's code uses each symbol, by typed context, for
 /// completion ranking (SPC-0300). Every key is a symbol's usage identity
 /// (SPC-0270).

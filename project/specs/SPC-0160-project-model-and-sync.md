@@ -2016,6 +2016,17 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   each compilation's classpath and options (REQ-9906). The shared
   `vlie-service` reporting path merges identical diagnostics across
   views and labels view-specific ones for CLI and LSP.
+- **Test sources**: A source file belongs to tests when its compilation
+  compiles tests. `CompilationConfig::compiles_tests` marks compilations
+  named `test`, names ending in `Test` (such as `jvmTest`), and any
+  compilation with the `test` scope. Derived and convention models mark
+  the test compilation from their test source roots. Bazel test targets
+  use a test compilation. Bootstrap records these compilation IDs in
+  `FileCompilations::tests`. `vlie_analysis::is_test_source(db, file)`
+  reads the file's compilation and its marking through the shared
+  `vlie_salsa::is_test_source` predicate. A file with no known
+  compilation counts as production source. Membership is per compilation
+  view and independent of file paths and root generation.
 - `ProjectConfig::descriptor_of` treats an absent, empty, or `.` module
   path as the workspace root and removes leading `./` components.
   `vlie check` reports the selected build file relative to the workspace

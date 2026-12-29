@@ -2,7 +2,7 @@
 id: SPC-0630
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2800,
@@ -278,10 +278,11 @@ package access at compile time.
    `module-info.java` each reads as a view of its own, gives each
    compilation its `Descriptor`. `Descriptor::test` states whether the
    descriptor's compilation is one the project model marks as compiling
-   tests (`FileCompilations::tests`, read through `compiles_tests`), so
-   a custom source set such as `integrationTest` counts by its marking
-   and never by its directory or name. `merge_module` unions the main
-   descriptors, those of every other compilation and those of no
+   tests, read through `vlie_analysis::is_test_source` (SPC-0160). The
+   definition layer's module imports read the same predicate through
+   `vlie_salsa::is_test_source`, so a custom source set such as
+   `integrationTest` counts by its marking. `merge_module` unions the
+   main descriptors, those of every other compilation and those of no
    recorded compilation, such as a multi-release overlay's.
    `merge_test_modules` then adds each test descriptor to its module's
    `descriptors` alone, because javac compiles a test root with its own

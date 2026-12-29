@@ -131,10 +131,7 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
             .filter(|c| c.kind() == SyntaxKind::MODULE_DECL)
         {
             let compilation = compilation_of(db, sf);
-            let test = compilation
-                .as_ref()
-                .zip(db.file_compilations())
-                .is_some_and(|(id, compilations)| compilations.compiles_tests(db, id));
+            let test = crate::is_test_source(db, sf);
             let node = parse_module(&module_decl, file_id, &path, compilation, test);
             if test {
                 test_modules.push(node);

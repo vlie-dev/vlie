@@ -419,7 +419,11 @@ fn a_changed_test_marking_answers_as_a_fresh_database_does() {
             .collect();
         let use_file = files[1].file_id(db.db());
         let packages = vlie_def::module_import_packages(db.db(), use_file, "a").unwrap();
-        (diagnostics, packages)
+        let test_sources: Vec<_> = files
+            .iter()
+            .map(|&file| crate::is_test_source(db.db(), file))
+            .collect();
+        (diagnostics, packages, test_sources)
     };
     let fresh = [false, true].map(|marked| {
         let (db, files) = load(marked);
@@ -430,6 +434,8 @@ fn a_changed_test_marking_answers_as_a_fresh_database_does() {
         "the marking changes the diagnostics"
     );
     assert_ne!(fresh[0].1, fresh[1].1, "the marking changes the imports");
+    assert_eq!(fresh[0].2, [false, false, false, false, false]);
+    assert_eq!(fresh[1].2, [false, false, false, false, true]);
 
     let (mut warm, files) = load(false);
     for marked in [false, true, false] {
