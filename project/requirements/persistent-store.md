@@ -125,13 +125,16 @@ from `JAVA_HOME`, common install paths, or the `java` launcher on
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/disk_cache.rs,
+  crates/vlie-stubs/src/queries.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs]
 
-Parsed class stubs MUST persist in a disk cache keyed by content hash
-that survives process restarts.
+The parsed stub of each class that a lookup requests MUST persist in a
+disk cache keyed by content hash that survives process restarts. A stub
+parsed only to build an archive's symbol index MUST NOT be written to
+that cache until a lookup requests its class.
 
 ## REQ-8627
 

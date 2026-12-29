@@ -533,10 +533,10 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   file changed within the preceding second is hashed again until its
   change time settles. Other platforms hash each entry on verification.
   The content identity keeps the same key on a rewrite of the same
-  entries and changes when entry bytes change.
-  `load_class_stub_cached_inner` passes `path_str` (the entry path
-  inside the archive, such as `java/lang/String.class` or
-  `META-INF/versions/17/Foo.class`) as the second half of the stub key.
+  entries and changes when entry bytes change. `load_class_stub_through`
+  passes `path_str` (the entry path inside the archive, such as
+  `java/lang/String.class` or `META-INF/versions/17/Foo.class`) as the
+  second half of the stub key.
 - **Maintenance helpers.** `disk_cache::invalidate_stale_cache` and
   `disk_cache::clear_cache` are defined in
   `crates/vlie-stubs/src/disk_cache.rs` for pruning or clearing the
@@ -574,11 +574,10 @@ checking (detailed in `SPC-0730`):
   `TargetVersions::java_compiler` (`N`): versions `< (45, 3)`,
   `> N + 45`, or `(N + 45, 0xFFFF)` are rejected,
   `(N + 45, minor != 0xFFFF)` is accepted with `J33048`, and
-  `major == 0` (`ct.sym` synthetic stubs, whose host headers
-  `load_class_stub_cached_inner` zeroes) skips version rejection.
-  Parseable class files also carry semantic read notes
-  (`bad_constant_value`, `method_in_old_interface`, `invalid_utf8`) in
-  `ClassStub::read_notes` / `unreadable`.
+  `major == 0` (`ct.sym` synthetic stubs, whose host headers `read_stub`
+  zeroes) skips version rejection. Parseable class files also carry
+  semantic read notes (`bad_constant_value`, `method_in_old_interface`,
+  `invalid_utf8`) in `ClassStub::read_notes` / `unreadable`.
 - **Corrupt class-file detection (`REQ-7910`).**
   `vlie_def::classpath_class_corrupt` reuses the Salsa-memoized,
   disk-cached `lookup_class_stub` rather than running a fresh
@@ -673,7 +672,12 @@ any syntax node; workers receive owned `JarEntry` values:
 and JDK module descriptor disk writes are queued to the background
 `vlie-stub-cache` writer thread
 (`crates/vlie-stubs/src/cache_writer.rs`, `SPC-0170`) rather than
-executing synchronously inside the tracked query (`REQ-3114`).
+executing synchronously inside the tracked query (`REQ-3114`). Only
+`lookup_class_stub` queues stubs. `jar_symbol_index` skips the classes
+no source can name, takes built-in metadata stubs from the class index,
+and takes every other stub from the memo or the disk cache before it
+parses a class. It queues its index and none of the stubs it parses; a
+later lookup queues the stub of the class it requests.
 
 ## Failure paths
 

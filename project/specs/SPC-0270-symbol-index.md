@@ -256,14 +256,16 @@ pub struct SymbolId {
   an archive deletes its symbol indexes with its stubs and class
   indexes. The build opens the archive once for every class whose stub
   the stub cache misses and checks for cancellation between classes. It
-  queues its index on the cache writer thread, which commits the queued
-  indexes in one transaction, so no query writes the store. An archive
-  read without a nameable class is stored as an empty index, as is its
-  class index. An archive that changed after the scan hashed it, or a
-  class that could not be read, keeps the index out of the store and the
-  memo. A stored index is served only after its FST verifies, every run
-  it names lies inside its entries, and the table of Kotlin declarations
-  is intact: every position names one of its rows, its receivers and
+  stores none of the stubs it parses, so the disk writes of a build grow
+  with its index and not with the class files it reads. It queues its
+  index on the cache writer thread, which commits the queued indexes in
+  one transaction, so no query writes the store. An archive read without
+  a nameable class is stored as an empty index, as is its class index.
+  An archive that changed after the scan hashed it, or a class that
+  could not be read, keeps the index out of the store and the memo. A
+  stored index is served only after its FST verifies, every run it names
+  lies inside its entries, and the table of Kotlin declarations is
+  intact: every position names one of its rows, its receivers and
   declarations are in search order, and its extension rows list each
   extension once; one that fails is a miss and is built again.
   `vlie_stubs::index_builds` counts the class indexes and symbol indexes

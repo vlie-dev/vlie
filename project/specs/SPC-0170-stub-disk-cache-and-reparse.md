@@ -118,8 +118,15 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
   checks the shared in-memory parsed stub memo, then `Table::Stubs` on
   miss of the per-database Salsa memo, parses raw `.class` bytes on
   cache miss, zeroes `read_notes.major`/`minor` for synthetic `ct.sym`
-  entries, and queues each decoded stub for the cache writer (REQ-8624).
-  `.kotlin_builtins` classes are served directly from
+  entries, and queues the stub it parsed for the cache writer
+  (REQ-8624). A symbol index build visits the archive's nameable classes
+  (`library_class_name`) and takes each stub from the memo, then from
+  `Table::Stubs`, and parses the class only when both miss. It puts the
+  stubs it parses in the memo and queues none of them. The memo marks
+  each stub it holds as stored or not, so the first lookup of a class
+  whose unstored stub is still in the memo queues that stub without
+  another parse; after the memo evicts it, a lookup parses the class
+  again. `.kotlin_builtins` classes are served directly from
   `JarClassIndex::builtin_stub`.
 - **Archive-index two-layer cache and prefetch**: `jar_class_index` uses
   a process-global single-flight `OnceLock<Arc<JarClassIndex>>` memo
