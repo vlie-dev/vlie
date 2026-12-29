@@ -2209,12 +2209,8 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
 /// path elements javac doesn't find there.
 fn parse_javac(args: &[String], module_dir: &Path) -> vlie_salsa::JavacOptions {
     let mut javac = vlie_salsa::JavacOptions::parse(args);
-    if let Some(entries) = javac.processor_path.as_mut() {
-        for entry in entries.iter_mut() {
-            *entry = module_dir.join(&*entry);
-        }
-    }
     javac.find_missing_path_elements(module_dir);
+    javac.resolve_paths(module_dir);
     javac
 }
 
@@ -6401,7 +6397,11 @@ mod tests {
                 .module_path
                 .clone()
         };
-        assert_eq!(module_path("Main.java"), [PathBuf::from("m.jar")]);
+        assert_eq!(module_path("Main.java"), [tmp.path().join("app/m.jar")]);
+        assert_eq!(
+            vlie_salsa::javac_options_of(&db, id_of("Main.java")).missing_path_elements,
+            [PathBuf::from("m.jar")]
+        );
         assert!(module_path("MainTest.java").is_empty());
         let processor_path = |name: &str| {
             vlie_salsa::javac_options_of(&db, id_of(name))

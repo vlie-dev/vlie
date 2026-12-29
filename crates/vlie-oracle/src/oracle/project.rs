@@ -127,6 +127,11 @@ const LOMBOK_PROCESSOR: &str = "lombok.launch.AnnotationProcessorHider$Annotatio
 /// The service a processor provides.
 const PROCESSOR_SERVICE: &str = "javax.annotation.processing.Processor";
 
+/// The directory a build module lives in under `project`.
+fn module_dir(project: &Path, module: &ModuleConfig) -> PathBuf {
+    vlie_common::join_path(project, Path::new(module.path.as_deref().unwrap_or("")))
+}
+
 /// The processor path `javac`'s options give, as Vlie reads them, and
 /// Lombok's processors on it, when an entry of it declares Lombok's
 /// processor; `None` otherwise.
@@ -221,7 +226,7 @@ pub(crate) fn plan(
     classes: &Path,
     levels: Levels,
 ) -> Vec<Run> {
-    let graph = Graph::new(config);
+    let graph = Graph::new(config, project);
     let out_dir = |module: &str, compilation: &str| {
         classes
             .join(module.trim_start_matches(':').replace([':', '/'], "_"))
@@ -309,7 +314,9 @@ pub(crate) fn plan(
             }
         }
         let args = compiler_args(module, compilation);
-        let javac = vlie_salsa::JavacOptions::parse(args);
+        let dir = module_dir(project, module);
+        let mut javac = vlie_salsa::JavacOptions::parse(args);
+        javac.resolve_paths(&dir);
         // The build's own module path, as elasticsearch passes its plugins'
         // project dependencies: a class directory of a compilation is the
         // classes the run of that compilation writes, and an entry no
@@ -344,7 +351,7 @@ pub(crate) fn plan(
             out: out_dir(&module.id, &compilation.name),
             level,
             requested_level,
-            flags: build_flags(args, modular),
+            flags: build_flags(args, modular, &dir),
             module: module.id.clone(),
             jdk: compilation.java_home.as_ref().map(PathBuf::from),
             werror: javac.werror,
@@ -421,7 +428,7 @@ struct Graph<'a> {
 }
 
 impl<'a> Graph<'a> {
-    fn new(config: &'a ProjectConfig) -> Self {
+    fn new(config: &'a ProjectConfig, project: &Path) -> Self {
         let modules: Vec<&ModuleConfig> = config.modules.iter().collect();
         let compilations: Vec<Vec<CompilationConfig>> =
             modules.iter().map(|m| m.effective_compilations()).collect();
@@ -429,8 +436,11 @@ impl<'a> Graph<'a> {
             .iter()
             .enumerate()
             .flat_map(|(m, cs)| {
+                let dir = module_dir(project, modules[m]);
                 cs.iter().enumerate().filter_map(move |(c, compilation)| {
-                    Some((PathBuf::from(compilation.java_output.as_ref()?), (m, c)))
+                    let out =
+                        vlie_common::join_path(&dir, Path::new(compilation.java_output.as_ref()?));
+                    Some((vlie_project::normalize_path(&out), (m, c)))
                 })
             })
             .collect();
@@ -463,9 +473,10 @@ impl<'a> Graph<'a> {
                     }
                 }
                 // So does the module path the build passes.
-                let javac = vlie_salsa::JavacOptions::parse(compiler_args(module, compilation));
+                let mut javac = vlie_salsa::JavacOptions::parse(compiler_args(module, compilation));
+                javac.resolve_paths(&module_dir(project, module));
                 for entry in &javac.module_path {
-                    if let Some(&owner) = outputs.get(entry)
+                    if let Some(&owner) = outputs.get(&vlie_project::normalize_path(entry))
                         && owner != (m, c)
                         && !reads.contains(&owner)
                     {
@@ -500,7 +511,9 @@ impl<'a> Graph<'a> {
 
     /// The compilation whose javac writes the class directory `dir`.
     fn output_owner(&self, dir: &Path) -> Option<Node> {
-        self.outputs.get(dir).copied()
+        self.outputs
+            .get(&vlie_project::normalize_path(dir))
+            .copied()
     }
 
     /// The compilation `name` of module `id`, if the model has it.
@@ -796,6 +809,21 @@ fn remove_patch_of(args: &mut Vec<String>, name: &str) {
     *args = kept;
 }
 
+/// Resolves each path in a `--patch-module` value (`<module>=<path>[:<path>]*`)
+/// against `module_dir`.
+fn resolve_patch_module_value(value: &str, module_dir: &Path) -> String {
+    let Some((module, paths)) = value.split_once('=') else {
+        return value.to_string();
+    };
+    let resolved: Vec<PathBuf> = std::env::split_paths(paths)
+        .map(|p| vlie_common::join_path(module_dir, &p))
+        .collect();
+    let joined = std::env::join_paths(&resolved)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| paths.to_string());
+    format!("{module}={joined}")
+}
+
 /// The flags of the module's recorded compiler arguments that change what
 /// javac compiles against or accepts: `--enable-preview`, `--add-exports` and
 /// `--add-modules` for every run, as `--add-exports` to `ALL-UNNAMED` serves
@@ -803,10 +831,11 @@ fn remove_patch_of(args: &mut Vec<String>, name: &str) {
 /// with their values, the build's `-Xlint` and `-Xdoclint` options and
 /// `-nowarn`, which Vlie honors too (ADR-0670, ADR-0675), and last the
 /// `-Xdiags:` form the build's javac gives its
-/// method resolution errors in (`super::diagnostics_form`). The rest, such as
-/// `-Werror` and compiler plugins, would change what the comparison
+/// method resolution errors in (`super::diagnostics_form`). Relative paths in
+/// `--patch-module` values are resolved against `module_dir`. The rest, such
+/// as `-Werror` and compiler plugins, would change what the comparison
 /// measures.
-fn build_flags(args: &[String], modular: bool) -> Vec<String> {
+fn build_flags(args: &[String], modular: bool, module_dir: &Path) -> Vec<String> {
     // `--patch-module` reaches every run, because a build patches a system
     // module for class-path code too, as elasticsearch patches `java.base`
     // with a stub of the foreign memory API to compile it at release 21.
@@ -818,16 +847,34 @@ fn build_flags(args: &[String], modular: bool) -> Vec<String> {
     while i < args.len() {
         let arg = &args[i];
         let (name, inline) = match arg.split_once('=') {
-            Some((name, _)) if name.starts_with("--") => (name, true),
-            _ => (arg.as_str(), false),
+            Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+            _ => (arg.as_str(), None),
         };
         if arg == "--enable-preview" || is_lint_flag(arg) {
             flags.push(arg.clone());
         } else if takes(name) {
-            flags.push(arg.clone());
-            if !inline && let Some(value) = args.get(i + 1) {
-                flags.push(value.clone());
-                i += 1;
+            if name == "--patch-module" {
+                match inline {
+                    Some(value) => flags.push(format!(
+                        "--patch-module={}",
+                        resolve_patch_module_value(value, module_dir)
+                    )),
+                    None => {
+                        flags.push(arg.clone());
+                        if let Some(value) = args.get(i + 1) {
+                            flags.push(resolve_patch_module_value(value, module_dir));
+                            i += 1;
+                        }
+                    }
+                }
+            } else {
+                flags.push(arg.clone());
+                if inline.is_none()
+                    && let Some(value) = args.get(i + 1)
+                {
+                    flags.push(value.clone());
+                    i += 1;
+                }
             }
         }
         i += 1;
@@ -1277,8 +1324,8 @@ pub(crate) struct ProjectReport {
     /// The runs that ran the build's Lombok (ADR-0616).
     pub(crate) lombok_runs: Vec<String>,
     /// The Vlie-only lines in files of those runs that use Lombok, which
-    /// Vlie reports until it reads what Lombok generates (#826): known and
-    /// explained, and no false positive of the analysis.
+    /// track any remaining gaps between the bundled Lombok extension
+    /// (`SPC-0331`) and what Lombok's annotation processor generates.
     pub(crate) lombok_vlie_only_lines: usize,
     pub(crate) report: Report,
 }
@@ -1946,7 +1993,7 @@ mod tests {
                  {"name": "testFixtures", "source_roots": [], "scopes": ["testFixtures"], "depends_on": ["main"]},
                  {"name": "main", "source_roots": [], "scopes": ["compile"]}]}]}"#,
         );
-        let graph = Graph::new(&config);
+        let graph = Graph::new(&config, Path::new(""));
         let name =
             |(m, c): Node| format!("{}:{}", graph.modules[m].id, graph.compilations[m][c].name);
         let order: Vec<String> = graph.order().into_iter().map(name).collect();
@@ -1985,7 +2032,7 @@ mod tests {
         .iter()
         .map(|a| a.to_string())
         .collect();
-        let modular = build_flags(&args, true);
+        let modular = build_flags(&args, true, Path::new("/proj/app"));
         assert_eq!(
             modular,
             [
@@ -1998,7 +2045,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            build_flags(&args, false),
+            build_flags(&args, false, Path::new("/proj/app")),
             [
                 "-Xlint:-options",
                 "--add-modules",
@@ -2008,14 +2055,36 @@ mod tests {
             ]
         );
         assert_eq!(added_modules(&modular), ["a.b", "c"]);
-        // A build's patch of a system module reaches a class-path run.
-        let patched: Vec<String> = ["--patch-module", "java.base=/b/stub.jar", "-Werror"]
-            .iter()
-            .map(|a| a.to_string())
-            .collect();
+        // A build's patch of a system module reaches a class-path run, with
+        // relative paths resolved against the module directory in both spellings.
+        let patched: Vec<String> = [
+            "--patch-module",
+            "java.base=libs/stub.jar",
+            "--patch-module=java.sql=/b/sql.jar",
+            "--patch-module=m=rel/a.jar",
+            "-Werror",
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect();
         assert_eq!(
-            build_flags(&patched, false),
-            ["--patch-module", "java.base=/b/stub.jar", "-Xdiags:compact"]
+            build_flags(&patched, false, Path::new("/proj/app")),
+            [
+                "--patch-module",
+                &format!(
+                    "java.base={}",
+                    Path::new("/proj/app/libs/stub.jar").display()
+                ),
+                &format!(
+                    "--patch-module=java.sql={}",
+                    Path::new("/b/sql.jar").display()
+                ),
+                &format!(
+                    "--patch-module=m={}",
+                    Path::new("/proj/app/rel/a.jar").display()
+                ),
+                "-Xdiags:compact"
+            ]
         );
         let mut args: Vec<String> = [
             "--patch-module",
@@ -2198,6 +2267,35 @@ mod tests {
         assert!(runs[1].path.is_empty());
     }
 
+    /// REQ-9789: a relative `--module-path` entry containing `..` that names
+    /// a sibling compilation's output directory establishes the build edge
+    /// and maps to that run's own output directory.
+    #[test]
+    fn a_relative_module_path_with_parent_dir_maps_to_the_runs_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        touch(&p.join("app/src/main/java/a/A.java"));
+        touch(&p.join("server/src/main/java/s/S.java"));
+        fs::create_dir_all(p.join("server/build/classes")).unwrap();
+        let config = project(&format!(
+            r#"{{"version": 2, "modules": [
+              {{"id": ":app", "path": "app",
+                "source_roots": [{{"path": "app/src/main/java", "kind": "source", "language": "java"}}],
+                "compilations": [{{"name": "main", "source_roots": ["app/src/main/java"], "scopes": ["compile"],
+                  "java_compiler_args": ["--module-path=../server/build/classes"]}}]}},
+              {{"id": ":server", "path": "server",
+                "source_roots": [{{"path": "server/src/main/java", "kind": "source", "language": "java"}}],
+                "compilations": [{{"name": "main", "source_roots": ["server/src/main/java"], "scopes": ["compile"],
+                  "java_output": "{out}"}}]}}]}}"#,
+            out = p.join("server/build/classes").display(),
+        ));
+        let classes = p.join("classes");
+        let runs = plan(&config, p, &classes, JAVAC_25);
+        let names: Vec<&str> = runs.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, [":server:main", ":app:main"]);
+        assert_eq!(runs[1].module_path, [classes.join("server/main")]);
+    }
+
     /// REQ-7069: a run whose build's processor path holds Lombok runs
     /// Lombok's processors alone from that path, with processing on; one
     /// whose processor path holds other processors runs none.
@@ -2270,6 +2368,102 @@ mod tests {
         assert!(args.iter().any(|a| a == "-proc:full"));
         assert!(uses_lombok("import lombok.Builder;"));
         assert!(!uses_lombok("class A {}"));
+    }
+
+    /// REQ-7069: a relative `-processorpath` entry resolves against the
+    /// module directory so Lombok is found and javac receives the resolved
+    /// path, while an absolute entry stays as written.
+    #[test]
+    fn a_relative_processor_path_resolves_against_the_module_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        touch(&p.join("app/src/main/java/a/A.java"));
+        let lombok = p.join("app/lib/lombok");
+        let other = p.join("shared/other");
+        for (entry, providers) in [
+            (
+                &lombok,
+                format!(
+                    "{LOMBOK_PROCESSOR}\nlombok.launch.AnnotationProcessorHider$ClaimingProcessor\n"
+                ),
+            ),
+            (&other, "com.example.Gen\n".to_string()),
+        ] {
+            fs::create_dir_all(entry.join("META-INF/services")).unwrap();
+            fs::write(
+                entry.join("META-INF/services").join(PROCESSOR_SERVICE),
+                providers,
+            )
+            .unwrap();
+        }
+        let processor_path = std::env::join_paths([other.as_path(), Path::new("lib/lombok")])
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let config = project(&format!(
+            r#"{{"version": 2, "modules": [{{"id": ":app", "path": "app",
+              "source_roots": [{{"path": "app/src/main/java", "kind": "source", "language": "java"}}],
+              "compilations": [{{"name": "main", "source_roots": ["app/src/main/java"], "scopes": ["compile"],
+                "java_compiler_args": ["-processorpath", "{pp}"]}}]}}]}}"#,
+            pp = processor_path,
+        ));
+        let runs = plan(&config, p, &p.join("classes"), JAVAC_25);
+        assert_eq!(runs.len(), 1);
+        let found = runs[0]
+            .lombok
+            .as_ref()
+            .expect("relative -processorpath entry under module dir should find Lombok");
+        assert_eq!(found.path, [other.clone(), lombok.clone()]);
+        assert_eq!(
+            found.processors,
+            [
+                LOMBOK_PROCESSOR,
+                "lombok.launch.AnnotationProcessorHider$ClaimingProcessor"
+            ]
+        );
+        let args = javac_args(&runs[0], Setting::Default, &Platform::Own, &p.join("args"));
+        let at = args
+            .iter()
+            .position(|a| a == "-processorpath")
+            .expect("javac args should pass -processorpath");
+        let expected_pp = std::env::join_paths([&other, &lombok])
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(args[at + 1], expected_pp);
+    }
+
+    /// REQ-7069, REQ-9789: a root module without a `path` field resolves
+    /// relative `--processor-path` and `--module-path` entries from
+    /// module-level compiler arguments against the project root.
+    #[test]
+    fn a_root_module_resolves_relative_processor_and_module_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        touch(&p.join("src/main/java/a/A.java"));
+        let lombok = p.join("lib/lombok");
+        fs::create_dir_all(lombok.join("META-INF/services")).unwrap();
+        fs::write(
+            lombok.join("META-INF/services").join(PROCESSOR_SERVICE),
+            format!("{LOMBOK_PROCESSOR}\n"),
+        )
+        .unwrap();
+        let dep_jar = p.join("mods/dep.jar");
+        touch(&dep_jar);
+        let config = project(
+            r#"{"version": 2, "modules": [{"id": ":root",
+              "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}],
+              "compiler": {"java_compiler_args": ["--processor-path=lib/lombok", "--module-path=mods/dep.jar"]}}]}"#,
+        );
+        let runs = plan(&config, p, &p.join("classes"), JAVAC_25);
+        assert_eq!(runs.len(), 1);
+        let found = runs[0]
+            .lombok
+            .as_ref()
+            .expect("root module relative --processor-path should find Lombok");
+        assert_eq!(found.path, [lombok]);
+        assert_eq!(found.processors, [LOMBOK_PROCESSOR]);
+        assert_eq!(runs[0].module_path, [dep_jar]);
     }
 
     /// REQ-7066: a diagnostic javac prints with no file is a line of the

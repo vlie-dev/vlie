@@ -355,8 +355,10 @@ keeps compiler diagnostics cleanly separated from build output:
   build-produced `other_outputs` (including `kotlinc` and `ajc` classes)
   rather than running those compilers itself, accuracy depends on a
   fresh sync build. The build's own `--module-path` (from
-  `vlie_salsa::JavacOptions`) is mapped to run outputs first; for
-  modular compilations holding `module-info.java`, `split_module_path`
+  `vlie_salsa::JavacOptions`, with relative entries resolved against the
+  module directory and normalized so `..` segments match compilation
+  output directories) is mapped to run outputs first; for modular
+  compilations holding `module-info.java`, `split_module_path`
   additionally promotes only modules transitively required by the
   descriptor or `--add-modules` (keeping unrelated automatic modules on
   the class path to avoid split-package clashes). A modular test tree
@@ -385,9 +387,11 @@ keeps compiler diagnostics cleanly separated from build output:
   (`REQ-3767`, `REQ-9809`, `REQ-9949`).** Every run passes
   `-XDrawDiagnostics -Xmaxerrs 1000000 -Xmaxwarns 1000000 -implicit:none -XDshould-stop.ifError=FLOW -encoding UTF-8`,
   the build's `--enable-preview`, `--add-exports`, `--add-modules`,
-  `--patch-module` (plus `--add-reads` and `--limit-modules` for modular
-  runs), and an explicit `-Xdiags:compact` or `-Xdiags:verbose` computed
-  by `diagnostics_form`
+  `--patch-module` (with relative paths after `module=` resolved against
+  the module directory in both `--patch-module <m>=<p>` and
+  `--patch-module=<m>=<p>` spellings, plus `--add-reads` and
+  `--limit-modules` for modular runs), and an explicit `-Xdiags:compact`
+  or `-Xdiags:verbose` computed by `diagnostics_form`
   (`vlie_salsa::JavacOptions::compact_method_diags`). Passing an
   explicit `-Xdiags:` flag is required because plain
   `javac -XDrawDiagnostics` sets `rawDiagnostics`, which turns off
@@ -420,12 +424,15 @@ keeps compiler diagnostics cleanly separated from build output:
   false Vlie-only line; exit code `4` (`ABNORMAL`) re-runs with `-XDdev`
   to capture the compiler exception trace.
 - **Lombok and captured processor diagnostics (`REQ-7069`).** Runs
-  default to `-proc:none`. When a compilation's `-processorpath`
-  contains an archive declaring
+  default to `-proc:none`. Relative entries on a compilation's
+  `-processorpath` are resolved against the module directory (matching
+  how `javac` reads relative paths in the build) before probing archives
+  and before passing `-processorpath` to `javac`. When an entry on the
+  resolved processor path declares
   `lombok.launch.AnnotationProcessorHider$AnnotationProcessor` in
   `META-INF/services/javax.annotation.processing.Processor` (checked via
   `vlie_stubs::archive_service_providers`, independent of JAR filename),
-  the run switches to `-proc:full` with that processor path and
+  the run switches to `-proc:full` with that resolved processor path and
   `-processor` listing only the processors declared by that archive so
   sibling processors on the same `-processorpath` stay off, recording
   the run in `lombok_runs` and counting Vlie-only lines in
@@ -439,7 +446,9 @@ keeps compiler diagnostics cleanly separated from build output:
   `ERROR`/`WARNING`/`MANDATORY_WARNING` diagnostics into the compiler
   side so they pair with Vlie's replayed processor diagnostics. A Lombok
   release that renames its processor class requires updating the
-  constant.
+  constant. `lombok_vlie_only_lines` tracks any remaining Vlie-only
+  lines in Lombok-using files relative to the bundled Lombok extension
+  (`SPC-0331`).
 - **Compilation-level diagnostics, `-Werror`, and failed builds
   (`REQ-7066`, `REQ-7067`, `REQ-7071`).** Unattributed javac diagnostics
   from a run that compiled become line-0 diagnostics on `<module <id>>`
