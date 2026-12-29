@@ -33,13 +33,21 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                              |
-| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`, `delta.rs`, `git_scope.rs`, `interner.rs`, `attach.rs`) |
-| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                              |
+| Field                | Value                                                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                            |
+| Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`, `delta.rs`, `git_scope.rs`, `interner.rs`, `attach.rs`) |
+| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                            |
 
 ## Scope
+
+Bootstrap is exposed through `bootstrap.rs` and implemented by stage
+under `bootstrap/`: `model.rs` and `synced.rs` resolve roots and
+compilations, `discovery.rs`, `walk.rs`, and `dedup.rs` select and read
+sources, `scan.rs` holds scan records, `classpath.rs`, `platform.rs`,
+and `archives.rs` resolve the library pool, and `apply.rs` and
+`inputs.rs` install the scanned workspace. `layout.rs` retains source
+claims for subsequent changes.
 
 This specification defines how a workspace on disk is discovered,
 scanned, and installed as Salsa inputs in `vlie-workspace`: project
@@ -174,9 +182,9 @@ flowchart LR
 
 ### Source-root union and deduplication
 
-`resolve_modules` (`crates/vlie-workspace/src/bootstrap.rs`) unions up
-to three sources of source roots in priority order, with first writer
-winning for per-path metadata (`path_versions`, `path_modules`,
+`resolve_modules` (`crates/vlie-workspace/src/bootstrap/model.rs`)
+unions up to three sources of source roots in priority order, with first
+writer winning for per-path metadata (`path_versions`, `path_modules`,
 `path_compilations`, `path_placements`):
 
 1. **Synced project model (`.vlie/project.json`)**: Uses the build
@@ -214,6 +222,8 @@ REQ-7029):
   `JavaModulePlacement` (`SourcePath` or `Patch`), so identical
   descriptors in distinct `--module-source-path` or `--patch-module`
   directories are preserved (REQ-1117).
+- Only admitted files can keep copies. An excluded path cannot suppress
+  an admitted source that decodes to the same text.
 - Unreadable files are treated as new so I/O failures surface downstream
   rather than silently dropping files.
 - `WorkspaceScan::model_fingerprint` captures the loaded project model
@@ -245,7 +255,10 @@ REQ-7029):
   arrivals. `Discovery::into_layout` merges the layouts of all
   discovered folders in order. A finite check rejects an incomplete
   layout and a subsequent call discovers it again so restored access
-  brings the source into the workspace.
+  brings the source into the workspace. A sibling attach rebases layout
+  claims onto its own root, including the logical directory in each JPMS
+  source-path placement, so a newly arrived file is placed in the
+  destination worktree's module.
 - A duplicate is skipped only when `shares_copy` confirms the current
   compilation can safely rely on the keeper's copy: either side has no
   compilation (catch-all or unstated edges), or the current compilation
@@ -636,25 +649,31 @@ stable order.
 3. **Kotlin JVM platforms**: A JVM compilation with Kotlin sources reads
    `ct.sym` at its `-Xjdk-release` (`KotlincOptions::jdk_release`) when
    set (and served by `ct.sym`), else its toolchain JDK's runtime image,
-   or the detected host JDK's runtime image when `java_home` is unset,
-   matches the host, or lacks a readable `release` file, rather than
-   inheriting `javac`'s `--release` view. Both `scan_classpath` and
-   `synced_modules` call the same helper so `scan_classpath` always
+   or the detected host JDK's runtime image when `java_home` is unset or
+   names a JDK with the same known feature version as the host. A home
+   with no readable `release` file is still inspected for its runtime
+   image. An unreadable image warns and uses the fallback below,
+   independently of `javac`'s `--release` view. Both `scan_classpath`
+   and `synced_modules` call the same helper so `scan_classpath` always
    places the archive assigned to `Compilation::kotlin_platform` (when
    it differs from `Compilation::platform`) in the pool.
-4. **Alternate toolchain JDKs**: For a compilation without `--release`
-   whose toolchain specifies a JDK home of a different feature version
-   than the detected JDK, `scan_classpath` attempts to open that JDK's
-   runtime image first. When `check_jdk_readable` fails,
+4. **Alternate toolchain JDKs**: When a compilation reads a runtime
+   image and names a toolchain JDK whose feature version differs from
+   the detected JDK's or is unknown, `scan_classpath` attempts to open
+   that JDK's runtime image. When `check_jdk_readable` fails,
    `toolchain_platform` returns an
-   `UnreadableToolchain { home: PathBuf, reason: String }` warning
-   (deduplicated per toolchain `home`, printed as `warning: ...` by
-   `vlie check`, and logged via `tracing::warn!` by `vlie lsp`) and
-   falls back in order to the detected JDK's `ct.sym` at the
-   compilation's `-source` level, else at the toolchain JDK's own
-   `jdk_feature_version(home)`, else to the detected JDK's runtime image
-   — never silently producing an empty platform or aborting bootstrap
-   (REQ-6038, REQ-6039).
+   `UnreadableToolchain { home: PathBuf, reason: String }` warning,
+   including when the home has been removed. The warning names the
+   missing runtime image paths or the cause of the read failure. It is
+   deduplicated per toolchain `home`, printed as `warning: ...` by
+   `vlie check`, and logged via `tracing::warn!` by `vlie lsp`. It
+   suggests repairing or installing the JDK and running
+   `vlie sync --resync`. Bootstrap uses the detected JDK's `ct.sym` at
+   the Java compilation's `-source` level, or at the toolchain's known
+   feature version when no source level is supplied. Kotlin uses the
+   known feature version since its JVM target does not restrict JDK
+   APIs. When there is no such release or `ct.sym` view, bootstrap uses
+   the detected JDK's runtime image (REQ-6038, REQ-6039).
 5. **Libraries and patches**: Adds the Kotlin standard library, resolved
    dependency JARs (with `.with_sources` source JAR associations),
    unanalyzed module outputs, and `--patch-module` archive files
@@ -730,7 +749,9 @@ source sets.
   `vlie sync --resync`, and bootstrap proceeds as unsynced, with
   convention detection and no synced classpath. A model whose `version`
   is newer than `PROJECT_CONFIG_VERSION` returns a warning naming both
-  versions and loads with every field this Vlie knows (REQ-1127).
+  versions, suggesting updating Vlie or running `vlie sync --resync`
+  with this version, and loads with every field this Vlie knows
+  (REQ-1127).
 - **Incomplete model**: A model with a non-empty `failed_builds` loads,
   returns a warning listing each failed build's path and error in
   `BootstrapReport::model_warning` for the caller to report (REQ-8661).

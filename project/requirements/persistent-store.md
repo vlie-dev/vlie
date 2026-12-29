@@ -13,7 +13,7 @@ revised: 2026-12-20
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/disk_cache.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs]
 
 When a JAR's content hash changes, the cache MUST remove the old hash's
 class stubs and archive indexes unless another registered path still

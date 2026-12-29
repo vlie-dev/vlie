@@ -23,10 +23,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Live                                                                                                                                                                                                                                                                                                                                        |
-| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                     |
+| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph.rs`) |
 
 ## Scope
 
@@ -342,8 +342,8 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   `JavaVersion.VERSION_17` enums are not parsed (synced models avoid
   this).
 - **Synced Kotlin version resolution**:
-  `crates/vlie-workspace/src/bootstrap.rs` resolves a synced file's
-  `kotlin` target from the last valid `-language-version` in the
+  `crates/vlie-workspace/src/bootstrap/synced.rs` resolves a synced
+  file's `kotlin` target from the last valid `-language-version` in the
   `kotlin_compiler_args` of the file's compilation, else of its module
   (`KotlinVersion::from_compiler_args`), then `kotlin_language_version`,
   then `kotlin_version`, each read via `KotlinVersion::of_release`

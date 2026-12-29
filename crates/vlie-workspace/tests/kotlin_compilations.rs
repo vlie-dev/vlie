@@ -547,9 +547,8 @@ fun broken(r: Runnable) = Thread.ofVirtual().missing(r)
     );
 }
 
-/// Regression: when a compilation's `java_home` lacks a readable `release`
-/// file, `scan_classpath` and `synced_modules` both fall back to the host JDK
-/// runtime image so the pool contains the archive `kotlin_platform` names.
+/// A removed Kotlin toolchain yields a warning and falls back to the host
+/// runtime image, which the classpath scan and model resolution agree on.
 #[test]
 fn kotlin_missing_java_home_release_falls_back_to_host_platform_in_pool() {
     use std::path::Path;
@@ -609,7 +608,35 @@ class Files(val base: Path) {
     let mut db = VlieDatabase::default();
     let mut vfs = Vfs::new();
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
-    let _warnings = vlie_workspace::bootstrap_classpath(&mut db, &root);
+    let warnings = vlie_workspace::bootstrap_classpath(&mut db, &root);
+    let [vlie_workspace::ClasspathWarning::UnreadableToolchain(warning)] = warnings.as_slice()
+    else {
+        panic!("one warning for the removed Kotlin toolchain, got {warnings:?}");
+    };
+    assert_eq!(warning.home, missing_home);
+    assert!(warning.reason.contains("lib/modules"), "{warning}");
+    assert!(warning.to_string().contains("vlie sync --resync"));
+
+    let table = db.file_compilations().expect("compilations");
+    let compilation = table
+        .compilations(&db)
+        .values()
+        .next()
+        .expect("main compilation");
+    assert_eq!(
+        compilation
+            .kotlin_platform
+            .as_ref()
+            .map(|p| (&p.path, p.release)),
+        Some((&image, None))
+    );
+    assert!(
+        db.classpath()
+            .unwrap()
+            .jars(&db)
+            .iter()
+            .any(|jar| { jar.path == image && jar.release.is_none() })
+    );
 
     let file_id = report
         .files_indexed
@@ -628,7 +655,7 @@ class Files(val base: Path) {
             DiagnosticKind::KUnresolvedReference,
             Some("missing".to_string())
         )],
-        "missing java_home release file must still place the host JDK image in the pool for Kotlin"
+        "removed java_home must still place the host JDK image in the pool for Kotlin"
     );
 }
 

@@ -185,7 +185,7 @@ NOT run `vlie sync` automatically after a build file changes.
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 The `.vlie/project.json` schema MUST carry a `version` field and stay
@@ -682,8 +682,8 @@ project model, because it reads no other build tool, such as Ant.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-project/src/detector.rs,
-  crates/vlie-project/src/convention.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs]
+  crates/vlie-workspace/src/bootstrap/model/tests.rs,
+  crates/vlie-project/src/convention.rs]
 
 Convention detection MUST find Maven and Gradle standard source layouts
 from the filesystem alone, without executing or parsing build files, and
@@ -710,8 +710,8 @@ fall back gracefully when no convention matches.
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-project/tests/kotlin_sync.rs,
   crates/vlie-salsa/src/javac_options.rs,
-  crates/vlie-service/src/portable.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs]
+  crates/vlie-workspace/src/bootstrap/model/tests.rs,
+  crates/vlie-service/src/portable.rs]
 
 `vlie sync` MUST extract the resolved project model from Gradle or Maven
 and write its classpath, dependencies, source sets, class output
@@ -735,8 +735,9 @@ dependency recovery.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/model_tests.rs,
-  crates/vlie-project/tests/it/freshness.rs, tests/it/trust_cli.rs]
+- tests: [crates/vlie-project/tests/it/freshness.rs,
+  crates/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/it/trust_cli.rs]
 
 When a synced workspace's build files have not changed (or the caller
 passes `--no-sync`, or `.vlie/project.json` carries no recorded
@@ -765,8 +766,8 @@ Kotlin source file of the detected project.
 - tests: [crates/vlie-project/src/detector.rs,
   crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
-  crates/vlie-project/src/sync/maven/compilation_tests.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 When a Gradle or Maven module declares a Kotlin language version, the
 project model MUST use that version as the module's Kotlin target.
@@ -809,8 +810,8 @@ or copied tree can mislead.
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-workspace/src/lib.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
+- tests: [crates/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+  crates/vlie-workspace/src/lib.rs,
   crates/vlie-workspace/tests/source_paths.rs,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_sibling_source_path.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_source_path_negative.java]

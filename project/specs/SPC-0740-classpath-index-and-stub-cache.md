@@ -51,10 +51,10 @@ states:
 
 ## Status
 
-| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/lib.rs`, `crates/vlied/src/main.rs` |
+| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap/classpath.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/lib.rs`, `crates/vlied/src/main.rs` |
 
 ## Scope
 
@@ -412,16 +412,19 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   targeting its compiling JDK, or a `--release N` compilation whose
   `ct.sym` lacks `N` selects its toolchain JDK's runtime image
   (`lib/modules` or JDK 8 `rt.jar`) when its feature version differs
-  from the detected host JDK's, or the detected host JDK's full runtime
-  image (`release: None`) otherwise, independently of any
-  release-filtered sibling or workspace default view. Neither a `ct.sym`
-  release view nor the detected host JDK's runtime image is passed as
-  `--system` (only an alternate toolchain runtime image is).
-  `bootstrap::scan_classpath` aggregates the workspace default JDK view
-  across all modeled roots (keeping the runtime image whenever any Java
-  compilation is unrestricted or enables preview on its compiling JDK)
-  and registers every compilation's selected `PlatformArchive` in the
-  classpath pool so `ClassView` isolates each compilation's platform.
+  from the detected host JDK's or is unknown. It selects the detected
+  host JDK's full runtime image (`release: None`) when no toolchain is
+  specified or its feature version is known to match the host. An
+  unreadable toolchain image warns and falls back as specified in
+  SPC-0150. Platform selection is independent of any release-filtered
+  sibling or workspace default view. Neither a `ct.sym` release view nor
+  the detected host JDK's runtime image is passed as `--system` (only an
+  alternate toolchain runtime image is). `bootstrap::scan_classpath`
+  aggregates the workspace default JDK view across all modeled roots
+  (keeping the runtime image whenever any Java compilation is
+  unrestricted or enables preview on its compiling JDK) and registers
+  every compilation's selected `PlatformArchive` in the classpath pool
+  so `ClassView` isolates each compilation's platform.
 - **Release filtering.** `classpath_type_id_from` excludes, for a file
   whose target versions request `--release N` from a platform that
   serves a newer API, the JDK classes `jdk_has_class_at` finds absent at

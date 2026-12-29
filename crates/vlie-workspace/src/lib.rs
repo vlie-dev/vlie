@@ -14,7 +14,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Undetected roots inherit reloadable configuration even with an older detected JDK. | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::tests::undetected_root_inherits_configured_target_on_an_older_jdk` |
+//! | Undetected roots inherit reloadable configuration even with an older detected JDK. | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::model::version_tests::undetected_root_inherits_configured_target_on_an_older_jdk` |
 //! | The Git scope distinguishes staged and working-tree source changes and preserves HEAD bytes | pure data structure or algorithm | REQ-0734 | `git_scope::tests::working_tree_and_index_changes` |
 //! | A merge-base scope includes committed source changes and reports reasons for fallback | error path that no source file can reach | REQ-3222 | `git_scope::tests::fallbacks_and_merge_base` |
 //! | Configured Git filters cannot rewrite returned HEAD bytes | configuration, project-model or command-line parsing | REQ-0734 | `git_scope::tests::raw_head_and_git_failure` |

@@ -384,7 +384,7 @@ defect sources requires measured pilot data before standing adoption.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-workspace/src/bootstrap/platform_tests.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_of_a_raw_result.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_to_a_wildcard_target.java,
@@ -794,7 +794,7 @@ are enabled by default, while all other `-Xlint` categories and hidden
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs,
+- tests: [crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationsBytecodeWarnMode.kt,
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyIgnoreMode.kt,
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyLanguageVersion20.kt,
@@ -1624,8 +1624,9 @@ library is source and nothing when the same library is a jar.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-common/src/version.rs,
-  crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs]
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  crates/vlie-common/src/version.rs, crates/vlied/src/lib.rs]
 
 For a module whose release is N, Vlie MUST read the JDK's classes and
 each multi-release jar's entries as `javac --release N` selects them:
@@ -2117,8 +2118,9 @@ of its own.
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/nested/ownership_tests.rs,
+  crates/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
   crates/vlie-project/src/sync/config.rs,
-  crates/vlie-workspace/src/bootstrap/layout.rs,
   crates/vlie-oracle/src/oracle/project.rs]
 
 A file under a source root that the build's Java compiler skips, by
@@ -2168,7 +2170,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
   crates/vlie-oracle/src/oracle/project.rs,
   crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
-  crates/vlie-workspace/src/bootstrap/platform_tests.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   crates/vlie-project/src/sync/maven.rs]
 
 The model `vlie sync` writes MUST give each compilation the home of the

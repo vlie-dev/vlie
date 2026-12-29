@@ -410,8 +410,10 @@ whichever worker ran the project.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+- tests:
+  [crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/generator_tests.rs,
   crates/vlie-project/src/sync/maven/generated.rs,
   crates/vlie-project/src/sync/maven/processor_availability_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs]
@@ -430,7 +432,8 @@ marked incomplete independently of its resolved classpath.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-workspace/tests/changes.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs]
 
 A source file whose content is identical to a file already analyzed in
 the same project from another source root SHOULD be analyzed once.
@@ -683,7 +686,7 @@ classpath with holes.
 - revised: 2026-12-01
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs]
 
 When a compilation's model names a toolchain Java Development Kit (JDK)
 of another feature version than the reference javac's,

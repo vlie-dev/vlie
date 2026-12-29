@@ -655,9 +655,10 @@ reported rather than read as absent. A model whose `version` is newer
 than `PROJECT_CONFIG_VERSION` loads with every field this reader knows,
 because unknown fields are ignored, and
 `ProjectConfig::from_newer_schema` tells a caller to warn that a newer
-Vlie wrote it (REQ-1127). Bootstrap warns on a newer schema and uses its
-known fields. Read, parse and model validation failures trigger a
-warning and convention detection (SPC-0150). `.vlie/project.json` has
+Vlie wrote it (REQ-1127). Bootstrap warns on a newer schema, suggests
+updating Vlie or running `vlie sync --resync` with this version, and
+uses its known fields. Read, parse and model validation failures trigger
+a warning and convention detection (SPC-0150). `.vlie/project.json` has
 one writer, behind `write_project_config` and, for the model a sync
 built, `write_synced`: it writes `project.json.tmp` and renames it over
 the model, so a killed sync never leaves a truncated model, and it keeps

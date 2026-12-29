@@ -404,7 +404,7 @@ fn preview_compilation_on_host_jdk_uses_runtime_image_beside_release_8_sibling()
             },
         ],
     );
-    assert_eq!(jdk_view_release(&config), None);
+    assert_eq!(jdk_view_release_across([&config]), None);
     vlie_project::write_project_config(root, &config).unwrap();
 
     let scan = scan_classpath(&[root.to_path_buf()]);

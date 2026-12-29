@@ -14,7 +14,9 @@ revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/lib.rs,
   tests/it/daemon/management.rs, crates/vlie-workspace/tests/changes.rs,
-  crates/vlie-workspace/src/bootstrap/layout.rs]
+  crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs]
 
 Workspace bootstrap MUST analyze every recognized source file under the
 workspace root, including files that neither the synced project model
@@ -52,9 +54,12 @@ module, the check MUST NOT report a diagnostic.
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/completeness.rs,
   crates/vlie-workspace/src/lib.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-workspace/src/bootstrap/layout.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs, tests/it/smoke.rs]
+  crates/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/generator_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
+  tests/it/smoke.rs]
 
 When a file's owning module was discovered only by the workspace-root
 catch-all, was detected by convention for a Maven or Gradle workspace
@@ -98,7 +103,9 @@ The classpath-incomplete suppression MUST apply identically to
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
+  crates/vlie-workspace/src/lib.rs]
 
 The workspace bootstrap MUST retain each of two byte-identical source
 files whenever their location gives them distinct semantic meaning: two
@@ -122,7 +129,10 @@ dropping an identical descriptor would hide both diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  crates/vlie-workspace/src/lib.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs]
 
 When Vlie cannot read the runtime image of the Java Development Kit
 (JDK) named by a compilation's toolchain, Vlie MUST report a warning
@@ -138,7 +148,10 @@ errors on standard platform classes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  crates/vlie-workspace/src/lib.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs]
 
 When Vlie cannot read the runtime image of the Java Development Kit
 (JDK) named by a compilation's toolchain, the compilation MUST fall back

@@ -558,8 +558,9 @@ analysis produces, that analysis MUST NOT run.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Generated source files under a build output directory, such as
 `target/generated-sources/`, MUST be indexed for completion, navigation,
@@ -1704,9 +1705,9 @@ minimum and run-to-run spread for each probe.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-def/src/decl_queries.rs, crates/vlie-analysis/src/lib.rs,
-  crates/vlied/src/output/tests.rs]
+  crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  crates/vlie-analysis/src/lib.rs, crates/vlied/src/output/tests.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST
 report identical diagnostics.
@@ -1811,14 +1812,14 @@ and today workers need a 256 MiB stack to avoid one.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/layout.rs,
-  crates/vlie-workspace/src/changes.rs,
+- tests: [crates/vlie-workspace/src/changes.rs,
   crates/vlie-lsp/src/disk_sync.rs,
   crates/vlie-lsp/tests/it/lifecycle/watched_files.rs,
   crates/vlie-workspace/tests/kotlin_compilations.rs,
   tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
   tests/it/kmp_metadata.rs]
 
 A source file that belongs to more than one compilation, such as a

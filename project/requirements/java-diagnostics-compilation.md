@@ -1267,7 +1267,7 @@ one more `When` constant gets J33057.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/vlie-salsa/src/javac_options.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/tests.rs,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_no_source_path.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_rejected_source_path.java,

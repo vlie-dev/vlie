@@ -159,7 +159,7 @@ crate, so the LSP server can reuse it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs,
+- tests: [crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
   crates/vlie-workspace/src/config.rs]
 
 When `[project]` sets `java_version` or `kotlin_version`, that value

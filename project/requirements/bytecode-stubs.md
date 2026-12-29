@@ -159,7 +159,8 @@ to a classpath made only of JARs.
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/jar.rs,
   crates/vlie-def/src/decl_queries.rs,
-  crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlied/src/lib.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
 
 For an archive declaring `Multi-Release: true` in its main manifest
@@ -297,7 +298,7 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/prefetch.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/vlie-lsp/src/server/tests.rs]
 
 Classpath prefetch MUST be capped at `min(4, jobs)` workers, so a run

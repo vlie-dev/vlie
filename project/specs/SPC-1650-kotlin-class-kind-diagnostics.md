@@ -412,14 +412,14 @@ predicate holds).
 - **K14036 SealedInheritorInDifferentModule:** Both the subclass file
   and the sealed type's declaring file have known IDs in
   `vlie_salsa::ModuleAssignments` (populated by workspace bootstrap in
-  `crates/vlie-workspace/src/bootstrap.rs` from `.vlie/project.json`
-  module IDs and convention-detected module roots, or by the gold
-  harness from `// MODULE: <id>` headers) and the IDs differ. An
-  unassigned file never fires the check for a source supertype
-  (REQ-1112). A sealed Kotlin supertype from a class file is in a
-  library's module, so the check always fires, naming it `<library>`; it
-  can fire alongside `K14028` on the same edge. Stage: semantic
-  analysis. Message:
+  `crates/vlie-workspace/src/bootstrap/inputs.rs` from
+  `.vlie/project.json` module IDs and convention-detected module roots,
+  or by the gold harness from `// MODULE: <id>` headers) and the IDs
+  differ. An unassigned file never fires the check for a source
+  supertype (REQ-1112). A sealed Kotlin supertype from a class file is
+  in a library's module, so the check always fires, naming it
+  `<library>`; it can fire alongside `K14028` on the same edge. Stage:
+  semantic analysis. Message:
   `"A sealed class or interface's direct subclass must be declared in the same module as it. Move '{0}' into module '{1}', or move '{2}' into '{1}'."`
   FIR: `SEALED_INHERITOR_IN_DIFFERENT_MODULE`. (REQ-6286)
 

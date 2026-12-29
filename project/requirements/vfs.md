@@ -378,7 +378,8 @@ deleted ones.
 - verification: behavioural
 - elaborates: [REQ-8254]
 - tests: [crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-vfs/src/reader.rs,
+  crates/vlie-workspace/src/bootstrap/model/version_tests.rs]
 
 Whenever the VFS reads a Java source file from disk, for the workspace
 scan, a watcher event, a created file or a closed editor buffer, it MUST
@@ -401,7 +402,9 @@ given, and nothing else.
 - verification: behavioural
 - elaborates: [REQ-1091]
 - tests: [crates/vlie-common/src/undecodable.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-vfs/src/reader.rs,
+  crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/version_tests.rs]
 
 The VFS MUST record, for a file it decodes from disk, the encoding's
 name and each byte sequence the encoding can't map, by the byte offset
