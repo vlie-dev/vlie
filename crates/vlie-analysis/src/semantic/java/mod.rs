@@ -129,7 +129,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(class_file_access::InaccessibleTypeUseCheck),
             Box::new(exceptions::ExceptionOrderCheck),
             Box::new(exceptions::InterruptibleCloseCheck),
-            Box::new(construction::IllegalFieldReferenceCheck),
             Box::new(construction::ReferenceBeforeCtorCheck),
             Box::new(construction::RecursiveConstructorCheck),
             Box::new(construction::ConstructorInvocationPlacementCheck),

@@ -9,7 +9,6 @@
 //! enum-constructor `super()` prohibition. All are purely syntactic and need no
 //! type resolution.
 
-use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::ast::java::{Block, CallExpr, ExprStmt};
@@ -34,11 +33,10 @@ fn name_ident(name: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(t.text()))
 }
 
-/// An instance field: its name, declarator node, and whether it has an `=`
+/// An instance field: its name and whether it has an `=`
 /// initializer. `static` fields are excluded.
 struct InstanceField {
     name: SmolStr,
-    declarator: SyntaxNode,
     has_init: bool,
 }
 
@@ -67,11 +65,7 @@ fn instance_fields(body: &SyntaxNode) -> Vec<InstanceField> {
                 .children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .any(|t| t.kind() == SyntaxKind::EQ);
-            out.push(InstanceField {
-                name,
-                declarator,
-                has_init,
-            });
+            out.push(InstanceField { name, has_init });
         }
     }
     out
@@ -284,150 +278,6 @@ pub(crate) fn early_construction_context(
     Some((prologue, early))
 }
 
-/// Every `NAME_EXPR` value-read in a subtree — excluding call targets and
-/// assignment targets — paired with its simple name.
-fn value_reads(node: &SyntaxNode) -> Vec<(SmolStr, SyntaxNode)> {
-    let mut out = Vec::new();
-    collect_value_reads(node, &mut out);
-    out
-}
-
-/// Recursively collects value-position `NAME_EXPR` reads, not descending into
-/// a nested type declaration or an anonymous class body. JLS §8.3.3's
-/// forward-reference restriction applies only to a use reached directly from
-/// the initializer's own textual flow, in the *same* class being
-/// initialized; a reference reached only through a member of a nested or
-/// anonymous class — whose methods run later, not as part of this field's
-/// own initialization — is explicitly exempt (`RuleChain.outerRule(...)
-/// .around((base, description) -> new Statement() { public void evaluate()
-/// { /* reads a field declared later in the enclosing class */ } })`,
-/// mockito's own JUnit `@Rule` idiom).
-fn collect_value_reads(node: &SyntaxNode, out: &mut Vec<(SmolStr, SyntaxNode)>) {
-    let mut shadowed = FxHashSet::default();
-    collect_value_reads_scoped(node, &mut shadowed, out);
-}
-
-fn collect_value_reads_scoped(
-    node: &SyntaxNode,
-    shadowed: &mut FxHashSet<SmolStr>,
-    out: &mut Vec<(SmolStr, SyntaxNode)>,
-) {
-    if node.kind() == SyntaxKind::NAME_EXPR && !is_call_target(node) && !is_assign_target(node) {
-        if let Some(name) = node
-            .descendants_with_tokens()
-            .filter_map(|c| c.into_token())
-            .find(|t| t.kind() == SyntaxKind::IDENT)
-            .map(|t| SmolStr::new(t.text()))
-            && !shadowed.contains(&name)
-        {
-            out.push((name, node.clone()));
-        }
-        return;
-    }
-    if node.kind() == SyntaxKind::LAMBDA_EXPR {
-        let mut inner = shadowed.clone();
-        for child in node.children() {
-            match child.kind() {
-                SyntaxKind::NAME => {
-                    if let Some(name) = name_ident(&child) {
-                        inner.insert(name);
-                    }
-                }
-                SyntaxKind::PARAM_LIST => {
-                    inner.extend(declared_local_names(&child));
-                }
-                _ => collect_value_reads_scoped(&child, &mut inner, out),
-            }
-        }
-        return;
-    }
-    if node.kind() == SyntaxKind::BLOCK {
-        let mut inner = shadowed.clone();
-        for child in node.children() {
-            if matches!(
-                child.kind(),
-                SyntaxKind::CLASS_DECL
-                    | SyntaxKind::INTERFACE_DECL
-                    | SyntaxKind::ENUM_DECL
-                    | SyntaxKind::RECORD_DECL
-            ) {
-                continue;
-            }
-            if child.kind() == SyntaxKind::LOCAL_VAR_DECL {
-                for decl in child
-                    .children()
-                    .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-                {
-                    // Initializer runs before the declared name shadows later statements.
-                    for sub in decl.children().filter(|c| c.kind() != SyntaxKind::NAME) {
-                        collect_value_reads_scoped(&sub, &mut inner, out);
-                    }
-                    if let Some(name) = decl
-                        .children()
-                        .find(|c| c.kind() == SyntaxKind::NAME)
-                        .and_then(|n| name_ident(&n))
-                    {
-                        inner.insert(name);
-                    }
-                }
-                continue;
-            }
-            collect_value_reads_scoped(&child, &mut inner, out);
-        }
-        return;
-    }
-    if matches!(
-        node.kind(),
-        SyntaxKind::CATCH_CLAUSE | SyntaxKind::FOR_EACH_STMT | SyntaxKind::FOR_STMT
-    ) {
-        let mut inner = shadowed.clone();
-        for child in node.children() {
-            match child.kind() {
-                SyntaxKind::NAME => {
-                    if let Some(name) = name_ident(&child) {
-                        inner.insert(name);
-                    }
-                }
-                SyntaxKind::PARAM => {
-                    inner.extend(declared_local_names(&child));
-                }
-                SyntaxKind::LOCAL_VAR_DECL => {
-                    for decl in child
-                        .children()
-                        .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-                    {
-                        for sub in decl.children().filter(|c| c.kind() != SyntaxKind::NAME) {
-                            collect_value_reads_scoped(&sub, &mut inner, out);
-                        }
-                        if let Some(name) = decl
-                            .children()
-                            .find(|c| c.kind() == SyntaxKind::NAME)
-                            .and_then(|n| name_ident(&n))
-                        {
-                            inner.insert(name);
-                        }
-                    }
-                }
-                _ => collect_value_reads_scoped(&child, &mut inner, out),
-            }
-        }
-        return;
-    }
-    for child in node.children() {
-        if matches!(
-            child.kind(),
-            SyntaxKind::CLASS_DECL
-                | SyntaxKind::INTERFACE_DECL
-                | SyntaxKind::ENUM_DECL
-                | SyntaxKind::RECORD_DECL
-        ) || (child.kind() == SyntaxKind::CLASS_BODY && node.kind() == SyntaxKind::NEW_EXPR)
-        {
-            continue;
-        }
-        collect_value_reads_scoped(&child, shadowed, out);
-    }
-}
-
 /// Whether `node` is the callee of a `CALL_EXPR` (a method-name position).
 fn is_call_target(node: &SyntaxNode) -> bool {
     node.parent().is_some_and(|p| {
@@ -440,62 +290,6 @@ fn is_assign_target(node: &SyntaxNode) -> bool {
     node.parent().is_some_and(|p| {
         p.kind() == SyntaxKind::ASSIGN_EXPR && p.children().next().as_ref() == Some(node)
     })
-}
-
-// ── J24001 IllegalFieldReference ─────────────────────────────────────────
-
-/// J24001 — a field initializer that reads a field declared later (forward), or
-/// itself (self), in the same class.
-pub struct IllegalFieldReferenceCheck;
-
-impl SemanticCheck for IllegalFieldReferenceCheck {
-    fn name(&self) -> &'static str {
-        "IllegalFieldReferenceCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::IllegalFieldReference]
-    }
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(IllegalFieldReferenceVisitor)
-    }
-}
-
-struct IllegalFieldReferenceVisitor;
-
-impl SemanticVisitor for IllegalFieldReferenceVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CLASS_DECL, SyntaxKind::ENUM_DECL]
-    }
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(body) = class_body(node) else { return };
-        let fields = instance_fields(&body);
-        // A read is illegal when it names a field at position >= the field being
-        // initialized (forward or self).
-        for (i, field) in fields.iter().enumerate() {
-            if !field.has_init {
-                continue;
-            }
-            // The initializer is the last expression child of the declarator.
-            let Some(init) = field
-                .declarator
-                .children()
-                .filter(|c| c.kind() != SyntaxKind::NAME)
-                .last()
-            else {
-                continue;
-            };
-            for (name, read) in value_reads(&init) {
-                if fields[i..].iter().any(|f| f.name == name) {
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::IllegalFieldReference,
-                        read.text_range(),
-                        [name],
-                    ));
-                }
-            }
-        }
-    }
 }
 
 // ── J24002 / J24003 — constructor prologue ───────────────────────────────

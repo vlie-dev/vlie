@@ -1,0 +1,21 @@
+## Source
+//! tests: J24001 forward-reference
+//! verdict: javac 25.0.5 reject h=f957c4dee0644b2f compiler.err.illegal.forward.ref@4:20 compiler.err.illegal.forward.ref@9:20
+class C {
+    static int a = b + 1;
+//                 ^ J24001 forward-reference
+    static int qualified = C.b;
+    static int assigned = (b = 3);
+    static {
+        int read = b;
+//                 ^ J24001 forward-reference
+        int qualifiedRead = C.b;
+        b = 4;
+    }
+    static int b = 2;
+}
+
+## Diagnostics
+  (count: 2)
+J24001    IllegalFieldReference                Illegal forward reference to 'b' — it is read before its declaration in the same initializer scope. Reorder the declarations.  4:20..4:21    "b"
+J24001    IllegalFieldReference                Illegal forward reference to 'b' — it is read before its declaration in the same initializer scope. Reorder the declarations.  9:20..9:21    "b"

@@ -1,0 +1,24 @@
+## Source
+//! tests: J24001 self-reference
+//! tests: J24001 forward-reference
+//! verdict: javac 25.0.5 reject h=8a4fa279a4b066ef compiler.err.illegal.self.ref@5:23 compiler.err.illegal.forward.ref@8:9 compiler.err.illegal.forward.ref@14:17
+class C {
+    static int self = self;
+//                    ^ J24001 self-reference
+    {
+        later += 1;
+//      ^ J24001 forward-reference
+    }
+    int later = 2;
+}
+interface I {
+    int first = second;
+//              ^ J24001 forward-reference
+    int second = 2;
+}
+
+## Diagnostics
+  (count: 3)
+J24001    IllegalFieldReference                Illegal forward reference to 'self' — it is read before its declaration in the same initializer scope. Reorder the declarations.  5:23..5:27    "self"
+J24001    IllegalFieldReference                Illegal forward reference to 'later' — it is read before its declaration in the same initializer scope. Reorder the declarations.  8:9..8:14     "later"
+J24001    IllegalFieldReference                Illegal forward reference to 'second' — it is read before its declaration in the same initializer scope. Reorder the declarations.  14:17..14:23  "second"

@@ -190,7 +190,7 @@ as qualifiers (`REQ-2901`):
   `J27013`, `J27014`, `J27022`), synthetic-name conflicts (`J05016`),
   possible `this` escape (`J24011`), varargs of an anonymous class's
   constructor (`J09015`), deprecation of the constructor an anonymous
-  class calls (`J30001`, `J30002`), and the enum-constant forward
+  class calls (`J30001`, `J30002`), and the initializer forward
   references and early construction-context member uses (`J24001`,
   `J24002`). Kotlin's file checks are the unused-import rule (`K50001`,
   `SPC-1950`), which reads what every body of the file calls by

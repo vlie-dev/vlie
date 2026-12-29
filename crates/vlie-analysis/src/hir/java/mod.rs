@@ -29,7 +29,7 @@ pub(super) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
         &version_gates::JavaPrimitivePatternsGateCheck,
         &annotation_values::LocalAnnotationValueCheck,
         &anonymous_deprecation::AnonymousConstructorDeprecationCheck,
-        &construction::EnumConstantForwardReferenceCheck,
+        &construction::IllegalFieldReferenceCheck,
         &construction::EarlyInstanceMemberUseCheck,
         &synthetic_names::SyntheticNameConflictCheck,
         &preview_use::PreviewFeatureUseCheck,
