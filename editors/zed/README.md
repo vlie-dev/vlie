@@ -1,5 +1,8 @@
 # Vlie for Zed
 
+The user guide's [setup page](https://vlie.dev/editors/zed) walks
+through installing it and opening a project.
+
 The extension starts `vlie lsp` for Java (`.java`) and Kotlin (`.kt`,
 `.kts`) files. It is a dev extension for now: run
 `zed: install dev extension` and choose this directory. Building it

@@ -23,8 +23,10 @@ const NONE: &str = "No stated minimum";
 
 type Table = Vec<Vec<String>>;
 
-/// Fails when a table of the page differs from what its sources give.
+/// Fails when an editor client has no guide page, or a table of the supported
+/// platforms page differs from what its sources give.
 pub(super) fn check(root: &Path) -> Result<()> {
+    editor_pages(root)?;
     let page = read(root, PAGE)?;
     let expected = [
         ("Operating systems and architectures", platforms(root)?),
@@ -299,6 +301,53 @@ fn editors(root: &Path) -> Result<Table> {
     ))
 }
 
+/// Every directory under `editors/` has the guide page
+/// `editors/<name>.md`, listed in `SUMMARY.md` and linked from its README.
+fn editor_pages(root: &Path) -> Result<()> {
+    let summary = links(&read(root, "guide/src/SUMMARY.md")?);
+    let mut missing = BTreeSet::new();
+    for entry in fs::read_dir(root.join("editors")).context("reading editors/")? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !root.join(format!("guide/src/editors/{name}.md")).is_file() {
+            missing.insert(format!("no page `guide/src/editors/{name}.md`"));
+        }
+        let page = format!("editors/{name}.md");
+        if !summary.contains(&page) {
+            missing.insert(format!("`SUMMARY.md` does not list `{page}`"));
+        }
+        let link = format!("https://vlie.dev/editors/{name}");
+        let readme = fs::read_to_string(entry.path().join("README.md")).unwrap_or_default();
+        let linked = links(&readme)
+            .iter()
+            .any(|to| to.split('#').next() == Some(link.as_str()));
+        if !linked {
+            missing.insert(format!(
+                "`editors/{name}/README.md` does not link to {link}"
+            ));
+        }
+    }
+    ensure!(
+        missing.is_empty(),
+        "editor guide pages: {}",
+        missing.into_iter().collect::<Vec<_>>().join("; ")
+    );
+    Ok(())
+}
+
+/// The destinations of the links of a page, so none in a comment or in code.
+fn links(markdown: &str) -> BTreeSet<String> {
+    Parser::new(markdown)
+        .filter_map(|event| match event {
+            Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.into_string()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The supported versions table of the security policy.
 fn support_window(root: &Path) -> Result<Table> {
     let table = section_table(&read(root, "SECURITY.md")?, "Supported versions");
@@ -369,6 +418,7 @@ mod tests {
     const SOURCES: &[&str] = &[
         PAGE,
         "SECURITY.md",
+        "guide/src/SUMMARY.md",
         "mise.toml",
         WORKFLOW,
         CI,
@@ -387,10 +437,13 @@ mod tests {
     fn copy_sources() -> Result<tempfile::TempDir> {
         let root = workspace_root()?;
         let copy = tempfile::tempdir()?;
-        let readmes = CLIENTS
-            .iter()
-            .map(|client| format!("editors/{client}/README.md"));
-        for file in SOURCES.iter().map(|file| (*file).to_owned()).chain(readmes) {
+        let pages = CLIENTS.iter().flat_map(|client| {
+            [
+                format!("editors/{client}/README.md"),
+                format!("guide/src/editors/{client}.md"),
+            ]
+        });
+        for file in SOURCES.iter().map(|file| (*file).to_owned()).chain(pages) {
             let target = copy.path().join(&file);
             fs::create_dir_all(target.parent().context("a source has a directory")?)?;
             fs::copy(root.join(&file), target)?;
@@ -462,6 +515,49 @@ mod tests {
             replace(copy.path(), file, from, to)?;
             assert!(check(copy.path()).is_err(), "{file}: `{to}` passed");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_client_without_its_guide_page_fails_the_check() -> Result<()> {
+        let added = copy_sources()?;
+        fs::create_dir(added.path().join("editors/kate"))?;
+        let error = editor_pages(added.path()).map_err(|error| error.to_string());
+        assert!(error.is_err_and(|error| error.contains("guide/src/editors/kate.md")));
+
+        let summary = "guide/src/SUMMARY.md";
+        let readme = "editors/vim/README.md";
+        let entry = "- [Zed](editors/zed.md)";
+        let link = "[setup page](https://vlie.dev/editors/vim)";
+        for (file, from, to) in [
+            (summary, "(editors/zed.md)", "(zed.md)"),
+            (summary, entry, "<!-- - [Zed](editors/zed.md) -->"),
+            (summary, entry, "```\n- [Zed](editors/zed.md)\n```"),
+            (readme, "vlie.dev/editors/vim", "vlie.dev/vim"),
+            (readme, "vlie.dev/editors/vim", "vlie.dev/editors/vimium"),
+            (
+                readme,
+                "vlie.dev/editors/vim",
+                "vlie.dev/editors/vim/unrelated",
+            ),
+            (
+                readme,
+                link,
+                "<!-- [setup page](https://vlie.dev/editors/vim) -->",
+            ),
+            (readme, link, "`[setup page](https://vlie.dev/editors/vim)`"),
+        ] {
+            let copy = copy_sources()?;
+            replace(copy.path(), file, from, to)?;
+            assert!(editor_pages(copy.path()).is_err(), "{file}: `{to}` passed");
+        }
+
+        let removed = copy_sources()?;
+        fs::remove_file(removed.path().join("guide/src/editors/helix.md"))?;
+        assert!(
+            editor_pages(removed.path()).is_err(),
+            "a removed page passed"
+        );
         Ok(())
     }
 

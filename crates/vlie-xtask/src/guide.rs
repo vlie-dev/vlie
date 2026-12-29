@@ -11,6 +11,13 @@
 //! command exits 0, except that `exit=N` states the status of the block's last
 //! command. Each scratch project is built once, in a copy of its own, before
 //! the pages run.
+//!
+//! The home of a page's run holds editor configuration the user already has,
+//! which the page must leave in place.
+//!
+//! `VLIE_SOURCE` names the checkout, for the commands that install from it.
+//! A block marked `needs=PROGRAM` is skipped when `PROGRAM` is not on `PATH`,
+//! unless `VLIE_TEST_REQUIRE` is set, as in CI.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -37,6 +44,15 @@ const PROJECTS: &[(&str, &str)] = &[
     ("gradle", "gradle -q classes"),
 ];
 
+/// The configuration files a user may already have, in the home of a page's
+/// run, each with a comment in its language.
+const USER_FILES: &[(&str, &str)] = &[
+    (".vimrc", "\" An existing setting.\n"),
+    (".config/emacs/init.el", ";; An existing setting.\n"),
+    (".config/nvim/init.lua", "-- An existing setting.\n"),
+    (".config/helix/languages.toml", "# An existing setting.\n"),
+];
+
 /// The words that may follow the language of a shell fence.
 const SHELLS: &[&str] = &["console", "sh", "bash", "shell"];
 
@@ -58,6 +74,8 @@ struct Block {
     line: usize,
     /// The exit status of the last command.
     exit: i32,
+    /// The programs the block runs besides the shell and `vlie`.
+    needs: Vec<String>,
     commands: Vec<Step>,
 }
 
@@ -75,12 +93,13 @@ pub(crate) fn run(args: GuideTestArgs) -> Result<()> {
     let binary = args
         .vlie
         .unwrap_or_else(|| root.join("target/debug").join(exe_name("vlie")));
-    run_guide(&root, &checked_binary(&binary)?, PROJECTS)
+    let required = env::var_os("VLIE_TEST_REQUIRE").is_some_and(|value| !value.is_empty());
+    run_guide(&root, &checked_binary(&binary)?, PROJECTS, required)
 }
 
 /// Builds each of `projects`, then runs every verified page of the guide under
 /// `root` in each of them, with `binary` as `vlie`.
-fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)]) -> Result<()> {
+fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)], required: bool) -> Result<()> {
     let pages = verified_pages(&root.join("guide/src"))?;
     ensure!(!pages.is_empty(), "no guide page has a verified block");
 
@@ -94,7 +113,9 @@ fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)]) -> Result<()
         let run = scratch.path().join(name);
         let dir = run.join("project");
         copy_dir_all(&root.join("guide/projects").join(project), &dir)?;
-        Ok((dir, environment(&run, scratch.path(), &path)?))
+        let mut variables = environment(&run, scratch.path(), &path)?;
+        variables.push(("VLIE_SOURCE", root.as_os_str().to_owned()));
+        Ok((dir, variables))
     };
     for (project, build) in projects {
         println!("building the {project} project");
@@ -107,18 +128,76 @@ fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)]) -> Result<()
     }
 
     let mut failures = Vec::new();
+    let pages = runnable(root, pages, required, &path)?;
     for (index, (page, blocks)) in pages.iter().enumerate() {
         let name = page.strip_prefix(root).unwrap_or(page).display();
         for (project, _) in projects {
             let (dir, environment) = prepare(&format!("{index}-{project}"), project)?;
             println!("{name} ({project})");
-            if let Err(error) = run_page(blocks, &dir, &environment) {
+            let home = dir.with_file_name("home");
+            seed_user_files(&home)?;
+            let run = run_page(blocks, &dir, &environment).and_then(|()| user_files_kept(&home));
+            if let Err(error) = run {
                 failures.push(format!("{name} ({project}): {error:#}"));
             }
         }
     }
     ensure!(failures.is_empty(), "{}", failures.join("\n\n"));
     Ok(())
+}
+
+fn seed_user_files(home: &Path) -> Result<()> {
+    for (file, text) in USER_FILES {
+        let file = home.join(file);
+        let directory = file.parent().context("a user file has a directory")?;
+        fs::create_dir_all(directory)?;
+        fs::write(&file, text)?;
+    }
+    Ok(())
+}
+
+/// Fails when a user file no longer starts with what it held.
+fn user_files_kept(home: &Path) -> Result<()> {
+    for (file, text) in USER_FILES {
+        let kept = fs::read_to_string(home.join(file)).is_ok_and(|now| now.starts_with(text));
+        ensure!(kept, "the page overwrites the user's `~/{file}`");
+    }
+    Ok(())
+}
+
+/// `pages` without the blocks whose programs `path` lacks, each reported, and
+/// without the pages left with none. With `required`, a lacking program fails.
+fn runnable(
+    root: &Path,
+    pages: Vec<(PathBuf, Vec<Block>)>,
+    required: bool,
+    path: &OsStr,
+) -> Result<Vec<(PathBuf, Vec<Block>)>> {
+    let mut kept = Vec::new();
+    for (page, blocks) in pages {
+        let name = page
+            .strip_prefix(root)
+            .unwrap_or(&page)
+            .display()
+            .to_string();
+        let mut run = Vec::new();
+        for block in blocks {
+            let lacking = block.needs.iter().find(|program| {
+                !env::split_paths(path).any(|directory| is_executable(&directory.join(program)))
+            });
+            match lacking {
+                None => run.push(block),
+                Some(program) if required => {
+                    bail!("{name}: line {}: `{program}` is required", block.line)
+                }
+                Some(program) => println!("skip {name}: line {}: no `{program}`", block.line),
+            }
+        }
+        if !run.is_empty() {
+            kept.push((page, run));
+        }
+    }
+    Ok(kept)
 }
 
 /// The absolute form of `binary`, which the pages reach by the name `vlie`:
@@ -227,17 +306,17 @@ fn verified_pages(directory: &Path) -> Result<Vec<(PathBuf, Vec<Block>)>> {
 
 fn verified_blocks(markdown: &str) -> Result<Vec<Block>> {
     let mut blocks = Vec::new();
-    let mut open: Option<(usize, i32, String)> = None;
+    let mut open: Option<(usize, Marker, String)> = None;
     for (event, range) in Parser::new(markdown).into_offset_iter() {
         match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                 let line = markdown
                     .get(..range.start)
                     .map_or(1, |before| before.matches('\n').count() + 1);
-                if let Some(exit) =
-                    block_exit(&info).with_context(|| format!("line {line}: `{info}`"))?
+                if let Some(marker) =
+                    marker(&info).with_context(|| format!("line {line}: `{info}`"))?
                 {
-                    open = Some((line, exit, String::new()));
+                    open = Some((line, marker, String::new()));
                 }
             }
             Event::Text(text) => {
@@ -246,11 +325,12 @@ fn verified_blocks(markdown: &str) -> Result<Vec<Block>> {
                 }
             }
             Event::End(TagEnd::CodeBlock) => {
-                if let Some((line, exit, body)) = open.take() {
+                if let Some((line, Marker { exit, needs }, body)) = open.take() {
                     let commands = commands(&body).with_context(|| format!("line {line}"))?;
                     blocks.push(Block {
                         line,
                         exit,
+                        needs,
                         commands,
                     });
                 }
@@ -261,35 +341,51 @@ fn verified_blocks(markdown: &str) -> Result<Vec<Block>> {
     Ok(blocks)
 }
 
-/// The exit status a fence's info string expects, or `None` for a block that
-/// is not verified. A shell fence takes no word but `verified` and `exit=N`,
-/// so a misspelled marker is an error and a block can't drop out of the run
-/// unnoticed.
-fn block_exit(info: &str) -> Result<Option<i32>> {
+/// What the info string of a verified fence states.
+struct Marker {
+    exit: i32,
+    needs: Vec<String>,
+}
+
+/// The marker of a fence's info string, or `None` for a block that is not
+/// verified. A shell fence takes no word but `verified`, `exit=N` and
+/// `needs=PROGRAM`, so a misspelled marker is an error and a block can't drop
+/// out of the run unnoticed.
+fn marker(info: &str) -> Result<Option<Marker>> {
     let mut words = info
         .split(|c: char| c.is_whitespace() || c == ',')
         .filter(|word| !word.is_empty());
     let language = words.next().unwrap_or_default();
     let mut verified = false;
     let mut exit = None;
+    let mut needs = Vec::new();
     for word in words {
         if word == "verified" {
             verified = true;
         } else if let Some(status) = word.strip_prefix("exit=") {
             exit = Some(status.parse().context("reading the exit status")?);
+        } else if let Some(program) = word.strip_prefix("needs=") {
+            ensure!(!program.is_empty(), "`needs=` names no program");
+            needs.push(program.to_owned());
         } else {
             ensure!(!SHELLS.contains(&language), "unknown marker `{word}`");
         }
     }
     if !verified {
-        ensure!(exit.is_none(), "`exit=` needs `verified`");
+        ensure!(
+            exit.is_none() && needs.is_empty(),
+            "`exit=` and `needs=` need `verified`"
+        );
         return Ok(None);
     }
     ensure!(
         language == "console",
         "a verified block is a `console` block"
     );
-    Ok(Some(exit.unwrap_or(0)))
+    Ok(Some(Marker {
+        exit: exit.unwrap_or(0),
+        needs,
+    }))
 }
 
 fn commands(body: &str) -> Result<Vec<Step>> {
@@ -419,6 +515,7 @@ mod tests {
         Block {
             line: 1,
             exit,
+            needs: Vec::new(),
             commands: vec![Step {
                 command: command.to_owned(),
                 output: lines(output),
@@ -435,6 +532,7 @@ mod tests {
             [Block {
                 line: 7,
                 exit: 1,
+                needs: Vec::new(),
                 commands: vec![
                     Step {
                         command: "echo a \\\n  b".to_owned(),
@@ -459,6 +557,8 @@ mod tests {
             "```sh verifed\n$ true\n```\n",
             "```console verified exit=one\n$ true\n```\n",
             "```console verified quiet\n$ true\n```\n",
+            "```console needs=nvim\n$ true\n```\n",
+            "```console verified needs=\n$ true\n```\n",
             "```console verified\noutput\n```\n",
             "```console verified\n```\n",
         ] {
@@ -498,7 +598,8 @@ mod tests {
         let pages = root.path().join("guide/src");
         fs::create_dir_all(&pages)?;
         fs::write(pages.join("page.md"), "```sh\ntrue\n```\n")?;
-        let error = run_guide(root.path(), Path::new("vlie"), &[]).map_err(|e| e.to_string());
+        let error =
+            run_guide(root.path(), Path::new("vlie"), &[], false).map_err(|e| e.to_string());
         assert_eq!(error, Err("no guide page has a verified block".to_owned()));
         Ok(())
     }
@@ -530,9 +631,11 @@ mod tests {
         // finds the first block's.
         let page = format!(
             "```console verified\n$ test ! -e used && touch used\n$ {}\n```\n\
-             ```console verified\n$ test -e used && {}\n$ vlie\nunder test\n```\n",
+             ```console verified\n$ test -e used && {}\n$ vlie\nunder test\n```\n\
+             ```console verified\n$ test \"$VLIE_SOURCE\" = '{}'\n```\n",
             record("first"),
             record("second"),
+            root.path().display(),
         );
         fs::write(pages.join("b.md"), page)?;
         let nested = format!("```console verified\n$ {}\n```\n", record("nested"));
@@ -540,7 +643,12 @@ mod tests {
         let build = record("build");
         let projects = [("maven", build.as_str()), ("gradle", build.as_str())];
 
-        run_guide(root.path(), &checked_binary(&bin.join("vlie"))?, &projects)?;
+        run_guide(
+            root.path(),
+            &checked_binary(&bin.join("vlie"))?,
+            &projects,
+            false,
+        )?;
 
         let log = fs::read_to_string(&log)?;
         let (steps, homes): (Vec<&str>, Vec<&str>) =
@@ -563,9 +671,63 @@ mod tests {
         assert_eq!(distinct.len(), 6);
         assert_eq!(homes.get(2), homes.get(3));
 
-        let failed = run_guide(root.path(), &bin.join("vlie"), &[("maven", "exit 9")])
-            .map_err(|error| error.to_string());
+        let failed = run_guide(
+            root.path(),
+            &bin.join("vlie"),
+            &[("maven", "exit 9")],
+            false,
+        )
+        .map_err(|error| error.to_string());
         assert!(failed.is_err_and(|error| error.contains("the maven project does not build")));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_block_whose_program_is_absent_is_skipped_unless_required() -> Result<()> {
+        let bin = tempfile::tempdir()?;
+        script(&bin.path().join("present"), "true")?;
+        let page = "```console verified needs=present\n$ present\n```\n\
+                    ```console verified needs=absent\n$ absent\n```\n";
+        let pages = || -> Result<_> { Ok(vec![(PathBuf::from("a.md"), verified_blocks(page)?)]) };
+        let path = bin.path().as_os_str();
+
+        let kept = runnable(Path::new(""), pages()?, false, path)?;
+        let needs: Vec<_> = kept
+            .iter()
+            .flat_map(|(_, blocks)| blocks)
+            .map(|b| &b.needs)
+            .collect();
+        assert_eq!(needs, [&["present"]]);
+        let error = runnable(Path::new(""), pages()?, true, path).map_err(|e| e.to_string());
+        assert_eq!(error, Err("a.md: line 4: `absent` is required".to_owned()));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_that_overwrites_the_users_configuration_fails() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let pages = root.path().join("guide/src");
+        fs::create_dir_all(&pages)?;
+        fs::create_dir_all(root.path().join("guide/projects/maven"))?;
+        let bin = root.path().join("bin");
+        fs::create_dir(&bin)?;
+        script(&bin.join("vlie"), "true")?;
+        let run = |command: &str| -> Result<()> {
+            let page = format!("```console verified\n$ {command}\n```\n");
+            fs::write(pages.join("page.md"), page)?;
+            run_guide(root.path(), &bin.join("vlie"), &[("maven", "true")], false)
+        };
+
+        for (file, _) in USER_FILES {
+            run(&format!("echo added >> ~/{file}"))?;
+            let error = run(&format!("echo added > ~/{file}")).map_err(|e| e.to_string());
+            assert!(
+                error.is_err_and(|error| error.contains("overwrites")),
+                "{file}"
+            );
+        }
         Ok(())
     }
 

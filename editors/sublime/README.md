@@ -1,5 +1,8 @@
 # Vlie for Sublime Text
 
+The user guide's [setup page](https://vlie.dev/editors/sublime) walks
+through installing it and opening a project.
+
 Install the LSP package using Package Control. Copy this directory into
 `Packages/LSP-vlie` and make sure Sublime can run `vlie` on PATH.
 Restart Sublime and open a Java file or a file with Kotlin syntax

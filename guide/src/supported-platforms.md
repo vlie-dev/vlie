@@ -42,15 +42,15 @@ it tests sync with.
 
 ## Editors
 
-| Editor       | Minimum version                         |
-| ------------ | --------------------------------------- |
-| VS Code      | 1.91.0                                  |
-| Neovim       | 0.11                                    |
-| Vim          | coc.nvim 0.0.82; ALE: no stated minimum |
-| Emacs        | No stated minimum                       |
-| Helix        | No stated minimum                       |
-| Sublime Text | No stated minimum                       |
-| Zed          | No stated minimum                       |
+| Editor                             | Minimum version                         |
+| ---------------------------------- | --------------------------------------- |
+| [VS Code](editors/vscode.md)       | 1.91.0                                  |
+| [Neovim](editors/neovim.md)        | 0.11                                    |
+| [Vim](editors/vim.md)              | coc.nvim 0.0.82; ALE: no stated minimum |
+| [Emacs](editors/emacs.md)          | No stated minimum                       |
+| [Helix](editors/helix.md)          | No stated minimum                       |
+| [Sublime Text](editors/sublime.md) | No stated minimum                       |
+| [Zed](editors/zed.md)              | No stated minimum                       |
 
 ## How long a release gets fixes
 
