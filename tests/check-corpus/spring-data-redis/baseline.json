@@ -4,22 +4,12 @@
       "file": "src/test/kotlin/org/springframework/data/redis/core/ReactiveRedisOperationsExtensionsUnitTests.kt",
       "line": 354,
       "code": "K06004"
-    },
-    {
-      "file": "src/test/kotlin/org/springframework/data/redis/core/ReactiveStreamOperationsExtensionsUnitTests.kt",
-      "line": 79,
-      "code": "K10003"
-    },
-    {
-      "file": "src/test/kotlin/org/springframework/data/redis/core/ReactiveStreamOperationsExtensionsUnitTests.kt",
-      "line": 83,
-      "code": "K10003"
     }
   ],
   "excluded_paths": [],
   "environment": {
     "version": 1,
-    "machine": "54d9c50d15cce1cc677b946b4c59506a",
-    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
   }
 }
