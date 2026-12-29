@@ -32,8 +32,7 @@ UnreportedCheckedException at the raise site.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/23-exceptions/UnreportedExceptionImplicitClose.java,
-  tests/diagnostics/java/23-exceptions/UnreportedExceptionImplicitClose_002.java,
-  tests/diagnostics/java/23-exceptions/UnreportedExceptionImplicitClose_003.java]
+  tests/diagnostics/java/23-exceptions/UnreportedExceptionImplicitClose_002.java]
 
 When a try-with-resources resource's `close()` declares a checked
 exception that is not covered by the `try` statement's own `catch`
@@ -52,9 +51,7 @@ each such resource, matching javac 25's
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/23-exceptions/ExceptionAlreadyCaught.java,
-  tests/diagnostics/java/23-exceptions/ExceptionAlreadyCaught_002.java,
-  tests/diagnostics/java/23-exceptions/ExceptionAlreadyCaught_003.java]
+  [tests/diagnostics/java/23-exceptions/ExceptionAlreadyCaught.java]
 
 When a single-type `catch` clause's resolved type, or a multi-catch
 alternative's resolved type, is a subtype of a type caught by an earlier
@@ -273,8 +270,7 @@ what escapes.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/23-exceptions/DefaultCtorThrows_ok.java,
-  tests/diagnostics/java/23-exceptions/UnreportedExceptionDefaultConstructor.java,
-  tests/diagnostics/java/23-exceptions/UnreportedExceptionDefaultConstructor_002.java]
+  tests/diagnostics/java/23-exceptions/UnreportedExceptionDefaultConstructor.java]
 
 When the implicit `super()` call of a Java class's default constructor —
 generated for a non-enum, non-record, non-interface class that declares

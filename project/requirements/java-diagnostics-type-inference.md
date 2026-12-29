@@ -32,7 +32,6 @@ check, the inference MUST report J10002 IncompatibleInferenceBounds.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds.java,
-  tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_002.java,
   tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_003.java,
   tests/diagnostics/java/10-type-inference/RecursiveStreamCapture.java]
 
@@ -121,7 +120,6 @@ otherwise inference supplies its type arguments.
 - tests:
   [tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 When no constructor of a Java diamond creation of a generic class
@@ -206,7 +204,6 @@ LambdaConditionalBodyForVoid.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When a Java generic method call's inference gives one variable two
@@ -227,7 +224,6 @@ reports `compiler.misc.incompatible.upper.bounds` there, from the
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When two arguments of a Java generic method call have
@@ -248,7 +244,6 @@ reports `compiler.misc.incompatible.eq.bounds` for the variable.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 When a Java diamond creation of a generic class declares a class body,
@@ -272,7 +267,6 @@ as its supertype and reports `compiler.err.cant.apply.diamond.1` with
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 When a Java diamond creation passes a reference conditional expression,
@@ -295,7 +289,6 @@ javac 25 reduces `‹e1 ? e2: e3 → T›` to `‹e2 → T›` and `‹e3 → T�
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 When a Java diamond creation, or any invocation, passes a generic method
@@ -320,7 +313,6 @@ by its target (JLS 15.12.2.2, 15.25.3, 18.5.2).
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds.java,
-  tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_002.java,
   tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_003.java]
 
 When a Java class instance creation or enum constant selects a generic
@@ -344,7 +336,6 @@ reports `cant.apply.symbol` with `incompatible.bounds` there.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When a Java generic method invocation is an argument whose parameter
@@ -368,7 +359,6 @@ context (JLS 18.5.2) and `T <: Iterable<? extends U>` with
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 When a Java diamond creation passes an argument of a
@@ -391,7 +381,6 @@ the argument's capture (JLS 15.9.3, 18.5.1).
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 When a Java invocation's argument has a capture as its type and the
@@ -499,7 +488,6 @@ interface, as spring-framework's `value(Function, Matcher)` beside
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When a Java implicitly typed lambda is an argument whose target names a
@@ -522,7 +510,6 @@ only the function type's `? extends U` result.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds.java,
-  tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_002.java,
   tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_003.java]
 
 When a Java generic method invocation is an argument whose target is not
@@ -632,7 +619,6 @@ satisfies.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_capture_meets_an_unrelated_variable_negative.java,
   tests/diagnostics/java/10-type-inference/RecursiveStreamCapture.java,
@@ -969,7 +955,6 @@ error-prone's `UUnary` and `UPlaceholderExpression` compile.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When a Java lambda argument—implicitly typed, explicitly typed, or
@@ -1121,7 +1106,6 @@ reports what that attribution finds (`DeferredAttr`,
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When Java inference fixes a variable, each bound of another variable
@@ -1373,7 +1357,6 @@ takes a type variable's supertypes from its declared bounds as written.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds.java,
-  tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_002.java,
   tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_003.java]
 
 Java inference MUST reduce `S <: G<..>` with `S` a raw type whose erased
@@ -1609,7 +1592,6 @@ its capture step (JLS 18.4).
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 Type inference MUST report J10001 DiamondInferenceFailure when a class
@@ -1624,7 +1606,6 @@ a class that declares no type parameters.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 Semantic analysis MUST report J10001 DiamondInferenceFailure when a

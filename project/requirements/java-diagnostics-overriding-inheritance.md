@@ -35,9 +35,7 @@ MUST have the type `Error` for its bound where it is captured.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_002.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_003.java]
+  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java]
 
 When two direct `extends` or `implements` entries of one type reference
 the same generic base with different type arguments, the semantic
@@ -50,9 +48,7 @@ analysis MUST report J13002 InheritsGenericWithDifferentArgs.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_002.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_003.java]
+  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java]
 
 When one `implements` or interface `extends` list names the same
 interface twice, the semantic analysis MUST report J13003
@@ -120,7 +116,6 @@ analysis MUST report J13006 OverrideThrowsBroaderChecked.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate_003.java]
 
 When a method overrides a supertype method, matched by name and erased
@@ -135,8 +130,7 @@ report J13007 OverridesFinalStaticOrPrivate.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/NameClashSameErasure.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/NameClashSameErasure_002.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/NameClashSameErasure.java]
 
 When two methods in one class have the same erased signature but
 different source signatures, the semantic analysis MUST report J13009
@@ -150,8 +144,7 @@ NameClashSameErasure.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict_002.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java]
 
 When a class or interface whose whole supertype closure resolves
 inherits one instance method signature only from interfaces, through two
@@ -172,9 +165,7 @@ inherited instead and settles it.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_002.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_003.java]
+  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
 
 When a class's `extends` clause resolves to a class declared `final` or
 to an implicitly final enum (an enum none of whose constants has a class
@@ -393,9 +384,7 @@ inherited methods have one erasure and neither overrides the other (JLS
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_002.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_003.java]
+  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
 
 When a Java class's or interface's `extends` or `implements` clause
 names an anonymous class a class file declares, which the stub reader

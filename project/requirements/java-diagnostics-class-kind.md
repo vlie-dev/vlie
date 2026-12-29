@@ -65,9 +65,6 @@ analysis MUST report J14005 RecordWithInstanceInitializer.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField.java,
-  tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_002.java,
-  tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_003.java,
-  tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_004.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_beside_later_stage_errors.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_beside_static_field.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_ok.java,
@@ -98,9 +95,7 @@ inference MUST report J14008 AbstractTypeInstantiation.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_002.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous_003.java]
+  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
 
 When a class's `extends` clause resolves to an enum type, the semantic
 analysis MUST report J14010 EnumSemantics naming the subclass and the
@@ -119,7 +114,6 @@ reference.
   [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_accessor_once_per_name.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_annotated_first_component.java,
-  tests/diagnostics/java/14-class-kind-semantics/InvalidRecordComponent_002.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidRecordComponent_equals_negative.java]
 
 When a record component is named `hashCode`, `toString`, `clone`,
@@ -379,9 +373,7 @@ for it.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/EnumSemantics.java,
-  tests/diagnostics/java/14-class-kind-semantics/EnumSemantics_002.java,
-  tests/diagnostics/java/14-class-kind-semantics/EnumSemantics_003.java]
+  [tests/diagnostics/java/14-class-kind-semantics/EnumSemantics.java]
 
 When a class extends an enum one of whose constants has a class body, at
 release 17 or later, the semantic analysis MUST report J14018

@@ -12,9 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/ModuleNotFound.java,
-  tests/diagnostics/java/25-modules/ModuleNotFound_002.java,
-  tests/diagnostics/java/25-modules/ModuleNotFound_003.java]
+- tests: [tests/diagnostics/java/25-modules/ModuleNotFound.java]
 
 When a `requires` directive names a module absent from the module path,
 the semantic analysis MUST report J25001 ModuleNotFound.
@@ -27,7 +25,6 @@ the semantic analysis MUST report J25001 ModuleNotFound.
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/CyclicRequires.java,
   tests/diagnostics/java/25-modules/CyclicRequires_002.java,
-  tests/diagnostics/java/25-modules/CyclicRequires_003.java,
   tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java,
   crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
 
@@ -46,7 +43,6 @@ a module off the cycle.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/DuplicateRequires.java,
-  tests/diagnostics/java/25-modules/DuplicateRequires_002.java,
   tests/diagnostics/java/25-modules/DuplicateRequires_003.java]
 
 When a module declaration names the same module in two `requires`
@@ -59,7 +55,6 @@ directives, the semantic analysis MUST report J25003 DuplicateRequires.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/ConflictingExports.java,
-  tests/diagnostics/java/25-modules/ConflictingExports_002.java,
   tests/diagnostics/java/25-modules/ConflictingExports_003.java]
 
 When a package appears in two `exports` directives of one module, or two
@@ -73,7 +68,6 @@ semantic analysis MUST report J25004 ConflictingExports.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/ConflictingOpens.java,
-  tests/diagnostics/java/25-modules/ConflictingOpens_002.java,
   tests/diagnostics/java/25-modules/ConflictingOpens_003.java]
 
 When a package appears in two `opens` directives of one module, or two
@@ -106,9 +100,7 @@ name from a directory.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/PackageClashFromRequires.java,
-  tests/diagnostics/java/25-modules/PackageClashFromRequires_002.java,
-  tests/diagnostics/java/25-modules/PackageClashFromRequires_003.java]
+  [tests/diagnostics/java/25-modules/PackageClashFromRequires.java]
 
 When the built module graph shows one package readable from two modules
 that a module requires, the semantic analysis MUST report J25007
@@ -121,9 +113,7 @@ javac 25 reports `compiler.err.package.clash.from.requires` there.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/DuplicateUses.java,
-  tests/diagnostics/java/25-modules/DuplicateUses_002.java,
-  tests/diagnostics/java/25-modules/DuplicateUses_003.java]
+- tests: [tests/diagnostics/java/25-modules/DuplicateUses.java]
 
 When two `uses` directives of one module name the same service, the
 semantic analysis MUST report J25008 DuplicateUses.
@@ -135,9 +125,7 @@ semantic analysis MUST report J25008 DuplicateUses.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/RepeatedProvidesForService.java,
-  tests/diagnostics/java/25-modules/RepeatedProvidesForService_002.java,
-  tests/diagnostics/java/25-modules/RepeatedProvidesForService_003.java]
+  [tests/diagnostics/java/25-modules/RepeatedProvidesForService.java]
 
 When two `provides` directives target one service, or one implementation
 is listed twice in a `with` clause, the semantic analysis MUST report
@@ -152,8 +140,7 @@ J25009 RepeatedProvidesForService.
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/25-modules/InvalidServiceImplementation.java,
-  tests/diagnostics/java/25-modules/InvalidServiceImplementation_002.java,
-  tests/diagnostics/java/25-modules/InvalidServiceImplementation_003.java]
+  tests/diagnostics/java/25-modules/InvalidServiceImplementation_002.java]
 
 When a `provides... with` implementation that declares no public static
 `provider()` method is abstract, an interface or not a subtype of the
@@ -217,9 +204,7 @@ reports `compiler.err.no.pkg.in.module-info.java` there (JLS 7.7).
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/UnnamedPackageInNamedModule.java,
-  tests/diagnostics/java/25-modules/UnnamedPackageInNamedModule_002.java,
-  tests/diagnostics/java/25-modules/UnnamedPackageInNamedModule_003.java]
+  [tests/diagnostics/java/25-modules/UnnamedPackageInNamedModule.java]
 
 The module-graph stage MUST report J25014 UnnamedPackageInNamedModule at
 the first type declaration when a compilation unit with no `package`
@@ -236,9 +221,7 @@ descriptor in single-module mode.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/DuplicateModule.java,
-  tests/diagnostics/java/25-modules/DuplicateModule_002.java,
-  tests/diagnostics/java/25-modules/DuplicateModule_003.java]
+- tests: [tests/diagnostics/java/25-modules/DuplicateModule.java]
 
 When one compilation unit contains two `module` declarations, the
 semantic analysis MUST report J25015 DuplicateModule.

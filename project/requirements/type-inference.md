@@ -1026,7 +1026,6 @@ leak variables across a Salsa query boundary.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When inference derives a contradiction, the analyzer MUST attribute it
@@ -2096,7 +2095,6 @@ of inference variable resolution.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
 When two bounds of Java inference variables conflict only through a

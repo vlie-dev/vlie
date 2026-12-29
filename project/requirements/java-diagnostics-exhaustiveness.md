@@ -60,8 +60,7 @@ analysis MUST report J22002 NonExhaustiveSwitchStatement at the
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/22-exhaustiveness/Exhaustiveness22_ok.java,
-  tests/diagnostics/java/22-exhaustiveness/PatternDominated.java,
-  tests/diagnostics/java/22-exhaustiveness/PatternDominated_002.java]
+  tests/diagnostics/java/22-exhaustiveness/PatternDominated.java]
 
 When a case's resolved type pattern is a subtype of an earlier unguarded
 type pattern in the same switch, the flow analysis MUST report J22003
