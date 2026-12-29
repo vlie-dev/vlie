@@ -140,15 +140,14 @@ fn malformed_first_implicit_beyond_on_demand_len_does_not_panic() {
     map.first_implicit = 99;
 
     assert!(
-        resolve_name_in_body(
-            db.db(),
+        resolve_at(
+            &db,
             &map,
             func,
             &bws,
             bws.scopes.root,
             "Unknown",
-            Namespace::Both,
-            &WrittenFacts,
+            Namespace::Both
         )
         .is_empty()
     );
@@ -546,11 +545,13 @@ fn class_layers_handles_deep_acyclic_chain_linearly_and_breaks_cycles() {
     };
 
     // Cyclic parent_local_index terminates cleanly without duplicating layers.
-    let mut cyclic = vlie_hir::Body::default();
-    cyclic.local_classes = Box::new([
-        make_local("L0".into(), Some(1)),
-        make_local("L1".into(), Some(0)),
-    ]);
+    let cyclic = vlie_hir::Body {
+        local_classes: Box::new([
+            make_local("L0".into(), Some(1)),
+            make_local("L1".into(), Some(0)),
+        ]),
+        ..Default::default()
+    };
     assert_eq!(
         class_layers(&cyclic, InnerClass::Local(0)),
         vec![InnerClass::Local(0), InnerClass::Local(1)]
@@ -558,13 +559,15 @@ fn class_layers_handles_deep_acyclic_chain_linearly_and_breaks_cycles() {
 
     // Deep acyclic chain (2,000 nested local classes) runs in O(n) with FxHashSet.
     const DEPTH: usize = 2_000;
-    let mut deep = vlie_hir::Body::default();
-    deep.local_classes = (0..DEPTH)
-        .map(|i| {
-            let parent = (i + 1 < DEPTH).then_some((i + 1) as u32);
-            make_local(format!("L{i}"), parent)
-        })
-        .collect();
+    let deep = vlie_hir::Body {
+        local_classes: (0..DEPTH)
+            .map(|i| {
+                let parent = (i + 1 < DEPTH).then_some((i + 1) as u32);
+                make_local(format!("L{i}"), parent)
+            })
+            .collect(),
+        ..Default::default()
+    };
     let layers = class_layers(&deep, InnerClass::Local(0));
     assert_eq!(layers.len(), DEPTH);
     assert_eq!(layers.first(), Some(&InnerClass::Local(0)));
