@@ -336,7 +336,7 @@ fn dispatch(
     Dispatch::Ready(response)
 }
 
-fn closed(error: SessionError) -> ResponseError {
+fn closed(error: &SessionError) -> ResponseError {
     ResponseError::new(ErrorCode::INTERNAL_ERROR, error.to_string())
 }
 
@@ -391,13 +391,13 @@ impl Service<AnyRequest> for SessionRouter {
                                     .turn(router.clone(), move |router| {
                                         dispatch(router, request, pool)
                                     })
-                                    .map_err(closed)?;
+                                    .map_err(|error| closed(&error))?;
                             }
                         }
                     }
                 })
             }
-            Err(error) => Box::pin(std::future::ready(Err(closed(error)))),
+            Err(error) => Box::pin(std::future::ready(Err(closed(&error)))),
         }
     }
 }
@@ -437,6 +437,25 @@ impl Drop for SessionRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_closed_writer_answers_the_request_with_an_error() {
+        let mut actor = WorkspaceActor::new().unwrap();
+        let (turns, receiver) = mpsc::channel();
+        drop(receiver);
+        Arc::get_mut(&mut actor).unwrap().turns = turns;
+
+        let state = ServerState::for_test();
+        let filter = state.client().filter().clone();
+        let mut router = SessionRouter::new(Router::new(state, filter), actor);
+        let request = serde_json::from_value(serde_json::json!({
+            "id": 1, "method": "shutdown", "params": null
+        }))
+        .unwrap();
+        let error = router.call(request).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
+        assert_eq!(error.message, "the editor workspace closed");
+    }
 
     #[tokio::test]
     async fn a_file_operation_barrier_defers_the_whole_handler() {
