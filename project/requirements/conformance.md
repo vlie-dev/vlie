@@ -383,6 +383,7 @@ defect sources requires measured pilot data before standing adoption.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlie-workspace/src/bootstrap.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_of_a_raw_result.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_to_a_wildcard_target.java,
@@ -2129,6 +2130,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
   crates/vlie-oracle/src/oracle/project.rs,
   crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-project/src/sync/maven.rs]
 
 The model `vlie sync` writes MUST give each compilation the home of the
