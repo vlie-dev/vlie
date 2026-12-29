@@ -868,8 +868,11 @@ stale inline and file snapshot.
   tests/diagnostics/java/01-syntax/ExtraneousSemicolon_before_module.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header_semicolon.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_before_semicolon.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_incomplete_name.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_before_semicolon.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_trailing_dot.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
   tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
 

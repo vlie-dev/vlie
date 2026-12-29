@@ -87,11 +87,23 @@ pub(crate) fn parse_module_decl(p: &mut Parser) {
         return;
     }
     if matches!(recovery, HeaderRecovery::ParseNameAndBody) {
-        parse_qualified_name(p, &[]);
+        if has_module_kw {
+            parse_qualified_name(p, &[]);
+        } else {
+            parse_recovered_module_name(p);
+        }
     }
-    if !has_module_kw && !p.at(SyntaxKind::L_BRACE) {
-        m.complete(p, SyntaxKind::MODULE_DECL);
-        return;
+    if !has_module_kw {
+        if p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::L_BRACE {
+            let em = p.start();
+            p.bump();
+            em.complete(p, SyntaxKind::ERROR);
+        }
+        if !p.at(SyntaxKind::L_BRACE) {
+            skip_recovered_header_tail(p);
+            m.complete(p, SyntaxKind::MODULE_DECL);
+            return;
+        }
     }
 
     // Module body: { directives } — wrapped in MODULE_BODY, as the
@@ -128,10 +140,51 @@ fn qualified_name_after_open(p: &Parser) -> bool {
     while p.nth(idx) == SyntaxKind::DOT && p.nth(idx + 1) == SyntaxKind::IDENT {
         idx += 2;
     }
-    matches!(
-        p.nth(idx),
-        SyntaxKind::L_BRACE | SyntaxKind::EOF | SyntaxKind::SEMICOLON | SyntaxKind::DOT
-    )
+    // A dotted name (`com.example ...`) is unambiguously a module name; a
+    // single identifier is a name when not followed by another identifier
+    // (which is `<malformed-keyword> <name>`, as in `open modul com.example`).
+    idx > 1
+        || matches!(
+            p.nth(idx),
+            SyntaxKind::L_BRACE
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::EOF
+                | SyntaxKind::SEMICOLON
+                | SyntaxKind::DOT
+        )
+}
+
+/// Read the valid `IDENT ('.' IDENT)*` segments of a module name after
+/// header-keyword recovery without emitting follow-up dot or member-name
+/// diagnostics (the fault was already reported at the malformed header).
+fn parse_recovered_module_name(p: &mut Parser) {
+    if !p.at(SyntaxKind::IDENT) {
+        return;
+    }
+    crate::parser::java::declarations::parse_name_ref(p, DiagnosticKind::JExpectedIdent);
+    while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
+        p.bump();
+        crate::parser::java::declarations::parse_name_ref(p, DiagnosticKind::JExpectedMemberName);
+    }
+}
+
+/// Consume the remaining tokens of a recovered module header that has no `{`
+/// body into one `ERROR` node without emitting additional diagnostics. Stops
+/// after consuming `;` or before a subsequent module declaration.
+fn skip_recovered_header_tail(p: &mut Parser) {
+    if p.at_end() || module_decl_ahead(p, 0) {
+        return;
+    }
+    let mut passed_semi = false;
+    p.skip_to_recovery_point(|p| {
+        if passed_semi || module_decl_ahead(p, 0) {
+            return true;
+        }
+        if p.at(SyntaxKind::SEMICOLON) {
+            passed_semi = true;
+        }
+        false
+    });
 }
 
 /// Recover from a missing or malformed `module` keyword after `open`.

@@ -329,7 +329,10 @@ parser MUST report J01026 ExpectedGt.
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_before_brace.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_before_semicolon.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_incomplete_name.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_before_semicolon.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_trailing_dot.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header_semicolon.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_module_header.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_002.java]
 
