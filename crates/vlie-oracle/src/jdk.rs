@@ -379,6 +379,30 @@ mod tests {
         assert_eq!(find_home(dir.path()).as_deref(), Some(home.as_path()));
     }
 
+    /// A stored zip holding `jdk-x/bin/javac` and `jdk-x/bin/javac.exe`, each
+    /// with the content `javac`.
+    const JDK_ZIP: &[u8] = b"\
+        PK\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00!\x00qv\x1bn\x05\x00\x00\x00\x05\
+        \x00\x00\x00\x0f\x00\x00\x00jdk-x/bin/javacjavacPK\x03\x04\x14\x00\x00\x00\
+        \x00\x00\x00\x00!\x00qv\x1bn\x05\x00\x00\x00\x05\x00\x00\x00\x13\x00\x00\
+        \x00jdk-x/bin/javac.exejavacPK\x01\x02\x14\x03\x14\x00\x00\x00\x00\x00\x00\
+        \x00!\x00qv\x1bn\x05\x00\x00\x00\x05\x00\x00\x00\x0f\x00\x00\x00\x00\x00\
+        \x00\x00\x00\x00\x00\x00\x80\x01\x00\x00\x00\x00jdk-x/bin/javacPK\x01\x02\
+        \x14\x03\x14\x00\x00\x00\x00\x00\x00\x00!\x00qv\x1bn\x05\x00\x00\x00\x05\
+        \x00\x00\x00\x13\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x80\x012\x00\
+        \x00\x00jdk-x/bin/javac.exePK\x05\x06\x00\x00\x00\x00\x02\x00\x02\x00~\x00\
+        \x00\x00h\x00\x00\x00\x00\x00";
+
+    #[test]
+    fn a_zip_archive_unpacks_into_a_jdk_home() {
+        let staging = tempfile::tempdir().unwrap();
+        unpack("jdk-x.zip", JDK_ZIP, staging.path()).unwrap();
+
+        let home = find_home(staging.path()).unwrap();
+        assert_eq!(home, staging.path().join("jdk-x"));
+        assert_eq!(fs::read(javac(&home)).unwrap(), b"javac");
+    }
+
     #[test]
     fn the_pin_is_read_from_reference_toml() {
         let dir = tempfile::tempdir().unwrap();
