@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (295 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 131 firing `K06*` across 14
-  codes, 146 clean negatives and 18 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (307 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 138 firing `K06*` across 14
+  codes, 146 clean negatives and 23 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -482,27 +482,28 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 ### K06011 UnresolvedReferenceWrongReceiver
 
-- Trigger: a property access `receiver.name` resolves to no class
-  member, same-file extensions named `name` exist, every one of their
-  receivers resolves, and `classify_extension_receiver` finds the actual
-  receiver a subtype of none. If any extension receiver cannot be
-  resolved, the access counts as resolved. A call written through a
-  receiver, `receiver.name(...)`, `receiver?.name(...)`,
-  `receiver name arg` or `receiver[index]`, that no member and no
-  extension in scope takes fires when the receiver's class and each of
-  its supertypes are declared and exactly one extension function of the
-  name is in a scope the file declares or writes: its own and enclosing
-  local scopes, its named imports, its package and its star imports
-  (`receiver_miss`). The default imports are no such scope: kotlinc
-  skips a default import whose receiver doesn't fit, so a call that only
-  default-imported extensions of the name match, such as `sheet.trim()`
-  on a class of the project, reports `K06004`. Two or more such
-  extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An
-  `expect` function beside `actual` ones of the name doesn't count,
-  since the `actual` stands for the pair. A call a loop or a
-  destructuring declaration desugars to reports `K06004`. An operator
-  reports as a call through its receiver does, at the operator.
-  (REQ-5861, REQ-6456)
+- Trigger: an access through a receiver that no member and no extension
+  in scope takes, when the receiver's class and each of its supertypes
+  are declared and exactly one extension of the name is in a scope the
+  file declares or writes: its own and enclosing local scopes, its named
+  imports, its package and its star imports, or among the members of an
+  implicit receiver, as a `with` literal or a smart cast gives one
+  (`receiver_miss`). A receiver's members count across its classes,
+  supertypes and bounds, one for each signature, and one declaration
+  reached two ways counts once. The access is a property read or write,
+  `receiver.name` or `receiver?.name`, whose candidates are the
+  extension properties and functions of the name, or a call,
+  `receiver.name(...)`, `receiver?.name(...)`, `receiver name arg` or
+  `receiver[index]`, whose candidates are the extension functions. The
+  default imports are no such scope: kotlinc skips a default import
+  whose receiver doesn't fit, so an access that only default-imported
+  extensions of the name match, such as `sheet.trim()` on a class of the
+  project, reports `K06004`. Two or more such extensions across those
+  scopes report `K11003` (`NONE_APPLICABLE`). An `expect` declaration
+  beside `actual` ones of the name doesn't count, since the `actual`
+  stands for the pair. A call a loop or a destructuring declaration
+  desugars to reports `K06004`. An operator reports as a call through
+  its receiver does, at the operator. (REQ-5861, REQ-6456)
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.

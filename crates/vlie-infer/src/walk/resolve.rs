@@ -5688,73 +5688,33 @@ pub(super) fn resolve_when_shorthand<'db>(
     }
 }
 
-/// The receiver types of every **extension** member — a top-level or nested
-/// `fun`/`var` with a receiver type — named `name` declared in the file under
-/// inference. Such a member resolves on a receiver of the matching type without
-/// being a class member of it.
-pub(super) fn file_extension_receivers_named<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &str,
-) -> Vec<vlie_def::TypeRef> {
-    use vlie_def::{ClassItem, Item, MemberItem};
-
-    fn collect_class(cls: &ClassItem, name: &str, out: &mut Vec<vlie_def::TypeRef>) {
-        for m in cls.members.iter() {
-            match m {
-                MemberItem::Method(f) if f.name.as_str() == name => {
-                    out.extend(f.receiver_type.clone());
-                }
-                MemberItem::Property(p) if p.name.as_str() == name => {
-                    out.extend(p.receiver_type.clone());
-                }
-                MemberItem::Nested(nested) => collect_class(nested, name, out),
-                _ => {}
-            }
-        }
-    }
-
-    let mut out = Vec::new();
-    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
-        return out;
-    };
-    for it in ctx.declarations(sf).items.iter() {
-        match it {
-            Item::Function(f) if f.name.as_str() == name => out.extend(f.receiver_type.clone()),
-            Item::Property(p) if p.name.as_str() == name => out.extend(p.receiver_type.clone()),
-            Item::Class(cls) => collect_class(cls, name, &mut out),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// How an in-scope same-file extension named `name` relates to the actual
-/// receiver type at a member access.
-enum ExtensionMatch {
-    /// An extension whose receiver the actual receiver satisfies exists — the
-    /// access resolves, so nothing is reported.
-    Matches,
-    /// Extensions of that name exist but every one has a receiver type the actual
-    /// receiver does not satisfy — the member exists only on a wrong receiver.
-    WrongReceiver,
-    /// No same-file extension of that name exists.
-    None,
-}
-
-/// Report an absent Kotlin member once lookup has exhausted the known receiver.
+/// Report an absent Kotlin member once lookup has exhausted the known receiver,
+/// unless an extension of the name in scope takes it.
 fn report_missing_kotlin_field<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     field_name: &str,
     receiver: Type<'db>,
 ) -> bool {
-    let kind = match classify_extension_receiver(ctx, field_name, receiver) {
-        ExtensionMatch::Matches => return false,
-        ExtensionMatch::WrongReceiver => {
-            vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
-        }
-        ExtensionMatch::None => vlie_common::DiagnosticKind::KUnresolvedReference,
-    };
+    let taken = !super::call::extensions_in_scope_matching(
+        ctx,
+        expr_id,
+        field_name,
+        receiver,
+        &|candidate| super::call::is_extension_function(ctx, candidate),
+    )
+    .is_empty();
+    if taken {
+        return false;
+    }
+    let kind = super::call::receiver_miss(
+        ctx,
+        expr_id,
+        field_name,
+        receiver,
+        super::call::ReceiverAccess::Property,
+    )
+    .diagnostic();
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
@@ -5763,53 +5723,6 @@ fn report_missing_kotlin_field<'db>(
             [SmolStr::new(field_name)],
         ));
     true
-}
-
-/// Classify a member access `receiver.name` against the same-file extensions named
-/// `name`: the actual receiver satisfies one (resolved), satisfies none of several
-/// (wrong receiver), or there are none. When any extension receiver cannot be
-/// resolved the result is `Matches` (conservative — never a false wrong-receiver).
-fn classify_extension_receiver<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &str,
-    receiver_t: Type<'db>,
-) -> ExtensionMatch {
-    let receivers = file_extension_receivers_named(ctx, name);
-    if receivers.is_empty() {
-        return ExtensionMatch::None;
-    }
-    // Cannot decide the receiver's nominal base → assume a match (do not misreport).
-    if !matches!(receiver_t.kind(ctx.db), TypeKind::Applied { .. }) {
-        return ExtensionMatch::Matches;
-    }
-    let import_map = ctx.fim();
-    let mut any_unresolved = false;
-    for ext_recv in &receivers {
-        match vlie_resolve::resolve_type_ref_to_id(ctx.db, import_map, ext_recv) {
-            Some(ext_tid) => {
-                let ext_ty = Type::new(
-                    ctx.db,
-                    TypeKind::Applied {
-                        base: ext_tid,
-                        args: Box::new([]),
-                        outer: None,
-                    },
-                    Nullability::NotNull,
-                );
-                if crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
-                    .is_subtype(receiver_t, ext_ty)
-                {
-                    return ExtensionMatch::Matches;
-                }
-            }
-            None => any_unresolved = true,
-        }
-    }
-    if any_unresolved {
-        ExtensionMatch::Matches
-    } else {
-        ExtensionMatch::WrongReceiver
-    }
 }
 
 /// Whether the file under inference declares a top-level **value** — a `val`/`var`

@@ -309,7 +309,9 @@ fail silently).
   that its visibility hides and reports `K04002`; otherwise it reports
   `K06011` when one extension of the name is in a scope the file
   declares or writes, `K11003` when several are, and `K06004` when only
-  default imports have one (`SPC-1570`).
+  default imports have one (`SPC-1570`). A property read or write that
+  no member or extension answers reports by the same rule over the
+  extension properties and functions of the name.
 - **Kotlin members out of reach** (`kotlin_member_hidden`,
   `kotlin_property_hidden`, `walk/resolve.rs`): An extension in scope
   comes before a member that the body can't access and before a private

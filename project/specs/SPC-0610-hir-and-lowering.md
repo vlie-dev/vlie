@@ -489,7 +489,8 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
   whether the name is a value's.
 - Diagnostic positioning and semantic metadata maps: `report_sites`
   (where a synthetic node such as enhanced-`for` `next`, implicit
-  `super`, or TWR `close` reports diagnostics), `catch_keywords`,
+  `super`, TWR `close`, or the `FieldAccess` inside a Kotlin `?.`
+  property access reports diagnostics), `catch_keywords`,
   `statement_keywords`, `binding_pattern_heads` (JLS 14.11.1
   fall-through into pattern bindings), `member_names`,
   `conflicting_pattern_variables` (JLS 6.3.1), `invocation_sites`,

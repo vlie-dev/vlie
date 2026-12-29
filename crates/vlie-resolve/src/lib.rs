@@ -98,10 +98,10 @@ pub use resolve::{
     members_over_type_closure, members_over_type_closure_any, package_class,
     resolve_callee_in_body, resolve_extension_in_body, resolve_extension_in_body_any,
     resolve_extension_in_written_scopes, resolve_extension_property_in_body,
-    resolve_kotlin_call_in_body, resolve_kotlin_variable_in_body,
-    resolve_kotlin_variable_in_body_any, resolve_matching_value_in_body, resolve_name_in_body,
-    resolve_name_in_body_any, resolve_name_in_class, resolve_path, visible_by_origin,
-    visible_names_at, without_functions,
+    resolve_extension_property_in_written_scopes, resolve_kotlin_call_in_body,
+    resolve_kotlin_variable_in_body, resolve_kotlin_variable_in_body_any,
+    resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_body_any,
+    resolve_name_in_class, resolve_path, visible_by_origin, visible_names_at, without_functions,
 };
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, ScopeData, ScopeIdx, ScopeKind,

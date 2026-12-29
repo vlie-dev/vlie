@@ -187,10 +187,12 @@ moving a trailing lambda inside parentheses, or restructuring
   candidate is generic, inference handles contradictory constraints
   through `K10004` or `K10005`. Candidates rejected by argument mapping
   do not affect that decision. (REQ-6103)
-- Trigger, receiver form: a call through a receiver that no member and
-  no extension in scope takes, where two or more extension functions of
-  the name in scopes other than the default imports all take other
-  receivers (`receiver_miss`, `SPC-1570`).
+- Trigger, receiver form: an access through a receiver that no member
+  and no extension in scope takes, where two or more extensions of the
+  name in scopes other than the default imports, or members of an
+  implicit receiver, all take other receivers (`receiver_miss`,
+  `SPC-1570`). A call counts the extension functions; a property read or
+  write counts the extension properties and functions.
 - Trigger, operator form: several `operator` functions of the name take
   the receiver, and none takes the operands. Functions that take another
   number of arguments don't count beside one that takes this number. One
@@ -200,8 +202,9 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`, and
-  `crates/vlie-infer/src/walk/call.rs` for the receiver form); FIR
+  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`, and for the
+  receiver form `crates/vlie-infer/src/walk/call.rs` for a call and
+  `crates/vlie-infer/src/walk/resolve.rs` for a property access); FIR
   `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
 
 ### K11004 UnknownNamedArgument
@@ -360,7 +363,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `compare-to`                                       | an inapplicable `compareTo` operator operand type                                                         |
 | `K11003` | `constructor-spread-of-non-array`                  | spreading a non-array expression into a `vararg` constructor parameter                                    |
 | `K11003` | `contains`                                         | an inapplicable `contains` operator in an `in` check                                                      |
-| `K11003` | `extensions-of-other-receivers`                    | a receiver call where visible extensions all require other receiver types                                 |
+| `K11003` | `extensions-of-other-receivers`                    | a receiver call or property access where visible extensions all require other receiver types              |
 | `K11003` | `inapplicable-explicit-and-default-import`         | a receiver call whose arguments match neither an explicitly imported extension nor a default-imported one |
 | `K11003` | `library-overloads`                                | an inapplicable operand against library `compareTo` overloads                                             |
 | `K11003` | `metadata-only-property-of-other-type`             | calling a metadata-only property extension with an incompatible argument                                  |

@@ -12,6 +12,7 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 use crate::context::{InferenceContext, LambdaReceiver};
 use crate::refinements::NarrowTarget;
 
+use super::candidate::Candidate;
 use super::resolve::{
     FieldScope, declared_enclosing_classes, enclosing_class_type_with_identity_args,
     field_type_through_receiver, implicit_receiver_candidates, inner_class_type,
@@ -413,38 +414,143 @@ pub(super) fn member_extensions<'db>(
     name: &str,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
-    let declared = |site: TypeId<'db>, class: Type<'db>| {
-        let TypeKind::Applied { base: owner, .. } = *class.kind(ctx.db) else {
-            return smallvec::SmallVec::new();
-        };
-        super::call::declared_methods_named(ctx, owner, name)
-            .into_iter()
-            .filter(|&index| !super::resolve::kotlin_member_hidden(ctx, site, owner, index))
-            .map(|member_index| ResolvedName::Member {
-                owner,
-                member_index,
-            })
-            .filter(|function| {
-                super::call::is_extension_function(ctx, function) && accepts(function)
-            })
-            .collect::<smallvec::SmallVec<[_; 1]>>()
-    };
     member_call_receivers(ctx, expr)
         .into_iter()
         .chain(extension_type(ctx, None))
         .chain(receivers_around_class(ctx))
-        .flat_map(|receiver| member_classes(ctx, receiver))
+        .map(|receiver| extension_functions_of(ctx, receiver, name, accepts))
+        .find(|functions| !functions.is_empty())
+        .unwrap_or_default()
+}
+
+/// The extension functions named `name` that `class` declares and the code
+/// can access through `site`, the class it is reached through.
+fn declared_extension_functions<'db>(
+    ctx: &InferenceContext<'db>,
+    site: Type<'db>,
+    class: Type<'db>,
+    name: &str,
+) -> Vec<ResolvedName<'db>> {
+    let (TypeKind::Applied { base: site, .. }, TypeKind::Applied { base: owner, .. }) =
+        (site.kind(ctx.db), class.kind(ctx.db))
+    else {
+        return Vec::new();
+    };
+    let (site, owner) = (*site, *owner);
+    super::call::declared_methods_named(ctx, owner, name)
+        .into_iter()
+        .filter(|&index| !super::resolve::kotlin_member_hidden(ctx, site, owner, index))
+        .map(|member_index| ResolvedName::Member {
+            owner,
+            member_index,
+        })
+        .filter(|function| super::call::is_extension_function(ctx, function))
+        .collect()
+}
+
+/// The extension functions named `name` that `accepts` takes among the
+/// members of a receiver of type `receiver`, those of the first of its
+/// classes and supertypes with one.
+fn extension_functions_of<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    name: &str,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    let declared = |site: Type<'db>, class: Type<'db>| {
+        declared_extension_functions(ctx, site, class, name)
+            .into_iter()
+            .filter(|function| accepts(function))
+            .collect::<smallvec::SmallVec<[_; 1]>>()
+    };
+    member_classes(ctx, receiver)
+        .into_iter()
         .find_map(|class| {
-            let TypeKind::Applied { base: site, .. } = *class.kind(ctx.db) else {
-                return None;
-            };
             let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
             std::iter::once(class)
                 .chain(super::call::overriders_first(ctx, &supers, name))
-                .map(|class| declared(site, class))
+                .map(|declaring| declared(class, declaring))
                 .find(|functions| !functions.is_empty())
         })
         .unwrap_or_default()
+}
+
+/// Every member extension named `name` of the implicit receivers at `expr`
+/// that the code can access: the functions, and for a property access the
+/// properties too. A call resolves among those of the first class that has
+/// one it takes; a call that none takes counts them all.
+pub(super) fn all_member_extensions<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    access: super::call::ReceiverAccess,
+) -> Vec<ResolvedName<'db>> {
+    let mut found = Vec::new();
+    for receiver in lexical_receivers(ctx, expr) {
+        // The receiver's classes and bounds and their supertypes, a class
+        // before what it inherits from.
+        let classes: Vec<Type<'db>> = member_classes(ctx, receiver.ty)
+            .into_iter()
+            .flat_map(|class| {
+                let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
+                std::iter::once(class).chain(super::call::overriders_first(ctx, &supers, name))
+            })
+            .collect();
+        let functions = classes.iter().flat_map(|&class| {
+            declared_extension_functions(ctx, class, class, name)
+                .into_iter()
+                .map(move |function| {
+                    let signature = Candidate::member_extension_function(ctx, &function, class);
+                    (function, signature)
+                })
+        });
+        found.extend(one_per_signature(ctx, functions));
+        if let super::call::ReceiverAccess::Property = access {
+            let properties = classes.iter().flat_map(|&class| {
+                super::extension_property::declared_by(ctx, class, name)
+                    .into_iter()
+                    .map(move |property| {
+                        let signature = Candidate::extension_property(ctx, &property, Some(class));
+                        (property, signature)
+                    })
+            });
+            found.extend(one_per_signature(ctx, properties));
+        }
+    }
+    found
+}
+
+/// The declarations of `members` without those an earlier one has the
+/// signature of: a receiver's member scope holds one for an override and the
+/// declaration it overrides, or for the same one of two bounds.
+fn one_per_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    members: impl Iterator<Item = (ResolvedName<'db>, Option<Candidate<'db>>)>,
+) -> Vec<ResolvedName<'db>> {
+    let mut met: Vec<(Candidate<'db>, Vec<Type<'db>>)> = Vec::new();
+    let mut found = Vec::new();
+    for (name, signature) in members {
+        if let Some(candidate) = signature {
+            let erased: Vec<Type<'db>> = candidate
+                .params
+                .iter()
+                .map(|&param| super::overload::erasure(ctx, param))
+                .collect();
+            let repeated = met.iter().any(|(other, params)| {
+                super::kotlin_call::same_override_parameters(
+                    ctx,
+                    (other, params),
+                    (&candidate, &erased),
+                )
+            });
+            if repeated {
+                continue;
+            }
+            met.push((candidate, erased));
+        }
+        found.push(name);
+    }
+    found
 }
 
 /// The class types whose members a receiver of type `ty` has: its own, or

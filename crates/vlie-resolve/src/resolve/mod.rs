@@ -456,6 +456,28 @@ pub fn resolve_extension_in_written_scopes<'db>(
     .resolve(name, facts)
 }
 
+/// Resolve `name` to the extension properties `accepts` takes in the scopes
+/// [`resolve_extension_in_written_scopes`] searches for functions.
+pub fn resolve_extension_property_in_written_scopes<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    facts: &dyn ResolutionFacts<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::ExtensionProperty,
+        accepts: Some(accepts),
+        default_imports: false,
+    }
+    .resolve(name, facts)
+}
+
 /// Resolve `name` to the extension functions `accepts` takes at `scope`, as
 /// [`resolve_extension_in_body`] does but whatever their visibility from
 /// here: a use of one its visibility hides still resolves to it, and the

@@ -710,8 +710,14 @@ pub(super) fn report<'db>(
                 return;
             }
             if matches!(miss, Miss::Receiver) {
-                match super::call::receiver_miss(ctx, call.expr_id, call.method_name, receiver)
-                    .diagnostic()
+                match super::call::receiver_miss(
+                    ctx,
+                    call.expr_id,
+                    call.method_name,
+                    receiver,
+                    super::call::ReceiverAccess::Call,
+                )
+                .diagnostic()
                 {
                     kind @ DiagnosticKind::KUnresolvedReference => (kind, at.unresolved),
                     kind => (kind, at.operator),
@@ -744,7 +750,13 @@ pub(super) fn is_unresolved<'db>(
 ) -> bool {
     matches!(selection, Selection::Absent(Miss::Receiver))
         && matches!(
-            super::call::receiver_miss(ctx, call.expr_id, call.method_name, receiver),
+            super::call::receiver_miss(
+                ctx,
+                call.expr_id,
+                call.method_name,
+                receiver,
+                super::call::ReceiverAccess::Call,
+            ),
             super::call::ReceiverMiss::Unresolved
         )
 }
