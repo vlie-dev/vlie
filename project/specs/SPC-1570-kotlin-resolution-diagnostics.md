@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -222,18 +222,20 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   in-scope extension otherwise. A call on a receiver whose own type is
   `TypeKind::Error` reports nothing, because the receiver already
   carries the root-cause diagnostic and its unknown type can't show the
-  callee is missing, as kotlinc reports the receiver alone. A `for`
-  loop's synthetic `hasNext()` and `next()` (`SPC-0610`) each report
-  when the iterator's type lacks them. A Java generic call with explicit
-  type arguments supplies the substituted result type of the applicable
-  method to the following member and extension lookups (`SPC-0550`).
-  Nullable extension receivers remain available after this substitution;
-  a missing extension on a known receiver still reports `K06004`. A
-  Kotlin library callback supplies its declared, substituted lambda
-  receiver to the scope tower, including suspend and nested receiver
-  lambdas (`SPC-0560`). Members and applicable extensions reached
-  through those receiver scopes resolve without this diagnostic.
-  (REQ-7341, REQ-9716)
+  callee is missing, as kotlinc reports the receiver alone. A member
+  call on a callable reference looks in its reflection class
+  (`SPC-0560`), so `Node::plain.get(node)` resolves and
+  `node::plain.set(2)` on a `val` reports. A `for` loop's synthetic
+  `hasNext()` and `next()` (`SPC-0610`) each report when the iterator's
+  type lacks them. A Java generic call with explicit type arguments
+  supplies the substituted result type of the applicable method to the
+  following member and extension lookups (`SPC-0550`). Nullable
+  extension receivers remain available after this substitution; a
+  missing extension on a known receiver still reports `K06004`. A Kotlin
+  library callback supplies its declared, substituted lambda receiver to
+  the scope tower, including suspend and nested receiver lambdas
+  (`SPC-0560`). Members and applicable extensions reached through those
+  receiver scopes resolve without this diagnostic. (REQ-7341, REQ-9716)
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves
@@ -397,23 +399,25 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   calls, and ordinary calls through a lambda receiver. Synthesized
   convention calls use `K06015`. At least two signatures apply and there
   is no unique most specific signature. The applicable pool excludes
-  lower-priority Kotlin declarations requiring Java SAM conversion when
-  an ordinary candidate applies at the same level (SPC-0550).
-  Specificity compares the function types of converted SAM parameters.
-  If no unique winner emerges, selection tries non-generic declarations
-  and then the SAM conversion preference and declared parameter types
-  (SPC-0550). Between mutually specific signatures, non-generic
-  declarations take precedence over generic declarations, followed by
-  fixed arity over variable arity and fewer omitted defaults. Distinct
-  source overloads whose argument mapping yields the same formal types
-  still compete. Extension candidates on a type-parameter, intersection,
-  captured, aliased, or flexible receiver are filtered against all
-  reachable upper-bound classes (`walk/receiver_bounds.rs`, `SPC-0550`):
-  declared extensions check both receiver class membership and receiver
-  type arguments (`walk/call.rs::takes_receiver`), while
-  extension-function values and local extensions apply a class-only
-  prefilter (`walk/extension.rs::receiver_accepts`), so extensions whose
-  receivers do not match the bound (such as array overloads on a
+  lower-priority Kotlin declarations, those annotated
+  `LowPriorityInOverloadResolution` and those requiring Java SAM
+  conversion, when an ordinary candidate applies at the same level
+  (SPC-0550). Specificity compares the function types of converted SAM
+  parameters. If no unique winner emerges, selection tries non-generic
+  declarations and then the SAM conversion preference and declared
+  parameter types (SPC-0550). Between mutually specific signatures,
+  non-generic declarations take precedence over generic declarations,
+  followed by fixed arity over variable arity and fewer omitted
+  defaults. Distinct source overloads whose argument mapping yields the
+  same formal types still compete. Extension candidates on a
+  type-parameter, intersection, captured, aliased, or flexible receiver
+  are filtered against all reachable upper-bound classes
+  (`walk/receiver_bounds.rs`, `SPC-0550`): declared extensions check
+  both receiver class membership and receiver type arguments
+  (`walk/call.rs::takes_receiver`), while extension-function values and
+  local extensions apply a class-only prefilter
+  (`walk/extension.rs::receiver_accepts`), so extensions whose receivers
+  do not match the bound (such as array overloads on a
   collection-bounded receiver) do not compete while genuinely ambiguous
   extensions that accept the bound report `K06008`. Mapped library
   extensions with the same formal types and specificity rank are grouped

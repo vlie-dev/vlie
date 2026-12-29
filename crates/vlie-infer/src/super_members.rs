@@ -254,7 +254,7 @@ fn scope<'db>(
 }
 
 /// The interfaces the class `owner` delegates to an expression.
-fn delegated_interfaces<'db>(
+pub(crate) fn delegated_interfaces<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,

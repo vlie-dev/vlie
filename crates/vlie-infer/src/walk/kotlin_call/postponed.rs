@@ -200,6 +200,22 @@ pub(in crate::walk) fn joint_argument<'db>(
     Some(JoinedKind::Lambda(JoinedLambda { params, results }))
 }
 
+/// Whether a result of `lambda` is a call left incomplete for the enclosing
+/// call to complete ([`joint_argument`]).
+pub(in crate::walk) fn has_incomplete_result<'db>(
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
+) -> bool {
+    ctx.kotlin_joined_lambda_results
+        .get(&lambda)
+        .is_some_and(|results| {
+            results
+                .iter()
+                .flatten()
+                .any(|result| ctx.nested_calls.contains_key(result))
+        })
+}
+
 /// Record the nested invocations' instantiations and any containing lambda
 /// result types from the completed joint system without rewalking their bodies.
 pub(in crate::walk) fn record_nested<'db>(

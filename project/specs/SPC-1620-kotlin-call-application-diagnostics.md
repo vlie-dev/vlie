@@ -366,6 +366,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11002` | `unclosed-list-too-few`                            | an unclosed list whose arguments and last open place are too few                                                     |
 | `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                                  |
 | `K11002` | `unclosed-list-too-many`                           | an unclosed list whose last open place is one argument too many                                                      |
+| `K11003` | `bound-names-type-parameter`                       | near miss: a type parameter whose bound names another one, behind a contravariant receiver                           |
 | `K11003` | `byte-literal-out-of-range`                        | an integer literal out of `Byte` range passed to a `Byte` parameter                                                  |
 | `K11003` | `callable-ref-arity-mismatch`                      | a callable reference whose parameter count does not match the callee's function parameter                            |
 | `K11003` | `callable-ref-bound-mismatch`                      | a bound callable reference whose parameter type does not fit a generic extension call                                |

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-compatibility
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Type Compatibility requirements
@@ -10,7 +10,7 @@ revised: 2026-12-27
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/ClasspathMappedFunctionIsNoProperty.kt,
@@ -43,6 +43,7 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/10-type-inference/InvokedValueTakesItsFunctionTypeResultIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InvokedValueTakesItsFunctionTypeResultIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitItLambdaInTypedLocalIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompleteLambdaResultKeepsItsTypeArgumentsIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionInitializationBodiesAreFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt,

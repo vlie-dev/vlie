@@ -5670,6 +5670,13 @@ pub(super) fn extract_postponed_bindings<'db>(
                 TypeKind::Primitive(p) if super::flow::is_java(ctx) => {
                     crate::subtype_checker::primitives::boxed_type(*p, ctx.db, ctx.view)
                 }
+                // `S <: α?` bounds `α` by what `S` is besides null, as
+                // Kotlin's reduction of the pair does.
+                _ if param_ty.nullability(ctx.db) == Nullability::Nullable
+                    && !super::flow::is_java(ctx) =>
+                {
+                    crate::kotlin_view::non_null(ctx.db, ctx.view, arg_ty)
+                }
                 _ => arg_ty,
             };
             out.push((*id, arg_ty));
@@ -5730,9 +5737,13 @@ pub(super) fn extract_postponed_bindings<'db>(
 /// concretely-inferred return type. A plain wrapper around
 /// `extract_postponed_bindings` (already structurally general enough —
 /// nothing about it is receiver-specific) plus the fold into
-/// `ctx.postponed_bindings` that call site already performs too.
+/// `ctx.postponed_bindings` that call site already performs too. A Kotlin
+/// `lambda` with an incomplete call among its results records nothing: each
+/// result joins the enclosing call's constraint system, where the incomplete
+/// call keeps its variables, and its type on its own is no bound.
 pub(super) fn record_lambda_return_postponed_bindings<'db>(
     ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
     expected_ret: Type<'db>,
     actual_ret: Type<'db>,
 ) {
@@ -5742,6 +5753,9 @@ pub(super) fn record_lambda_return_postponed_bindings<'db>(
     // variable (`DeferredAttr`, JLS 18.5.2.2), as
     // `func::refine_sam_return_type_arg` keeps it out of the slot.
     if super::flow::is_java(ctx) && matches!(actual_ret.kind(ctx.db), TypeKind::Function { .. }) {
+        return;
+    }
+    if super::kotlin_call::has_incomplete_result(ctx, lambda) {
         return;
     }
     let mut bindings = Vec::new();
@@ -8144,16 +8158,18 @@ fn solve_diamond<'db>(
     })
 }
 
-/// `supers`, a breadth-first supertype chain, with each supertype that
-/// declares a method named `name` moved after every later one that extends it
-/// and declares one too. A method another supertype overrides is not
-/// inherited (JLS 8.4.8, 9.4.1): `HttpClient extends Closeable, LifeCycle`,
-/// where `LifeCycle.close()` overrides `Closeable.close()`, has `LifeCycle`'s,
-/// which declares no `IOException`.
+/// `supers`, the supertype chain of `class`, with each supertype that
+/// `declares` a member moved after every later one whose member replaces it.
+/// A method another supertype overrides is not inherited (JLS 8.4.8,
+/// 9.4.1): `HttpClient extends Closeable, LifeCycle`, where
+/// `LifeCycle.close()` overrides `Closeable.close()`, has `LifeCycle`'s,
+/// which declares no `IOException`. The members a Kotlin class gains by
+/// delegating an interface likewise override its superclass's.
 pub(super) fn overriders_first<'db>(
     ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
     supers: &[Type<'db>],
-    name: &str,
+    declares: &dyn Fn(TypeId<'db>) -> bool,
 ) -> Vec<Type<'db>> {
     let base = |t: Type<'db>| match t.kind(ctx.db) {
         TypeKind::Applied { base, .. } => Some(*base),
@@ -8162,7 +8178,7 @@ pub(super) fn overriders_first<'db>(
     let declaring: Vec<Type<'db>> = supers
         .iter()
         .copied()
-        .filter(|t| base(*t).is_some_and(|b| declares_method_named(ctx, b, name)))
+        .filter(|t| base(*t).is_some_and(declares))
         .collect();
     if declaring.len() < 2 {
         return supers.to_vec();
@@ -8172,16 +8188,23 @@ pub(super) fn overriders_first<'db>(
             .iter()
             .any(|s| base(*s) == Some(sup))
     };
+    let replaces = |later: Type<'db>, sup: Type<'db>, sup_class: TypeId<'db>| {
+        extends(later, sup_class)
+            || base(later).is_some_and(|interface| {
+                !extends(sup, interface)
+                    && delegated_over(ctx, class, supers, interface, sup_class)
+            })
+    };
     let mut order = supers.to_vec();
     for _ in 0..order.len() {
         let mut moved = false;
         for i in 0..order.len() {
-            let Some(b) = base(order[i]).filter(|b| declares_method_named(ctx, *b, name)) else {
+            let Some(b) = base(order[i]).filter(|b| declares(*b)) else {
                 continue;
             };
             let last_overrider = (i + 1..order.len())
                 .rev()
-                .find(|&j| declaring.contains(&order[j]) && extends(order[j], b));
+                .find(|&j| declaring.contains(&order[j]) && replaces(order[j], order[i], b));
             if let Some(j) = last_overrider {
                 let ty = order.remove(i);
                 order.insert(j, ty);
@@ -8196,8 +8219,47 @@ pub(super) fn overriders_first<'db>(
     order
 }
 
+/// Whether `class` or one of its superclasses in `supers` implements
+/// `interface` by delegation, and so overrides the members its own
+/// superclass `above` declares with those of `interface`.
+fn delegated_over<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    supers: &[Type<'db>],
+    interface: TypeId<'db>,
+    above: TypeId<'db>,
+) -> bool {
+    let is_interface = |t: TypeId<'db>| ctx.type_decl(t).kind(ctx.db).is_interface_like();
+    if !is_interface(interface) || is_interface(above) {
+        return false;
+    }
+    let inherits = |sub: TypeId<'db>, sup: TypeId<'db>| {
+        let sub = super::resolve::identity_class_type(ctx, sub);
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, sub)
+            .iter()
+            .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == sup))
+    };
+    supers
+        .iter()
+        .filter_map(|t| match t.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        })
+        .chain([class])
+        .filter(|&c| !is_interface(c) && inherits(c, above))
+        .any(|c| {
+            crate::super_members::delegated_interfaces(ctx.db, ctx.view, c)
+                .into_iter()
+                .any(|delegate| delegate == interface || inherits(delegate, interface))
+        })
+}
+
 /// Whether the class `tid` declares a method named `name` itself.
-fn declares_method_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &str) -> bool {
+pub(super) fn declares_method_named(
+    ctx: &InferenceContext<'_>,
+    tid: TypeId<'_>,
+    name: &str,
+) -> bool {
     ctx.type_decl(tid).members(ctx.db).iter().any(|m| {
         m.name.as_str() == name && matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })
     })

@@ -196,6 +196,18 @@ fn declared_candidate<'db>(
     Some(candidate)
 }
 
+/// Whether an extension in scope with ordinary priority takes the arguments
+/// of `call` on a value of type `receiver`.
+pub(super) fn has_ordinary_extension<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> bool {
+    call_names(ctx, call, receiver, ArityFallback::Refused)
+        .iter()
+        .any(|name| !super::kotlin_call::has_low_priority(ctx, name))
+}
+
 /// The source-level value parameters of a Kotlin extension read from a class file.
 pub(super) fn library_value_parameters<'db>(
     ctx: &InferenceContext<'db>,
@@ -242,23 +254,37 @@ pub(super) fn call_names_with_applicability<'db>(
     fallback: ArityFallback,
 ) -> (smallvec::SmallVec<[ResolvedName<'db>; 1]>, bool) {
     let receiver_matched = Cell::new(false);
-    let mut names = super::call::extensions_in_scope_matching(
-        ctx,
-        call.expr_id,
-        call.method_name,
-        receiver,
-        &|name| {
-            receiver_matched.set(true);
-            if let ResolvedName::Local(binding) = *name {
-                return super::call::local_extension_result(ctx, binding, call).is_some();
-            }
-            if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
-                candidate.called_on = Some(receiver);
-                return super::bare_call::takes_arguments(ctx, call, candidate);
-            }
-            super::call::value_callee_type(ctx, call.expr_id, name).is_some()
-        },
-    );
+    let applies = |name: &ResolvedName<'db>| {
+        receiver_matched.set(true);
+        if let ResolvedName::Local(binding) = *name {
+            return super::call::local_extension_result(ctx, binding, call).is_some();
+        }
+        if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
+            candidate.called_on = Some(receiver);
+            return super::bare_call::takes_arguments(ctx, call, candidate);
+        }
+        super::call::value_callee_type(ctx, call.expr_id, name).is_some()
+    };
+    let in_scope = |takes: &dyn Fn(&ResolvedName<'db>) -> bool| {
+        super::call::extensions_in_scope_matching(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            receiver,
+            takes,
+        )
+    };
+    let low_priority_applies = Cell::new(false);
+    let mut names = in_scope(&|name| {
+        applies(name) && {
+            let low_priority = super::kotlin_call::has_low_priority(ctx, name);
+            low_priority_applies.set(low_priority_applies.get() || low_priority);
+            !low_priority
+        }
+    });
+    if names.is_empty() && low_priority_applies.get() {
+        names = in_scope(&applies);
+    }
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
         return (
             super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver),

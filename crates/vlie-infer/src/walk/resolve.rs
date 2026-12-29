@@ -4373,6 +4373,27 @@ fn record_selected_field<'db>(
     }
 }
 
+/// Whether the class `tid` declares a field or property named `name` itself.
+fn declares_value_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &str) -> bool {
+    use vlie_def::{MemberDeclKind, MemberItem};
+    if vlie_hir::is_local_or_anonymous(ctx.db, tid) {
+        return vlie_hir::local_or_anon_members(ctx.db, tid).is_some_and(|members| {
+            members.iter().any(|member| match member {
+                MemberItem::Field(f) => f.name.as_str() == name,
+                MemberItem::Property(p) => p.name.as_str() == name,
+                _ => false,
+            })
+        });
+    }
+    ctx.type_decl(tid).members(ctx.db).iter().any(|m| {
+        m.name.as_str() == name
+            && matches!(
+                m.kind,
+                MemberDeclKind::Property { .. } | MemberDeclKind::Field { .. }
+            )
+    })
+}
+
 /// The field or property `name` that the class of `receiver_t` or a supertype
 /// declares.
 ///
@@ -4416,7 +4437,8 @@ pub(super) fn select_field<'db>(
     }
     // Not found among accessible direct members — walk the supertypes. A Java
     // access selects the field `java_inherited_field_owner` names; Kotlin
-    // selects the first accessible supertype match (skipping inherited Java
+    // selects the first accessible supertype match, a property before those
+    // it overrides (skipping inherited Java
     // fields once a closer Java field was seen), falling back to an
     // inaccessible match only if no accessible one exists.
     let java_owner = if is_java {
@@ -4424,9 +4446,15 @@ pub(super) fn select_field<'db>(
     } else {
         None
     };
-    for &super_ty in
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t).iter()
-    {
+    let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t);
+    let supers = if is_java {
+        supers.to_vec()
+    } else {
+        super::call::overriders_first(ctx, *base, &supers, &|class| {
+            declares_value_named(ctx, class, name)
+        })
+    };
+    for super_ty in supers {
         let TypeKind::Applied { base: owner, .. } = super_ty.kind(ctx.db) else {
             continue;
         };

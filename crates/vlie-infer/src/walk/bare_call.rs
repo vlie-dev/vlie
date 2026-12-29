@@ -157,8 +157,16 @@ pub(super) fn callees<'db>(
     let nearest = in_call_scope(ctx, call, &|_| true);
     let applies = |name: &ResolvedName<'db>| is_applicable(ctx, call, name);
     let mut applicable = nearest.iter().any(applies);
+    let ordinary =
+        |name: &ResolvedName<'db>| applies(name) && !super::kotlin_call::has_low_priority(ctx, name);
     let mut named = if nearest.is_empty() || applicable {
-        nearest
+        // Low-priority functions leave the call to a farther layer.
+        let further = if applicable && !nearest.iter().any(ordinary) {
+            in_call_scope(ctx, call, &ordinary)
+        } else {
+            Default::default()
+        };
+        if further.is_empty() { nearest } else { further }
     } else {
         let further = in_call_scope(ctx, call, &applies);
         applicable = !further.is_empty();

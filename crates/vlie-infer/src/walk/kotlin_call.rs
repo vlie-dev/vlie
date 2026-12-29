@@ -13,8 +13,8 @@ mod postponed;
 mod selection;
 
 pub(super) use postponed::{
-    PostponedAtoms, Targets, complete_kotlin_call, joint_argument, lambda_tail, post_call_receiver,
-    record_nested, schedule_call,
+    PostponedAtoms, Targets, complete_kotlin_call, has_incomplete_result, joint_argument,
+    lambda_tail, post_call_receiver, record_nested, schedule_call,
 };
 
 pub(super) use diagnostics::{
@@ -27,7 +27,7 @@ pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
     kt_candidate_params, map_arguments,
 };
-pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
+pub(super) use selection::{KotlinCandidate, KotlinSelection, has_low_priority, select_reference};
 
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
@@ -95,12 +95,14 @@ pub(super) fn receiver_members<'db>(
     });
     let classes = std::iter::once((tid, receiver_args.to_vec(), None))
         .chain(
-            super::call::overriders_first(ctx, supers, method_name)
-                .into_iter()
-                .filter_map(|s| match s.kind(ctx.db) {
-                    TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
-                    _ => None,
-                }),
+            super::call::overriders_first(ctx, tid, supers, &|class| {
+                super::call::declares_method_named(ctx, class, method_name)
+            })
+            .into_iter()
+            .filter_map(|s| match s.kind(ctx.db) {
+                TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
+                _ => None,
+            }),
         )
         .chain(any_fallback);
     let mut met: Vec<(TypeId<'db>, Vec<Type<'db>>, ReceiverMember<'db>)> = Vec::new();
@@ -546,6 +548,14 @@ pub(super) fn type_receiver_call<'db>(
             call.args,
             call.arg_tys,
         );
+    }
+    // A low-priority member leaves the call to an ordinary extension.
+    if fallback == ArityFallback::Refused
+        && let Some(receiver) = lookup.written
+        && chosen.is_some_and(|candidate| has_low_priority(ctx, &candidate.name))
+        && super::extension::has_ordinary_extension(ctx, call, receiver)
+    {
+        return None;
     }
     let Some(candidate) = chosen.cloned() else {
         return match fallback {

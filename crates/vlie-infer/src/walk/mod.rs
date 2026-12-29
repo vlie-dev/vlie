@@ -4,7 +4,7 @@
 mod assign_operator;
 mod bare_call;
 mod bare_type;
-mod branches;
+pub(crate) mod branches;
 mod call;
 mod callable_ref;
 mod candidate;

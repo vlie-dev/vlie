@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-overriding
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Overriding requirements
@@ -72,10 +72,12 @@ NothingToOverride.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/KotlinSubclassOfFinalJavaClass.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OpenGenericOverloadBesideFinalOverloadIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverloadsDifferingInTypeParameterBounds.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalMethodIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalPropertyIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathMemberRulesAreFlagged.kt,
@@ -89,17 +91,19 @@ OverridingFinalMember.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractClassMemberNotImplementedIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedInheritedGenericInterfaceIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverloadWithOtherSignature.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/JdkSupertypesAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/IdiomaticOverridesAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SameErasureOverrideIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SubclassOfJavaInterfaceDelegateIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersAreNotInherited.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersInTheSamePackage.kt]
 
@@ -132,12 +136,14 @@ implemented.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatchIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnUnitVsIntIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedMemberReplacesSuperclassMember.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NullableReturnOverridesJavaTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AnyReturnTypeIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryReturnArgumentsAreFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]

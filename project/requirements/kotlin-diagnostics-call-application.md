@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-call-application
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Call Application requirements
@@ -56,7 +56,7 @@ the functions' parameters alone.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
@@ -87,9 +87,11 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/SpreadArrayCompatibilityIsChecked.kt,
   tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/ContravariantReceiverBoundedByTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/MixedJavaAndKotlinNamedArgumentPrecedence.kt,
   tests/diagnostics/kotlin/11-call-application/NestedPartialCallOverloadMismatchFires.kt,
   tests/diagnostics/kotlin/10-type-inference/PartialCompletionNestedCallIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/BoundNamingAnotherTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceInapplicableIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceUnknownInputsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt]

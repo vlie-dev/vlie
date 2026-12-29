@@ -1498,13 +1498,20 @@ impl<'db> InferenceContext<'db> {
 
     /// The type of `receiver` as seen by a member access: without its null
     /// for a safe selector, which runs only on a value (`receiver?.f()` or
-    /// `receiver?.field`).
+    /// `receiver?.field`). A Kotlin callable reference has the members of its
+    /// reflection class, as in `Node::children.getDelegate(node)`.
     pub(crate) fn access_receiver_ty(
         &self,
         access: ExprId<'db>,
         receiver: ExprId<'db>,
     ) -> InferTy<'db> {
-        match self.receiver_ty(receiver) {
+        let receiver_ty = match self.receiver_ty(receiver) {
+            InferTy::Resolved(ty) => {
+                InferTy::Resolved(crate::walk::branches::reference_type(self, receiver, ty))
+            }
+            other => other,
+        };
+        match receiver_ty {
             InferTy::Resolved(ty)
                 if self.safe_call_inner.contains(&access)
                     && matches!(

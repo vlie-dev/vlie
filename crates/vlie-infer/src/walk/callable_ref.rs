@@ -270,7 +270,8 @@ fn property_reflected_class_from_fn<'db>(
 
 /// Lift an unadapted callable-reference `TypeKind::Function` to its reflective
 /// `KFunctionN` / `KSuspendFunctionN` / `KPropertyN` / `KMutablePropertyN`
-/// class when the formal parameter expects a reflective callable type.
+/// class when the formal parameter expects a reflective callable type, or is
+/// a type parameter, which says nothing of functions.
 pub(super) fn reflected_type_for_target<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
@@ -281,13 +282,15 @@ pub(super) fn reflected_type_for_target<'db>(
         return actual;
     }
     let param = peel_alias(ctx.db, param);
-    let TypeKind::Applied { base, .. } = param.kind(ctx.db) else {
-        return actual;
-    };
-    if !crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base) {
-        return actual;
+    match param.kind(ctx.db) {
+        TypeKind::TypeParam { .. } => super::branches::reference_value_type(ctx, arg, actual),
+        TypeKind::Applied { base, .. }
+            if crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base) =>
+        {
+            super::branches::reference_type(ctx, arg, actual)
+        }
+        _ => actual,
     }
-    super::branches::reference_type(ctx, arg, actual)
 }
 
 /// Read-only check of whether the Kotlin callable reference `expr_id` fits a
@@ -573,12 +576,18 @@ fn infer_standalone<'db>(
     }
     ctx.kotlin_callable_refs
         .insert(expr_id, meta_of_candidate(&candidate, false));
-    let params = standalone_params(ctx, &candidate);
+    let mut params = standalone_params(ctx, &candidate).into_iter();
+    // `Int::ext` is an extension function type, which `2.f()` can call. A
+    // reference to a member or a property is none.
+    let is_extension = candidate.is_extension
+        && candidate.kind == CallableKind::Function
+        && candidate.receiver_param.is_some();
+    let receiver = is_extension.then(|| params.next()).flatten();
     InferTy::Resolved(Type::new(
         ctx.db,
         TypeKind::Function {
-            receiver: None,
-            params: params.into(),
+            receiver,
+            params: params.collect(),
             ret,
             suspend: candidate.suspend,
         },

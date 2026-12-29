@@ -9,9 +9,11 @@
 //! type arguments, and a Java signature is read in Kotlin types.
 
 mod compare;
+mod delegated;
 mod read;
 
 pub use compare::Comparer;
+use delegated::delegated_members;
 use read::read_members;
 
 use std::sync::Arc;
@@ -64,7 +66,8 @@ pub struct TableParameter<'db> {
 pub struct TableMember<'db> {
     /// The declaring class or interface.
     pub owner: TypeId<'db>,
-    /// The member's index within `owner`.
+    /// The member's index within `owner`. One that `owner` gains by
+    /// delegation comes after those it declares.
     pub index: u32,
     /// The name Kotlin code calls the member by.
     pub name: Name,
@@ -326,7 +329,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
             .collect()
     };
 
-    let mut comparer = Comparer::new(db, view);
+    let mut comparer = Comparer::new(db, view, class);
     let overrides = declared
         .iter()
         .map(|member| {
@@ -542,7 +545,8 @@ fn any_members<'db>(
     .collect()
 }
 
-/// The members one supertype declares, read with its type arguments.
+/// The members one supertype declares or gains by delegation, read with its
+/// type arguments.
 #[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
 struct SupertypeMembers<'db> {
     members: Vec<TableMember<'db>>,
@@ -554,7 +558,7 @@ struct SupertypeMembers<'db> {
 #[salsa::tracked(lru = 2048, returns(clone))]
 fn supertype_members<'db>(db: &'db dyn Db, key: SupertypeKey<'db>) -> Arc<SupertypeMembers<'db>> {
     let (view, ty) = (key.view(db), key.ty(db));
-    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+    let Some(base) = class_of(db, ty) else {
         return Arc::new(SupertypeMembers {
             members: Vec::new(),
             complete: false,
@@ -562,15 +566,36 @@ fn supertype_members<'db>(db: &'db dyn Db, key: SupertypeKey<'db>) -> Arc<Supert
             interface: false,
         });
     };
+    let mut read = read_members(db, view, base, &supertype_arguments(db, view, ty));
+    delegated_members(db, view, ty, &mut read);
+    Arc::new(read)
+}
+
+fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    }
+}
+
+/// The arguments of the class type `ty`. A raw Java supertype leaves its
+/// variables, which no Kotlin type equals, so a signature naming one stays
+/// uncertain.
+fn supertype_arguments<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Vec<Type<'db>> {
+    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+        return Vec::new();
+    };
     let parameters = vlie_def::type_decl_in(db, view, *base)
         .type_params(db)
         .len();
-    // A raw Java supertype leaves its variables, which no Kotlin type
-    // equals, so a signature naming one stays uncertain.
-    let mut arguments = type_args_as_types(db, *base, args);
-    let raw = arguments.len() < parameters;
-    if raw {
-        arguments = vec![Type::new_error(db); parameters];
+    let arguments = type_args_as_types(db, *base, args);
+    if arguments.len() < parameters {
+        vec![Type::new_error(db); parameters]
+    } else {
+        arguments
     }
-    Arc::new(read_members(db, view, *base, &arguments))
 }

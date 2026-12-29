@@ -2,7 +2,7 @@
 id: SPC-1660
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-6301]
 ---
 
@@ -47,9 +47,16 @@ opting in.
 
 - **Trigger**: a Kotlin call or property read inside a function body
   resolves to a declaration carrying an opt-in marker with error
-  severity, or to a member of a class carrying that marker, and neither
-  the file, an enclosing class, nor the enclosing function, method, or
-  constructor opts in or propagates the marker. (REQ-6301)
+  severity, or to a member of a class carrying that marker, and no
+  element around the use opts in or propagates the marker, nor does the
+  compilation accept it. (REQ-6301)
+- **Class markers**: a constructor call requires the markers of the
+  class it constructs. A member requires those of the class of the value
+  it is called on, written or implicit, and not those of the superclass
+  that declares it: a class that opts in to a marked superclass gives
+  its users that superclass's members without a marker. A member called
+  on an object or class name requires the markers of its declaring
+  class. A receiver whose type is a type parameter requires none.
 - **Covered use sites**: unqualified and explicit-receiver calls,
   constructor calls, bare property and field reads, and qualified
   property or field reads. Safe-call expressions use the resolved call
@@ -62,13 +69,20 @@ opting in.
   body or the decoded binary enum entry. An unresolved or unrelated
   source enum reference leaves the level unknown. Omitting `level`
   defaults to `ERROR`. `WARNING` does not emit K15001.
-- **Opt-in and propagation**: annotations on the file (`@file:...`),
-  every enclosing class, and the enclosing function, method, or
-  constructor suppress `K15001` when either a propagated annotation or
-  an `@OptIn` or `@UseExperimental` class-literal argument resolves to
-  the same marker identity. Import aliases do not change marker
-  identity. Binary nested marker names resolve to the same declaration
-  identity as their source-qualified class literals.
+- **Opt-in and propagation**: annotations on the file (`@file:...`) and
+  on every element around the use suppress `K15001` when either a
+  propagated annotation or an `@OptIn` or `@UseExperimental`
+  class-literal argument resolves to the same marker identity. These
+  elements are classes, functions, constructors, properties and their
+  accessors, parameters, local declarations, statements such as a loop
+  or a `return`, lambdas and other annotated expressions. An annotation
+  on one statement or argument covers no other. Import aliases do not
+  change marker identity. Binary nested marker names resolve to the same
+  declaration identity as their source-qualified class literals.
+- **Compiler option**: a marker that the file's kotlinc options name
+  with `-opt-in` by its fully qualified name, with a dot before a nested
+  class, needs no opt-in in the source. The option accepts no other
+  marker.
 - **Severity and stage**: `Error` (default level, no lint category);
   emitted in HIR analysis
   (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) on the use-site
@@ -104,6 +118,9 @@ opting in.
 | `K15001` | `aliased-opt-in`                  | near-miss | An opt-in annotation names the binary marker through an import alias.                |
 | `K15001` | `file-opt-in`                     | near-miss | The file opts in.                                                                    |
 | `K15001` | `propagated-marker`               | near-miss | The caller propagates the marker.                                                    |
+| `K15001` | `enclosing-element-opt-in`        | near-miss | A parameter, constructor, property, lambda or expression around the use opts in.     |
+| `K15001` | `other-element-opt-in`            | fires     | Another statement or argument of the caller opts in.                                 |
+| `K15001` | `receiver-class-marker`           | fires     | The receiver's own class is marked, beside a marked superclass.                      |
 | `K15001` | `unresolved-call`                 | unknown   | An unresolved call cannot establish a marker requirement.                            |
 | `K15001` | `recovery`                        | recovery  | A reported call leaves a subsequent opted-in caller clean.                           |
 | `K15001` | -                                 | gate      | The rule does not depend on a language-level gate.                                   |

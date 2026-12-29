@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-inference
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Type Inference requirements
@@ -149,7 +149,7 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt,
@@ -159,6 +159,8 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NonNullPartInfersItsTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableReceiverSelectsNullableTransformIsClean.kt,
   crates/vlie-infer/src/infer/forks.rs]
 
 When a solved Kotlin type argument is not a subtype of its type

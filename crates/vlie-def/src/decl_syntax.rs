@@ -46,6 +46,21 @@ pub fn annotation_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode
     }
 }
 
+/// The annotations written on the Kotlin node `node` itself, in source order:
+/// those among a declaration's modifiers, and those before an annotated
+/// expression or statement.
+pub fn kotlin_annotations_on(node: &SyntaxNode) -> Vec<crate::Annotation> {
+    let modifiers = node
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        .flat_map(|list| list.children());
+    node.children()
+        .chain(modifiers)
+        .filter(|child| child.kind() == SyntaxKind::KT_ANNOTATION)
+        .flat_map(|annotation| crate::collector::kotlin_annotation_entries(&annotation))
+        .collect()
+}
+
 /// The annotation nodes a Kotlin class parameter declared by `val` or `var`
 /// has as `role`, in source order.
 pub fn class_parameter_annotation_nodes(

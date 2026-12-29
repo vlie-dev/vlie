@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-smart-casts
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Smart Casts requirements
@@ -73,7 +73,7 @@ DelegatedPropertySmartcastImpossible.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AbstractPropertySmartcastImpossible.kt,
@@ -81,7 +81,8 @@ DelegatedPropertySmartcastImpossible.
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossibleViaThisQualifier.kt,
   tests/diagnostics/kotlin/17-smart-casts/InterfacePropertySmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/OverridePropertyStability.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
+  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenDelegatedPropertyReadIntoItsLoopVariableIsClean.kt]
 
 When a Kotlin read needs a smart cast on an open or abstract val member
 property with no custom getter or delegate, the type inference MUST

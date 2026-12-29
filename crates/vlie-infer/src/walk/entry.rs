@@ -576,6 +576,26 @@ fn kotlin_result_target<'db>(
         .then_some(declared)
 }
 
+/// Gives the body `body`, whose value decides the type of its declaration,
+/// the reflection class of a callable reference that is its value: `fun f() =
+/// ::g` gives a `KFunction0`, where a reference that meets a function type is
+/// a function.
+fn record_reference_result<'db>(
+    ctx: &mut InferenceContext<'db>,
+    body: vlie_hir::ExprId<'db>,
+    inferred: vlie_types::InferTy<'db>,
+) -> vlie_types::InferTy<'db> {
+    let vlie_types::InferTy::Resolved(ty) = inferred else {
+        return inferred;
+    };
+    let reflected = super::branches::reference_value_type(ctx, body, ty);
+    if reflected != ty {
+        ctx.in_progress
+            .record_expr(body, vlie_types::InferTy::Resolved(reflected));
+    }
+    vlie_types::InferTy::Resolved(reflected)
+}
+
 /// The result type the Kotlin function under inference writes.
 fn written_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<vlie_def::TypeRef> {
     if let Some(vlie_def::MemberItem::Method(method)) =
@@ -724,11 +744,12 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     });
     let kotlin_target = kotlin_result_target(ctx, property.as_ref());
     let target = field_ty.or(property_value).or(kotlin_target);
+    let result_is_inferred = target.is_none()
+        && !super::flow::is_java(ctx)
+        && !kotlin_result_is_written(ctx, property.as_ref());
     ctx.push_expected(match target {
         Some(target) => Expected::Type(vlie_types::InferTy::Resolved(target)),
-        None if !super::flow::is_java(ctx) && !kotlin_result_is_written(ctx, property.as_ref()) => {
-            Expected::Inferred(return_ty.clone())
-        }
+        None if result_is_inferred => Expected::Inferred(return_ty.clone()),
         None => Expected::Type(return_ty.clone()),
     });
     // The target of every `return` in the body, on its own stack because a
@@ -759,7 +780,10 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         // K12002: `fun g(): T = null` — a null-literal expression body against a
         // non-null declared return type.
         maybe_emit_null_return(ctx, body_expr);
-        let inferred = infer_expr(ctx, body_expr);
+        let mut inferred = infer_expr(ctx, body_expr);
+        if result_is_inferred {
+            inferred = record_reference_result(ctx, body_expr, inferred);
+        }
         if !super::flow::is_java(ctx)
             && let Some(expected) = target
         {

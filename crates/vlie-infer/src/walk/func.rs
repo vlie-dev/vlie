@@ -3621,6 +3621,25 @@ fn is_function_n<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
             if crate::subtype_checker::is_kotlin_function_class(ctx.db, *base))
 }
 
+/// The type `result` that the lambda body `body` gives, as its reflection
+/// class where a callable reference is the result and `target`, the lambda's
+/// expected result, is no function type for it to convert to.
+fn lambda_reference_result<'db>(
+    ctx: &InferenceContext<'db>,
+    body: ExprId<'db>,
+    result: InferTy<'db>,
+    target: Option<Type<'db>>,
+) -> InferTy<'db> {
+    match result {
+        InferTy::Resolved(ty)
+            if !target.is_some_and(|t| matches!(t.kind(ctx.db), TypeKind::Function { .. })) =>
+        {
+            InferTy::Resolved(super::branches::reference_value_type(ctx, body, ty))
+        }
+        _ => result,
+    }
+}
+
 /// A lambda's step once its body is typed: leave the lambda and record its
 /// type from the frame [`schedule_lambda`] pushed for it.
 pub(super) fn post_lambda<'db>(
@@ -3645,6 +3664,13 @@ pub(super) fn post_lambda<'db>(
         return;
     };
     let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(effective_body_ty);
+    let target_ret = match &frame {
+        LambdaFrame::Explicit {
+            postponed_target, ..
+        } => *postponed_target,
+        LambdaFrame::FunctionType { ret, .. } | LambdaFrame::Sam { ret, .. } => Some(*ret),
+    };
+    let body_ty = lambda_reference_result(ctx, body, body_ty, target_ret);
     let ty = match frame {
         LambdaFrame::Explicit {
             params,
@@ -3661,7 +3687,12 @@ pub(super) fn post_lambda<'db>(
             if let Some(expected_ret) = postponed_target
                 && let InferTy::Resolved(actual_ret) = body_ty
             {
-                super::call::record_lambda_return_postponed_bindings(ctx, expected_ret, actual_ret);
+                super::call::record_lambda_return_postponed_bindings(
+                    ctx,
+                    expr_id,
+                    expected_ret,
+                    actual_ret,
+                );
             }
             let coerced = postponed_target.filter(|ret| coerces_to_unit(ctx, expr_id, *ret));
             let ret_ty = declared_ret
@@ -3692,7 +3723,9 @@ pub(super) fn post_lambda<'db>(
             suspend,
         } => {
             if let InferTy::Resolved(actual_ret) = body_ty {
-                super::call::record_lambda_return_postponed_bindings(ctx, ret, actual_ret);
+                super::call::record_lambda_return_postponed_bindings(
+                    ctx, expr_id, ret, actual_ret,
+                );
             }
             let ret_ty = match body_ty {
                 InferTy::Resolved(t) if !coerces_to_unit(ctx, expr_id, ret) => t,
@@ -3712,7 +3745,9 @@ pub(super) fn post_lambda<'db>(
         LambdaFrame::Sam { target, ret } => {
             let body_ty = standalone_result(ctx, body_ty);
             if let InferTy::Resolved(actual_ret) = body_ty {
-                super::call::record_lambda_return_postponed_bindings(ctx, ret, actual_ret);
+                super::call::record_lambda_return_postponed_bindings(
+                    ctx, expr_id, ret, actual_ret,
+                );
             }
             // Return the SAM interface type (not a function type), but
             // let the body's own concretely-inferred return type refine
@@ -4089,6 +4124,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     ctx.pop_return_target();
     ctx.pop_expected();
     let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(raw_body_ty);
+    let body_ty = lambda_reference_result(ctx, body, body_ty, Some(fn_ret));
 
     // Case C's own return-position postponed recording (see
     // `record_lambda_return_postponed_bindings`'s doc comment) — Cases A/B
@@ -4099,7 +4135,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     // unsolved at this point — the fixup phase re-substitutes it
     // afterward (see `InferenceContext::fixup`).
     if let InferTy::Resolved(actual_ret) = body_ty {
-        super::call::record_lambda_return_postponed_bindings(ctx, fn_ret, actual_ret);
+        super::call::record_lambda_return_postponed_bindings(ctx, expr_id, fn_ret, actual_ret);
     }
 
     // Update the lambda's recorded type with the resolved return, receiver,
@@ -4230,7 +4266,7 @@ fn attribute_java_lambda<'db>(
     let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(raw_body_ty);
     let body_ty = standalone_result(ctx, body_ty);
     if let InferTy::Resolved(actual_ret) = body_ty {
-        super::call::record_lambda_return_postponed_bindings(ctx, sam_ret, actual_ret);
+        super::call::record_lambda_return_postponed_bindings(ctx, lambda, sam_ret, actual_ret);
     }
     let refined = refine_sam_return_type_arg(ctx, target, sam_ret, &body_ty);
     ctx.in_progress
@@ -5787,6 +5823,7 @@ fn generic_param_types<'db>(
                 kind,
             });
         }
+        actual = super::callable_ref::reflected_type_for_target(ctx, arg, param, actual);
         pairs.push((param, actual));
     }
     if !super::flow::is_java(ctx) {

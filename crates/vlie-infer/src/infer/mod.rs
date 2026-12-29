@@ -1040,7 +1040,60 @@ impl<'db> InferenceSession<'db> {
             self.seen.insert((vid, substituted.kind, substituted.ty));
             self.queue.push((vid, substituted));
         }
+        self.relate_own_bounds(db, policy, id, ty);
         self.incorporate(db, policy);
+    }
+
+    /// Relates the instantiation `ty` of the variable `id` to the variable's
+    /// own bounds that still name open variables, as K2 does by adding `id =
+    /// ty`: `S := String` beside `S : T?` bounds `T` from below. A bound that
+    /// is a bare variable holds on both sides already
+    /// ([`Self::keep_on_both_sides`]).
+    fn relate_own_bounds(
+        &mut self,
+        db: &'db dyn Db,
+        policy: &dyn InferencePolicy<'db>,
+        id: InferVarId,
+        ty: Type<'db>,
+    ) {
+        if !self.nullable_occurrences || matches!(ty.kind(db), TypeKind::Error) {
+            return;
+        }
+        let open: Vec<Bound<'db>> = self
+            .var(id)
+            .into_iter()
+            .flat_map(|v| v.bounds.all())
+            .filter(|b| self.var_of(db, b.ty).is_none() && !self.is_ground(db, b.ty))
+            .copied()
+            .collect();
+        for bound in open {
+            let (lhs, rhs, rel) = match bound.kind {
+                bounds::BoundKind::Upper => (ty, bound.ty, Rel::SubtypeUnchecked),
+                bounds::BoundKind::Lower => (bound.ty, ty, Rel::SubtypeUnchecked),
+                bounds::BoundKind::Equal => (ty, bound.ty, Rel::Equal),
+            };
+            // A declared bound says something of the call once the call has
+            // said what the variable is, as [`Self::pair_source`] has it.
+            let source = match bound.source {
+                BoundSource::DeclaredBound if self.any_var_of(db, bound.ty).is_some() => {
+                    BoundSource::Incorporated
+                }
+                BoundSource::DeclaredBound => BoundSource::IncorporatedFromDeclaredBound,
+                source => source,
+            };
+            if !self.add_constraint(
+                db,
+                policy,
+                Constraint {
+                    lhs,
+                    rhs,
+                    rel,
+                    source,
+                },
+            ) {
+                return;
+            }
+        }
     }
 
     /// Records the constraints of a lambda or method reference that is stuck

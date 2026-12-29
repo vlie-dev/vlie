@@ -577,16 +577,24 @@ return the property's type with receiver arguments substituted.
   `branches::reference_type` lifts unadapted references to their
   recorded `KFunctionN`/`KSuspendFunctionN` or
   `KPropertyN`/`KMutablePropertyN` class and leaves adapted references
-  as plain function types. Candidate collection and read-only target
-  checks probe implicit return types without recording implicit-return
-  edges until a candidate is selected, and track completeness across
-  qualifiers, enclosing-class supertypes, bounds, receivers, and
-  declarations. Candidate selection prefers unadapted matches over
-  adapted ones, members over extensions, fewer omitted defaults, and
-  strictly more specific parameter types (including numeric preference
-  and non-generic over generic); incomparable or tied winners report
-  `K06008` when complete rather than `K11003`. A function value does not
-  adapt. An integer or floating-point literal passed beside a reference
+  as plain function types. A reference has that class wherever no
+  function type asks for it: as the receiver of a member access
+  (`Node::children.getDelegate(node)`), as the value that gives a
+  variable, property or function its type, as a lambda's result, and as
+  an argument for a type parameter (`with(Node::plain) { get(node) }`).
+  A reference to an extension function also is an extension function
+  type, so `2.f()` calls `val f = Int::ext`; stored, it stays a function
+  type with a receiver. A reference to a member or a property has no
+  such receiver. Candidate collection and read-only target checks probe
+  implicit return types without recording implicit-return edges until a
+  candidate is selected, and track completeness across qualifiers,
+  enclosing-class supertypes, bounds, receivers, and declarations.
+  Candidate selection prefers unadapted matches over adapted ones,
+  members over extensions, fewer omitted defaults, and strictly more
+  specific parameter types (including numeric preference and non-generic
+  over generic); incomparable or tied winners report `K06008` when
+  complete rather than `K11003`. A function value does not adapt. An
+  integer or floating-point literal passed beside a reference
   (`ap(1, ::conv)`) takes the reference's parameter type when it fits.
   An overloaded reference whose complete concrete candidates fit no
   overload of a concrete expected callable type reports `K11003`; an

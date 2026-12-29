@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-delegation
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Delegation requirements
@@ -109,12 +109,13 @@ KDelegateOperatorReturnTypeMismatch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/16-delegation/MemberDelegateMissingGetValueIsFlagged.kt,
   tests/diagnostics/kotlin/16-delegation/MemberDelegateNoneApplicableGetValueIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/MemberDelegateOfANestedClass.kt]
+  tests/diagnostics/kotlin/16-delegation/MemberDelegateOfANestedClass.kt,
+  tests/diagnostics/kotlin/16-delegation/MemberExtensionOverNullableColumnReferenceIsClean.kt]
 
 When a member delegated property of a Kotlin class at any nesting depth
 has a resolved delegate type with no getValue, or for a var no setValue,

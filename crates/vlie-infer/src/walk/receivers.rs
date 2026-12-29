@@ -473,7 +473,9 @@ pub(super) fn member_extensions<'db>(
             };
             let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
             std::iter::once(class)
-                .chain(super::call::overriders_first(ctx, &supers, name))
+                .chain(super::call::overriders_first(ctx, site, &supers, &|class| {
+                    super::call::declares_method_named(ctx, class, name)
+                }))
                 .map(|class| declared(site, class))
                 .find(|functions| !functions.is_empty())
         })

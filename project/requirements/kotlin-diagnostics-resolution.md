@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-resolution
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Resolution requirements
@@ -55,11 +55,13 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallableReferenceCalledOnAReceiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallableReferenceHasItsReflectionMembersIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasDeclarationIdentityClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasExpressionIdentityClean.kt,
@@ -156,7 +158,7 @@ type inference MUST report K06007 FunctionExpected.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt,
@@ -172,6 +174,9 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionOtherExtremaIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionArraySortIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LowPriorityFunctionBesideConstructorIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LowPriorityMemberYieldsToFartherFunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NullIndexedAssignmentSelectsNullableOverloadIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionArrayBoundReceiverIsClean.kt,

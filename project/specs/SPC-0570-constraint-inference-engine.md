@@ -618,7 +618,10 @@ nested in either side unchanged.
 - **Informed tracking**: A variable whose declared bound names another
   variable counts as informed only once that dependency is informed
   (`REQ-5784`); uninformed target-less calls resolve via declared bounds
-  or `Object` (`REQ-2414`, `REQ-9764`).
+  or `Object` (`REQ-2414`, `REQ-9764`). In a Kotlin joint solve, a
+  declared bound that names another variable (`S : T?`) passes the
+  evidence of either variable on to the other, while one that names none
+  is no evidence.
 - **`KotlinPolicy` (`infer/kotlin.rs`, `infer/kotlin/readiness.rs`,
   `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`,
   `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`,
@@ -641,9 +644,11 @@ nested in either side unchanged.
     significant, holds declared type parameters rigid and distinct in
     ground checks (`reduce_ground_kotlin` via
     `SubtypeChecker::with_distinct_rigid`), reduces nullable inference
-    variables (`α?`) and definitely non-null intersections (`α & Any`),
-    treats `Array` as a subtype of `kotlin.Any`, omits Java boxing
-    rewrites, enables `declaration_site_variance: true` in
+    variables (`α?`) and definitely non-null intersections
+    (`α & Any <: T` as `α <: T?`, and an equality as both subtype
+    directions, so an invariant `X<α & Any>` against `X<T>` gives
+    `α = T`), treats `Array` as a subtype of `kotlin.Any`, omits Java
+    boxing rewrites, enables `declaration_site_variance: true` in
     `constraints::reduce_structural`, and permits primitive
     instantiations (`REQ-2412`). A Kotlin `null` argument (`Nothing?`)
     is recorded as a lower bound so a variable whose lower bounds carry
@@ -664,10 +669,14 @@ nested in either side unchanged.
   - **Complete incorporation**: Runs complete order-independent
     incorporation through `InferenceSession::incorporate`—propagating
     inter-variable bounds on both sides, substituting proper equalities
-    into nested bounds, dropping self-bounds, and tracking attribution
-    classes (`DeclaredBound`, `IncorporatedFromDeclaredBound`, and
-    call-site bounds) for `K10003`, `K10004`, and `K10005`—with no
-    Java-only `upper_bounds_imply` or `fresh_type_variable`.
+    into nested bounds, relating a fixed variable's type to those of its
+    own bounds that still name open variables (`S := String` beside
+    `S : T?` bounds `T` from below), dropping self-bounds, and tracking
+    attribution classes (`DeclaredBound`,
+    `IncorporatedFromDeclaredBound`, and call-site bounds) for `K10003`,
+    `K10004`, and `K10005`—with no Java-only `upper_bounds_imply` or
+    `fresh_type_variable`. An upper bound of unknown type gives a
+    variable no solution and contradicts nothing.
   - **Fixation readiness**: Schedules open variables in K2's
     lexicographic `FixationReadiness` order
     (`infer/kotlin/readiness.rs`), prioritizing highest-to-lowest:

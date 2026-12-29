@@ -7,9 +7,11 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{Annotation, ClassViewKey, DeclKind, Item, MemberItem, TypeRef, queries::item_tree};
-use vlie_hir::{DefKind, Expr, FunctionLoc, HirNode};
+use vlie_hir::{DefKind, Expr, ExprId, HirNode};
+use vlie_parser::SyntaxNode;
 use vlie_resolve::{FileImportMap, resolve_type_ref_to_id};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_types::TypeKind;
 
 use crate::hir::{HirCheck, HirContext, HirVisitor};
 
@@ -77,21 +79,19 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             _ => None,
         };
         let own = index.and_then(|index| decl.member(db, index));
-        let class_annotations = decl.annotations(db);
         let annotations = own.as_ref().map_or(&[][..], |m| m.annotations.as_ref());
         let mut markers = error_markers(db, view, annotations, declaring_fim.as_deref(), owner);
-        markers.extend(error_markers(
-            db,
-            view,
-            &class_annotations,
-            declaring_fim.as_deref(),
-            owner,
-        ));
+        let class = match target.kind {
+            DefKind::Constructor(_) | DefKind::Type(_) => Some(owner),
+            _ => dispatch_class(cx, use_id, owner),
+        };
+        if let Some(class) = class {
+            markers.extend(class_markers(db, view, class));
+        }
         if markers.is_empty() {
             return;
         }
-        let tree = item_tree(db, cx.file());
-        let allowed = allowed_markers(db, view, tree, cx.func());
+        let allowed = allowed_markers(cx, view, range);
         let mut reported = FxHashSet::default();
         let name = if matches!(target.kind, DefKind::Constructor(_) | DefKind::Type(_)) {
             owner
@@ -107,7 +107,10 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             SmolStr::new(m.name.as_str())
         };
         for marker in markers {
-            if !allowed.contains(&marker) && reported.insert(marker) {
+            if !allowed.contains(&marker)
+                && !is_compiler_opt_in(db, cx.file(), marker)
+                && reported.insert(marker)
+            {
                 let fqn = marker.fqn(db);
                 let marker_name = fqn
                     .class_path
@@ -126,6 +129,95 @@ impl HirVisitor for KotlinOptInUsageVisitor {
     fn finish(&mut self, _cx: &HirContext<'_, '_>, _out: &mut Vec<Diagnostic>) {
         vlie_common::counters::record_check(DiagnosticKind::KOptInUsageError);
     }
+}
+
+/// The class whose own markers a use of a member of `owner` requires: the
+/// class of the value the member is called on, which can opt in to what the
+/// declaring class requires. `None` for a value of no class type, as of a type
+/// parameter, which requires nothing. A member called on no value, as one of
+/// an object, belongs to `owner` alone.
+fn dispatch_class<'db>(
+    cx: &HirContext<'_, 'db>,
+    use_id: ExprId<'db>,
+    owner: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    let db = cx.db();
+    let view = ClassViewKey::of_file(db, cx.file().file_id(db));
+    let has_member = |class: TypeId<'db>| {
+        class == owner
+            || crate::reference_types::all_supertypes(db, view, class).contains(&owner)
+    };
+    let written = match cx.expr(use_id) {
+        Expr::Call { receiver, .. } => *receiver,
+        Expr::FieldAccess { receiver, .. } => Some(*receiver),
+        _ => None,
+    };
+    let value = written.filter(|&receiver| {
+        !cx.path_resolution(receiver)
+            .or_else(|| cx.field_resolution(receiver))
+            .is_some_and(|named| matches!(named.kind, DefKind::Type(_)))
+    });
+    if let Some(value) = value {
+        let class = match cx.type_of(value)?.kind(db) {
+            TypeKind::Applied { base, .. } => *base,
+            _ => return None,
+        };
+        if has_member(class) {
+            return Some(class);
+        }
+    }
+    if written.is_some() && value.is_none() {
+        return Some(owner);
+    }
+    let body = vlie_hir::function_body(db, cx.func());
+    let scopes = &body.scopes;
+    let scope = scopes
+        .expr_scopes
+        .get(&use_id)
+        .copied()
+        .unwrap_or(scopes.root);
+    let implicit = vlie_infer::implicit_receivers_at(db, cx.func(), scope)
+        .into_iter()
+        .filter_map(|receiver| match receiver.kind(db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        })
+        .find(|&class| has_member(class));
+    Some(implicit.unwrap_or(owner))
+}
+
+/// The error-level experimental markers on the declaration of `class`.
+fn class_markers<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    let imports = match class.origin(db) {
+        DeclOrigin::Source(file) => db
+            .lookup_file(file)
+            .map(|sf| vlie_resolve::file_import_map(db, sf)),
+        _ => None,
+    };
+    let annotations = vlie_def::type_decl_in(db, view, class).annotations(db);
+    error_markers(db, view, &annotations, imports.as_deref(), class)
+}
+
+/// Whether the compilation of `file` accepts `marker` with `-opt-in`.
+fn is_compiler_opt_in(db: &dyn Db, file: vlie_salsa::SourceFile, marker: TypeId<'_>) -> bool {
+    let Some(options) = vlie_salsa::kotlinc_options_of(db, file.file_id(db)) else {
+        return false;
+    };
+    if options.opt_in.is_empty() {
+        return false;
+    }
+    let name = marker.fqn_ref(db);
+    // A nested class of a class file is one segment, `Outer$Inner`.
+    let segments: Vec<&str> = std::iter::once(name.package.as_str())
+        .filter(|package| !package.is_empty())
+        .chain(name.class_path.iter().flat_map(|class| class.split('$')))
+        .collect();
+    let name = segments.join(".");
+    options.opt_in.iter().any(|accepted| *accepted == name)
 }
 
 /// Resolve an annotation against its declaring source scope or the qualified
@@ -343,57 +435,73 @@ fn resolved_source_level(
     None
 }
 
-/// The marker identities accepted by the file and enclosing declarations.
+/// The marker identities the use at `range` accepts: those of the file, and
+/// those of each declaration, statement and expression around the use that
+/// carries annotations.
 fn allowed_markers<'db>(
-    db: &'db dyn Db,
+    cx: &HirContext<'_, 'db>,
     view: ClassViewKey<'db>,
-    tree: &vlie_def::ItemTree,
-    func: FunctionLoc<'db>,
+    range: rowan::TextRange,
 ) -> FxHashSet<TypeId<'db>> {
+    let db = cx.db();
     let mut allowed = FxHashSet::default();
-    let Some(file) = db.lookup_file(func.file(db)) else {
-        return allowed;
+    let tree = item_tree(db, cx.file());
+    let fim = vlie_resolve::file_import_map(db, cx.file());
+    collect_markers(db, view, &fim, &[], &tree.file_annotations, &mut allowed);
+    let root = vlie_parser::queries::full_cst(db, cx.file()).cst();
+    let classes = enclosing_classes(cx, tree, &root);
+    let innermost = match root.covering_element(range) {
+        rowan::NodeOrToken::Node(node) => Some(node),
+        rowan::NodeOrToken::Token(token) => token.parent(),
     };
-    let fim = vlie_resolve::file_import_map(db, file);
-    let mut scope = Vec::new();
-    collect_markers(db, view, &fim, &scope, &tree.file_annotations, &mut allowed);
-    let Some(loc) = func.item_loc(db) else {
-        return allowed;
-    };
-    match tree.items.get(loc.top_level as usize) {
-        Some(Item::Class(top)) => {
-            let mut cls = top;
-            collect_markers(db, view, &fim, &scope, &cls.annotations, &mut allowed);
-            scope.push(SmolStr::new(
-                cls.name.as_ref().map_or("Companion", |name| name.as_str()),
-            ));
-            for &idx in loc.nesting.iter() {
-                let Some(MemberItem::Nested(inner)) = cls.members.get(idx as usize) else {
-                    break;
-                };
-                cls = inner;
-                collect_markers(db, view, &fim, &scope, &cls.annotations, &mut allowed);
-                scope.push(SmolStr::new(
-                    cls.name.as_ref().map_or("Companion", |name| name.as_str()),
-                ));
-            }
-            let annotations: &[Annotation] = match func.class_member(db, tree) {
-                Some(MemberItem::Method(m)) => &m.annotations,
-                Some(MemberItem::Constructor(c)) => &c.annotations,
-                Some(MemberItem::Property(p)) => &p.annotations,
-                _ => &[],
-            };
-            collect_markers(db, view, &fim, &scope, annotations, &mut allowed);
+    for node in innermost.into_iter().flat_map(|node| node.ancestors()) {
+        let annotations = vlie_def::decl_syntax::kotlin_annotations_on(&node);
+        if annotations.is_empty() {
+            continue;
         }
-        Some(Item::Function(f)) => {
-            collect_markers(db, view, &fim, &scope, &f.annotations, &mut allowed);
-        }
-        Some(Item::Property(p)) => {
-            collect_markers(db, view, &fim, &scope, &p.annotations, &mut allowed);
-        }
-        _ => {}
+        // A class's own annotations are written outside the class.
+        let scope: Vec<SmolStr> = classes
+            .iter()
+            .take_while(|(class, _)| {
+                *class != node && class.text_range().contains_range(node.text_range())
+            })
+            .map(|(_, name)| name.clone())
+            .collect();
+        collect_markers(db, view, &fim, &scope, &annotations, &mut allowed);
     }
     allowed
+}
+
+/// The classes around the body `cx` walks, outermost first, each with its
+/// declaration in the file's tree `root` and its name.
+fn enclosing_classes(
+    cx: &HirContext<'_, '_>,
+    tree: &vlie_def::ItemTree,
+    root: &SyntaxNode,
+) -> Vec<(SyntaxNode, SmolStr)> {
+    let mut classes = Vec::new();
+    let Some(loc) = cx.func().item_loc(cx.db()) else {
+        return classes;
+    };
+    let mut next = match tree.items.get(loc.top_level as usize) {
+        Some(Item::Class(class)) => Some(class),
+        _ => None,
+    };
+    let mut nesting = loc.nesting.iter();
+    while let Some(class) = next {
+        let Some(node) = vlie_def::declaration_node(root, class.ast_id, cx.language()) else {
+            break;
+        };
+        let name = class.name.as_ref().map_or("Companion", |name| name.as_str());
+        classes.push((node, SmolStr::new(name)));
+        next = nesting
+            .next()
+            .and_then(|&index| match class.members.get(index as usize) {
+                Some(MemberItem::Nested(inner)) => Some(inner),
+                _ => None,
+            });
+    }
+    classes
 }
 
 /// Resolve propagated annotations and opt-in class literals in the caller's

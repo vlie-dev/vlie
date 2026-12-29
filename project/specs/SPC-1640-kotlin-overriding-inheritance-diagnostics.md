@@ -2,7 +2,7 @@
 id: SPC-1640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6201,
@@ -83,17 +83,26 @@ call check read it, and none of them walks supertypes itself.
   its member names and modality come from the metadata. Private and
   static members are left out. `equals`, `hashCode` and `toString` of
   `Any` are always present, returning `Boolean`, `Int` and `String`.
+- **Delegated members.** A class that delegates an interface with `by`
+  has an implementation of each of the interface's members, own and
+  inherited, besides those it declares itself, final ones and Java
+  `default` methods. These override what its superclass declares, so a
+  subclass overrides and calls the member with the interface's
+  signature.
 - **Visibility.** A Java package-private member of another package than
   the class is inaccessible: the class neither overrides nor calls it,
   and it implements nothing there. An abstract one is still left
   unimplemented.
 - **Signatures.** Two members have one signature when they agree on
   name, kind (function or property), extension receiver, context and
-  value parameter types, `vararg` and type parameter count. The other
-  member's type parameters are renamed to the first's. Kotlin types also
-  agree on nullability; a Java or platform type accepts either. Types
-  that differ in nullability, a classifier or an argument's classifier
-  make two signatures, also when their JVM erasures agree.
+  value parameter types, `vararg`, and the count and upper bounds of
+  their type parameters. The other member's type parameters are renamed
+  to the first's. Kotlin types also agree on nullability; a Java or
+  platform type, a Java method's own type parameter among them, accepts
+  either. Types that differ in nullability, a classifier or an
+  argument's classifier make two signatures, also when their JVM
+  erasures agree. `<S> set(S)` and `<S : Any> set(S)` so are two
+  functions.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
   way the model can't decide, such as a projection alone.
@@ -361,6 +370,7 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13004` | `unresolved-supertype`                | an unresolved supertype                                                      |
 | `K13004` | `binary`                              | `Thread.join`, final in its class file                                       |
 | `K13004` | `recovery`                            | one report, with the later members still read                                |
+| `K13004` | `type-parameter-bounds`               | a final overload that differs in the bound of its type parameter             |
 | `K13005` | `abstract-member`                     | an inherited abstract member left out                                        |
 | `K13005` | `same-erasure`                        | an implementation whose type arguments differ                                |
 | `K13005` | `invisible-abstract-member`           | an abstract package-private member of another package                        |
@@ -373,6 +383,7 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13005` | `interface-first`                     | an abstract member of an interface listed before the class                   |
 | `K13005` | `interface-last`                      | an abstract member of an interface listed after the class                    |
 | `K13005` | `nested-class-with-a-member-namesake` | a nested supertype that shares a name with a member                          |
+| `K13005` | `delegated-member`                    | near miss: a superclass delegates an interface with inherited members        |
 | `K13006` | `class-and-interface`                 | a superclass and an interface implementation                                 |
 | `K13006` | `two-interfaces`                      | an abstract and a default member of two interfaces                           |
 | `K13006` | `near-miss`                           | a class that overrides the member of both supertypes                         |
@@ -387,6 +398,7 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13007` | `binary`                              | `Runnable.run` returning `Int`                                               |
 | `K13007` | `binary-mapped-arguments`             | Java collection returns with fitting and unfitting type arguments            |
 | `K13007` | `recovery`                            | one report, with the later classes still read                                |
+| `K13007` | `delegated-member`                    | a return type wider than that of a member the superclass delegates           |
 | `K13008` | `var-narrowed`                        | a `var` whose type is narrowed                                               |
 | `K13008` | `property-type`                       | a property type that is no subtype                                           |
 | `K13008` | `near-miss`                           | a `val` whose type is narrowed                                               |

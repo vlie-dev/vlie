@@ -1301,7 +1301,9 @@ type JoinedVars<'db> = Vec<(vlie_hir::ExprId<'db>, Vec<InferVarId>)>;
 
 /// Variables whose joint bounds are grounded in actual call evidence before
 /// completion fixes upper-bound-only variables. An equality or subtype edge
-/// between two uninformed variables cannot make either one informed.
+/// between two uninformed variables cannot make either one informed. A
+/// declared bound is no evidence of its own, and one that names another
+/// variable, as `S : T?` does, passes on the evidence of either side.
 fn kotlin_joint_evidence<'db>(
     ctx: &InferenceContext<'db>,
     session: &InferenceSession<'db>,
@@ -1323,7 +1325,7 @@ fn kotlin_joint_evidence<'db>(
             };
             for bound in var.bounds.all() {
                 let dependencies = session.vars_in(db, bound.ty);
-                if bound.source == BoundSource::DeclaredBound
+                if (bound.source == BoundSource::DeclaredBound && dependencies.is_empty())
                     || bound.ty.has_error(db)
                     || (dependencies.is_empty()
                         && super::call::type_contains_any_postponed(ctx, bound.ty))

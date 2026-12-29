@@ -452,6 +452,7 @@ Each condition each code's rule has, and so each fixture the theme needs
 | `K10005` | `safe-call-outside-bound`                | a safe call whose invariant argument names a type parameter outside the callee's declared upper bound                                                                                                                                         |
 | `K10005` | `object-expression-generic-method-bound` | a generic method declared on an anonymous object expression rejects an argument outside its declared upper bound while valid object overloads, local generic extension properties and nested object expressions in generic getters stay clean |
 | `K10005` | `generic-overloaded-get-bound`           | a direct call to overloaded generic `operator fun get` methods rejects an argument outside every overload's declared upper bound                                                                                                              |
+| `K10005` | `non-null-part-of-parameter`             | near miss: a parameter of type `X<T & Any>` fixes `T` for a bound that a following call checks                                                                                                                                                |
 
 ## Failure paths
 

@@ -56,19 +56,39 @@ pub(super) fn each_result_fits<'db>(
         })
 }
 
-/// The type of the callable reference `value` where it isn't converted to a
+/// The type of the Kotlin callable reference `value` where it isn't converted to a
 /// function type: `KFunction1<Int, String>` for `::f`, `KProperty1<T, V>` or
 /// `KMutableProperty1<T, V>` for a property reference, and the plain function
 /// type when callable-reference adaptation was applied.
-pub(super) fn reference_type<'db>(
+pub(crate) fn reference_type<'db>(
     ctx: &InferenceContext<'db>,
     value: ExprId<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
-    if !matches!(ctx.bwsm.body.exprs[value], Expr::MethodRef { .. })
+    if super::flow::is_java(ctx)
+        || !matches!(ctx.bwsm.body.exprs[value], Expr::MethodRef { .. })
         || !matches!(ty.kind(ctx.db), TypeKind::Function { .. })
     {
         return ty;
     }
     super::callable_ref::reflected_type_of_reference(ctx, value, ty)
+}
+
+/// [`reference_type`] of the value the block `body` has, or of `body` when
+/// it is no block, where the value is kept: by a variable, a result or a type
+/// parameter. A reference to an extension function stays a function type,
+/// because no class type says that the value can be called on a receiver.
+pub(super) fn reference_value_type<'db>(
+    ctx: &InferenceContext<'db>,
+    body: ExprId<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if matches!(ty.kind(ctx.db), TypeKind::Function { receiver, .. } if receiver.is_some()) {
+        return ty;
+    }
+    let mut value = body;
+    while let Some(tail) = super::block_value(&ctx.bwsm.body, value) {
+        value = tail;
+    }
+    reference_type(ctx, value, ty)
 }
