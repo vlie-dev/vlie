@@ -59,18 +59,17 @@ SOURCE_FILE
                 IDENT "o"
               WHITESPACE " "
               EQ "="
-              PAREN_EXPR
+              CAST_EXPR
                 WHITESPACE " "
                 L_PAREN "("
-                ERROR
-                  ANNOTATION
-                    AT "@"
-                    NAME_REF
-                      IDENT "A"
+                ANNOTATION
+                  AT "@"
+                  NAME_REF
+                    IDENT "A"
                 R_PAREN ")"
-          ERROR
-            WHITESPACE " "
-            STRING_LITERAL "\"\""
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  STRING_LITERAL "\"\""
             SEMICOLON ";"
           NEWLINE "\n"
           WHITESPACE "    "

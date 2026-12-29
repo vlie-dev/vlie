@@ -264,16 +264,21 @@ javac 25 rejects it with `compiler.err.intf.annotation.member.clash`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-05
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_catch_foreach_resource.java,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param.java,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param_shadowed_negative.java]
 
-When `@Deprecated` annotates a local variable, including one a `for`
-statement, an enhanced `for` statement or a `try`-with-resources
-declares, a formal parameter or an exception parameter, the CST
-validator MUST report the warning J15017 IneffectiveDeprecatedAnnotation
-at each variable's name, in javac's lint category `deprecation`, off by
-default, because javac 25 reports
+When `@java.lang.Deprecated` annotates a local variable, including one a
+`for` statement, an enhanced `for` statement or a `try`-with-resources
+declares, a formal or lambda parameter, or an exception parameter, the
+semantic analysis MUST report the warning J15017
+IneffectiveDeprecatedAnnotation at each variable's name, in javac's lint
+category `deprecation`, off by default, because javac 25 reports
 `compiler.warn.deprecated.annotation.has.no.effect` there under
 `-Xlint:deprecation` (JLS 9.6.4.6).
 
@@ -734,7 +739,9 @@ declaration, in javac's lint category `dep-ann`, which is on with no
 - tests:
   [tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_catch_foreach_resource.java,
-  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_inside_deprecated_declaration_negative.java]
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_inside_deprecated_declaration_negative.java,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param_inside_deprecated_negative.java,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param_unsuppressed_use.java]
 
 A Java type, method, constructor, field or enum constant that
 `@Deprecated` or a doc comment's `@deprecated` tag deprecates MUST

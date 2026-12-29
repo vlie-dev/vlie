@@ -955,13 +955,13 @@ fn target_element_types(annotation_decl: &SyntaxNode) -> Option<rustc_hash::FxHa
 /// The declaration an annotation is written as a modifier of, or `None` when
 /// it stands in a type position or is another annotation's element value.
 ///
-/// The tree keeps a declaration's annotations, a pattern's included, in its
-/// `MODIFIER_LIST`, except
-/// that a package, module, type parameter, record component or lambda
-/// parameter takes them as direct children. There only an annotation ahead of
-/// every other child node modifies the declaration: one after the declared
-/// type, as in `int @A ... values`, annotates the type. An annotation between
-/// a method's type parameters and its result modifies the method.
+/// The tree keeps a declaration's annotations, a pattern's and a lambda
+/// parameter's included, in its `MODIFIER_LIST`, except that a package,
+/// module, type parameter or record component takes them as direct children.
+/// There only an annotation ahead of every other child node modifies the
+/// declaration: one after the declared type, as in `int @A ... values`,
+/// annotates the type. An annotation between a method's type parameters and
+/// its result modifies the method.
 fn annotated_declaration(annotation: &SyntaxNode) -> Option<SyntaxNode> {
     if let Some(decl) = Annotation::cast(annotation.clone()).and_then(|a| a.modified_declaration())
     {
@@ -972,8 +972,7 @@ fn annotated_declaration(annotation: &SyntaxNode) -> Option<SyntaxNode> {
         SyntaxKind::PACKAGE_DECL
         | SyntaxKind::MODULE_DECL
         | SyntaxKind::TYPE_PARAM
-        | SyntaxKind::RECORD_COMPONENT
-        | SyntaxKind::PARAM => {
+        | SyntaxKind::RECORD_COMPONENT => {
             std::iter::successors(annotation.prev_sibling(), |n| n.prev_sibling())
                 .all(|n| n.kind() == SyntaxKind::ANNOTATION)
                 .then_some(parent)

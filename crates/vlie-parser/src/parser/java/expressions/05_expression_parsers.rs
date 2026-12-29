@@ -25,10 +25,11 @@ pub(crate) fn parse_paren_expr(p: &mut Parser) -> CompletedMarker {
         em.complete(p, SyntaxKind::ERROR);
         recovered_inner = true;
     }
-    if expr_bp(p, 0).is_none() && !recovered_inner {
-        let em = p.start();
-        p.error_diagnostic(DiagnosticKind::JUnexpectedInPrimaryExpression);
-        em.complete(p, SyntaxKind::ERROR);
+    if recovered_inner {
+        // The annotation was the fault; an expression after it is read.
+        expr_bp(p, 0);
+    } else {
+        require_expr(p, 0, DiagnosticKind::JUnexpectedInPrimaryExpression);
     }
     p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
     m.complete(p, SyntaxKind::PAREN_EXPR)
@@ -37,8 +38,11 @@ pub(crate) fn parse_paren_expr(p: &mut Parser) -> CompletedMarker {
 pub(crate) fn parse_cast(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     p.expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
-    // Syntax analysis handles void-in-cast (EJ2xxx)
-    types::parse_type(p);
+    // Syntax analysis handles void-in-cast (EJ2xxx). javac reads a cast
+    // before it looks for the type, so `(@A)` lacks one.
+    if types::parse_type(p).is_none() {
+        p.error_diagnostic(DiagnosticKind::JExpectedType);
+    }
     // J01057: annotation after cast type is unexpected
     if p.at(SyntaxKind::AT) && p.nth(1) == SyntaxKind::IDENT {
         let em = p.start();
@@ -81,7 +85,7 @@ pub(crate) fn parse_cast(p: &mut Parser) -> CompletedMarker {
             at,
         );
     }
-    expr_bp(p, PREFIX_BP);
+    parse_operand(p, PREFIX_BP);
     m.complete(p, SyntaxKind::CAST_EXPR)
 }
 
@@ -150,13 +154,19 @@ fn at_lone_non_parameter(p: &Parser) -> bool {
 pub(crate) fn parse_lambda_param(p: &mut Parser) {
     let m = p.start();
     let before = p.current_pos();
-    // Optional modifiers: annotations and `final`
-    while p.at(SyntaxKind::AT) || p.at(SyntaxKind::FINAL_KW) {
-        if p.at(SyntaxKind::AT) {
-            crate::parser::java::declarations::parse_annotation(p);
-        } else {
-            p.bump(); // final
+    // Optional modifiers: annotations and `final` (JLS 15.27.1), wrapped in
+    // MODIFIER_LIST like `parse_param` so `Param::modifier_list` and modifier
+    // checks see them.
+    if p.at(SyntaxKind::AT) || p.at(SyntaxKind::FINAL_KW) {
+        let mods = p.start();
+        while p.at(SyntaxKind::AT) || p.at(SyntaxKind::FINAL_KW) {
+            if p.at(SyntaxKind::AT) {
+                crate::parser::java::declarations::parse_annotation(p);
+            } else {
+                p.bump(); // final
+            }
         }
+        mods.complete(p, SyntaxKind::MODIFIER_LIST);
     }
     // Could be typed `(int x, String y)`, `(var x)`, or untyped `(x, y)`
     // Heuristic: detect typed parameter vs bare identifier
@@ -331,7 +341,8 @@ fn parse_array_init_elements(p: &mut Parser) {
         // First element
         if p.at(SyntaxKind::L_BRACE) {
             parse_array_init(p);
-        } else {
+        } else if !(p.at(SyntaxKind::COMMA) && p.nth(1) == SyntaxKind::R_BRACE) {
+            // `{,}` is an empty initializer (JLS 10.6).
             parse_expr(p);
         }
         // javac ends the initializer at the first element no comma follows
@@ -483,9 +494,6 @@ fn parse_arg_list_items(p: &mut Parser) {
             parse_expr(p);
             while p.at(SyntaxKind::COMMA) {
                 p.bump();
-                if p.at(SyntaxKind::R_PAREN) {
-                    break;
-                }
                 parse_expr(p);
             }
             if !p.at(SyntaxKind::R_PAREN) && !p.at_end() && is_expr_start(p.current()) {

@@ -71,7 +71,9 @@ field's declarator.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment.java]
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment_lambda_param.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment_lambda_param_negative.java]
 
 When a method writes to a parameter declared `final`, the flow analysis
 MUST report J21005 FinalParameterAssignment.

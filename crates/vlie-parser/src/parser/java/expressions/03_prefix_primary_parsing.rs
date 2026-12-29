@@ -237,7 +237,8 @@ fn parse_parameterized_type_operand(p: &mut Parser) -> CompletedMarker {
         if p.eat(SyntaxKind::L_BRACKET) {
             // A nonempty dimension on the type makes javac expect `]` here.
             p.missing_token_diagnostic(DiagnosticKind::JExpectedRBracket);
-            parse_expr(p);
+            // javac reads no expression here; one that follows is consumed.
+            expr_bp(p, 0);
             p.eat(SyntaxKind::R_BRACKET);
         } else {
             p.error_diagnostic(DiagnosticKind::JUnexpectedInExpression);

@@ -148,7 +148,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(deprecation::DeprecatedTypeUseCheck),
             Box::new(deprecation::DeprecatedOverrideCheck),
             Box::new(deprecation::DeprecatedAnnotationElementCheck),
-            Box::new(deprecation::IneffectivePackageDeprecationCheck),
+            Box::new(deprecation::IneffectiveDeprecatedAnnotationCheck),
             Box::new(auxiliary::AuxiliaryClassUseCheck),
             Box::new(raw_types::RawTypeUseCheck),
             Box::new(identity::RequiresIdentityTypeCheck),

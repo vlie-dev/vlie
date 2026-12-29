@@ -89,61 +89,64 @@ pub(crate) fn parse_annotation(p: &mut Parser) {
 }
 
 pub(crate) fn parse_annotation_elements(p: &mut Parser) {
-    // Could be single value `@Foo(42)` or key-value pairs `@Foo(a = 1, b = 2)`
-    // Heuristic: if IDENT followed by `=`, it's key-value
-    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
-        // Key-value pairs
-        parse_annotation_elem(p);
-        while p.eat(SyntaxKind::COMMA) {
-            if p.at(SyntaxKind::R_PAREN) {
-                p.error_diagnostic(DiagnosticKind::JExpectedExpr);
-                break;
-            }
-            parse_annotation_elem(p);
-        }
-    } else if p.at(SyntaxKind::IDENT)
-        || p.at(SyntaxKind::AT)
-        || p.at(SyntaxKind::L_BRACE)
-        || is_annotation_value_start(p)
+    // A single value (`@Foo(42)`) or key-value pairs (`@Foo(a = 1, b = 2)`);
+    // a list that mixes them is read for error tolerance.
+    let list = if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
+        ElementList::Named
+    } else {
+        ElementList::Value
+    };
+    parse_annotation_field(p, list);
+    while p.eat(SyntaxKind::COMMA) {
+        parse_annotation_field(p, list);
+    }
+    // Recovery: unexpected tokens before ) that aren't commas (J01035)
+    // javac reports the `)` it expected at the end of the value.
+    if !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
+        let em = p.start();
+        p.error_after_previous(DiagnosticKind::JUnexpectedInAnnotationArg);
+        p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
+    }
+}
+
+/// How an annotation's argument list starts.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum ElementList {
+    /// With `name =`.
+    Named,
+    /// With a value.
+    Value,
+}
+
+/// Whether a second value follows the current token, which in a named list
+/// only a missing `=` explains. A token that may instead continue the value,
+/// as `.`, `(` or an operator, doesn't count.
+fn value_follows(p: &Parser) -> bool {
+    let next = p.nth(1);
+    matches!(next, SyntaxKind::L_BRACE | SyntaxKind::AT)
+        || (expressions::is_expr_start(next)
+            && !expressions::is_infix_op(next)
+            && next != SyntaxKind::L_PAREN)
+}
+
+/// Parse one `name = value` pair or value of an annotation's argument list.
+fn parse_annotation_field(p: &mut Parser, list: ElementList) {
+    if p.at(SyntaxKind::IDENT)
+        && (p.nth(1) == SyntaxKind::EQ || (list == ElementList::Named && value_follows(p)))
     {
-        // Single value (or comma-separated values for error tolerance)
+        parse_annotation_elem(p);
+    } else if p.at(SyntaxKind::AT) || p.at(SyntaxKind::L_BRACE) || is_annotation_value_start(p) {
         let m = p.start();
         parse_annotation_value(p);
         m.complete(p, SyntaxKind::ANNOTATION_ELEM);
-        while p.eat(SyntaxKind::COMMA) {
-            // Could be another key-value pair or another value
-            if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
-                parse_annotation_elem(p);
-            } else if p.at(SyntaxKind::IDENT)
-                || p.at(SyntaxKind::AT)
-                || p.at(SyntaxKind::L_BRACE)
-                || is_annotation_value_start(p)
-            {
-                let m = p.start();
-                parse_annotation_value(p);
-                m.complete(p, SyntaxKind::ANNOTATION_ELEM);
-            } else {
-                // Unexpected token in annotation argument
-                p.error_diagnostic(DiagnosticKind::JUnexpectedInAnnotationArg);
-                if !p.at_end() {
-                    p.bump_any();
-                }
-            }
-        }
-        // Recovery: unexpected tokens before ) that aren't commas (J01035)
-        // javac reports the `)` it expected at the end of the value.
-        if !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
-            let em = p.start();
-            p.error_after_previous(DiagnosticKind::JUnexpectedInAnnotationArg);
-            p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
-        }
-    } else if !p.at(SyntaxKind::R_PAREN) {
-        // Invalid token in annotation argument list; at the end of the input
-        // there is no token to skip, and the caller reports the missing `)`.
+    } else if expressions::ends_expr(p.current()) {
+        // No element stands here, only the missing expression's node.
+        expressions::missing_expr(p, DiagnosticKind::JUnexpectedInAnnotationArg);
+    } else if !p.at_end() {
+        // At the end of the input there is no token to skip, and the caller
+        // reports the missing `)`.
         p.error_diagnostic(DiagnosticKind::JUnexpectedInAnnotationArg);
-        if !p.at_end() {
-            p.bump_any();
-        }
+        p.bump_any();
     }
 }
 

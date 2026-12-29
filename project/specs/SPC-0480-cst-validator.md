@@ -266,7 +266,7 @@ after reading a construct attach `Diagnostic::with_reported_at` via
   `MissingDeprecatedAnnotation`, `EmptyIfBody`,
   `PossibleHeapPollutionVarargs`, `RedundantSafeVarargs`,
   `SafeVarargsOnNonVarargs`, `SafeVarargsOnOverridableMethod`,
-  `SafeVarargsOnRecordComponent`, `IneffectiveDeprecatedAnnotation`.
+  `SafeVarargsOnRecordComponent`.
 - **Restricted identifiers and version gates**: 5 `restricted::*` checks
   (`RESTRICTED_BELOW_RELEASE`, `FUTURE_RESTRICTED`,
   `YieldTypeReference`, `UnderscoreIdentifierBelowRelease9`,

@@ -243,6 +243,9 @@ pub(crate) fn parse_switch_case(p: &mut Parser) {
             parse_block(p);
         } else if p.at(SyntaxKind::THROW_KW) {
             parse_throw_stmt(p);
+        } else if p.at(SyntaxKind::R_BRACE) {
+            // A rule's body is a statement, so no expression is missing.
+            p.error_diagnostic(DiagnosticKind::JUnexpectedInSwitchBody);
         } else if is_disallowed_switch_rule_statement_start(p) {
             p.error_diagnostic(DiagnosticKind::JUnexpectedInSwitchBody);
             parse_statement(p);
@@ -367,17 +370,16 @@ pub(crate) fn parse_case_label(p: &mut Parser) {
     if p.at(SyntaxKind::IDENT) && try_parse_case_pattern(p) {
         return;
     }
-    let parsed = p.at_guard_level(|p| expressions::expr_bp(p, 0));
-    if parsed.is_none() && !p.at_end() {
-        p.error_diagnostic(DiagnosticKind::JUnexpectedAfterCaseLabel);
-        p.bump_any();
-    }
+    p.at_guard_level(|p| {
+        expressions::require_expr_or_skip(p, DiagnosticKind::JUnexpectedAfterCaseLabel);
+    });
 }
 
 fn is_disallowed_switch_rule_statement_start(p: &mut Parser) -> bool {
     matches!(
         p.current(),
-        SyntaxKind::IF_KW
+        SyntaxKind::SEMICOLON
+            | SyntaxKind::IF_KW
             | SyntaxKind::WHILE_KW
             | SyntaxKind::DO_KW
             | SyntaxKind::FOR_KW
@@ -458,14 +460,13 @@ pub(crate) fn parse_try_stmt(p: &mut Parser) {
 pub(crate) fn parse_resource_list(p: &mut Parser) {
     let m = p.start();
     p.expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
-    if !p.at(SyntaxKind::R_PAREN) {
-        parse_resource(p);
-        while p.eat(SyntaxKind::SEMICOLON) {
-            if p.at(SyntaxKind::R_PAREN) {
-                break;
-            }
-            parse_resource(p);
+    // The list holds a resource at least (JLS 14.20.3).
+    parse_resource(p);
+    while p.eat(SyntaxKind::SEMICOLON) {
+        if p.at(SyntaxKind::R_PAREN) {
+            break;
         }
+        parse_resource(p);
     }
     p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
     m.complete(p, SyntaxKind::RESOURCE_LIST);
