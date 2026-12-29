@@ -761,4 +761,8 @@ fn explicit_javac_output_dir_respects_option_operands_and_preserves_spaces() {
         explicit_javac_output_dir(&args(&["-d", "/abs/out"]), dir),
         Some(PathBuf::from("/abs/out"))
     );
+    assert_eq!(
+        explicit_javac_output_dir(&args(&["-d", "first", "-d", ""]), dir),
+        Some(dir.to_path_buf())
+    );
 }

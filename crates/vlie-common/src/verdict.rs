@@ -134,7 +134,7 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
 
 /// The header keys whose lines change how the reference compiler runs on a
 /// fixture, so a verdict captured before one of them changed is stale.
-const VERDICT_INPUT_KEYS: [&str; 9] = [
+const VERDICT_INPUT_KEYS: [&str; 10] = [
     "release",
     "source",
     "preview",
@@ -143,6 +143,7 @@ const VERDICT_INPUT_KEYS: [&str; 9] = [
     "module-options",
     "kotlin-module-name",
     "module-source-path",
+    "class-output",
     "processors",
 ];
 
@@ -314,7 +315,7 @@ impl<'a> FixtureHeaderSplit<'a> {
 /// bytes, in hex, of the xxh3-128 hash of the header lines that change how
 /// the compiler runs (`release:`, `source:`, `preview:`, `xlint:`,
 /// `options:`, `module-options:`, `kotlin-module-name:`, `module-source-path:`
-/// and `processors:`, plus `language-version:` for explicitly configured
+/// `class-output:` and `processors:`, plus `language-version:` for explicitly configured
 /// mixed JVM fixtures),
 /// in order, followed by the text after the leading run of `//!` header
 /// lines. Rewriting any other header line, such as the verdict itself, leaves
@@ -470,6 +471,7 @@ mod tests {
             "//! xlint: all\n",
             "//! options: --add-modules m\n",
             "//! module-source-path: none\n",
+            "//! class-output: none\n",
             "//! source: 8\n",
             "//! processors: lombok\n",
             "//! module-options: :app -nowarn\n",

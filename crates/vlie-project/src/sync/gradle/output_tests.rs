@@ -32,6 +32,7 @@ fn gradle_sync_records_java_and_forked_class_output_dirs() {
          sourceSets {\n\
            forkedNoD {}\n\
            forkedWithD {}\n\
+           forkedEmptyD {}\n\
            operandBoundary {}\n\
            spacedDir {}\n\
          }\n\
@@ -50,6 +51,13 @@ fn gradle_sync_records_java_and_forked_class_output_dirs() {
            destinationDirectory.convention((org.gradle.api.file.Directory) null)\n\
            destinationDirectory.set((org.gradle.api.file.Directory) null)\n\
            options.compilerArgs += ['-d', 'forked-out']\n\
+         }\n\
+         tasks.named('compileForkedEmptyDJava') {\n\
+           options.fork = true\n\
+           options.forkOptions.executable = '/opt/jdk/bin/javac'\n\
+           destinationDirectory.convention((org.gradle.api.file.Directory) null)\n\
+           destinationDirectory.set((org.gradle.api.file.Directory) null)\n\
+           options.compilerArgs += ['-d', '']\n\
          }\n\
          tasks.named('compileOperandBoundaryJava') {\n\
            options.fork = true\n\
@@ -70,6 +78,7 @@ fn gradle_sync_records_java_and_forked_class_output_dirs() {
     write("src/test/java/p/ATest.java", "package p; class ATest {}\n");
     write("src/forkedNoD/java/p/N.java", "package p; class N {}\n");
     write("src/forkedWithD/java/p/W.java", "package p; class W {}\n");
+    write("src/forkedEmptyD/java/p/E.java", "package p; class E {}\n");
     write(
         "src/operandBoundary/java/p/B.java",
         "package p; class B {}\n",
@@ -101,6 +110,10 @@ fn gradle_sync_records_java_and_forked_class_output_dirs() {
     assert_eq!(
         comp("forkedWithD").java_output.as_deref().map(Path::new),
         Some(root.join("forked-out").as_path())
+    );
+    assert_eq!(
+        comp("forkedEmptyD").java_output.as_deref().map(Path::new),
+        Some(root.as_path())
     );
     assert_eq!(comp("operandBoundary").java_output, None);
     assert_eq!(

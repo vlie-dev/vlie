@@ -695,7 +695,8 @@ fall back gracefully when no convention matches.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
+- tests: [crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven.rs,
@@ -717,10 +718,12 @@ and write its classpath, dependencies, source sets, class output
 directories (`java_output`, absent when the build passes no `-d`), and
 compiler options to `.vlie/project.json`, and workspace bootstrap MUST
 thread each compilation's class output directory into
-`vlie_salsa::Compilation`. Synced source roots MUST be
-workspace-relative and load successfully from the written model. The
-bundled init script MUST compile on every supported Gradle release
-running on a compatible JVM. When a Maven source generation or
+`vlie_salsa::Compilation`. An empty `-d` operand names the compiler
+working directory. Bazel MUST record explicit `-d` paths resolved
+against the execution root, including an empty operand. Synced source
+roots MUST be workspace-relative and load successfully from the written
+model. The bundled init script MUST compile on every supported Gradle
+release running on a compatible JVM. When a Maven source generation or
 annotation processor compilation phase is skipped or interrupted, sync
 MUST preserve available outputs and record unavailable declared
 generator outputs on their owning compilations independently of

@@ -3135,11 +3135,30 @@ fn synced_modules(
                             name: smol_str::SmolStr::new(name),
                         })
                         .collect();
-                    let class_output_dir = options
-                        .as_ref()
-                        .and_then(|o| o.output_dir.as_deref())
-                        .or_else(|| c.java_output.as_deref().map(Path::new))
-                        .map(|dir| module_dir.join(dir));
+                    let explicit_output = options.as_ref().and_then(|o| o.output_dir.as_deref());
+                    let modeled_output = c.java_output.as_deref().map(Path::new);
+                    // Bazel resolves its relative arguments against the execroot, not
+                    // the build module's directory. The synced path records that root.
+                    let output = if config.build_system.as_deref() == Some("bazel")
+                        && explicit_output.is_some_and(Path::is_relative)
+                    {
+                        modeled_output.or(explicit_output)
+                    } else {
+                        explicit_output.or(modeled_output)
+                    };
+                    let class_output_dir = output.map(|dir| module_dir.join(dir));
+                    let class_output_dir = match class_output_dir {
+                        Some(path) => vlie_salsa::ClassOutputDirectory::Present(path),
+                        None if config.version >= 4
+                            && matches!(
+                                config.build_system.as_deref(),
+                                Some("maven" | "gradle")
+                            ) =>
+                        {
+                            vlie_salsa::ClassOutputDirectory::Absent
+                        }
+                        None => vlie_salsa::ClassOutputDirectory::Unknown,
+                    };
                     (
                         smol_str::SmolStr::new(&c.name),
                         vlie_salsa::Compilation {

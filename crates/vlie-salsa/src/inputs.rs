@@ -635,10 +635,51 @@ pub struct Compilation {
     /// so a class they hold replaces the platform's and a package only they
     /// hold is the patched module's (ADR-0645).
     pub patches: Arc<[PatchArchive]>,
-    /// The class output directory (`-d`) the build passes to javac for this
-    /// compilation, resolved to an absolute path. `None` when the build passes
-    /// no `-d` or when the project model did not record one.
-    pub class_output_dir: Option<std::path::PathBuf>,
+    /// The class output location recorded for this compilation.
+    pub class_output_dir: ClassOutputDirectory,
+}
+
+/// The effective class output location of a compilation.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ClassOutputDirectory {
+    /// The build model does not state the location.
+    #[default]
+    Unknown,
+    /// The compiler has no class output location.
+    Absent,
+    /// The directory where javac writes classes.
+    Present(std::path::PathBuf),
+}
+
+impl ClassOutputDirectory {
+    /// The known presence of a class output location.
+    pub fn presence(&self) -> Option<bool> {
+        match self {
+            Self::Unknown => None,
+            Self::Absent => Some(false),
+            Self::Present(_) => Some(true),
+        }
+    }
+
+    /// The directory, when the compilation records one.
+    pub fn as_deref(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Present(path) => Some(path.as_path()),
+            Self::Unknown | Self::Absent => None,
+        }
+    }
+}
+
+/// Converts a known compiler output option. An omitted option means
+/// absence, and an empty operand means the working directory.
+impl From<Option<std::path::PathBuf>> for ClassOutputDirectory {
+    fn from(path: Option<std::path::PathBuf>) -> Self {
+        match path {
+            Some(path) if path.as_os_str().is_empty() => Self::Present(".".into()),
+            Some(path) => Self::Present(path),
+            None => Self::Absent,
+        }
+    }
 }
 
 /// One archive a compilation's `--patch-module <module>=<path>` puts into a

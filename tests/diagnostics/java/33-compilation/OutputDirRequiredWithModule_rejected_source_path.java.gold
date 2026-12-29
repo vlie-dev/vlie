@@ -1,0 +1,15 @@
+## Source
+//! tests: J33064 rejected-module-source-path
+//! class-output: none
+//! options: -m example --module-source-path a*b
+//! compilation: J33010 J33064
+//! verdict: javac 25.0.5 reject h=1138160703a562e0 compiler.err.illegal.argument.for.option@0:0 compiler.err.output.dir.must.be.specified.with.dash.m.option@0:0
+class RejectedModuleSourcePath {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33010 The compiler option '--module-source-path' has a value javac rejects: illegal use of * in a*b. javac compiles nothing until the value is fixed.
+J33064 The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.

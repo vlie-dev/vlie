@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_salsa::{
-    Compilation, CompilationId, Db, ExtensionConfigFile, KotlinPluginConfig, KotlincOptions,
-    PatchArchive, PlatformArchive,
+    ClassOutputDirectory, Compilation, CompilationId, Db, ExtensionConfigFile, KotlinPluginConfig,
+    KotlincOptions, PatchArchive, PlatformArchive,
 };
 
 /// The workspace roots with what replaces each in a fingerprinted value, the
@@ -152,7 +152,13 @@ impl Portable {
                     path: self.path(path),
                 })
                 .collect(),
-            class_output_dir: class_output_dir.as_deref().map(|path| self.path(path)),
+            class_output_dir: match class_output_dir {
+                ClassOutputDirectory::Present(path) => {
+                    ClassOutputDirectory::Present(self.path(path))
+                }
+                ClassOutputDirectory::Absent => ClassOutputDirectory::Absent,
+                ClassOutputDirectory::Unknown => ClassOutputDirectory::Unknown,
+            },
         }
     }
 
@@ -275,7 +281,7 @@ mod tests {
                 path: below("patch.jar"),
             }]
             .into(),
-            class_output_dir: Some(below(r"build\classes\java\main")),
+            class_output_dir: ClassOutputDirectory::Present(below(r"build\classes\java\main")),
             ..Compilation::default()
         }
     }

@@ -273,7 +273,8 @@ comparison of the two is undefined for some codes.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/report.rs]
+- tests: [crates/vlie-oracle/src/oracle/mod.rs,
+  crates/vlie-oracle/src/oracle/report.rs]
 
 Every conformance oracle report MUST name the `javac` and `kotlinc`
 versions that produced it.

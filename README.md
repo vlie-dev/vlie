@@ -644,6 +644,9 @@ Maven sync honors custom local repository locations. Installed reactor
 siblings remain module dependencies so edits to their sources reach
 dependent modules immediately.
 
+Vlie checks the recorded javac options, including the class output
+directory required by `-m` or `--module`.
+
 The sync also captures the diagnostics the build's own javac reports,
 such as an annotation processor's messages, into `.vlie/captured.json`.
 Pass `vlie sync --capture off` (or set `vlie.captureBuildDiagnostics` to

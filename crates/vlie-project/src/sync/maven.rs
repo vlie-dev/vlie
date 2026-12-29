@@ -587,9 +587,7 @@ pub(super) fn explicit_javac_output_dir(args: &[String], module_dir: &Path) -> O
     while i < args.len() {
         let word = args[i].as_str();
         if word == "-d" {
-            if let Some(value) = args.get(i + 1)
-                && !value.is_empty()
-            {
+            if let Some(value) = args.get(i + 1) {
                 let path = Path::new(value);
                 let resolved = if path.is_absolute() {
                     path.to_path_buf()

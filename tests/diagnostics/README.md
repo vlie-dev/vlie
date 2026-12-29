@@ -114,6 +114,9 @@ The fixture can also open with `//!` header lines:
   marker for an ordinary dependency. Use `friend:lib` for direct friend
   access or `refines:lib` for source-set refinement in the dependency
   list.
+- `//! class-output: none` omits the automatic `-d` for the recorded
+  compiler verdict and default output location for `-m` in the harness.
+  An explicit `-d` still sets the location.
 - `//! module-options: :app <options>` gives the build module a
   `// MODULE: :app -> …` line names javac options of its own, after the
   fixture's `options:`, so a fixture whose files each name their build

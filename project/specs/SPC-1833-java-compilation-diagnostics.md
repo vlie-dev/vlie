@@ -49,6 +49,7 @@ states:
     REQ-9473,
     REQ-5682,
     REQ-6968,
+    REQ-6970,
     REQ-6940,
     REQ-6941,
     REQ-6942,
@@ -70,7 +71,7 @@ states:
 
 ## Status
 
-- **Implemented codes:** 63 (`J33001`–`J33063`) — 26 `Error` codes, 36
+- **Implemented codes:** 64 (`J33001`–`J33064`) — 27 `Error` codes, 36
   `Warning` codes (7 `options`, 14 `always`, 9 `processing`, 1
   `classfile`, 1 `preview`, 1 `path`, and 3 `vlie_only` warnings
   `J33058`, `J33061`, and `J33062`), and 1 `vlie_only` `Information`
@@ -79,7 +80,7 @@ states:
 - **Emitting crate (`vlie-analysis`):**
 - `crates/vlie-analysis/src/configuration.rs` (`J33061`–`J33062`).
 - `crates/vlie-analysis/src/compilation.rs` (`J33001`–`J33024`,
-  `J33036`–`J33042`, `J33044`–`J33047`, `J33053`–`J33055`).
+  `J33036`–`J33042`, `J33044`–`J33047`, `J33053`–`J33055`, `J33064`).
 - `crates/vlie-analysis/src/external.rs` (`J33025`–`J33035`,
   `J33039`–`J33043`).
 - `crates/vlie-analysis/src/processing.rs` (`J33036`–`J33042`,
@@ -91,17 +92,17 @@ states:
 
 ## Scope
 
-Theme `33` holds the Java diagnostics (`J33001`–`J33060`) that javac
-reports about a compilation as a whole — options, platform classes,
-`-Werror`, patched modules, obsolete language levels, option validation,
-annotation processor discovery and captured processor messages,
-completed class files, and bundled processor plugins. `J33025`–`J33035`
-and `J33043` come from the build's javac capture during `vlie sync`;
-`J33039`–`J33042` are computed live from processor class files where
-possible and fall back to the capture otherwise; `J33048`–`J33052`,
-`J33056`, and `J33057` come from completed class files; and
-`J33058`–`J33060` come from bundled processor plugins. The Vlie
-configuration advisories `J33061` and `J33062` also cover Kotlin
+Theme `33` holds the Java diagnostics (`J33001`–`J33060`, `J33064`) that
+javac reports about a compilation as a whole — options, platform
+classes, `-Werror`, patched modules, obsolete language levels, option
+validation, annotation processor discovery and captured processor
+messages, completed class files, and bundled processor plugins.
+`J33025`–`J33035` and `J33043` come from the build's javac capture
+during `vlie sync`; `J33039`–`J33042` are computed live from processor
+class files where possible and fall back to the capture otherwise;
+`J33048`–`J33052`, `J33056`, and `J33057` come from completed class
+files; and `J33058`–`J33060` come from bundled processor plugins. The
+Vlie configuration advisories `J33061` and `J33062` also cover Kotlin
 sources, and so does the stale project-model notice `J33063`; javac has
 no counterpart for these three. The whole-catalog contract is defined in
 `SPC-1000`.
@@ -109,24 +110,24 @@ no counterpart for these three. The whole-catalog contract is defined in
 ## Boundary
 
 - **Ownership and reporting surface:** Positionless compiler diagnostics
-  (`J33001`–`J33024`, `J33036`–`J33057`, and positionless captured
-  diagnostics) belong to the build module whose compilation javac runs
-  (and its build descriptor) rather than being duplicated onto every
-  source file or attached to an arbitrary first file, because the build
-  descriptor is where options such as `-encoding` and `-Werror` are
-  fixed. `vlie check` prints them against the module's build descriptor
-  with no line (`SPC-0760`), the language server publishes them on that
-  descriptor (`SPC-0262`), and the oracle pairs them with javac's
-  positionless diagnostics (`SPC-0815`). Configuration diagnostics
-  `J33061` and `J33062` are positionless and belong to the workspace
-  root and workspace respectively. A positionless javac diagnostic
-  scoped finer than a compilation (such as a single source root) would
-  require finer ownership than the build module. A convention-detected
-  module without synced options produces no option-based compilation
-  diagnostics. Captured processor diagnostics with a source position
-  (`vlie_analysis::external::file_diagnostics`) and processor-plugin
-  diagnostics (`J33058`–`J33060` in `vlie-analysis`) attach to their
-  source positions.
+  (`J33001`–`J33024`, `J33036`–`J33057`, `J33064`, and positionless
+  captured diagnostics) belong to the build module whose compilation
+  javac runs (and its build descriptor) rather than being duplicated
+  onto every source file or attached to an arbitrary first file, because
+  the build descriptor is where options such as `-encoding` and
+  `-Werror` are fixed. `vlie check` prints them against the module's
+  build descriptor with no line (`SPC-0760`), the language server
+  publishes them on that descriptor (`SPC-0262`), and the oracle pairs
+  them with javac's positionless diagnostics (`SPC-0815`). Configuration
+  diagnostics `J33061` and `J33062` are positionless and belong to the
+  workspace root and workspace respectively. A positionless javac
+  diagnostic scoped finer than a compilation (such as a single source
+  root) would require finer ownership than the build module. A
+  convention-detected module without synced options produces no
+  option-based compilation diagnostics. Captured processor diagnostics
+  with a source position (`vlie_analysis::external::file_diagnostics`)
+  and processor-plugin diagnostics (`J33058`–`J33060` in
+  `vlie-analysis`) attach to their source positions.
 - **Entry points:**
 - `vlie_analysis::compilation_diagnostics` reports configuration,
   option, level, discovery, and generated-class-file diagnostics from
@@ -154,11 +155,12 @@ no counterpart for these three. The whole-catalog contract is defined in
 
 ### Kind
 
-Compiler rule (`SPC-1000`). Across the 63 descriptors:
+Compiler rule (`SPC-1000`). Across the 64 descriptors:
 
-- **Errors (26):** `J33001`–`J33004`, `J33010`–`J33015`, `J33017`,
+- **Errors (27):** `J33001`–`J33004`, `J33010`–`J33015`, `J33017`,
   `J33019`, `J33020`, `J33022`–`J33025`, `J33036`, `J33037`, `J33044`,
-  `J33045`, `J33047`, `J33051`, `J33053`, `J33054`, and `J33059`.
+  `J33045`, `J33047`, `J33051`, `J33053`, `J33054`, `J33059`, and
+  `J33064`.
 - **Warnings in `options` (7, on by default, off under `-Xlint:-options`
   or `-Xlint:none`):** `J33005`–`J33009`, `J33016`, and `J33021`.
 - **Warnings in `always` (14, on by default):** `J33018`, `J33026`,
@@ -311,7 +313,7 @@ the compilation's workspace folder configuration (`SPC-0250`,
 Every other fixture compiled at level 8 lists these three or four codes
 in its `//! compilation:` header to match javac's recorded verdict.
 
-### J33010 to J33024, J33054, and J33055 — javac option checks
+### J33010 to J33024, J33054, J33055, and J33064 — javac option checks
 
 javac validates options before parsing files (`Arguments.validate`, file
 manager `handleOptions`, and `Modules`), terminating compilation on
@@ -325,6 +327,16 @@ without reading non-`module-info.java` source texts) rather than
 splitting module-reading checks into a second query. Rejected option
 values take no effect (for example, a rejected `--module-source-path`
 places no files and emits no `J25046`).
+
+- **Class output:** `Arguments.validate` checks the class output
+  location before the module source path and module lookup for `-m`.
+  Class output locations distinguish a present directory, a confirmed
+  absence, and unknown model data. An explicit `-d` with an empty
+  operand names the working directory. Compilation option groups read
+  the output presence from the compilation and group by that fact, not
+  the path. Unknown locations leave these checks silent. Rejected option
+  values do not suppress the output or module source path checks.
+  `J33064` has no evident source edit.
 
 - **Module visibility:** Module option checks query
   `module_graph::option_modules` for system modules, module-path
@@ -387,8 +399,8 @@ places no files and emits no `J25046`).
 | Code     | Name                                 | Level   | Lint      | Fires when                                                                                                                                                                                                                                                                    | javac ref                                                            | Requirement        |
 | -------- | ------------------------------------ | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------ |
 | `J33010` | IllegalArgumentForOption             | Error   | —         | `--module-source-path` has a `*` that is not a whole segment after a separator, two `*` in one segment, or unbalanced braces; the value takes no effect                                                                                                                       | `compiler.err.illegal.argument.for.option`                           | REQ-6913           |
-| `J33011` | ModuleSourcePathRequiredWithModule   | Error   | —         | `-m` is passed without an accepted `--module-source-path`                                                                                                                                                                                                                     | `compiler.err.modulesourcepath.must.be.specified.with.dash.m.option` | REQ-6914           |
-| `J33012` | ModuleNotFoundInModuleSourcePath     | Error   | —         | `-m` names a module holding no workspace file on the module source path                                                                                                                                                                                                       | `compiler.err.module.not.found.in.module.source.path`                | REQ-6915           |
+| `J33011` | ModuleSourcePathRequiredWithModule   | Error   | —         | `-m` is passed with a class output directory and without an accepted `--module-source-path`                                                                                                                                                                                   | `compiler.err.modulesourcepath.must.be.specified.with.dash.m.option` | REQ-6914           |
+| `J33012` | ModuleNotFoundInModuleSourcePath     | Error   | —         | `-m` has a class output directory and names a module holding no workspace file on the module source path                                                                                                                                                                      | `compiler.err.module.not.found.in.module.source.path`                | REQ-6915           |
 | `J33013` | OptionRemovedSource                  | Error   | —         | source is below the effective minimum                                                                                                                                                                                                                                         | `compiler.err.option.removed.source`                                 | REQ-6916           |
 | `J33014` | OptionRemovedTarget                  | Error   | —         | `-target` is below the effective minimum and at least the source level                                                                                                                                                                                                        | `compiler.err.option.removed.target`                                 | REQ-6917           |
 | `J33015` | ProcessorPathWithProcessorModulePath | Error   | —         | both `-processorpath` and `--processor-module-path` are passed                                                                                                                                                                                                                | `compiler.err.processorpath.no.processormodulepath`                  | REQ-6918           |
@@ -403,6 +415,7 @@ places no files and emits no `J25046`).
 | `J33024` | PluginNotFound                       | Error   | —         | `-Xplugin:` names a plugin matched by no `com.sun.source.util.Plugin` provider on the processor path (or class path when no processor path is set)                                                                                                                            | `compiler.err.plugin.not.found`                                      | REQ-6927           |
 | `J33054` | SourceTargetConflict                 | Error   | —         | without `--release`, `-target` is below a source level of 8 or newer; `Arguments.validate` stops there so later option and level checks do not fire                                                                                                                           | `compiler.err.source.target.conflict`                                | REQ-6954           |
 | `J33055` | PathElementNotFound                  | Warning | `path`    | an element of `--module-path`, `--patch-module`, `-classpath`, `-processorpath`, `-sourcepath`, or the boot class path does not exist (under `-Xlint:path` / `-Xlint:all`); bootstrap stats each element and archive manifest `Class-Path` entry into `missing_path_elements` | `compiler.warn.path.element.not.found`                               | REQ-6960, REQ-6966 |
+| `J33064` | OutputDirRequiredWithModule          | Error   | —         | `-m` or `--module` is passed with a class output location known to be absent                                                                                                                                                                                                  | `compiler.err.output.dir.must.be.specified.with.dash.m.option`       | REQ-6970           |
 
 In a confined daemon attachment (`SPC-0755`), the project model loader
 translates and validates compiler path options before classpath
@@ -415,7 +428,6 @@ entries participate in the path-element diagnostics.
 | `J33010` | module-source-path-with-a-misplaced-star         | `IllegalArgumentForOption.java`                                         | reports the key       |
 | `J33010` | module-source-path-with-mismatched-braces        | `IllegalArgumentForOption_mismatched_braces.java`                       | reports the key       |
 | `J33010` | module-source-path-with-a-whole-star-segment     | `IllegalArgumentForOption_valid_pattern_negative.java`                  | no `J33010`           |
-| `J33011` | module-option-without-module-source-path         | `ModuleSourcePathRequiredWithModule.java`                               | reports the key       |
 | `J33012` | module-option-names-no-module-on-the-path        | `ModuleNotFoundInModuleSourcePath.java`                                 | reports the key       |
 | `J33012` | module-option-names-a-module-on-the-path         | `ModuleNotFoundInModuleSourcePath_found_negative.java`                  | no `J33012`           |
 | `J33013` | source-and-target-7                              | `OptionRemovedSource.java`                                              | reports the key       |
@@ -450,6 +462,30 @@ entries participate in the path-element diagnostics.
 | `J33055` | missing-path-element-under-xlint-path            | `PathElementNotFound.java`                                              | reports the key       |
 | `J33055` | missing-path-element-without-xlint-path          | `PathElementNotFound_lint_off_negative.java`                            | accepts silently      |
 | `J33055` | missing-class-path-element-under-xlint-path      | `PathElementNotFound_class_path.java`                                   | reports the key       |
+
+### J33064 OutputDirRequiredWithModule
+
+`-m` or `--module` requires a class output directory. javac checks this
+before module source path validation, reporting
+`compiler.err.output.dir.must.be.specified.with.dash.m.option`.
+
+### Conditions
+
+| Code     | Condition                                  | Kind      | Fixture                                                                                                                                     |
+| -------- | ------------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J33064` | `missing-output-directory`                 | fires     | `OutputDirRequiredWithModule.java`                                                                                                          |
+| `J33064` | `missing-output-and-module-source-path`    | recovery  | `OutputDirRequiredWithModule_no_source_path.java`                                                                                           |
+| `J33064` | `output-directory-present`                 | near-miss | `OutputDirRequiredWithModule_with_output_negative.java`                                                                                     |
+| `J33064` | `rejected-module-source-path`              | fires     | `OutputDirRequiredWithModule_rejected_source_path.java`                                                                                     |
+| `J33064` | -                                          | unknown   | Older or incomplete models may not state the output location. `bootstrap_threads_class_output_dir_into_salsa_compilation` verifies silence. |
+| `J33064` | -                                          | binary    | Reads compilation options and output presence only.                                                                                         |
+| `J33064` | -                                          | gate      | The check has no language-level or feature gate.                                                                                            |
+| `J33011` | `module-option-without-module-source-path` | fires     | `ModuleSourcePathRequiredWithModule.java`                                                                                                   |
+| `J33011` | `rejected-module-source-path`              | recovery  | `ModuleSourcePathRequiredWithModule_rejected_source_path.java` reports both option errors and still analyzes the class body.                |
+| `J33011` | `module-source-path-present`               | near-miss | `OutputDirRequiredWithModule_with_output_negative.java`                                                                                     |
+| `J33011` | -                                          | unknown   | No symbol resolution is needed. An unknown class output location leaves module option validation silent.                                    |
+| `J33011` | -                                          | gate      | The check has no language-level or feature gate.                                                                                            |
+| `J33011` | -                                          | binary    | Reads compilation options and output presence only.                                                                                         |
 
 ### J33025 to J33035 — captured from the build's javac
 
@@ -875,10 +911,6 @@ Information. Not configurable. Message:
   such file's level.
 - **Unsupported decoder in Vlie:** A module naming an encoding javac
   recognizes that Vlie cannot decode reads source files as UTF-8.
-- **`-d` with `-m`:** javac checks `-d` before `--module-source-path`
-  (`output.dir.must.be.specified.with.dash.m.option`); the compilation
-  check treats every build as passing `-d` (as Maven and Gradle normally
-  do).
 - **Module-path filesystem checks:** A `--module-path` entry that does
   not exist or is neither a directory, `.jar`, nor `.jmod` is rejected
   by javac's filesystem checks outside Salsa; Vlie reports nothing for

@@ -1,0 +1,17 @@
+## Source
+//! tests: J33064 missing-output-and-module-source-path
+//! class-output: none
+//! options: --module example
+//! compilation: J33064
+//! verdict: javac 25.0.5 reject h=eef6df67fa952603 compiler.err.output.dir.must.be.specified.with.dash.m.option@0:0
+class C {
+    int x = "s";
+//~^ J08001
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  7:13..7:16    ""s""
+
+## Compilation diagnostics
+J33064 The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.

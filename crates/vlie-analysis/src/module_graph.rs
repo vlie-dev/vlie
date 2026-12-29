@@ -3457,7 +3457,9 @@ mod tests {
         vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
 
         let compilation = Compilation {
-            class_output_dir: Some(PathBuf::from("/workspace/target/classes")),
+            class_output_dir: vlie_salsa::ClassOutputDirectory::Present(PathBuf::from(
+                "/workspace/target/classes",
+            )),
             ..Default::default()
         };
         let compilations = FileCompilations::new(
@@ -3493,6 +3495,11 @@ mod tests {
     /// requires a `/` path boundary.
     #[test]
     fn path_under_dir_normalizes_dot_parent_and_root_paths() {
+        let empty_output = vlie_salsa::ClassOutputDirectory::from(Some(PathBuf::new()));
+        assert!(path_under_dir(
+            "com/x/A.java",
+            empty_output.as_deref().unwrap()
+        ));
         let cases = [
             ("com/x/A.java", ".", true),
             ("A.java", ".", true),
@@ -3574,14 +3581,18 @@ mod tests {
                 (
                     app_a,
                     Compilation {
-                        class_output_dir: Some(PathBuf::from("/workspace/a/classes")),
+                        class_output_dir: vlie_salsa::ClassOutputDirectory::Present(PathBuf::from(
+                            "/workspace/a/classes",
+                        )),
                         ..Default::default()
                     },
                 ),
                 (
                     app_b,
                     Compilation {
-                        class_output_dir: Some(PathBuf::from("/workspace/b/classes")),
+                        class_output_dir: vlie_salsa::ClassOutputDirectory::Present(PathBuf::from(
+                            "/workspace/b/classes",
+                        )),
                         ..Default::default()
                     },
                 ),
@@ -3661,7 +3672,9 @@ mod tests {
             .to(BTreeMap::from([(
                 main.clone(),
                 Compilation {
-                    class_output_dir: Some(PathBuf::from("/workspace/target/classes")),
+                    class_output_dir: vlie_salsa::ClassOutputDirectory::Present(PathBuf::from(
+                        "/workspace/target/classes",
+                    )),
                     ..Default::default()
                 },
             )]));
@@ -3676,7 +3689,9 @@ mod tests {
             .to(BTreeMap::from([(
                 main,
                 Compilation {
-                    class_output_dir: Some(PathBuf::from("/workspace/other/classes")),
+                    class_output_dir: vlie_salsa::ClassOutputDirectory::Present(PathBuf::from(
+                        "/workspace/other/classes",
+                    )),
                     ..Default::default()
                 },
             )]));

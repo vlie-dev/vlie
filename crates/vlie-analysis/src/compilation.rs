@@ -51,6 +51,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
             placed: &Default::default(),
             compiled: &compiled,
             platform: None,
+            class_output_present: Some(false),
         };
         let mut decided = Vec::new();
         let views = [vlie_def::ClassViewKey::POOL];
@@ -121,12 +122,14 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
             placed: &placed,
             compiled: &compiled,
             platform: group.platform.as_ref(),
+            class_output_present: group.class_output_present,
         };
         diagnose_options(db, &key, javac, &facts, &group.views, out, decided);
     };
     if default_compiles_a_file(db, options) {
         let group = OptionGroup {
             javac: Arc::clone(options.default(db)),
+            class_output_present: Some(options.default(db).output_dir.is_some()),
             unpinned: false,
             views: vec![vlie_def::ClassViewKey::POOL],
             versions: None,
@@ -166,6 +169,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
 /// when compilations are recorded — the named modules they compile or patch.
 struct OptionGroup<'db> {
     javac: Arc<JavacOptions>,
+    class_output_present: Option<bool>,
     unpinned: bool,
     views: Vec<vlie_def::ClassViewKey<'db>>,
     versions: Option<vlie_common::TargetVersions>,
@@ -204,6 +208,7 @@ fn option_groups<'db>(
         return own
             .map(|javac| OptionGroup {
                 javac: Arc::clone(javac),
+                class_output_present: Some(javac.output_dir.is_some()),
                 unpinned: options.unpinned_modules(db).contains(module),
                 views: vec![vlie_def::ClassViewKey::POOL],
                 versions: None,
@@ -239,9 +244,15 @@ fn option_groups<'db>(
         // release of the group's compilations, so compilations that read
         // another JDK view, by `--release` or toolchain, are a group of
         // their own.
-        let platform = db
+        let compilation = db
             .file_compilations()
-            .and_then(|fc| fc.compilations(db).get(id)?.platform.clone());
+            .and_then(|fc| fc.compilations(db).get(id));
+        let platform = compilation.and_then(|c| c.platform.clone());
+        let class_output_present = if javac.output_dir.is_some() {
+            Some(true)
+        } else {
+            compilation.map_or(Some(false), |c| c.class_output_dir.presence())
+        };
         let unpinned = options.unpinned_compilations(db).contains(id);
         match groups.iter_mut().find(|g| {
             g.javac == *javac
@@ -249,11 +260,13 @@ fn option_groups<'db>(
                 && g.patched == patched
                 && g.versions == Some(levels)
                 && g.platform == platform
+                && g.class_output_present == class_output_present
                 && g.unpinned == unpinned
         }) {
             Some(group) => group.views.push(view),
             None => groups.push(OptionGroup {
                 javac: Arc::clone(javac),
+                class_output_present,
                 unpinned,
                 views: vec![view],
                 versions: Some(levels),
@@ -324,6 +337,8 @@ struct OptionFacts<'a> {
     /// The JDK platform archive the compilation reads, `None` for the
     /// workspace's.
     platform: Option<&'a vlie_salsa::PlatformArchive>,
+    /// Whether a class output location is known to be present or absent.
+    class_output_present: Option<bool>,
 }
 
 /// The modules the project model places a file in on a module source path.
@@ -394,22 +409,26 @@ fn diagnose_options(
             vec![SmolStr::new(element.to_string_lossy())],
         );
     }
-    // REQ-6914, REQ-6915: `Arguments.validate` with `-m`.
+    // REQ-6914, REQ-6915, REQ-6970: `Arguments.validate` checks the
+    // class output location before the module source path and module lookup.
     if let Some(modules) = &javac.modules_to_compile {
-        if javac.module_source_path.is_none() {
-            if javac.rejected.is_empty() {
+        match facts.class_output_present {
+            Some(false) => push(DiagnosticKind::OutputDirRequiredWithModule, Vec::new()),
+            Some(true) if javac.module_source_path.is_none() => {
                 push(
                     DiagnosticKind::ModuleSourcePathRequiredWithModule,
                     Vec::new(),
                 );
             }
-        } else {
-            for name in modules.iter().filter(|m| !facts.placed.contains(*m)) {
-                push(
-                    DiagnosticKind::ModuleNotFoundInModuleSourcePath,
-                    vec![name.clone()],
-                );
+            Some(true) => {
+                for name in modules.iter().filter(|m| !facts.placed.contains(*m)) {
+                    push(
+                        DiagnosticKind::ModuleNotFoundInModuleSourcePath,
+                        vec![name.clone()],
+                    );
+                }
             }
+            None => {}
         }
     }
     // REQ-6954: `Arguments.validate` returns false on a source and target
@@ -656,6 +675,7 @@ fn source_target_conflict(
 /// The codes the option checks report.
 const OPTION_KINDS: &[DiagnosticKind] = &[
     DiagnosticKind::IllegalArgumentForOption,
+    DiagnosticKind::OutputDirRequiredWithModule,
     DiagnosticKind::ModuleSourcePathRequiredWithModule,
     DiagnosticKind::ModuleNotFoundInModuleSourcePath,
     DiagnosticKind::OptionRemovedSource,

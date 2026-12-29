@@ -889,6 +889,20 @@ exit 0
     }
 }
 
+#[test]
+fn javac_empty_output_dir_names_the_execution_root() {
+    let args = super::javac::tokenize_javac_options(&["-d first -d ''".into()], false);
+    let parsed = super::javac::parse_javac_options(&args);
+    assert_eq!(parsed.output_dir.as_deref(), Some(""));
+    let operand = super::javac::tokenize_javac_options(&["-encoding -d not-a-dir".into()], false);
+    assert_eq!(super::javac::parse_javac_options(&operand).output_dir, None);
+    let execution_root = Path::new("/exec/root");
+    assert_eq!(
+        model::resolve_execroot_path(execution_root, parsed.output_dir.as_deref().unwrap()),
+        execution_root.to_path_buf()
+    );
+}
+
 /// Direct model-builder tests: shell-escaped `javac_options` tokenization,
 /// `-processor`/`-d` handling, `boot_classpath` forwarding, external-repo
 /// sources & `../<repo>/` generated `short_path` materialization, and atomic
