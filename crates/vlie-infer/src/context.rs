@@ -419,6 +419,8 @@ pub(crate) struct UnstableSmartcast<'db> {
 /// once [`InferenceContext::in_place_closures`] covers every call in the body.
 #[derive(Debug)]
 pub(crate) struct PendingLocalSmartcast<'db> {
+    /// Original read, even when a value-producing assertion carries the check.
+    pub(crate) read_expr: ExprId<'db>,
     pub(crate) binding: vlie_hir::BindingId<'db>,
     pub(crate) read: crate::refinements::LocalRead<'db>,
     pub(crate) kind: vlie_common::DiagnosticKind,
@@ -431,14 +433,19 @@ pub(crate) struct PendingLocalSmartcast<'db> {
     pub(crate) suppress_diagnostic: bool,
 }
 
-/// A non-null read of an unstable member property under a type test: the read
-/// keeps its declared type so uses that only need it stay silent
-/// (`MemberTypeTestWithoutASmartcast.kt`), and a consumer that fails on the
-/// declared type but succeeds on `narrowed` reports `report` instead.
+/// A narrowed type available only through a stability check. A consumer that
+/// fails on the declared type but succeeds on `narrowed` demands the check.
 #[derive(Debug)]
 pub(crate) struct UnstableTypeTest<'db> {
     pub(crate) narrowed: Type<'db>,
-    pub(crate) report: Diagnostic,
+    pub(crate) demand: SmartcastDemand<'db>,
+}
+
+/// The stability check to make when a consumer needs a tested type.
+#[derive(Debug)]
+pub(crate) enum SmartcastDemand<'db> {
+    Member(Diagnostic),
+    Local(PendingLocalSmartcast<'db>),
 }
 
 /// In-progress mutable accumulator for the inference walk.
@@ -505,12 +512,12 @@ pub(crate) struct InProgressResult<'db> {
     /// shows whether it needs the smart cast; one no consumer settles is
     /// reported.
     pub unstable_smartcasts: FxHashMap<ExprId<'db>, UnstableSmartcast<'db>>,
-    /// Non-null reads of unstable member properties under a type test, waiting
-    /// for a consumer that needs the narrowed type.
+    /// Unstable member reads and assertion results whose tested type is
+    /// available for a consumer that needs it.
     pub unstable_type_tests: FxHashMap<ExprId<'db>, UnstableTypeTest<'db>>,
-    /// Local reads whose `K17005`/`K17006` stability depends on full-body
-    /// `in_place_closures` classification, settled in `fixup` unless a
-    /// nullable- or any-type consumer drops a `K17005` entry during the walk.
+    /// `K17005`/`K17006` checks whose stability depends on full-body
+    /// `in_place_closures` classification, keyed by the value that carries the
+    /// check. A consumer can settle a `K17005` before `fixup`.
     pub pending_local_smartcasts: FxHashMap<ExprId<'db>, PendingLocalSmartcast<'db>>,
 }
 
@@ -540,6 +547,16 @@ impl<'db> InProgressResult<'db> {
             unstable_type_tests: FxHashMap::default(),
             pending_local_smartcasts: FxHashMap::default(),
             diagnostics: Vec::new(),
+        }
+    }
+
+    /// Demand a tested type after the declared type failed the consumer.
+    pub(crate) fn require_type_test(&mut self, expr: ExprId<'db>, test: UnstableTypeTest<'db>) {
+        match test.demand {
+            SmartcastDemand::Member(report) => self.diagnostics.push(report),
+            SmartcastDemand::Local(pending) => {
+                self.pending_local_smartcasts.insert(expr, pending);
+            }
         }
     }
 
@@ -795,6 +812,8 @@ pub(crate) struct InferenceContext<'db> {
     /// `inline` function that is neither `noinline` nor `crossinline`. A
     /// smart cast in one stays as stable as around the call (K17005).
     pub(crate) in_place_closures: FxHashSet<ExprId<'db>>,
+    /// Call-argument lambdas whose in-place classification is not yet known.
+    pub(crate) unclassified_closures: FxHashSet<ExprId<'db>>,
     /// Direct lambda arguments visited inside a Kotlin loop. Their calls
     /// resolve after the lambda bodies, so a non-local jump records the
     /// crossed literals and checks them once the call completes.
@@ -1207,6 +1226,7 @@ impl<'db> InferenceContext<'db> {
             open_calls: FxHashSet::default(),
             in_place_lambdas: FxHashMap::default(),
             in_place_closures: FxHashSet::default(),
+            unclassified_closures: FxHashSet::default(),
             loop_lambda_args: FxHashSet::default(),
             inline_loop_lambdas: FxHashSet::default(),
             call_contract_narrowings: FxHashMap::default(),
@@ -1754,7 +1774,8 @@ impl<'db> InferenceContext<'db> {
                 .into_iter()
                 .collect();
         pending_locals.sort_by_key(|(expr, _)| expr.into_raw().into_u32());
-        for (expr, pending) in pending_locals {
+        for (_, pending) in pending_locals {
+            let expr = pending.read_expr;
             if self.captured_mutable_locals.is_unstable(
                 pending.binding,
                 &self.bwsm.scopes,

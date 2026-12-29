@@ -93,7 +93,7 @@ interface is open, and an `override` property is open unless it is
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible.kt,
@@ -112,6 +112,8 @@ interface is open, and an `override` property is open unless it is
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInEarlierInPlaceClosureIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInLaterCallArgumentIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWrittenInPlaceIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNestedInPlaceAndEscaping.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableStringInterpolation.kt,
@@ -129,7 +131,10 @@ those member bodies. A write directly in an anonymous object's `init`
 block, property initializer or accessor is not in a closure. A lambda
 argument enters after its call's other arguments, and it runs in place
 when its callee declares `callsInPlace` for it or inlines it. Any other
-read keeps its smart cast.
+read keeps its smart cast. An explicit `!!` on a captured nullable local
+MUST accept its declared type when the only refinement needed is
+non-nullness, including after a type test. Its non-null result MUST
+satisfy the consuming expression's type requirements.
 
 kotlinc keeps the smart cast when every reassignment stores a subtype of
 the narrowed type. The capture scan types only a stored `null`, so a
@@ -140,10 +145,12 @@ reassignment counts only when it stores `null`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverAfterAndGuard.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaLocalFunction.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaAnonymousObject.kt,
@@ -154,7 +161,9 @@ reassignment counts only when it stores `null`.
 When a bare Kotlin call invokes a local var whose smart cast REQ-6405
 judges unstable at the call, and its narrowing is the only reason the
 callee is non-null, the type inference MUST report K17006
-SmartcastImpossibleOnImplicitInvokeReceiver.
+SmartcastImpossibleOnImplicitInvokeReceiver. Invoking the non-null
+result of an explicit assertion (`g!!()`) MUST remain valid when the
+call otherwise satisfies the function type.
 
 ## REQ-6407
 

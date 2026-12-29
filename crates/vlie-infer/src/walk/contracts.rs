@@ -92,6 +92,17 @@ pub(super) fn preclassify_in_place_closures<'db>(ctx: &mut InferenceContext<'db>
     if super::flow::is_java(ctx) || ctx.captured_mutable_locals.is_empty() {
         return;
     }
+    ctx.unclassified_closures.extend(
+        ctx.bwsm
+            .body
+            .exprs
+            .iter()
+            .flat_map(|(_, expr)| match expr {
+                Expr::Call { args, .. } => args.as_ref(),
+                _ => &[],
+            })
+            .filter_map(|&arg| unwrap_annotated_lambda(&ctx.bwsm.body, arg)),
+    );
     let calls: Vec<(ExprId<'db>, Option<InferTy<'db>>)> = ctx
         .bwsm
         .body
@@ -218,6 +229,9 @@ pub(super) fn record_in_place_lambda_args<'db>(
         expand_contract_candidates(ctx, &resolved, &shape)
     };
     if candidates.is_empty() {
+        if receiver.is_none() {
+            complete_lambda_classification(ctx, &args);
+        }
         return;
     }
 
@@ -225,11 +239,26 @@ pub(super) fn record_in_place_lambda_args<'db>(
         let Some(lambda_id) = unwrap_annotated_lambda(&ctx.bwsm.body, arg) else {
             continue;
         };
+        ctx.unclassified_closures.remove(&lambda_id);
         if let Some(kind) = combined_invocation_kind(ctx, &candidates, arg_idx) {
             ctx.in_place_lambdas.insert(lambda_id, kind);
         }
         if runs_in_place(ctx, &candidates, arg_idx) {
             ctx.in_place_closures.insert(lambda_id);
+        }
+    }
+}
+
+/// Once a call is visited, lambda arguments without a known in-place contract
+/// count as escaping. Receiverless calls can also complete this classification
+/// during the prepass, even when no contract candidate exists.
+pub(super) fn complete_lambda_classification<'db>(
+    ctx: &mut InferenceContext<'db>,
+    args: &[ExprId<'db>],
+) {
+    for &arg in args {
+        if let Some(lambda) = unwrap_annotated_lambda(&ctx.bwsm.body, arg) {
+            ctx.unclassified_closures.remove(&lambda);
         }
     }
 }
