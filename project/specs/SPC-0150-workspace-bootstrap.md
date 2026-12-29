@@ -614,7 +614,15 @@ stable order.
 2. **Per-compilation `--release` views**: Loads additional `ct.sym`
    release views named by individual compilations. `ct.sym` views are
    never wired as `--system`.
-3. **Alternate toolchain JDKs**: For a compilation without `--release`
+3. **Kotlin JVM platforms**: A JVM compilation with Kotlin sources reads
+   `ct.sym` at its `-Xjdk-release` (`KotlincOptions::jdk_release`) when
+   set, else its toolchain JDK's runtime image (or the detected host
+   JDK's runtime image when `java_home` matches the host or is unset),
+   rather than inheriting `javac`'s `--release` view. `scan_classpath`
+   ensures each Kotlin compilation's platform archive is present in the
+   pool, and `synced_modules` sets `Compilation::kotlin_platform`
+   whenever that archive differs from `Compilation::platform`.
+4. **Alternate toolchain JDKs**: For a compilation without `--release`
    whose toolchain specifies a JDK home of a different feature version
    than the detected JDK, `scan_classpath` attempts to open that JDK's
    runtime image first. When `check_jdk_readable` fails,
@@ -627,7 +635,7 @@ stable order.
    `jdk_feature_version(home)`, else to the detected JDK's runtime image
    — never silently producing an empty platform or aborting bootstrap
    (REQ-6038, REQ-6039).
-4. **Libraries and patches**: Adds the Kotlin standard library, resolved
+5. **Libraries and patches**: Adds the Kotlin standard library, resolved
    dependency JARs (with `.with_sources` source JAR associations),
    unanalyzed module outputs, and `--patch-module` archive files
    (archive files only, resolved against the module directory via

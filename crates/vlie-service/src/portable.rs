@@ -116,6 +116,7 @@ impl Portable {
             kmp_source_sets,
             depends_on,
             platform,
+            kotlin_platform,
             patches,
             class_output_dir,
         } = compilation;
@@ -138,6 +139,12 @@ impl Portable {
                     path: self.path(path),
                     release: *release,
                 }),
+            kotlin_platform: kotlin_platform.as_ref().map(|PlatformArchive { path, release }| {
+                PlatformArchive {
+                    path: self.path(path),
+                    release: *release,
+                }
+            }),
             patches: patches
                 .iter()
                 .map(|PatchArchive { module, path }| PatchArchive {
@@ -154,6 +161,7 @@ impl Portable {
             language_version,
             api_version,
             jvm_target,
+            jdk_release,
             module_name,
             opt_in,
             jvm_default,
@@ -175,6 +183,7 @@ impl Portable {
             language_version: *language_version,
             api_version: *api_version,
             jvm_target: jvm_target.clone(),
+            jdk_release: *jdk_release,
             module_name: module_name.clone(),
             opt_in: opt_in.clone(),
             jvm_default: jvm_default.clone(),
@@ -256,6 +265,10 @@ mod tests {
             platform: Some(PlatformArchive {
                 path: below(r"jdk\lib\modules"),
                 release: Some(21),
+            }),
+            kotlin_platform: Some(PlatformArchive {
+                path: below(r"jdk\lib\modules"),
+                release: None,
             }),
             patches: [PatchArchive {
                 module: "java.base".into(),

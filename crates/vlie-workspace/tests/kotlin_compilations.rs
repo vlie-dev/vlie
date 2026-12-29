@@ -336,3 +336,117 @@ class JavaFiles {
         "Kotlin with -Xjdk-release=1.8 must reject Path.of"
     );
 }
+
+/// Sibling: `-Xjdk-release=1.8` restricts Kotlin files to Java 8's API without
+/// restricting Java files in the same compilation when `compileJava` targets
+/// `--release 17`.
+#[test]
+fn kotlin_jdk_release_restricts_kotlin_without_affecting_java() {
+    use std::path::Path;
+    use vlie_common::{DiagnosticKind, Severity};
+
+    let Some(image) = vlie_stubs::detect_jdk().path().map(Path::to_path_buf) else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    if vlie_stubs::jdk_release_view(&image, 8).is_none()
+        || vlie_stubs::jdk_release_view(&image, 17).is_none()
+    {
+        vlie_common::testing::lacks("JDK ct.sym for releases 8 and 17", false);
+        return;
+    }
+    let Some(java_home) = image
+        .ancestors()
+        .find(|dir| dir.join("release").is_file())
+        .map(Path::to_path_buf)
+    else {
+        vlie_common::testing::lacks("a JDK home with a release file", false);
+        return;
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("src/main/kotlin/h4")).unwrap();
+    std::fs::create_dir_all(root.join("src/main/java/h4")).unwrap();
+    std::fs::create_dir(root.join(".vlie")).unwrap();
+
+    let kt_path = root.join("src/main/kotlin/h4/Files.kt");
+    std::fs::write(
+        &kt_path,
+        r#"package h4
+import java.nio.file.Path
+class Files(val base: Path) {
+    constructor(base: String) : this(Path.of(base))
+}
+"#,
+    )
+    .unwrap();
+
+    let java_path = root.join("src/main/java/h4/JavaFiles.java");
+    std::fs::write(
+        &java_path,
+        r#"package h4;
+import java.nio.file.Path;
+class JavaFiles {
+    Path open(String base) {
+        return Path.of(base);
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let model = serde_json::json!({
+        "version": 4,
+        "build_system": "gradle",
+        "modules": [{
+            "id": ":mixed",
+            "path": ".",
+            "compiler": {"java_release": 17},
+            "source_roots": [
+                {"path": "src/main/kotlin", "kind": "source", "language": "kotlin"},
+                {"path": "src/main/java", "kind": "source", "language": "java"}
+            ],
+            "compilations": [{
+                "name": "main",
+                "target_platform": "jvm",
+                "source_roots": ["src/main/kotlin", "src/main/java"],
+                "scopes": ["compile"],
+                "java_release": 17,
+                "java_home": java_home,
+                "kotlin_compiler_args": ["-jvm-target", "1.8", "-Xjdk-release=1.8"]
+            }]
+        }]
+    });
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    let _warnings = vlie_workspace::bootstrap_classpath(&mut db, &root);
+
+    let errors_for = |target: &Path| {
+        let file_id = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id) == target)
+            .expect("indexed source file");
+        vlie_analysis::all_diagnostics(&db, db.lookup_file(file_id).unwrap())
+            .into_iter()
+            .filter(|d| d.kind.default_severity() == Severity::Error)
+            .map(|d| (d.kind, d.args.first().map(ToString::to_string)))
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        errors_for(&kt_path),
+        [(DiagnosticKind::KUnresolvedReference, Some("of".to_string()))],
+        "Kotlin with -Xjdk-release=1.8 must reject Path.of"
+    );
+    assert_eq!(
+        errors_for(&java_path),
+        [],
+        "Java with --release 17 must still resolve Path.of"
+    );
+}

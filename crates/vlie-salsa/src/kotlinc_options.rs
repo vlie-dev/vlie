@@ -29,6 +29,8 @@ pub struct KotlincOptions {
     pub api_version: Option<KotlinVersion>,
     /// Target bytecode version.
     pub jvm_target: Option<SmolStr>,
+    /// Target JDK API release (`-Xjdk-release=...`), when explicitly restricted.
+    pub jdk_release: Option<u8>,
     /// Kotlin module name for JVM mangling.
     pub module_name: Option<SmolStr>,
     /// Opted-in marker annotations.
@@ -96,6 +98,9 @@ impl KotlincOptions {
                 "-api-version" => result.api_version = value().and_then(KotlinVersion::of_release),
                 "-module-name" => result.module_name = value().map(Into::into),
                 "-jvm-target" => result.jvm_target = value().map(Into::into),
+                "-Xjdk-release" => {
+                    result.jdk_release = value().and_then(parse_jdk_release);
+                }
                 "-Xjvm-default" | "-jvm-default" => result.jvm_default = value().map(Into::into),
                 "-Xexplicit-api" => result.explicit_api = Some(inline.unwrap_or("strict").into()),
                 "-progressive" => result.progressive = true,
@@ -441,4 +446,23 @@ mod tests {
             JavaAnnotationReportLevel::Ignore
         );
     }
+
+    #[test]
+    fn parse_jdk_release_handles_legacy_and_modern_forms() {
+        let parse = |args: &[&str]| {
+            let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+            KotlincOptions::parse(&owned).jdk_release
+        };
+        assert_eq!(parse(&["-jvm-target", "1.8"]), None);
+        assert_eq!(parse(&["-Xjdk-release=1.8"]), Some(8));
+        assert_eq!(parse(&["-Xjdk-release=8"]), Some(8));
+        assert_eq!(parse(&["-Xjdk-release", "11"]), Some(11));
+        assert_eq!(parse(&["-Xjdk-release=21"]), Some(21));
+        assert_eq!(parse(&["-Xjdk-release=invalid"]), None);
+    }
+}
+
+fn parse_jdk_release(value: &str) -> Option<u8> {
+    let normalized = value.strip_prefix("1.").unwrap_or(value);
+    normalized.parse::<u8>().ok().filter(|&v| v > 0)
 }
