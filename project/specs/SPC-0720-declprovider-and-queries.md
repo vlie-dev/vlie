@@ -69,9 +69,10 @@ Core declaration methods:
   `member_generic_signature`, `member_throws`, `member_constant`,
   `member_is_kotlin_property`, `member_kotlin_param_shape`,
   `member_kotlin_value_params`, `member_contract`,
-  `member_param_allows_non_local_return`, `member_deprecation`,
-  `member_preview_api`, `member_restricted`, `member_safe_varargs`,
-  `member_polymorphic_signature`, `member_param_requires_identity`.
+  `member_inline_param_kind`, `member_param_allows_non_local_return`,
+  `member_deprecation`, `member_preview_api`, `member_restricted`,
+  `member_safe_varargs`, `member_polymorphic_signature`,
+  `member_param_requires_identity`.
 - **Language and class-file metadata:** `is_inner_class`,
   `is_anonymous_class`, `is_value_based`,
   `type_param_requires_identity`, `profile`, `is_documented`,
@@ -83,6 +84,13 @@ Core declaration methods:
 
 Notes on specific methods:
 
+- `member_inline_param_kind(db, member_index, param_index)` classifies a
+  Kotlin member's 0-based value parameter into `InlineParamKind`
+  (`NonInline`, `Noinline`, `Crossinline`, `Inline`) from its `inline` /
+  `noinline` / `crossinline` modifiers and syntactic parameter type
+  (rejecting primitives, arrays, type variables, and nullable types as
+  `NonInline`). `member_param_allows_non_local_return` delegates to it
+  and returns `true` only for `InlineParamKind::Inline`.
 - `members_named_in(db, language, name)` returns the members code of
   `language` calls `name` without altering the raw member list exposed
   by `members`, `member`, and `members_by_name`. For Java callers, it

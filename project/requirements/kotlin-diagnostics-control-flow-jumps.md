@@ -112,8 +112,9 @@ analysis MUST report K19007 MultipleLabelsForbidden.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInInlineContextIsClean.kt,
+- tests: [crates/vlie-cfg/tests/flow_jumps.rs,
+  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamCaptureSiblingsIsFlagged.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInInlineContextIsClean.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInNonInlineContextIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossCrossinlineParamIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNoinlineParamIsFlagged.kt,

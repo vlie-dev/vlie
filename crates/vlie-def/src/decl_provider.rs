@@ -2209,6 +2209,31 @@ pub enum InlineParamKind {
     Inline,
 }
 
+/// Whether a declared Kotlin parameter `TypeRef` is known syntactically not to
+/// be a non-nullable functional type (and therefore cannot be inlined even on
+/// an `inline` function without `noinline`).
+fn type_ref_is_non_inlinable(ty: &TypeRef, type_params: &[crate::item_tree::TypeParam]) -> bool {
+    match ty.unannotated() {
+        TypeRef::Primitive(_)
+        | TypeRef::Array { .. }
+        | TypeRef::Wildcard { .. }
+        | TypeRef::Intersection(_)
+        | TypeRef::TypeVariable { .. } => true,
+        TypeRef::Function { nullable, .. } => *nullable == vlie_types::Nullability::Nullable,
+        TypeRef::Named {
+            qualifier,
+            name,
+            nullable,
+            ..
+        } => {
+            *nullable == vlie_types::Nullability::Nullable
+                || (qualifier.is_empty() && type_params.iter().any(|tp| tp.name == *name))
+        }
+        TypeRef::DefinitelyNonNull(inner) => type_ref_is_non_inlinable(inner, type_params),
+        TypeRef::Error | TypeRef::Annotated { .. } => false,
+    }
+}
+
 /// How the 0-based Kotlin value parameter `param_index` of the source function
 /// `function` (an extension receiver excluded) treats a functional argument.
 /// `None` for an index the function doesn't declare.
@@ -2221,6 +2246,8 @@ pub fn inline_param_kind(
         InlineParamKind::NonInline
     } else if param.modifiers.contains(Modifiers::NOINLINE) {
         InlineParamKind::Noinline
+    } else if type_ref_is_non_inlinable(&param.type_ref, &function.type_params) {
+        InlineParamKind::NonInline
     } else if param.modifiers.contains(Modifiers::CROSSINLINE) {
         InlineParamKind::Crossinline
     } else {
@@ -3692,11 +3719,37 @@ impl DeclProvider for BytecodeTypeDecl {
         let param = func.value_parameters.get(param_index)?;
         Some(if param.noinline {
             InlineParamKind::Noinline
+        } else if !kotlin_metadata_type_is_inlinable(&param.ty) {
+            InlineParamKind::NonInline
         } else if param.crossinline {
             InlineParamKind::Crossinline
         } else {
             InlineParamKind::Inline
         })
+    }
+}
+
+/// Whether a Kotlin metadata parameter type can be inlined: non-nullable and
+/// a Kotlin function class (`FunctionN` / `SuspendFunctionN`), never a type
+/// parameter or non-functional class.
+fn kotlin_metadata_type_is_inlinable(ty: &vlie_stubs::kotlin_model::KotlinType) -> bool {
+    if ty.nullable {
+        return false;
+    }
+    match &ty.classifier {
+        vlie_stubs::kotlin_model::KotlinClassifier::Class(name) => {
+            let suffix = name
+                .strip_prefix("kotlin.Function")
+                .or_else(|| name.strip_prefix("kotlin.jvm.functions.Function"))
+                .or_else(|| name.strip_prefix("kotlin.coroutines.SuspendFunction"))
+                .or_else(|| name.strip_prefix("kotlin/Function"))
+                .or_else(|| name.strip_prefix("kotlin/jvm/functions/Function"))
+                .or_else(|| name.strip_prefix("kotlin/coroutines/SuspendFunction"));
+            suffix.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }
+        vlie_stubs::kotlin_model::KotlinClassifier::TypeParameter { .. } => false,
+        vlie_stubs::kotlin_model::KotlinClassifier::TypeAlias(_)
+        | vlie_stubs::kotlin_model::KotlinClassifier::Unresolved => true,
     }
 }
 

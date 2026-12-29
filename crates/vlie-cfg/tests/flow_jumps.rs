@@ -74,3 +74,136 @@ fn deeply_nested_return_is_checked_on_the_default_stack() {
         .join()
         .unwrap();
 }
+
+fn k19009_texts(source: &str) -> Vec<(usize, String)> {
+    let (db, file) = TestDb::single_kotlin(source);
+    let mut hits = Vec::new();
+    for func in file_functions(db.db(), file) {
+        for diag in vlie_cfg::flow_diagnostics(db.db(), func).iter() {
+            if diag.kind == DiagnosticKind::KReturnNotAllowed {
+                let start: usize = diag.range.start().into();
+                let end: usize = diag.range.end().into();
+                let raw = &source[start..end];
+                let trimmed = raw.trim_start();
+                let sig_start = start + (raw.len() - trimmed.len());
+                let line = source[..sig_start].bytes().filter(|&b| b == b'\n').count() + 1;
+                hits.push((line, trimmed.trim_end().to_string()));
+            }
+        }
+    }
+    hits.sort();
+    hits
+}
+
+#[test]
+fn inline_capture_shapes_report_exact_three_lines_without_false_positives() {
+    let source = r#"infix fun Function1<Int, Unit>.noInlineExt(p: Int) {}
+
+inline infix fun Function1<Int, Unit>.inlineExt2(p: Int) {
+    {
+        noInlineExt(11)
+        this.noInlineExt(11)
+        this noInlineExt 11
+        this
+    }()
+}
+
+inline fun Function1<Int, Unit>.inlineExt() {
+    {
+        inlineExt2(1)
+        this.inlineExt2(1)
+        this inlineExt2 1
+        this(11)
+    }()
+}
+
+inline fun inlineFunWithInvoke(s: (p: Int) -> Unit) {
+    {
+        s(11)
+        s.invoke(11)
+        s invoke 11
+    }()
+}
+
+inline fun inlineFunWithInvokeNonInline(noinline s: (p: Int) -> Unit) {
+    {
+        s(11)
+        s.invoke(11)
+        s invoke 11
+    }()
+}
+"#;
+    assert_eq!(
+        k19009_texts(source),
+        vec![
+            (23, "s".to_string()),
+            (24, "s".to_string()),
+            (25, "s".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn generic_and_unresolved_callees_do_not_report_false_k19009() {
+    let source = r#"inline fun <T> id(x: T): T = x
+inline fun acceptAny(x: Any) {}
+class Box<T> {
+    inline fun take(x: T) {}
+}
+inline fun genericForward(box: Box<() -> Unit>, block: () -> Unit) {
+    {
+        id(block)
+        acceptAny(block)
+        box.take(block)
+        unknownCall(block)
+    }()
+}
+"#;
+    assert_eq!(k19009_texts(source), Vec::<(usize, String)>::new());
+}
+
+#[test]
+fn infix_extension_function_param_anchors_on_identifier() {
+    let source = r#"inline fun infixExt(block: Int.(Int) -> Unit) {
+    {
+        1 block 2
+    }()
+}
+"#;
+    assert_eq!(k19009_texts(source), vec![(3, "block".to_string())]);
+}
+
+#[test]
+fn inline_param_fixtures_carry_fresh_kotlinc_verdicts() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let fixtures = [
+        "tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInNonInlineContextIsFlagged.kt",
+        "tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInInlineContextIsClean.kt",
+        "tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamCaptureSiblingsIsFlagged.kt",
+    ];
+    let mut mismatches = Vec::new();
+    for rel in fixtures {
+        let bytes = std::fs::read(root.join(rel)).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let verdict_line = text
+            .lines()
+            .find_map(|line| {
+                vlie_common::fixture_header_line(line).filter(|(k, _)| *k == "verdict")
+            })
+            .map(|(_, v)| v)
+            .unwrap_or_else(|| panic!("{rel} missing //! verdict: header"));
+        let verdict = vlie_common::Verdict::parse(verdict_line).unwrap();
+        let actual = vlie_common::fixture_source_hash(&bytes);
+        if verdict.source_hash != actual {
+            mismatches.push(format!(
+                "{rel}: recorded={} actual={actual}",
+                verdict.source_hash
+            ));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "stale verdicts:\n{}",
+        mismatches.join("\n")
+    );
+}

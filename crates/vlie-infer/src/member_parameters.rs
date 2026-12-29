@@ -278,7 +278,7 @@ pub fn clash_parameters<'db>(
     )
 }
 
-fn clash_parameters_in_view<'db>(
+pub(crate) fn clash_parameters_in_view<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     class: TypeId<'db>,

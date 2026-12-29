@@ -679,6 +679,8 @@ pub struct PropertyAccessor {
     pub return_type: Option<TypeRef>,
     /// The accessor's declared or inherited visibility.
     pub visibility: Visibility,
+    /// Modifiers written directly on the accessor (e.g. `inline`).
+    pub modifiers: Modifiers,
     /// Annotations written directly on the accessor.
     pub annotations: Box<[Annotation]>,
 }

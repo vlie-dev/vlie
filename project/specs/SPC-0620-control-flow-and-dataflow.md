@@ -709,20 +709,28 @@ The CFG runs the following passes:
   (`KNonLocalContinueInNonInlineLambda`) only when `break`/`continue`
   crosses a non-inline-transparent lambda boundary (`REQ-8452`,
   `REQ-8453`), and `KReturnNotAllowed` for unlabeled `return` inside a
-  non-inline lambda (`check_return`), in a body with no `Expr::Missing`
-  only (`REQ-2723`). `check_jump` stops at `Frame::LocalFunction`
-  (including `KT_ANONYMOUS_FUN_EXPR`, `fun { ... }`, which is a hard
-  boundary and never inline-transparent for `break`/`continue`), leaving
-  local and anonymous function jump errors to structural
-  `K19001`/`K19002`. `Walker` uses the resolved inline-argument policy
-  in `vlie-infer::inline_argument` (reading callee declarations in the
-  caller's compilation view via `vlie_def::type_decl_from`) and treats
-  unresolved callees as non-transparent (`false`). Inference records
-  reachable non-local loop jumps keyed by each crossed lambda. The CFG
-  propagates abrupt edges through the enclosing callback graphs to the
-  identified loop targets alongside normal callback completion. Each
-  edge passes through enclosing `finally` blocks and carries the
-  definite-assignment state at its abrupt completion.
+  non-inline lambda (`check_return`) and for disallowed invocations or
+  forwarding of an enclosing `inline` function's or `inline` property
+  setter's inlinable non-`crossinline` functional parameter
+  (`check_call`, collecting enclosing parameters across object-literal
+  and local-class boundaries via `FunctionLoc::parent` and
+  `is_kotlin_function_type`), both gated on a clean body with no
+  `Expr::Missing` (`REQ-2723`). `check_jump` stops at
+  `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`,
+  `fun { ... }`, which is a hard boundary and never inline-transparent
+  for `break`/`continue`), leaving local and anonymous function jump
+  errors to structural `K19001`/`K19002`. `Walker` uses the shared
+  `vlie-infer::inline_argument_kind` policy (reading callee declarations
+  in the caller's compilation view via `vlie_def::type_decl_from`,
+  recognizing 2-parameter Kotlin array constructors via
+  `InlineCallee::Constructor`, and verifying resolved non-nullable
+  functional parameter types) and treats unresolved callees as
+  non-transparent (`false`). Inference records reachable non-local loop
+  jumps keyed by each crossed lambda. The CFG propagates abrupt edges
+  through the enclosing callback graphs to the identified loop targets
+  alongside normal callback completion. Each edge passes through
+  enclosing `finally` blocks and carries the definite-assignment state
+  at its abrupt completion.
 - **Placement and language gating**: The walker lives in
   `vlie-cfg::kotlin_jumps` as a Kotlin-only built-in rather than in
   `vlie-parser` syntax analysis (validity depends on the resolved

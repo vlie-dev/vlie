@@ -116,9 +116,10 @@ rules apply to the stages that remain available.
   `Expr::Missing`, whose `TypeKind::Error` absorbs downstream type
   checks (`REQ-8409`). In `vlie-cfg` flow analysis, a body containing
   `Expr::Missing` (`!clean_parse`) skips reachability, completion and
-  liveness diagnostics and the Kotlin `K19009` check of a `return` in a
-  lambda (`REQ-2723`) while running definite assignment and finality
-  checks (`REQ-2722`).
+  liveness diagnostics and the Kotlin `K19009` checks of a `return` in a
+  lambda or an inline parameter captured or forwarded across a
+  non-inline boundary (`REQ-2723`) while running definite assignment and
+  finality checks (`REQ-2722`).
 - **Java and Kotlin files**: No pipeline stage hides another stage's
   findings, and `process_diagnostics` has no parse-failure filter
   (`REQ-1209`). A syntax error in one body leaves the diagnostics of

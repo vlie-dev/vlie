@@ -1,5 +1,7 @@
+//! verdict: kotlinc 2.4.20 accept h=ef7538e7d7fa4b46 NOTHING_TO_INLINE@24:1 NOTHING_TO_INLINE@49:1
 //! expect: none
 inline fun runInline(block: () -> Unit) = block()
+inline fun runInlineNamed(other: Int, block: () -> Unit) = block()
 inline fun runInlineInt(block: (Int) -> Unit) = block(1)
 inline fun runCrossinlineInt(crossinline block: (Int) -> Unit) = block(1)
 
@@ -10,7 +12,13 @@ inline fun invokeDirectlyAndInInlineLambda(block: (Int) -> Unit) {
         block(1)
         block.invoke(1)
     }
+    runInlineNamed(block = { block(1) }, other = 0)
     runInlineInt(block)
+}
+
+inline fun invokeInInlineArrayConstructors(n: Int, block: (Int) -> Int) {
+    Array(n) { block(it) }
+    IntArray(n) { block(it) }
 }
 
 inline fun invokeNoinlineInStandaloneLambda(noinline block: (Int) -> Unit) {
@@ -38,7 +46,7 @@ inline fun invokeCrossinlineInNonInlineContexts(crossinline block: (Int) -> Unit
     runCrossinlineInt(block)
 }
 
-inline fun invokeNullableFunctionParam(block: ((Int) -> Unit)?) {
+inline fun invokeNoinlineNullableFunctionParam(noinline block: ((Int) -> Unit)?) {
     {
         block?.invoke(1)
     }()

@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=df83db91a1abc10d NON_LOCAL_RETURN_NOT_ALLOWED@9:9 NON_LOCAL_RETURN_NOT_ALLOWED@10:9 NON_LOCAL_RETURN_NOT_ALLOWED@11:9 INFIX_MODIFIER_REQUIRED@11:15 NOT_YET_SUPPORTED_IN_INLINE@16:5 NON_LOCAL_RETURN_NOT_ALLOWED@17:9 NON_LOCAL_RETURN_NOT_ALLOWED@24:9 NON_LOCAL_RETURN_NOT_ALLOWED@32:13 NON_LOCAL_RETURN_NOT_ALLOWED@40:9 NON_LOCAL_RETURN_NOT_ALLOWED@45:23 NON_LOCAL_RETURN_NOT_ALLOWED@50:22
 inline fun runInline(block: () -> Unit) = block()
 inline fun runCrossinline(crossinline block: () -> Unit) = block()
 inline fun runInlineInt(block: (Int) -> Unit) = block(1)
@@ -88,12 +89,12 @@ inline fun validCrossinlineCalls(crossinline block: (Int) -> Unit) {
 
 ## Diagnostics
   (count: 9)
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  8:9..8:14     "block"
 K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  9:9..9:14     "block"
 K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  10:9..10:14   "block"
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  16:9..16:14   "block"
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  23:9..23:14   "block"
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  31:13..31:18  "block"
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  39:9..39:14   "block"
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  44:23..44:28  "block"
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  49:22..49:27  "block"
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  11:9..11:14   "block"
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  17:9..17:14   "block"
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  24:9..24:14   "block"
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  32:13..32:18  "block"
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  40:9..40:14   "block"
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  45:23..45:28  "block"
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  50:22..50:27  "block"

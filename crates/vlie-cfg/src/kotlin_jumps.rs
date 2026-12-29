@@ -8,11 +8,11 @@ use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{InlineParamKind, Modifiers};
 use vlie_hir::{
-    BindingId, BodyWithSourceMap, ConventionSiteKind, DefKind, Expr, ExprId, FunctionLoc, HirNode,
-    InferenceResult, LabelId, Pat, StmtId, each_child,
+    BindingId, BodyOwner, BodyWithSourceMap, ConventionSiteKind, DefKind, Expr, ExprId,
+    FunctionLoc, HirNode, InferenceResult, LabelId, Pat, StmtId, each_child,
 };
+use vlie_infer::InlineCallee;
 use vlie_salsa::{Db, resolve_target_versions};
-use vlie_types::{Nullability, TypeKind};
 
 use crate::flow::unannotated;
 
@@ -463,13 +463,26 @@ impl<'a, 'db> Walker<'a, 'db> {
         call_expr: ExprId<'db>,
         arg_index: usize,
     ) -> Option<InlineParamKind> {
-        let selected = self.infer.call_resolutions.get(call_expr).and_then(|def| {
-            if let DefKind::Function(member) = &def.kind {
-                Some((member.owner, member.index))
-            } else {
-                None
-            }
-        });
+        let selected = self
+            .infer
+            .call_resolutions
+            .get(call_expr)
+            .and_then(|def| match &def.kind {
+                DefKind::Function(member) => {
+                    Some(InlineCallee::Function(member.owner, member.index))
+                }
+                _ => None,
+            })
+            .or_else(|| {
+                self.infer
+                    .constructor_resolution(call_expr)
+                    .and_then(|def| match &def.kind {
+                        DefKind::Constructor(member) => {
+                            Some(InlineCallee::Constructor(member.owner, member.index))
+                        }
+                        _ => None,
+                    })
+            });
         vlie_infer::inline_argument_kind(
             self.db,
             self.func.file(self.db),
@@ -492,8 +505,8 @@ impl<'a, 'db> Walker<'a, 'db> {
 }
 
 /// Collect the inlinable non-`crossinline` functional parameters of `func` and
-/// any enclosing `inline` function when `func` lives inside an object literal
-/// or local class.
+/// any enclosing `inline` function or `inline` property setter when `func`
+/// lives inside an object literal or local class.
 fn collect_inlinable_params<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -524,6 +537,21 @@ fn collect_inlinable_params<'db>(
                     &mut out,
                 );
             }
+        } else if matches!(current.owner(db), BodyOwner::Accessor { setter: true, .. })
+            && let Some(prop) = current.property_item(db, tree)
+            && (prop.modifiers.is_inline()
+                || prop
+                    .accessors
+                    .iter()
+                    .any(|acc| acc.setter && acc.modifiers.is_inline()))
+        {
+            if current == func {
+                collect_setter_inlinable_params(db, current, bwsm, infer, &mut out);
+            } else {
+                let owner_body = vlie_hir::function_body(db, current);
+                let owner_infer = vlie_infer::inference(db, current);
+                collect_setter_inlinable_params(db, current, &owner_body, &owner_infer, &mut out);
+            }
         }
         if current.inner_step(db).is_none() {
             break;
@@ -553,9 +581,27 @@ fn collect_func_inlinable_params<'db>(
         let Some(ty) = infer.binding_types.get(binding) else {
             continue;
         };
-        if ty.nullability(db) != Nullability::Nullable
-            && matches!(ty.kind(db), TypeKind::Function { .. })
-        {
+        if vlie_infer::is_kotlin_function_type(db, *ty) {
+            out.insert((owner, binding));
+        }
+    }
+}
+
+fn collect_setter_inlinable_params<'db>(
+    db: &'db dyn Db,
+    owner: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+    out: &mut FxHashSet<(FunctionLoc<'db>, BindingId<'db>)>,
+) {
+    for &pat_id in bwsm.body.params.iter() {
+        let Pat::Bind { binding, .. } = bwsm.body.pats[pat_id] else {
+            continue;
+        };
+        let Some(ty) = infer.binding_types.get(binding) else {
+            continue;
+        };
+        if vlie_infer::is_kotlin_function_type(db, *ty) {
             out.insert((owner, binding));
         }
     }
