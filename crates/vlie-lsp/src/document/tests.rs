@@ -917,7 +917,7 @@ async fn empty_cache_edit_clears_report_raced_before_generation_bump() {
     // Step 3: edit applies `Update::DocumentEdit` and finishes invalidation.
     let edited: Arc<str> = Arc::from("class Race { int f() { return 1 } }\n");
     assert!(state.set_edited_text(file, &edited, Durability::LOW));
-    state.finish_diagnostic_cache_edit(&views, before);
+    state.finish_diagnostic_cache_edit(&views, before.as_deref());
 
     assert!(
         state

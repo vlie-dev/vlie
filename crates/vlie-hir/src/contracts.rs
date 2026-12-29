@@ -40,8 +40,8 @@ pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
 /// declared top-level functions, class methods, and property getters (never
 /// local or anonymous classes inside bodies), so body-only edits that add inner
 /// classes do not perturb the returned surface.
-pub fn file_contracts<'db>(
-    db: &'db dyn vlie_salsa::Db,
+pub fn file_contracts(
+    db: &dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> Box<[Arc<[ContractEffect]>]> {
     if !matches!(file.language(db), Language::Kotlin | Language::KotlinScript) {
@@ -70,7 +70,7 @@ pub fn file_contracts<'db>(
                 contracts.push(function_contract(db, getter));
             }
             Item::Class(class) => {
-                collect_class_contracts(db, file_id, class, loc, &mut contracts);
+                collect_class_contracts(db, file_id, class, &loc, &mut contracts);
             }
             _ => {}
         }
@@ -78,11 +78,11 @@ pub fn file_contracts<'db>(
     contracts.into_boxed_slice()
 }
 
-fn collect_class_contracts<'db>(
-    db: &'db dyn vlie_salsa::Db,
+fn collect_class_contracts(
+    db: &dyn vlie_salsa::Db,
     file_id: vlie_salsa::FileId,
     class: &vlie_def::ClassItem,
-    loc: vlie_def::ItemLoc,
+    loc: &vlie_def::ItemLoc,
     out: &mut Vec<Arc<[ContractEffect]>>,
 ) {
     for (index, member) in class.members.iter().enumerate() {
@@ -102,7 +102,7 @@ fn collect_class_contracts<'db>(
                 out.push(function_contract(db, getter));
             }
             vlie_def::MemberItem::Nested(inner) => {
-                collect_class_contracts(db, file_id, inner, loc.clone().nested(index), out);
+                collect_class_contracts(db, file_id, inner, &loc.clone().nested(index), out);
             }
             _ => {}
         }

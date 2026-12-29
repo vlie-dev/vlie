@@ -787,7 +787,6 @@ pub(crate) mod tests {
             .db
             .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
         let level = state.workspace.db.availability();
-        let sf = state.workspace.db.lookup_file(files[0]).unwrap();
         let seed = |state: &ServerState| {
             let report = vlie_analysis::UnitReport {
                 unit: state.workspace.db.lookup_file(files[0]).unwrap(),
@@ -806,7 +805,6 @@ pub(crate) mod tests {
                 .lock()
                 .insert_prepared(id, prepared, level);
         };
-        let _ = sf;
 
         seed(&state);
         assert!(!state.workspace.diagnostics.lock().is_empty());

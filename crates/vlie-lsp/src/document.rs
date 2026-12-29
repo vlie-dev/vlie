@@ -254,7 +254,7 @@ impl ServerState {
     fn finish_diagnostic_cache_edit(
         &self,
         views: &[FileId],
-        before: Option<Vec<(FileId, vlie_service::diagnostics::CrossFileSurface)>>,
+        before: Option<&[(FileId, vlie_service::diagnostics::CrossFileSurface)]>,
     ) {
         let Some(before) = before else {
             // The cache was empty when the edit began; clear any report a
@@ -465,12 +465,12 @@ impl ServerState {
             ContentUpdate::Edit { range, inserted }
                 if original == effective && selected == text =>
             {
-                self.edit_one_body(file, source, range, &inserted, &views, before);
+                self.edit_one_body(file, source, range, &inserted, &views, before.as_deref());
             }
             _ => {
                 self.workspace.vfs.set_overlay(file, selected.clone());
                 if self.set_edited_text(file, &selected, Durability::LOW) {
-                    self.finish_diagnostic_cache_edit(&views, before);
+                    self.finish_diagnostic_cache_edit(&views, before.as_deref());
                 }
                 delivery::document_changed(self, file);
             }
@@ -485,7 +485,7 @@ impl ServerState {
         range: std::ops::Range<u32>,
         inserted: &str,
         views: &[FileId],
-        before: Option<Vec<(FileId, vlie_service::diagnostics::CrossFileSurface)>>,
+        before: Option<&[(FileId, vlie_service::diagnostics::CrossFileSurface)]>,
     ) {
         let edit = vlie_parser::TextEdit::new(
             rowan::TextRange::new(range.start.into(), range.end.into()),
