@@ -502,7 +502,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (73, 58, 12_598_702_593_447_735_984)
+            (74, 58, 12_598_702_593_447_735_984)
         );
     }
 
