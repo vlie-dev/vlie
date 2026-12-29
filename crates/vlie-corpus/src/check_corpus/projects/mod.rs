@@ -3,7 +3,7 @@
 
 //! The real-world project snapshots `check-corpus` runs `vlie check` against.
 //! Each is downloaded on demand from GitHub at a recorded commit into
-//! `tests/.cache/check-corpus/<name>/` (gitignored) — see [`super::download`].
+//! `tests/.cache/check-corpus/<name>/` (gitignored).
 //!
 //! The corpus holds three disjoint language categories (299 total, counting
 //! compiler and platform trees, REQ-7078):
@@ -26,8 +26,11 @@ mod kotlin;
 mod mixed;
 
 /// The language category a corpus project belongs to (REQ-7044, REQ-7078).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, clap::ValueEnum)]
-pub(crate) enum Language {
+#[derive(
+    Copy, Clone, Debug, PartialEq, Eq, Hash, clap::ValueEnum, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
     /// Pure-Java repositories holding no `.kt` sources (plus OpenJDK LTS trees).
     Java,
     /// Pure-Kotlin repositories holding no `.java` sources.
@@ -37,28 +40,28 @@ pub(crate) enum Language {
 }
 
 /// A corpus project: a GitHub repo and the commit it is fetched at.
-pub(crate) struct Project {
+pub struct Project {
     /// Stable identifier — used for the cache subdirectory and baseline
     /// filename, so renaming this renames both.
-    pub(crate) name: &'static str,
+    pub name: &'static str,
     /// GitHub `owner/repo`.
-    pub(crate) repo: &'static str,
+    pub repo: &'static str,
     /// The upstream branch or release tag the pinned commit was taken from.
-    pub(crate) branch: &'static str,
+    pub branch: &'static str,
     /// The commit the snapshot is fetched at (REQ-9711). A branch moves, so a
     /// baseline taken on one download couldn't be compared with the next.
-    pub(crate) commit: &'static str,
+    pub commit: &'static str,
     /// Which language corpus this project belongs to.
-    pub(crate) language: Language,
+    pub language: Language,
     /// Where the project's model comes from.
-    pub(crate) model: Model,
+    pub model: Model,
     /// Build properties required by this pin, with their upstream reasons.
-    pub(crate) build_properties: &'static [BuildProperty],
+    pub build_properties: &'static [BuildProperty],
 }
 
 impl Project {
     /// A Maven or Gradle project checked out whole and modeled by `vlie sync`.
-    pub(super) const fn sync(
+    pub const fn sync(
         name: &'static str,
         repo: &'static str,
         branch: &'static str,
@@ -77,10 +80,7 @@ impl Project {
     }
 
     /// Set the build properties a pinned project requires.
-    pub(super) const fn with_build_properties(
-        mut self,
-        properties: &'static [BuildProperty],
-    ) -> Self {
+    pub const fn with_build_properties(mut self, properties: &'static [BuildProperty]) -> Self {
         self.build_properties = properties;
         self
     }
@@ -129,20 +129,20 @@ impl Project {
 
 /// A named build-tool property required to sync an upstream pin.
 #[derive(Debug)]
-pub(crate) struct BuildProperty {
+pub struct BuildProperty {
     /// The build tool whose user or project property receives the value.
-    pub(crate) tool: vlie_project::BuildPropertyTool,
+    pub tool: vlie_project::BuildPropertyTool,
     /// The property name, without a command-line prefix.
-    pub(crate) name: &'static str,
+    pub name: &'static str,
     /// The property value as accepted by the upstream build.
-    pub(crate) value: &'static str,
+    pub value: &'static str,
     /// Why the pinned build needs this value.
-    pub(crate) reason: &'static str,
+    pub reason: &'static str,
 }
 
 /// Where a corpus project's `.vlie/project.json` comes from.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Model {
+pub enum Model {
     /// `vlie sync` asks the project's own Maven or Gradle build (ADR-0532).
     Sync,
     /// Like [`Model::Sync`], with a sparse checkout that omits the listed
@@ -158,7 +158,7 @@ pub(crate) enum Model {
 }
 
 /// Iterates every corpus project in declaration order: Java, Kotlin, Mixed.
-pub(crate) fn all() -> impl Iterator<Item = &'static Project> {
+pub fn all() -> impl Iterator<Item = &'static Project> {
     java::JAVA_PROJECTS
         .iter()
         .chain(kotlin::KOTLIN_PROJECTS)

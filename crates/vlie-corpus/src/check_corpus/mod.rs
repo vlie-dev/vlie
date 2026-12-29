@@ -21,7 +21,6 @@ mod check;
 mod download;
 mod environment;
 mod openjdk;
-mod projects;
 mod report;
 mod stats;
 mod sync;
@@ -33,6 +32,7 @@ use std::process::{Command, ExitCode};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use serde::{Deserialize, Serialize};
+use vlie_corpus::projects;
 
 pub use report::{ReportArgs, run as run_report};
 

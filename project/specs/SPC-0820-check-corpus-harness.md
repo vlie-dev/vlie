@@ -146,7 +146,10 @@ Projects are declared in
 (`REQ-7078`), ordered smallest first by source bytes within each
 category (followed by compiler and platform trees) and validated by unit
 tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No
-upstream source file is committed to the repository (`REQ-3712`).
+upstream source file is committed to the repository (`REQ-3712`). The
+`vlie_corpus::projects` library module exposes the same catalog to the
+corpus commands and benchmarks; benchmark records use its language
+classification (SPC-0830).
 
 The project key is used for `--project`, snapshot directories, and
 committed baseline directories. The Kotlin catalog includes

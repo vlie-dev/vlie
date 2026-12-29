@@ -258,7 +258,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 }
             }
             projects.push(ProjectRecord {
-                language: probe::PROBES.iter().find(|p| p.name == name).map(|p| p.language),
+                language: probe::language_for(&name),
                 invalid_reason: None,
                 name: project,
                 figures: figures(&runs),

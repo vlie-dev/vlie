@@ -333,7 +333,7 @@ to return inconsistent query results for the same workspace state.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/daemon.rs]
 
-On every project of the five-project probe set (`disruptor`, `hikaricp`,
+On each of the five daemon benchmark projects (`disruptor`, `hikaricp`,
 `vavr`, `jackson-databind`, and `pmd`), a call answered by a warm daemon
 MUST take less wall time than the same call from a fresh process that
 has no prebuilt usage lists, measured across a one-file check,
@@ -341,7 +341,7 @@ references to a widely used public member, a rename preview of that
 member, and a broad symbol search, each reported as the minimum of five
 runs together with its spread.
 
-Measuring all four operations across the full five-project probe set
+Measuring all four operations across the five daemon benchmark projects
 verifies that keeping the analysis session and usage indexes warm in the
 daemon yields a real wall-time advantage over cold startup before fixed
 millisecond budgets are established.

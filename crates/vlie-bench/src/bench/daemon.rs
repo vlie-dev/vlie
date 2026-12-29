@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 use vlie_service::SymbolKind;
 
@@ -22,17 +22,37 @@ pub(crate) struct DaemonArgs {
     runs: usize,
 }
 
-/// The public methods chosen for repeated uses in each probe. The selection
-/// pass resolves each declaration and ensures its rename is possible.
+/// REQ-0774 names these projects and requires four operations on each.
+/// Each target names the project, class and member used for the operation.
+const TARGETS: &[(&str, &str, &str)] = &[
+    ("disruptor", "RingBuffer", "publish"),
+    ("hikaricp", "HikariConfig", "getMaximumPoolSize"),
+    ("vavr", "List", "append"),
+    ("jackson-databind", "ObjectMapper", "readValue"),
+    ("pmd", "Node", "getParent"),
+];
+
+fn select_projects(root: &Path) -> Result<Vec<probe::Selected>> {
+    let projects = probe::select_from(
+        root,
+        None,
+        probe::PROBES
+            .iter()
+            .filter(|probe| TARGETS.iter().any(|(name, _, _)| *name == probe.name)),
+    )?;
+    ensure!(
+        projects.len() == TARGETS.len(),
+        "all five projects measured by bench daemon are required (REQ-0774)"
+    );
+    Ok(projects)
+}
+
+/// Resolve the designated public member and ensure its rename is possible.
 fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
-    let (class, member) = match project.name.as_str() {
-        "disruptor" => ("RingBuffer", "publish"),
-        "hikaricp" => ("HikariConfig", "getMaximumPoolSize"),
-        "vavr" => ("List", "append"),
-        "jackson-databind" => ("ObjectMapper", "readValue"),
-        "pmd" => ("Node", "getParent"),
-        _ => bail!("no target for {}", project.name),
-    };
+    let &(_, class, member) = TARGETS
+        .iter()
+        .find(|(name, _, _)| *name == project.name)
+        .with_context(|| format!("no target for {}", project.name))?;
     let session = vlied::Session::open(&project.dir, None, None, |_| {})?;
     let db = session.database();
     let mut best = None;
@@ -82,11 +102,7 @@ fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
 pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     ensure!(args.runs >= 5, "at least five runs are required");
     let root = probe::workspace_root()?;
-    let projects = probe::select_java(&root)?;
-    ensure!(
-        projects.len() == probe::PROBES.iter().filter(|p| p.language == probe::ProbeLanguage::Java).count(),
-        "all five Java probes are required"
-    );
+    let projects = select_projects(&root)?;
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let conditions = Conditions::current(profile, None, false);
     println!("{}", conditions.describe());
@@ -240,4 +256,30 @@ fn call(
         );
     }
     Ok(((answer.stdout, code), elapsed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daemon_selection_keeps_the_five_required_projects_including_mixed_pmd() {
+        let root = tempfile::tempdir().unwrap();
+        let corpus = root.path().join("tests/.cache/check-corpus");
+        for probe in probe::PROBES {
+            std::fs::create_dir_all(corpus.join(probe.name)).unwrap();
+        }
+        let selected = select_projects(root.path()).unwrap();
+        let names: Vec<_> = selected
+            .iter()
+            .map(|project| project.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["disruptor", "hikaricp", "vavr", "jackson-databind", "pmd"]
+        );
+        assert_eq!(selected[4].language, Some(probe::ProbeLanguage::Mixed));
+        std::fs::remove_dir(corpus.join("pmd")).unwrap();
+        assert!(select_projects(root.path()).is_err());
+    }
 }

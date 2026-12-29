@@ -792,12 +792,11 @@ measures them (`SPC-0830`). It loads each project of the eight-project
 multilingual probe set in process, prepares the flow inputs of every
 body flow analysis checks untimed through `FlowBody::prepare` (a
 declaration with no body is skipped), on a thread with the analysis
-stack, and times four
-passes over each body: `FlowBody::graph` (the Java `cfg` builder or the
-Kotlin builder), `definite_assignment` (with lambda bodies for Java),
-`liveness` over every local, and `unreachable_code`. Those four run over
-every local and graph, where the diagnostics query reads Java's
-unreachable statements from
+stack, and times four passes over each body: `FlowBody::graph` (the Java
+`cfg` builder or the Kotlin builder), `definite_assignment` (with lambda
+bodies for Java), `liveness` over every local, and `unreachable_code`.
+Those four run over every local and graph, where the diagnostics query
+reads Java's unreachable statements from
 `vlie_resolve::completion::body_reachability` and runs liveness only for
 the locals its codes report. It reports each pass's median, 95th
 percentile, 99th percentile and slowest body beside the budget, with the
@@ -820,8 +819,11 @@ hikaricp and jackson-databind loaded with theirs.
 | jackson-databind (29,416) | 1.0 / 6.3 / 13.1 / 49  | 0.4 / 2.7 / 9.5 / 45        | 0.5 / 4.2 / 12.5 / 64  | 0.1 / 0.5 / 1.3 / 9.3  |
 | pmd (25,816)              | 1.0 / 6.5 / 13.4 / 101 | 0.4 / 4.0 / 12.2 / 242      | 0.5 / 5.3 / 12.4 / 297 | 0.1 / 0.6 / 1.4 / 32.6 |
 
-Every pass meets its budget at every percentile on every project; the
-slowest body of the set takes 297 µs in liveness (pmd), against 500 µs.
+Every pass meets its budget at every percentile for the five projects in
+the table; their slowest body takes 297 µs in liveness (pmd), against
+500 µs. The table contains no measurements for `hamkrest`, `ktlint`, or
+`strikt`.
+
 The median is a fraction of a microsecond, near the timer's resolution,
 so the spread of the run-to-run minimum is large for the low percentiles
 (a few percent to several thousand percent) and small for the slowest

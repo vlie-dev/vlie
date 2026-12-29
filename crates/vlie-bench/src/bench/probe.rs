@@ -9,19 +9,18 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-/// Languages in the source corpus of a probe.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum ProbeLanguage {
-    Java,
-    Kotlin,
-    Mixed,
+pub(crate) use vlie_corpus::projects::Language as ProbeLanguage;
+
+/// The corpus catalog owns project language classification.
+pub(crate) fn language_for(name: &str) -> Option<ProbeLanguage> {
+    vlie_corpus::projects::all()
+        .find(|project| project.name == name)
+        .map(|project| project.language)
 }
 
 /// A probe project and the question it exists to answer.
 pub(crate) struct Probe {
     pub name: &'static str,
-    pub language: ProbeLanguage,
     pub question: &'static str,
     /// Whether a change is expected to move this project. `false` marks a
     /// falsification probe: a gain there is a reason to distrust the result.
@@ -34,49 +33,41 @@ pub(crate) struct Probe {
 pub(crate) const PROBES: &[Probe] = &[
     Probe {
         name: "disruptor",
-        language: ProbeLanguage::Java,
         question: "overhead floor — so little work a thread pool may not pay for itself",
         expect_movement: false,
     },
     Probe {
         name: "hikaricp",
-        language: ProbeLanguage::Java,
         question: "classpath-heavy analysis — tiny source, 91-jar classpath",
         expect_movement: false,
     },
     Probe {
         name: "vavr",
-        language: ProbeLanguage::Java,
         question: "few files, large bodies, heavy generics",
         expect_movement: true,
     },
     Probe {
         name: "jackson-databind",
-        language: ProbeLanguage::Java,
         question: "the reference — typical enterprise shape, real classpath",
         expect_movement: true,
     },
     Probe {
         name: "pmd",
-        language: ProbeLanguage::Java,
         question: "the tail — one 78,148-line file; makespan lower bound",
         expect_movement: true,
     },
     Probe {
         name: "hamkrest",
-        language: ProbeLanguage::Kotlin,
         question: "small Kotlin matcher library — generics and higher-order functions",
         expect_movement: true,
     },
     Probe {
         name: "ktlint",
-        language: ProbeLanguage::Kotlin,
         question: "large Kotlin codebase — rule implementations and lambda-heavy traversal",
         expect_movement: true,
     },
     Probe {
         name: "strikt",
-        language: ProbeLanguage::Mixed,
         question: "mixed assertion DSL — generics, receiver lambdas and Java interop",
         expect_movement: true,
     },
@@ -98,18 +89,18 @@ pub(crate) fn select(root: &Path, only: Option<&str>) -> Result<Vec<Selected>> {
     select_from(root, only, PROBES.iter())
 }
 
-pub(crate) fn select_java(root: &Path) -> Result<Vec<Selected>> {
-    select_from(root, None, PROBES.iter().filter(|probe| probe.language == ProbeLanguage::Java))
-}
-
-fn select_from<'a>(root: &Path, only: Option<&str>, probes: impl Iterator<Item = &'a Probe>) -> Result<Vec<Selected>> {
+pub(crate) fn select_from<'a>(
+    root: &Path,
+    only: Option<&str>,
+    probes: impl Iterator<Item = &'a Probe>,
+) -> Result<Vec<Selected>> {
     let corpus = root.join("tests/.cache/check-corpus");
     let selected: Vec<Selected> = match only {
         Some(name) => {
             let probe = PROBES.iter().find(|p| p.name == name);
             vec![Selected {
                 name: name.to_string(),
-                language: probe.map(|p| p.language),
+                language: language_for(name),
                 dir: corpus.join(name),
                 question: probe.map_or("outside the probe set", |p| p.question),
                 expect_movement: probe.is_none_or(|p| p.expect_movement),
@@ -118,7 +109,7 @@ fn select_from<'a>(root: &Path, only: Option<&str>, probes: impl Iterator<Item =
         None => probes
             .map(|p| Selected {
                 name: p.name.to_string(),
-                language: Some(p.language),
+                language: language_for(p.name),
                 dir: corpus.join(p.name),
                 question: p.question,
                 expect_movement: p.expect_movement,
@@ -269,14 +260,30 @@ mod tests {
     fn selection_includes_kotlin_and_mixed_probes_with_languages() {
         let root = tempfile::tempdir().unwrap();
         for probe in PROBES {
-            std::fs::create_dir_all(root.path().join("tests/.cache/check-corpus").join(probe.name)).unwrap();
+            std::fs::create_dir_all(
+                root.path()
+                    .join("tests/.cache/check-corpus")
+                    .join(probe.name),
+            )
+            .unwrap();
         }
         let selected = select(root.path(), None).unwrap();
         assert_eq!(selected.len(), PROBES.len());
         for (project, probe) in selected.iter().zip(PROBES) {
-            assert_eq!(project.language, Some(probe.language));
+            let catalog = vlie_corpus::projects::all()
+                .find(|entry| entry.name == probe.name)
+                .unwrap_or_else(|| panic!("{} is missing from the corpus catalog", probe.name));
+            assert_eq!(project.name, probe.name);
+            assert_eq!(project.language, Some(catalog.language), "{}", probe.name);
         }
-        assert_eq!(select_java(root.path()).unwrap().len(), 5);
+        for (name, language) in [
+            ("pmd", ProbeLanguage::Mixed),
+            ("hamkrest", ProbeLanguage::Kotlin),
+            ("disruptor", ProbeLanguage::Java),
+        ] {
+            let single = select(root.path(), Some(name)).unwrap();
+            assert_eq!(single[0].language, Some(language), "{name}");
+        }
     }
 
     #[test]

@@ -107,7 +107,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs` | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
 | `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                 | Repeated `vlie check` runs on the multilingual probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
-| `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on the five Java probes                                                                   |
+| `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on `disruptor`, `hikaricp`, `vavr`, `jackson-databind`, and `pmd` (`REQ-0774`)                  |
 | `cargo xtask bench delta`                              | `vlie-bench/src/bench/delta.rs`                                                 | Warm in-process worktree delta of a generated 10,000-file pair with 10 changes, against the 20 ms budget                                                                                                                               |
 | `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                  | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
 | `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                 | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
@@ -715,24 +715,26 @@ When built with `--features alloc-stats` (~2.7% overhead):
 
 ### Local benchmark suite (`vlie-bench` and `vlie bench workspace`)
 
-Workspace edit measurement aborts if initial or post-edit analysis fails.
+Workspace edit measurement aborts if initial or post-edit analysis
+fails.
 
 `cargo xtask bench <subcommand>` (`crates/vlie-xtask/src/main.rs`)
 forwards to `crates/vlie-bench`, while `mise.toml` invokes `vlie-bench`
 directly in hot-loop tasks to avoid nested `cargo run` overhead. The
-default probe set in `crates/vlie-bench/src/bench/probe.rs` has
-eight projects under `tests/.cache/check-corpus/`:
+default probe set in `crates/vlie-bench/src/bench/probe.rs` has eight
+projects under `tests/.cache/check-corpus/`. The record language comes
+from the shared corpus catalog in `vlie_corpus::projects` (SPC-0820):
 
-| Probe              | Role                                  |
-| ------------------ | ------------------------------------- |
-| `disruptor`        | Overhead floor (falsification probe)  |
-| `hikaricp`         | Classpath-heavy (falsification probe) |
-| `vavr`             | Few files, large bodies               |
-| `jackson-databind` | Reference project                     |
-| `pmd`              | Heavy tail / parallel scaling stress  |
+| Probe              | Role                                                     |
+| ------------------ | -------------------------------------------------------- |
+| `disruptor`        | Overhead floor (falsification probe)                     |
+| `hikaricp`         | Classpath-heavy (falsification probe)                    |
+| `vavr`             | Few files, large bodies                                  |
+| `jackson-databind` | Reference project                                        |
+| `pmd`              | Mixed: heavy tail / parallel scaling stress              |
 | `hamkrest`         | Kotlin: small generic matcher and higher-order functions |
-| `ktlint`           | Kotlin: large, lambda-heavy rule traversal |
-| `strikt`           | Mixed: generic assertion DSL and Java interop |
+| `ktlint`           | Kotlin: large, lambda-heavy rule traversal               |
+| `strikt`           | Mixed: generic assertion DSL and Java interop            |
 
 ```mermaid
 flowchart LR
@@ -758,11 +760,11 @@ flowchart LR
   `target/release/vlie`), runs `--runs` iterations (default `5`), and
   reports the minimum and spread, warning if spread exceeds `5%`
   (`REQ-3908`, `REQ-7060`). `--cold` clears the stub disk cache before
-  every run (`REQ-7061`). Check and edit abort if cache removal fails;
-  a missing cache is already clear. After the cold runs, check measures
-  the same project with the same binary and workers without clearing
-  the cache. If the cold total minimum is at or below the warm maximum,
-  it warns and records the project with an invalid reason and no figures
+  every run (`REQ-7061`). Check and edit abort if cache removal fails; a
+  missing cache is already clear. After the cold runs, check measures
+  the same project with the same binary and workers without clearing the
+  cache. If the cold total minimum is at or below the warm maximum, it
+  warns and records the project with an invalid reason and no figures
   (`REQ-8960`). `bench compare` rejects records containing invalid
   projects. Captures peak RSS via external `time`
   (`crates/vlie-corpus/src/rusage.rs`), memo bytes via `VLIE_MEMORY=1`,
@@ -783,20 +785,21 @@ flowchart LR
   sibling file against the 200 ms budget alongside the daemon RSS delta,
   `shared_entries`, and `delta_files`. Writes
   `target/bench/<revision>-<label>.json` (default label `attach`).
-- **`bench daemon`:** Runs the five Java probes with
-  workspace persistence disabled (`VLIE_STORE=0`), using one isolated
-  daemon. It chooses the most referenced renamable declaration of a
-  designated public member for each project, then primes and measures
-  one-file check, references, rename preview, and broad workspace symbol
-  search. Every operation compares at least five fresh `--no-daemon`
-  processes with five calls to the retained workspace, checking answer
-  equality and that each warm call reports reuse. The report names the
-  profile and load, prints the minima and relative spreads, writes
+- **`bench daemon`:** Runs `disruptor`, `hikaricp`, `vavr`,
+  `jackson-databind`, and `pmd` (`REQ-0774`) with workspace persistence
+  disabled (`VLIE_STORE=0`), using one isolated daemon. It chooses the
+  most referenced renamable declaration of a designated public member
+  for each project, then primes and measures one-file check, references,
+  rename preview, and broad workspace symbol search. Every operation
+  compares at least five fresh `--no-daemon` processes with five calls
+  to the retained workspace, checking answer equality and that each warm
+  call reports reuse. The report names the profile and load, prints the
+  minima and relative spreads, writes
   `target/bench/<revision>-daemon.json`, and reports failure if any warm
   minimum is no faster than its cold comparison (`REQ-0774`).
 - **`bench edit`:** Measures editor open and edit paths (`REQ-3913`).
-  Picks the median-size `.java` or `.kt` file containing a method or
-  function block body. Runs
+  Walks outward from the median-size `.java` or `.kt` file until it
+  finds a method or function block body to edit. Runs
   `vlie check --file` in fresh processes (`--runs`, default `3`;
   `--cold` clears stub cache per run) for `open:total`, `open:fixed`,
   and `open:analysis`. Then loads the project once in-process via
@@ -813,10 +816,10 @@ flowchart LR
   project, file and figure over the budget (see SPC-0840). Enforces
   single-profile consistency (`REQ-9463`) by running the `vlie` binary
   from `probe::own_profile`, refusing to run if that binary is absent.
-  Writes `target/bench/<revision>-<label>.json` with the known probe
-  language (`java`, `kotlin`, or `mixed`). `bench check`, `bench daemon`,
-  `bench flow`, `bench infer`, and `bench lsp` also record the known
-  probe language.
+  Writes `target/bench/<revision>-<label>.json` with the known corpus
+  project language (`java`, `kotlin`, or `mixed`). `bench check`,
+  `bench daemon`, `bench flow`, `bench infer`, and `bench lsp` also
+  record the known corpus project language.
 - **`bench parse`:** Loads `.kt`/`.kts` or `.java` files into memory and
   runs `--warmup` (default `5`) + `--iterations` (default `20`, at least
   `1`) parses via `vlie_parser`, printing the file and byte counts,
@@ -1237,23 +1240,23 @@ execution count when disabled).
 
 ## Failure paths
 
-| Condition                                                         | Current behavior                                                                                       |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| A change alters work or check counts on `tests/counting/`         | `counts` test fails until `tests/counting/counts.txt` is regenerated and reviewed                      |
-| A configurable diagnostic lacks a fixture in `disabled_checks.rs` | `disabled_checks` test panics and names the diagnostic code                                            |
-| A probe project is absent under `tests/.cache/check-corpus/`      | `bench check` / `bench edit` / `bench lsp` skips it with a warning and fails only if no targets remain |
-| External `time` is unavailable or rejects both reporter flags     | Local benchmarks omit peak RSS. The reference memory check fails.                                      |
-| `vlie check` timing output cannot be parsed                       | `bench check` / `bench edit` fails and prints stderr                                                   |
-| `bench edit` cannot find `target/<own-profile>/vlie`              | Refuses to run and prints the matching `cargo build --profile ...` command (`REQ-9463`)                |
-| `bench compare` receives different `kind` records                 | Bails and refuses to compare                                                                           |
-| `bench compare` receives mismatched conditions                    | Prints the comparison table with a warning that conditions differ                                      |
-| `vlie bench workspace` runs with `VLIE_STORE=0`                   | Exits `2` before clearing caches or starting a child and reports that the persistent store is required |
-| The timing child cannot open the workspace store                  | The child reports the unavailable store and the benchmark exits `2` without startup figures            |
-| `vlie bench workspace` cannot clear its isolated cache           | Exits `2` before timing and reports the cache path and filesystem error                                |
-| `bench check --cold` or `bench edit --cold` cannot clear the stub cache | Aborts with the filesystem error and saves no benchmark record |
-| `bench compare` receives a record containing an invalid project | Refuses to compare and reports the invalid reason |
-| Initial or post-edit diagnostics fail in `vlie bench workspace` | The timing child fails and the benchmark exits without reporting startup figures |
-| `vlie bench workspace` runs without `--features alloc-stats`      | Prints all timing and RSS figures and notes that retained bytes require `--features alloc-stats`       |
+| Condition                                                               | Current behavior                                                                                       |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A change alters work or check counts on `tests/counting/`               | `counts` test fails until `tests/counting/counts.txt` is regenerated and reviewed                      |
+| A configurable diagnostic lacks a fixture in `disabled_checks.rs`       | `disabled_checks` test panics and names the diagnostic code                                            |
+| A probe project is absent under `tests/.cache/check-corpus/`            | `bench check` / `bench edit` / `bench lsp` skips it with a warning and fails only if no targets remain |
+| External `time` is unavailable or rejects both reporter flags           | Local benchmarks omit peak RSS. The reference memory check fails.                                      |
+| `vlie check` timing output cannot be parsed                             | `bench check` / `bench edit` fails and prints stderr                                                   |
+| `bench edit` cannot find `target/<own-profile>/vlie`                    | Refuses to run and prints the matching `cargo build --profile ...` command (`REQ-9463`)                |
+| `bench compare` receives different `kind` records                       | Bails and refuses to compare                                                                           |
+| `bench compare` receives mismatched conditions                          | Prints the comparison table with a warning that conditions differ                                      |
+| `vlie bench workspace` runs with `VLIE_STORE=0`                         | Exits `2` before clearing caches or starting a child and reports that the persistent store is required |
+| The timing child cannot open the workspace store                        | The child reports the unavailable store and the benchmark exits `2` without startup figures            |
+| `vlie bench workspace` cannot clear its isolated cache                  | Exits `2` before timing and reports the cache path and filesystem error                                |
+| `bench check --cold` or `bench edit --cold` cannot clear the stub cache | Aborts with the filesystem error and saves no benchmark record                                         |
+| `bench compare` receives a record containing an invalid project         | Refuses to compare and reports the invalid reason                                                      |
+| Initial or post-edit diagnostics fail in `vlie bench workspace`         | The timing child fails and the benchmark exits without reporting startup figures                       |
+| `vlie bench workspace` runs without `--features alloc-stats`            | Prints all timing and RSS figures and notes that retained bytes require `--features alloc-stats`       |
 
 ## First-use benchmark
 

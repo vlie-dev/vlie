@@ -63,7 +63,11 @@ pub(crate) fn run(args: &CheckArgs) -> Result<()> {
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(profile, args.jobs, args.cold);
     let phases = args.jobs == Some(1);
-    let cache = if args.cold { CacheMode::Cold } else { CacheMode::Warm };
+    let cache = if args.cold {
+        CacheMode::Cold
+    } else {
+        CacheMode::Warm
+    };
 
     let mut projects = Vec::new();
     for project in &selected {
@@ -104,8 +108,14 @@ fn cold_is_valid(cold: Stats, warm: Stats) -> bool {
 }
 
 fn validate_cold(cold: &mut ProjectRecord, warm: &ProjectRecord) -> Result<()> {
-    let cold_total = cold.figure("total").and_then(Figure::stats).context("missing cold total")?;
-    let warm_total = warm.figure("total").and_then(Figure::stats).context("missing warm total")?;
+    let cold_total = cold
+        .figure("total")
+        .and_then(Figure::stats)
+        .context("missing cold total")?;
+    let warm_total = warm
+        .figure("total")
+        .and_then(Figure::stats)
+        .context("missing warm total")?;
     if !cold_is_valid(cold_total, warm_total) {
         cold.invalid_reason = Some("cold total did not exceed the warm run range".to_string());
         cold.figures.clear();
@@ -148,7 +158,8 @@ fn measure(
     let mut stub_cache = Vec::new();
     for _ in 0..args.runs.max(1) {
         if cache == CacheMode::Cold {
-            probe::clear_stub_cache(&probe::stub_cache_dir()).context("clearing stub cache for cold benchmark")?;
+            probe::clear_stub_cache(&probe::stub_cache_dir())
+                .context("clearing stub cache for cold benchmark")?;
         }
         // Under a peak-RSS reporter when this machine has one — see
         // [`vlie_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot
@@ -433,8 +444,24 @@ mod tests {
     #[test]
     fn cold_comparison_rejects_inversion_and_warm_spread() {
         let warm = Stats { min: 2.0, max: 3.0 };
-        for (minimum, valid) in [(1.0, false), (2.0, false), (2.5, false), (3.0, false), (3.1, true)] {
-            assert_eq!(cold_is_valid(Stats { min: minimum, max: minimum }, warm), valid, "cold minimum {minimum}");
+        for (minimum, valid) in [
+            (1.0, false),
+            (2.0, false),
+            (2.5, false),
+            (3.0, false),
+            (3.1, true),
+        ] {
+            assert_eq!(
+                cold_is_valid(
+                    Stats {
+                        min: minimum,
+                        max: minimum
+                    },
+                    warm
+                ),
+                valid,
+                "cold minimum {minimum}"
+            );
             let project = |samples| ProjectRecord {
                 language: None,
                 name: "probe".to_string(),
@@ -443,7 +470,11 @@ mod tests {
             };
             let mut cold = project(vec![minimum]);
             validate_cold(&mut cold, &project(vec![warm.min, warm.max])).unwrap();
-            assert_eq!(cold.invalid_reason.is_none(), valid, "cold minimum {minimum}");
+            assert_eq!(
+                cold.invalid_reason.is_none(),
+                valid,
+                "cold minimum {minimum}"
+            );
             assert_eq!(!cold.figures.is_empty(), valid, "cold minimum {minimum}");
         }
     }
@@ -458,9 +489,18 @@ mod tests {
         };
         let mut invalid = project("invalid", Vec::new());
         invalid.invalid_reason = Some("cold condition failed".to_string());
-        let valid = project("valid", vec![Figure::new("phase:parse", Unit::Seconds, vec![1.0])]);
-        let without_phases = project("no phases", vec![Figure::new("total", Unit::Seconds, vec![2.0])]);
-        assert_eq!(phase_rows(&[invalid, valid, without_phases]), vec!["  valid              parse 1.000s (0.0%)"]);
+        let valid = project(
+            "valid",
+            vec![Figure::new("phase:parse", Unit::Seconds, vec![1.0])],
+        );
+        let without_phases = project(
+            "no phases",
+            vec![Figure::new("total", Unit::Seconds, vec![2.0])],
+        );
+        assert_eq!(
+            phase_rows(&[invalid, valid, without_phases]),
+            vec!["  valid              parse 1.000s (0.0%)"]
+        );
     }
 
     #[test]

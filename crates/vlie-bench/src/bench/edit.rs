@@ -215,7 +215,12 @@ fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
         .into_iter()
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_file())
-        .filter(|entry| entry.path().extension().is_some_and(|e| e == "java" || e == "kt"))
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|e| e == "java" || e == "kt")
+        })
         .filter_map(|entry| Some((entry.metadata().ok()?.len(), entry.into_path())))
         .collect();
     sources.sort();
@@ -245,14 +250,24 @@ fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
     let kotlin = path.extension().is_some_and(|extension| extension == "kt");
     let (root, declaration, block, name) = if kotlin {
         let parse = vlie_parser::parse_kotlin(text, vlie_parser::ParseMode::Full);
-        (parse.tree().syntax().clone(), SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_BLOCK, SyntaxKind::KT_NAME)
+        (
+            parse.tree().syntax().clone(),
+            SyntaxKind::KT_FUN_DECL,
+            SyntaxKind::KT_BLOCK,
+            SyntaxKind::KT_NAME,
+        )
     } else {
         let parse = vlie_parser::parse_java(text, vlie_parser::ParseMode::Full);
-        (parse.tree().syntax().clone(), SyntaxKind::METHOD_DECL, SyntaxKind::BLOCK, SyntaxKind::NAME)
+        (
+            parse.tree().syntax().clone(),
+            SyntaxKind::METHOD_DECL,
+            SyntaxKind::BLOCK,
+            SyntaxKind::NAME,
+        )
     };
-    let method = root.descendants().find(|node| {
-        node.kind() == declaration && node.children().any(|c| c.kind() == block)
-    })?;
+    let method = root
+        .descendants()
+        .find(|node| node.kind() == declaration && node.children().any(|c| c.kind() == block))?;
     // Offsets come from tokens, not nodes: a node's range starts at the trivia
     // the tree attaches in front of it.
     let token_end = |node: &vlie_parser::SyntaxNode, kind: SyntaxKind| {
@@ -269,7 +284,11 @@ fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
         EditKind::Signature => {
             let name = method.children().find(|c| c.kind() == name)?;
             let end = token_end(&name, SyntaxKind::IDENT)?;
-            if kotlin && text.get(..end)?.ends_with('`') { end - 1 } else { end }
+            if kotlin && text.get(..end)?.ends_with('`') {
+                end - 1
+            } else {
+                end
+            }
         }
     };
     let insert = match kind {
@@ -294,7 +313,8 @@ fn open_figures(
     let (mut total, mut fixed, mut analysis) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..args.runs.max(1) {
         if args.cold {
-            probe::clear_stub_cache(&probe::stub_cache_dir()).context("clearing stub cache for cold benchmark")?;
+            probe::clear_stub_cache(&probe::stub_cache_dir())
+                .context("clearing stub cache for cold benchmark")?;
         }
         let mut command = std::process::Command::new(binary);
         command
@@ -527,8 +547,15 @@ mod tests {
         let source = "fun expression() = 1\nfun `a name`() { return }\n";
         std::fs::write(&file, source).unwrap();
         assert_eq!(representative_file(project.path()), Some(file.clone()));
-        assert_eq!(edit(&file, source, EditKind::Body).unwrap(), "fun expression() = 1\nfun `a name`() { val vlieBenchEdit = 0; return }\n");
-        assert!(edit(&file, source, EditKind::Signature).unwrap().contains("`a nameVlieBench`()"));
+        assert_eq!(
+            edit(&file, source, EditKind::Body).unwrap(),
+            "fun expression() = 1\nfun `a name`() { val vlieBenchEdit = 0; return }\n"
+        );
+        assert!(
+            edit(&file, source, EditKind::Signature)
+                .unwrap()
+                .contains("`a nameVlieBench`()")
+        );
     }
 
     #[test]
@@ -548,7 +575,14 @@ mod tests {
 
     #[test]
     fn a_file_without_a_body_has_no_edit() {
-        assert_eq!(edit(Path::new("I.java"), "interface I { void f(); }\n", EditKind::Body), None);
+        assert_eq!(
+            edit(
+                Path::new("I.java"),
+                "interface I { void f(); }\n",
+                EditKind::Body
+            ),
+            None
+        );
     }
 
     #[test]

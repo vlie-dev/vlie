@@ -133,7 +133,11 @@ fn validate_records(base: &Record, change: &Record) -> Result<()> {
     for record in [base, change] {
         for project in &record.projects {
             if let Some(reason) = &project.invalid_reason {
-                bail!("invalid benchmark record {}: {}: {reason}", record.label, project.name);
+                bail!(
+                    "invalid benchmark record {}: {}: {reason}",
+                    record.label,
+                    project.name
+                );
             }
         }
     }

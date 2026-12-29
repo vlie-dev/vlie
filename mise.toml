@@ -277,7 +277,7 @@ description = "Download all corpora and run the unified corpus check"
 
 [tasks.bench-check]
 run = "cargo run --release -p vlie-bench -- bench check"
-description = "Time `vlie check` on the five-project probe set (minimum of N runs) and save the figures under target/bench/"
+description = "Time `vlie check` on the eight-project multilingual probe set (minimum of N runs) and save the figures under target/bench/"
 
 [tasks.bench-keystroke-check]
 run = "cargo run --locked --release -p vlie-bench -- bench keystroke --check"

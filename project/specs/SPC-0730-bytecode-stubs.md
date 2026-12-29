@@ -153,8 +153,8 @@ Design invariants for the stub model:
 - **Single-pass decoding:** All type-checking attributes are decoded in
   a single `lookup_class_stub` pass rather than split into a lazy second
   query, avoiding decoding class bytes twice and splitting disk-cache
-  entry kinds (guarded by `<= 10%` cold-check overhead on the
-  five Java probes).
+  entry kinds (guarded by `<= 10%` cold-check overhead on the five
+  projects `bench daemon` measures).
 
 ### Class-file and generic signature parsing
 

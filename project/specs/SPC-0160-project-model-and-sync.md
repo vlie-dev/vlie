@@ -1021,11 +1021,11 @@ orchestrates Tier 2 extraction (REQ-8721):
    `sync_gradle` and `sync_maven` sync one build alone, merging no
    nested build, and write its model the same way.
 4. **Default-build operational guardrail**: Default-build sync
-   (including source generation) targets full sync of the five Java
-   probes within 3x baseline wall time (minimum of 5 runs). Unbuilt
-   files remain in the workspace so navigation into test inputs and
-   inactive-profile modules continues to work while `Error`-severity
-   diagnostics are dropped.
+   (including source generation) targets full sync of the five projects
+   `bench daemon` measures within 3x baseline wall time (minimum of 5
+   runs). Unbuilt files remain in the workspace so navigation into test
+   inputs and inactive-profile modules continues to work while
+   `Error`-severity diagnostics are dropped.
 5. **Working-set preservation**: `sync`, `sync_gradle` and `sync_maven`
    all write through `publish` and `write_synced`, which gives a model
    synced with no working set the one the model on disk names, so a sync

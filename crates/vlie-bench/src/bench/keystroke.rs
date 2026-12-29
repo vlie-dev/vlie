@@ -87,7 +87,12 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             figures.extend(measure(&text, language, mode, args.keystrokes)?);
         }
-        projects.push(ProjectRecord { name, figures, invalid_reason: None, language: None });
+        projects.push(ProjectRecord {
+            name,
+            figures,
+            invalid_reason: None,
+            language: None,
+        });
     }
     let record = Record {
         kind: "keystroke".to_string(),

@@ -367,7 +367,8 @@ fn measure_edit(
 ) -> Result<Option<Duration>, vlie_analysis::DriverError> {
     let Some((file, offset)) = files
         .iter()
-        .find_map(|&file| body_offset(db, file).map(|offset| (file, offset))) else {
+        .find_map(|&file| body_offset(db, file).map(|offset| (file, offset)))
+    else {
         return Ok(None);
     };
     vlie_analysis::diagnostics_for(
@@ -652,10 +653,9 @@ mod tests {
             ("A.java", "class A { void f() { int x = 1; } }"),
             ("A.kt", "fun f() { val x = 1 }"),
         ] {
-            for (query, execution, edited) in [
-                ("syntax_diagnostics(", 1, false),
-                ("full_cst(", 2, true),
-            ] {
+            for (query, execution, edited) in
+                [("syntax_diagnostics(", 1, false), ("full_cst(", 2, true)]
+            {
                 let cancellation = Arc::new(CallCancellation::default());
                 let executions = Arc::new(AtomicUsize::new(0));
                 let mut db = VlieDatabase::with_event_hook({
@@ -675,14 +675,30 @@ mod tests {
                 std::fs::write(project.path().join(name), source).unwrap();
                 let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
                 let files = sources(&db, &report.files_indexed);
-                assert_eq!(executions.load(Ordering::Acquire), 0, "{name}: {query} before measurement");
+                assert_eq!(
+                    executions.load(Ordering::Acquire),
+                    0,
+                    "{name}: {query} before measurement"
+                );
                 db.set_call(Some(cancellation.clone()));
                 let result = measure_edit(&mut db, &files);
-                assert_eq!(result, Err(vlie_analysis::DriverError::Cancelled), "{name}: {query} execution {execution}");
-                assert_eq!(executions.load(Ordering::Acquire), execution, "{name}: {query}");
+                assert_eq!(
+                    result,
+                    Err(vlie_analysis::DriverError::Cancelled),
+                    "{name}: {query} execution {execution}"
+                );
+                assert_eq!(
+                    executions.load(Ordering::Acquire),
+                    execution,
+                    "{name}: {query}"
+                );
                 assert!(cancellation.finish(), "{name}: {query} did not cancel");
                 db.set_call(None);
-                assert_eq!(files[0].content(&db).len(), source.len() + usize::from(edited), "{name}: {query} edit state");
+                assert_eq!(
+                    files[0].content(&db).len(),
+                    source.len() + usize::from(edited),
+                    "{name}: {query} edit state"
+                );
             }
         }
     }
