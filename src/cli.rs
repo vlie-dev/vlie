@@ -1940,8 +1940,8 @@ mod tests {
                 .split_once('=')
                 .filter(|(k, _)| !k.is_empty())
                 .map(|(k, v)| (k.to_owned(), v.to_owned()));
-            prop_assert_eq!(sa.ok(), expected_kv.clone());
-            prop_assert_eq!(ro.ok(), expected_kv);
+            prop_assert_eq!(sa.as_ref().ok(), expected_kv.as_ref());
+            prop_assert_eq!(ro.as_ref().ok(), expected_kv.as_ref());
         }
     }
 }
