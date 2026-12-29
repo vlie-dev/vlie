@@ -1761,7 +1761,9 @@ fn reference_members<'db>(
         TypeKind::TypeParam { owner, index } => {
             super::call::type_param_member_bounds(ctx, *owner, *index)
         }
-        TypeKind::Intersection(_) => crate::declared_bounds::applied_bound_parts(ctx.db, upper),
+        TypeKind::Intersection(_) => {
+            crate::declared_bounds::applied_bound_parts(ctx.db, ctx.view, upper)
+        }
         _ => return None,
     };
     let mut candidates = Vec::new();

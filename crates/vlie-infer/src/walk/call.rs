@@ -177,7 +177,7 @@ fn bytecode_type_param_bound_types<'db>(
     tp.bounds
         .iter()
         .map(|b| resolve_type_ref_with_type_params(ctx.db, ctx.fim(), b, &names, owner, None))
-        .flat_map(|ty| applied_bound_parts(ctx.db, ty))
+        .flat_map(|ty| applied_bound_parts(ctx.db, ctx.view, ty))
         .collect()
 }
 

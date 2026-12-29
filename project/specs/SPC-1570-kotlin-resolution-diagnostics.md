@@ -37,11 +37,10 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (305 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 138 firing `K06*` across 14
-  codes, 149 clean negatives and 18 firing only codes of other themes;
-  `K06013` and `K06014` are verified by byte-level unit tests over
-  temporary JARs).
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017`. The fixtures in
+  `tests/diagnostics/kotlin/06-resolution/` cover the conditions and
+  clean cases. `K06013` and `K06014` are verified by byte-level unit
+  tests over temporary JARs.
 - **1 registered without an emission site:**
   `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in
   value position reports `K06009`; `K06005` stays registered for
@@ -229,7 +228,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   method to the following member and extension lookups (`SPC-0550`).
   Nullable extension receivers remain available after this substitution;
   a missing extension on a known receiver still reports `K06004`.
-  (REQ-7341, REQ-9716)
+  (REQ-7341, REQ-9716) The lookup after `invoke()` on a function-typed
+  or function-bounded extension receiver uses its substituted result
+  type (SPC-0560, REQ-2259), including across nested lambdas.
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves

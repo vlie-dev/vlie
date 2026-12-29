@@ -55,7 +55,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt,
@@ -65,15 +65,19 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/TypeAliasExpressionIdentityClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt,
   crates/vlie-def/src/type_aliases.rs,
+  tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionTypeExtensionReceiverResultIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt,
   tests/diagnostics/kotlin/23-exceptions/CatchParameterResolvesInItsBlockIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedAtomObjectArgumentMissingMember.kt]
 
 When a Kotlin callee, bare name, qualifier segment, or member access

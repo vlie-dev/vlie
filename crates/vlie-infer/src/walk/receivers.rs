@@ -473,8 +473,9 @@ pub(super) fn member_extensions<'db>(
         .unwrap_or_default()
 }
 
-/// The class types whose members a receiver of type `ty` has: its own, or
-/// those of a type variable's bounds or of an intersection's parts.
+/// The class types whose members a receiver of type `ty` has: its own,
+/// those of a type variable's bounds or of an intersection's parts, or
+/// the parameterized class of a Kotlin function type.
 pub(super) fn member_classes<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Vec<Type<'db>> {
     match ty.kind(ctx.db) {
         TypeKind::TypeParam { owner, index } => {
@@ -484,6 +485,12 @@ pub(super) fn member_classes<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) ->
             .iter()
             .flat_map(|part| member_classes(ctx, *part))
             .collect(),
+        // Kotlin function types are instances of FunctionN<P..., R>. Read
+        // members through that class with the parameters and result intact.
+        // This is also the receiver of an implicit invoke() in an extension.
+        TypeKind::Function { .. } if crate::kotlin_view::is_kotlin(ctx.view) => {
+            vec![crate::subtype_checker::function_class(ctx.db, ctx.view, ty).unwrap_or(ty)]
+        }
         _ => vec![ty],
     }
 }

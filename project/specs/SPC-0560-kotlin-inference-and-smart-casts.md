@@ -531,8 +531,18 @@ return the property's type with receiver arguments substituted.
   (`resolve::member_type_on_extension_receiver`)**: In an extension of
   `Row<String>`, a member of `Row<T>` named without a receiver has the
   receiver's type arguments: `value` of type `T` is a `String`
-  (`REQ-2259`). `this` outside a class, an extension and a function
-  literal with a receiver names nothing and is of an unknown type.
+  (`REQ-2259`). The member lookup and implicit-self substitutions read a
+  function-typed receiver through its parameterized `FunctionN` or
+  `SuspendFunctionN` class (`walk/receivers.rs`), so an implicit
+  `invoke()` on an extension receiver of type `() -> Box<String>` yields
+  `Box<String>`, including when the receiver type is a type alias or a
+  type variable with a function bound. Bound collection
+  (`declared_bounds.rs`) takes the parameterized class view of each
+  Kotlin function bound, including a suspend function bound. The
+  function type's written signature also supplies the result of an
+  explicit `this.invoke()`. `this` outside a class, an extension and a
+  function literal with a receiver names nothing and is of an unknown
+  type.
 - **Index read (`walk/resolve.rs`)**: `Expr::Index` dispatches to
   `infer_index`, which types array indexing (`arr[0]`) from the array's
   element type and otherwise as the call of the receiver's `get`
@@ -1087,10 +1097,15 @@ pub(crate) enum Narrowing<'db> {
   proves the operand non-null under the rules above, and an entry of a
   `when` with the call as its subject. A type test, a cast or an `is`
   entry proves it when its type has no null, and also gives the place
-  `x.p` of `x?.p` that type. A safe cast `v as? T` that gave a value
-  proves what a non-null `v` does, and gives the place `v` reads the
-  non-null `T`, so `(x?.p as? T) ?: return` narrows `x` and `x.p`. A
-  null value proves nothing about `x`.
+  `x.p` of `x?.p` that type. A generic class written without arguments
+  in `is`, `as`, `as?` or a `when` type test takes the arguments fixed
+  by the operand's type through the class and its supertypes
+  (`walk/bare_type.rs`), with star projections for the remaining
+  arguments. This also applies to a bare generic source, member or
+  library type alias of a class (REQ-2250). A safe cast `v as? T` that
+  gave a value proves what a non-null `v` does, and gives the place `v`
+  reads the non-null `T`, so `(x?.p as? T) ?: return` narrows `x` and
+  `x.p`. A null value proves nothing about `x`.
 - An Elvis `x ?: y` whose fallback diverges (`return`, `throw`, `break`,
   `continue`, or a call of a `Nothing` result such as `error(..)`)
   restores the facts saved after `x` — discarding writes made only on

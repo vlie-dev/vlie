@@ -258,7 +258,18 @@ pub(super) fn is_no_function_for<'db>(
         TypeKind::TypeParam { .. } => crate::walk::receivers::member_classes(ctx, ty)
             .into_iter()
             .all(|bound| is_no_function_for(ctx, bound, param)),
-        TypeKind::Applied { .. } => crate::walk::resolve::member_closure_complete(ctx, ty),
+        TypeKind::Applied { .. } => {
+            // A function type and its parameterized FunctionN class have
+            // the same callable shape, including when reached as a bound.
+            let has_function_class = crate::subtype_checker::function_class(
+                ctx.db, ctx.view, param,
+            )
+            .is_some_and(|class| {
+                matches!(class.kind(ctx.db), TypeKind::Applied { base, .. }
+                        if crate::walk::receivers::class_with_members_of(ctx, ty, *base).is_some())
+            });
+            !has_function_class && crate::walk::resolve::member_closure_complete(ctx, ty)
+        }
         _ => false,
     }
 }

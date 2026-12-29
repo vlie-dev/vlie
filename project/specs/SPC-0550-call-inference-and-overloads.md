@@ -552,6 +552,11 @@ source function of another file is no candidate.
   the receiver type before consulting the scope tower for applicable
   extensions. Recovery among inapplicable members is available after the
   extension search.
+- Kotlin function-type bounds contribute the members of their
+  parameterized function class. Function-parameter applicability
+  (`is_no_function_for`) recognizes the parameter's function class among
+  an argument's class and its supertypes, including when a type variable
+  supplies that class as a bound.
 - **Read-only applicability and check-phase poly re-typing (JLS
   §18.5.1–§18.5.2)**: During Java overload selection,
   `walk/overload.rs::is_applicable` (`solve_for_applicability` /

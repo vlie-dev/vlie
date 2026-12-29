@@ -658,9 +658,13 @@ pub(super) fn resolve_name_as_type_id<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    match body_scope_type_name(ctx, name, at)? {
-        crate::context::BodyTypeName::Class(tid) => Some(tid),
-        crate::context::BodyTypeName::TypeVariable { .. } => None,
+    match body_scope_type_name(ctx, name, at) {
+        Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
+        Some(crate::context::BodyTypeName::TypeVariable { .. }) => None,
+        None => {
+            let type_ref = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
+            vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref)
+        }
     }
 }
 
@@ -681,12 +685,13 @@ pub(super) fn inner_signature_type_name<'db>(
 
 /// What the simple type name `name`, written in the body, names when no local
 /// class or type variable of the method does: javac's `Resolve.findType` walk
-/// over the classes around the body, innermost first, then the file's imports
-/// and package. In each class a member type it declares comes first, then its
-/// own type variable, then a member type it inherits, so `Item` inside
+/// over the classes around the body, innermost first. In each class a member
+/// type it declares comes first, then its own type variable, then a member
+/// type it inherits, so `Item` inside
 /// `class Box<Item>` is the type variable beside a class `Item` the package
 /// or an import names (JLS 6.4.1). `at` is where the name is written; see
-/// [`local_class_type_id`].
+/// [`local_class_type_id`]. When no lexical classifier is found, the caller
+/// resolves the complete written type through the file's imports and package.
 fn body_scope_type_name<'db>(
     ctx: &InferenceContext<'db>,
     name: &str,
@@ -743,8 +748,7 @@ fn body_scope_type_name<'db>(
             return Some(BodyTypeName::Class(tid));
         }
     }
-    let type_ref = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
-    vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref).map(BodyTypeName::Class)
+    None
 }
 
 use crate::supertypes::nested_type_in;
@@ -3476,6 +3480,9 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
         {
             return method_type_param;
         }
+        // A file-scope Kotlin typealias can stand for a parameterized class
+        // or function type. Its complete expansion belongs to type-ref
+        // resolution below; a classifier ID alone loses the type arguments.
         match body_scope_type_name(ctx, name.as_str(), at) {
             Some(crate::context::BodyTypeName::Class(tid)) => {
                 return bare_class_type_in_body(ctx, tid, *nullable);
@@ -3500,12 +3507,8 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
         ..
     } = type_ref
         && let [first, rest @ ..] = &qualifier[..]
-        && let Some(head) = local_class_type_id(ctx, first.as_str(), at).or_else(|| {
-            match body_scope_type_name(ctx, first.as_str(), at) {
-                Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
-                _ => None,
-            }
-        })
+        && let Some(head) = local_class_type_id(ctx, first.as_str(), at)
+            .or_else(|| resolve_name_as_type_id(ctx, first.as_str(), at))
         && let Some(tid) = rest
             .iter()
             .map(|s| s.as_str())

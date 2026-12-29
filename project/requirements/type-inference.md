@@ -160,11 +160,13 @@ the anonymous class, not the top-level enclosing class.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastNegativeIsElse.kt,
   crates/vlie-infer/src/refinements/tests.rs,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/diagnostics/kotlin/17-smart-casts/ThisTypeCheckSmartCastsReceivers.kt,
   tests/diagnostics/kotlin/17-smart-casts/ThisReceiverFactsFollowTheReceiver.kt,
   tests/diagnostics/kotlin/17-smart-casts/ThisSmartCastKeepsReceiverPriority.kt]
@@ -175,11 +177,16 @@ narrow the binding to `T` in the `then` branch and record that it is not
 implicit receiver, both where `this` is written and where a name without
 a receiver reaches its members and extensions.
 
+For a bare generic class or type alias in a Kotlin type test or cast,
+including an `is` entry of `when`, inference MUST complete the target's
+type arguments from the operand's type, using star projections for
+arguments that the operand cannot determine.
+
 ## REQ-2251
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
@@ -203,6 +210,8 @@ a receiver reaches its members and extensions.
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
   crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
@@ -419,13 +428,19 @@ the type of that value until the next write.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/layers/types/kotlin/OperatorSelection.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionTypeExtensionReceiverResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
+  tests/layers/types/kotlin/OperatorSelection.kt]
 
 A member that the body of a Kotlin extension function names without a
 receiver MUST have its type with the type arguments of the extension's
-receiver type substituted.
+receiver type substituted. This includes the parameters and return type
+of a function-typed receiver, whether written directly, through a type
+alias or as a type parameter's bound.
 
 ## REQ-2260
 

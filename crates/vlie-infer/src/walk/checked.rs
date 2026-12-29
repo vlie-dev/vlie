@@ -190,7 +190,7 @@ fn override_equivalent_throws<'db>(
         TypeKind::TypeParam { owner, index } => {
             super::call::type_param_member_bounds(ctx, *owner, *index)
         }
-        _ => crate::declared_bounds::applied_bound_parts(db, *receiver_ty),
+        _ => crate::declared_bounds::applied_bound_parts(db, ctx.view, *receiver_ty),
     }
     .into_iter()
     .filter_map(|t| base_tid(db, t))

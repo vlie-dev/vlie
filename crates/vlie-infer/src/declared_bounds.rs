@@ -13,7 +13,8 @@ use crate::context::resolve_type_ref_with_type_params;
 
 /// The class and interface types among the declared bounds of the type
 /// variable `owner`'s `index`-th, resolved with their arguments, for a type
-/// variable of a source class or a source method; a bound naming another
+/// variable of a source class or a source method. A Kotlin function bound
+/// contributes its parameterized function class. A bound naming another
 /// type variable is left out. `None` for any other owner, or when its
 /// declaration can't be found, so the caller falls back to the bare bound
 /// classes.
@@ -26,7 +27,7 @@ pub(crate) fn declared_bound_types<'db>(
     declared_bounds_as_written(db, view, owner, index).map(|bounds| {
         bounds
             .into_iter()
-            .flat_map(|ty| applied_bound_parts(db, ty))
+            .flat_map(|ty| applied_bound_parts(db, view, ty))
             .collect()
     })
 }
@@ -554,12 +555,22 @@ fn body_declared_bound_parts<'db>(
 }
 
 /// The class and interface types a resolved bound names: the bound itself,
-/// or each part of `A & B`, which the item tree keeps as one intersection.
-pub(crate) fn applied_bound_parts<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Type<'db>> {
-    match ty.kind(db) {
-        TypeKind::Applied { .. } => return vec![ty],
-        TypeKind::Intersection(_) => {}
-        _ => return Vec::new(),
+/// the parameterized class of a Kotlin function type, or each part of
+/// `A & B`, which the item tree keeps as one intersection.
+pub(crate) fn applied_bound_parts<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Vec<Type<'db>> {
+    let applied = |part: Type<'db>| match part.kind(db) {
+        TypeKind::Applied { .. } => Some(part),
+        TypeKind::Function { .. } if crate::kotlin_view::is_kotlin(view) => {
+            crate::subtype_checker::function_class(db, view, part)
+        }
+        _ => None,
+    };
+    if !matches!(ty.kind(db), TypeKind::Intersection(_)) {
+        return applied(ty).into_iter().collect();
     }
     let mut pending = vec![ty];
     let mut seen = rustc_hash::FxHashSet::default();
@@ -570,8 +581,7 @@ pub(crate) fn applied_bound_parts<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Ty
         }
         match part.kind(db) {
             TypeKind::Intersection(parts) => pending.extend(parts.iter().rev().copied()),
-            TypeKind::Applied { .. } => bounds.push(part),
-            _ => {}
+            _ => bounds.extend(applied(part)),
         }
     }
     bounds
