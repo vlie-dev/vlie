@@ -57,15 +57,17 @@ pub fn parameterized_supertypes<'db>(
     use vlie_def::ViewDependence;
     let dependence = match ty.kind(db) {
         TypeKind::Applied { base, .. } => view_matters(db, *base),
-        TypeKind::Intersection(_) => crate::declared_bounds::applied_bound_parts(db, ty)
-            .iter()
-            .filter_map(|part| match part.kind(db) {
-                TypeKind::Applied { base, .. } => Some(view_matters(db, *base)),
-                _ => None,
-            })
-            .fold(ViewDependence::None, |combined, next| {
-                combined.join(db, next)
-            }),
+        TypeKind::Intersection(_) => {
+            crate::declared_bounds::applied_bound_parts_in_view(db, view, ty)
+                .iter()
+                .filter_map(|part| match part.kind(db) {
+                    TypeKind::Applied { base, .. } => Some(view_matters(db, *base)),
+                    _ => None,
+                })
+                .fold(ViewDependence::None, |combined, next| {
+                    combined.join(db, next)
+                })
+        }
         _ => return Arc::from([]),
     };
     let view = view.for_walk(db, dependence);
@@ -158,7 +160,7 @@ fn compute_supertypes<'db>(
         if matches!(ty.kind(db), TypeKind::Intersection(_)) {
             let mut seen = FxHashSet::default();
             let mut result = Vec::new();
-            for part in crate::declared_bounds::applied_bound_parts(db, ty) {
+            for part in crate::declared_bounds::applied_bound_parts_in_view(db, view, ty) {
                 let part = if part.nullability(db) == vlie_types::Nullability::NotNull {
                     part
                 } else {

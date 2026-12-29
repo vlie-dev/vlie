@@ -539,7 +539,22 @@ fn expand<'db>(
     else {
         return None;
     };
-    let (type_params, aliased) = aliased_with_params(db, file, loc)?;
+    let (type_params, mut aliased) = aliased_with_params(db, file, loc)?;
+    // A generic alias used as a bare type in a Kotlin test or cast
+    // has its class arguments inferred from the operand. Preserve the
+    // bare class so inference can complete them (Kotlin spec: bare types).
+    if type_args.is_empty()
+        && !type_params.is_empty()
+        && let TypeRef::Named {
+            type_args,
+            qualifier_args,
+            ..
+        } = aliased.unannotated_mut()
+    {
+        *type_args = Box::default();
+        *qualifier_args = Box::default();
+        return Some(aliased.or_nullable(*nullable));
+    }
     let expanded = aliased.map_named(&mut |named| match named {
         TypeRef::Named {
             qualifier,

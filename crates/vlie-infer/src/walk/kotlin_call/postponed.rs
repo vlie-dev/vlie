@@ -7,17 +7,16 @@
 use std::sync::Arc;
 
 use vlie_hir::{Expr, ExprId};
-use vlie_resolve::ConventionName;
 use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
 use crate::walk::call::{
-    called_through_receiver, is_callback_argument, post_call_args, register_kotlin_lambda_args,
-    type_contains_any_postponed,
+    is_callback_argument, post_call_args, register_kotlin_lambda_args, type_contains_any_postponed,
 };
 use crate::walk::candidate::Candidate;
 use crate::walk::drive::{PostStep, Step, push_post, sched_child_with_expected};
-use crate::walk::func::resolve_call_targets;
+
+use super::callee::{CallSite, callee};
 
 /// The argument positions still waiting for attribution on a call candidate.
 #[derive(Default)]
@@ -387,8 +386,15 @@ pub(in crate::walk) fn post_call_receiver<'db>(
     }
     let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
     register_kotlin_lambda_args(ctx, expr_id, args, receiver_ty.as_ref());
-    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let no_known_args = vec![None; args.len()];
+    let site = CallSite {
+        expr_id,
+        receiver,
+        name: method_name,
+        args,
+        no_known_args: &no_known_args,
+    };
+    let callee = callee(ctx, &site, receiver_ty);
     let targets = callee.expected(ctx, expr_id, args, &no_known_args);
     let disagree = callee.disagreements(ctx, expr_id, args, &no_known_args);
     let pending = !targets.postponed.is_empty();
@@ -422,6 +428,37 @@ fn agreed_expected<'db>(expected: &[Expected<'db>], disagree: &[bool], i: usize)
     }
 }
 
+/// Settle an unstable smart cast of `receiver`, which the call `expr_id`
+/// needs only where no extension takes the declared type. The callbacks among
+/// `args`, which aren't typed yet, fit any that has their shape.
+fn settle_receiver<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) {
+    if crate::walk::call::is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
+        crate::walk::unstable_smartcast::settle_iterable(ctx, receiver);
+        return;
+    }
+    crate::walk::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
+        let arg_tys: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
+        crate::walk::unstable_smartcast::search(ctx, args, &arg_tys, |arg_tys| {
+            let call = crate::walk::call::ReceiverCall {
+                expr_id,
+                method_name,
+                args,
+                arg_tys,
+                type_args: &[],
+                pass: crate::walk::call::Pass::Final,
+            };
+            crate::walk::extension::takes_receiver(ctx, &call, declared).then_some(())
+        })
+        .is_some()
+    });
+}
+
 /// Complete a Kotlin call by attributing one ready atom at a time. Each atom
 /// contributes bounds before the next atom's input types are selected.
 pub(in crate::walk) fn complete_kotlin_call<'db>(
@@ -434,6 +471,9 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
     let Some((receiver, method_name, args)) = call_parts(&hir, expr_id) else {
         return;
     };
+    if let Some(receiver) = receiver {
+        settle_receiver(ctx, expr_id, receiver, method_name, args);
+    }
     let atoms = PostponedAtoms::of(ctx, args);
     let nested: Vec<_> = args
         .iter()
@@ -445,7 +485,15 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
         return;
     }
     let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
-    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
+    let no_known_args = vec![None; args.len()];
+    let site = CallSite {
+        expr_id,
+        receiver,
+        name: method_name,
+        args,
+        no_known_args: &no_known_args,
+    };
+    let callee = callee(ctx, &site, receiver_ty);
     let known: Vec<_> = args
         .iter()
         .map(|&arg| {
@@ -456,6 +504,9 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
                 .then(|| ctx.table.resolve_completely(ctx.expr_ty(arg), None, ctx.db))
         })
         .collect();
+    let known = crate::walk::unstable_smartcast::declared_members(ctx, args, &known)
+        .filter(|declared| callee.takes(ctx, expr_id, args, declared))
+        .unwrap_or(known);
     let targets = callee.expected(ctx, expr_id, args, &known);
     let disagreements = callee.disagreements(ctx, expr_id, args, &known);
     let mut agreed: Vec<_> = (0..args.len())
@@ -574,155 +625,6 @@ fn suspend_kotlin_call<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) 
         // again and must own the diagnostics of that final attribution.
         ctx.kotlin_nested_no_information.remove(&call);
         false
-    }
-}
-
-/// What a Kotlin call passes its arguments to.
-enum Callee<'a, 'db> {
-    /// A function of this name: a member or an extension of the receiver's
-    /// type, or without a receiver, one in scope.
-    Function(Option<InferTy<'db>>, &'a str),
-    /// A value of a function type, which declares these parameters.
-    Value(Vec<Type<'db>>),
-}
-
-impl<'db> Callee<'_, 'db> {
-    /// What the callee expects of each argument, as far as the types
-    /// `known_arg_tys` of the arguments typed so far tell. Empty when it is
-    /// no function of the name that takes the arguments.
-    fn expected(
-        &self,
-        ctx: &InferenceContext<'db>,
-        expr_id: ExprId<'db>,
-        args: &[ExprId<'db>],
-        known_arg_tys: &[Option<Type<'db>>],
-    ) -> Targets<'db> {
-        match self {
-            Self::Function(receiver, name) => {
-                resolve_call_targets(ctx, expr_id, receiver.as_ref(), name, args, known_arg_tys)
-                    .unwrap_or_else(|| Targets::recovery(ctx, args, Vec::new()))
-            }
-            Self::Value(params) => Targets::recovery(
-                ctx,
-                args,
-                params
-                    .iter()
-                    .map(|&param| Expected::Type(InferTy::Resolved(param)))
-                    .collect(),
-            ),
-        }
-    }
-
-    /// The targets of the one function the call chooses before attributing
-    /// its pending lambdas. A value of a function type has no overloads.
-    fn chosen(
-        &self,
-        ctx: &InferenceContext<'db>,
-        expr_id: ExprId<'db>,
-        args: &[ExprId<'db>],
-        known_arg_tys: &[Option<Type<'db>>],
-    ) -> Option<Vec<Expected<'db>>> {
-        match self {
-            Self::Function(receiver, name) => crate::walk::func::chosen_expected_types(
-                ctx,
-                expr_id,
-                receiver.as_ref(),
-                name,
-                args,
-                known_arg_tys,
-            ),
-            Self::Value(_) => None,
-        }
-    }
-
-    /// The argument positions at which the functions the call can mean
-    /// expect different types.
-    fn disagreements(
-        &self,
-        ctx: &InferenceContext<'db>,
-        expr_id: ExprId<'db>,
-        args: &[ExprId<'db>],
-        known_arg_tys: &[Option<Type<'db>>],
-    ) -> Vec<bool> {
-        match self {
-            Self::Function(receiver, name) => crate::walk::func::positions_candidates_disagree_on(
-                ctx,
-                expr_id,
-                receiver.as_ref(),
-                name,
-                args,
-                known_arg_tys,
-            ),
-            Self::Value(_) => vec![false; args.len()],
-        }
-    }
-}
-
-/// What the Kotlin call `expr_id` of `name` on `receiver`, of type
-/// `receiver_ty`, passes a callback argument to. A call of a value, a name in
-/// scope or a property of `receiver`, calls the function its function type
-/// describes, or for a class type, its `invoke` operator. A call without a
-/// callback argument keeps its receiver and name, since only a callback needs
-/// the parameters before it is typed.
-fn callee<'a, 'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    receiver: Option<ExprId<'db>>,
-    receiver_ty: Option<InferTy<'db>>,
-    name: &'a str,
-    args: &[ExprId<'db>],
-) -> Callee<'a, 'db> {
-    if crate::walk::flow::is_java(ctx) || !args.iter().any(|&arg| is_callback_argument(ctx, arg)) {
-        return Callee::Function(receiver_ty, name);
-    }
-    let value = match (receiver, &receiver_ty) {
-        (None, _) => match crate::walk::implicit_it::implicit_it(ctx, expr_id) {
-            Some(it) => {
-                crate::walk::implicit_it::callee_type(ctx, expr_id, it).map(InferTy::Resolved)
-            }
-            None => return Callee::Function(receiver_ty, name),
-        },
-        (Some(_), Some(InferTy::Resolved(site))) => {
-            called_through_receiver(ctx, expr_id, receiver, &receiver_ty, *site, name)
-        }
-        _ => None,
-    };
-    let Some(InferTy::Resolved(value)) = value else {
-        return Callee::Function(receiver_ty, name);
-    };
-    match value.kind(ctx.db) {
-        // A value none of whose `invoke`s takes the arguments leaves the
-        // call to the functions of its name. Without one that takes them,
-        // the value is still what the call is judged against.
-        TypeKind::Applied { .. }
-            if crate::walk::invoke::applicable_so_far(ctx, expr_id, value)
-                || !crate::walk::func::function_takes_shape(
-                    ctx,
-                    expr_id,
-                    receiver_ty.as_ref(),
-                    name,
-                    args,
-                ) =>
-        {
-            Callee::Function(
-                Some(InferTy::Resolved(value)),
-                ConventionName::Invoke.as_str(),
-            )
-        }
-        // An extension function type takes its receiver before the call's
-        // dot or as the first argument.
-        TypeKind::Function {
-            receiver, params, ..
-        } => match receiver {
-            Some(own) if args.len() == params.len() + 1 => Callee::Value(
-                std::iter::once(*own)
-                    .chain(params.iter().copied())
-                    .collect(),
-            ),
-            _ if args.len() == params.len() => Callee::Value(params.to_vec()),
-            _ => Callee::Function(receiver_ty, name),
-        },
-        _ => Callee::Function(receiver_ty, name),
     }
 }
 

@@ -37,6 +37,7 @@ states:
     REQ-8528,
     REQ-9302,
     REQ-9311,
+    REQ-6961,
   ]
 ---
 
@@ -44,10 +45,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/receivers/tower.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -306,6 +307,28 @@ return the property's type with receiver arguments substituted.
   non-synthetic lambda parameters unless the enclosing call itself
   failed to resolve or a call around it has an expected type
   (`targeted_calls`).
+- **Branch types (`branch_join::of_branches`, `REQ-6961`)**: The
+  branches of an `if`, a `when` or an elvis, and the results of a
+  lambda, join to the wider of two types when one is a subtype of the
+  other, and to their least upper bound otherwise. A branch whose own
+  type is an error has its own report and takes no part, whatever the
+  order of the branches: `if (b) missing else 1` is an `Int`. The
+  expression has no known type when no branch has one, or when only null
+  or a branch that gives no value stands beside the unknown one: kotlinc
+  has a `Nothing?` there, but a type can also be unknown because it
+  wasn't inferred. It has none either when two branches are lambdas of
+  different types, whose common type isn't computed. A third lambda
+  doesn't replace that, so all entries of a `when`, and the values
+  inside a nested branch without a type, are judged together. Before two
+  types join, `branch_join::complete` gives each type argument that one
+  branch leaves unknown the one another branch has, in either order and
+  at any depth: `if (b) emptyList() else names` is a `List<String>` for
+  a `names: List<String>`, and `Pair(emptyList(), listOf("x"))` beside
+  `Pair(listOf(1), emptyList())` gives a
+  `Pair<List<Int>, List<String>>`. A branch of a subclass completes one
+  of its supertype through the type arguments it gives that. The known
+  arguments, their projections and their nullability stay. A `try`
+  completes its value from its `catch` blocks in the same way.
 - **Implicit parameter `it` (`walk/implicit_it.rs`, `walk/func.rs`,
   `walk/resolve.rs`, `walk/call.rs`, `REQ-8482`)**: A lambda written
   without a parameter list takes an implicit parameter `it` only where
@@ -377,26 +400,26 @@ return the property's type with receiver arguments substituted.
   lambdas) and `infer_lambda_deferred` (Case C once unified), when the
   expected or unified type carries `Function { receiver: Some(T), .. }`
   or shared callback inputs with a receiver, or with the receiver type
-  an anonymous or local function writes. `walk/receivers.rs` builds the
-  lexical tower (`lexical_receivers`) innermost first, interleaving each
-  local or anonymous class before the lambdas around its declaration and
-  before enclosing item-tree classes. `Expr::This` and `this@label`
-  (`kotlin_this`, reading outer lambda labels in O(1) from
-  `InferenceResult::lambda_receiver_with_label` via `capture_site`),
-  bare calls (`walk/bare_call.rs`), and property lookup (bare property
-  paths via `infer_path` in `walk/resolve.rs` and extension property
-  lookup via `walk/extension_property.rs`, applying `member_smartcast`
-  and matching prepass write targets in `resolve_narrow_target`) consult
-  it through `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup
-  never costs the statements between them (`REQ-8530`). A receiver
-  lambda can supply the dispatch receiver of an extension property with
-  either an explicit or an implicit extension receiver. A local
-  declaration that a bare call can invoke comes before every literal's
-  receiver. Instance-only field and property lookup
-  (`FieldScope::InstanceOnly`, used for Kotlin instance and implicit
-  receivers) excludes enum constants alongside Java `static` fields,
-  while `FieldScope::Any` keeps them for Java member access and Kotlin
-  type-qualified static access.
+  an anonymous or local function writes. `walk/receivers/tower.rs`
+  builds the lexical tower (`lexical_receivers`) innermost first,
+  interleaving each local or anonymous class before the lambdas around
+  its declaration and before enclosing item-tree classes. `Expr::This`
+  and `this@label` (`kotlin_this`, reading outer lambda labels in O(1)
+  from `InferenceResult::lambda_receiver_with_label` via
+  `capture_site`), bare calls (`walk/bare_call.rs`), and property lookup
+  (bare property paths via `infer_path` in `walk/resolve.rs` and
+  extension property lookup via `walk/extension_property.rs`, applying
+  `member_smartcast` and matching prepass write targets in
+  `resolve_narrow_target`) consult it through
+  `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup never costs
+  the statements between them (`REQ-8530`). A receiver lambda can supply
+  the dispatch receiver of an extension property with either an explicit
+  or an implicit extension receiver. A local declaration that a bare
+  call can invoke comes before every literal's receiver. Instance-only
+  field and property lookup (`FieldScope::InstanceOnly`, used for Kotlin
+  instance and implicit receivers) excludes enum constants alongside
+  Java `static` fields, while `FieldScope::Any` keeps them for Java
+  member access and Kotlin type-qualified static access.
 - **Scope functions (`walk/func.rs`, `walk/call.rs`, `REQ-8484`)**:
   Value-parameter scope functions (`let`, `also`, and user-defined
   equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve
@@ -450,26 +473,31 @@ return the property's type with receiver arguments substituted.
     extensions of the nearest scope with one that takes the receiver and
     the arguments. A tier with several applicable functions and no most
     specific one makes the operator ambiguous, and no later tier is
-    asked.
+    asked. Every tier is asked with the operands' declared types before
+    any is asked with the types that unstable smart casts give them
+    (`SPC-1680`), so an extension that takes null comes before a member
+    that doesn't.
+  - A function the body declares is recorded as the candidate it is, and
+    settles its arguments as any other.
   - Ranges (`a..b`, `a..<b`) and reads with several indices (`a[i, j]`),
     which lowering writes as calls, are selected in the same way.
   - An operand of an unknown type, a receiver whose supertypes don't all
     resolve, an extension whose type arguments the receiver and the
     arguments disagree on, and a variable that a closure reassigns leave
     a missing function unjudged.
-- **Operator reports**: An operator that selects no function is reported
-  with the code of kotlinc's verdict: `K06004` when nothing of the name
-  takes the receiver, `K06011` when one extension of another receiver
-  exists, `K11003` when several operators of the name don't take the
-  operands (`SPC-1570`, `SPC-1620`), `K18005` when only a function
-  without the modifier takes them (`SPC-1690`), and `K06008` when it is
-  ambiguous. One operator function that alone fails its argument is
-  unreported, as for a named call. The range is the operator's token
-  between or after operands, the whole expression for a prefix operator
-  and an index expression, the brackets for a missing `get` or `set`,
-  and the whole assignment for an assignment operator without the
-  modifier. A nullable receiver has its own check (`K12005`,
-  `SPC-1630`).
+- **Operator reports (`walk/operator_report.rs`)**: An operator that
+  selects no function is reported with the code of kotlinc's verdict:
+  `K06004` when nothing of the name takes the receiver, `K06011` when
+  one extension of another receiver exists, `K11003` when several
+  operators of the name don't take the operands (`SPC-1570`,
+  `SPC-1620`), `K18005` when only a function without the modifier takes
+  them (`SPC-1690`), and `K06008` when it is ambiguous. One operator
+  function that alone fails its argument is unreported, as for a named
+  call. The range is the operator's token between or after operands, the
+  whole expression for a prefix operator and an index expression, the
+  brackets for a missing `get` or `set`, and the whole assignment for an
+  assignment operator without the modifier. A nullable receiver has its
+  own check (`K12005`, `SPC-1630`).
 - **Operators typed apart from their function
   (`operator_call::record_function`)**: `<`, `>`, `<=` and `>=` are
   `Boolean` whatever `compareTo` returns, `++` and `--` call `inc` and
@@ -514,8 +542,18 @@ return the property's type with receiver arguments substituted.
   (`resolve::member_type_on_extension_receiver`)**: In an extension of
   `Row<String>`, a member of `Row<T>` named without a receiver has the
   receiver's type arguments: `value` of type `T` is a `String`
-  (`REQ-2259`). `this` outside a class, an extension and a function
-  literal with a receiver names nothing and is of an unknown type.
+  (`REQ-2259`). The member lookup and implicit-self substitutions read a
+  function-typed receiver through its parameterized `FunctionN` or
+  `SuspendFunctionN` class (`walk/receivers.rs`), so an implicit
+  `invoke()` on an extension receiver of type `() -> Box<String>` yields
+  `Box<String>`, including when the receiver type is a type alias or a
+  type variable with a function bound. Bound collection
+  (`declared_bounds.rs`) takes the parameterized class view of each
+  Kotlin function bound, including a suspend function bound. The
+  function type's written signature also supplies the result of an
+  explicit `this.invoke()`. `this` outside a class, an extension and a
+  function literal with a receiver names nothing and is of an unknown
+  type.
 - **Index read (`walk/resolve.rs`)**: `Expr::Index` dispatches to
   `infer_index`, which types array indexing (`arr[0]`) from the array's
   element type and otherwise as the call of the receiver's `get`
@@ -528,15 +566,25 @@ return the property's type with receiver arguments substituted.
   position, and a parameter with a default value can be left out. The
   call's type is unknown when none does. A `vararg` parameter is an
   array in the function's body and takes each argument by its element
-  type. A lambda or reference argument of the call of a value of a
-  function type takes its expected type from that type's parameter,
-  whether the value is called by its name, through a receiver or as
-  `it`: in `it { it.size() }` with `it` a `((Box) -> Int) -> Unit`, the
-  inner `it` is a `Box`. One of the call of a value of a class type
-  takes it from the class's `invoke` operator. One of the call of a
-  property that only a Java getter gives has no expected type. An
-  argument of a compiled function's `vararg` parameter takes the array's
-  element type, unless it is a spread.
+  type. An argument of the call of a value of a function type takes its
+  expected type from that type's parameter, whether the value is called
+  by its name, through a receiver or as `it`: in `it { it.size() }` with
+  `it` a `((Box) -> Int) -> Unit`, the inner `it` is a `Box`. An
+  argument of the call of a value of a class type takes it from the
+  member `invoke` operator of the class, so the branches of
+  `sink(if (c) box() else box())` are what `invoke` takes. A type
+  parameter gives the `invoke` of its bound, and a smart cast that of
+  the type it gives. A value whose class has no accessible member
+  `invoke` that takes the arguments by their number and names leaves the
+  expected types to a function of the name, and a member function that
+  doesn't take them leaves them to a property of its name. A property of
+  a generic class is called with the type arguments of the implicit
+  receiver it is read from. An argument of the call of a property that
+  only a Java getter gives has no expected type. An argument of an
+  extension called on a written receiver, or of an extension `invoke`,
+  has one only when the call passes a lambda or a reference. An argument
+  of a compiled function's `vararg` parameter takes the array's element
+  type, unless it is a spread.
 - **Callable references (`walk/callable_ref.rs`,
   `walk/callable_ref/`)**: Kotlin callable references resolve as
   postponed atoms of the enclosing call against the expected function,
@@ -836,8 +884,16 @@ pub(crate) enum Narrowing<'db> {
   receiver beside a class dispatch receiver or two nested scope-function
   lambdas of one class — carry distinct receiver identities and never
   share facts. Reads use the resolved path, and the write prepass uses
-  the same lookup before the path is typed. The member read checks
-  stability as described in `SPC-1680`.
+  the same lookup before the path is typed. The property a call names
+  has the key a read of it has (`callee_narrow_target`), so a guard
+  narrows the value the call invokes. The scope tower gives each
+  property a call can mean with the receiver that supplies it
+  (`CalledOn`), for the expected types of the arguments and for the call
+  itself. Where a nearer receiver of the same class has a property the
+  call can't invoke, the one further out keeps its own facts. A read
+  under a smart cast of a receiver records its receiver, because a
+  condition is analyzed for its facts after the casts of its operands
+  are gone. The member read checks stability as described in `SPC-1680`.
 - An implicit receiver is a place of its own (`NarrowTarget::Receiver`),
   so a type test, a cast or a null check on `this` or `this@label`
   narrows it. Nothing writes it. `Expr::This` reads the narrowed type,
@@ -1090,10 +1146,15 @@ pub(crate) enum Narrowing<'db> {
   proves the operand non-null under the rules above, and an entry of a
   `when` with the call as its subject. A type test, a cast or an `is`
   entry proves it when its type has no null, and also gives the place
-  `x.p` of `x?.p` that type. A safe cast `v as? T` that gave a value
-  proves what a non-null `v` does, and gives the place `v` reads the
-  non-null `T`, so `(x?.p as? T) ?: return` narrows `x` and `x.p`. A
-  null value proves nothing about `x`.
+  `x.p` of `x?.p` that type. A generic class written without arguments
+  in `is`, `as`, `as?` or a `when` type test takes the arguments fixed
+  by the operand's type through the class and its supertypes
+  (`walk/bare_type.rs`), with star projections for the remaining
+  arguments. This also applies to a bare generic source, member or
+  library type alias of a class (REQ-2250). A safe cast `v as? T` that
+  gave a value proves what a non-null `v` does, and gives the place `v`
+  reads the non-null `T`, so `(x?.p as? T) ?: return` narrows `x` and
+  `x.p`. A null value proves nothing about `x`.
 - An Elvis `x ?: y` whose fallback diverges (`return`, `throw`, `break`,
   `continue`, or a call of a `Nothing` result such as `error(..)`)
   restores the facts saved after `x` — discarding writes made only on

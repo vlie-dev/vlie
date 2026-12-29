@@ -19,6 +19,7 @@ use super::resolve::{
     infer_field_access, infer_index, infer_path,
 };
 use super::setter_access::Write;
+use super::unstable_smartcast::Settled;
 
 // ── Expressions ──────────────────────────────────────────────────────────
 
@@ -634,6 +635,9 @@ pub(super) fn post_expr<'db>(
         Expr::FieldAccess { receiver, name } => {
             let receiver = *receiver;
             super::receivers::select_super(ctx, receiver, name, None);
+            super::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
+                super::extension_property::takes_receiver(ctx, expr_id, name, declared)
+            });
             let recv_ty = ctx.access_receiver_ty(expr_id, receiver);
             super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             // K46001: a property access on a Java platform-type receiver
@@ -747,12 +751,16 @@ pub(super) fn post_expr<'db>(
                 super::flow::check_java_assignment(ctx, value, &value_ty, &target_ty);
                 clear_narrowings_for_target(ctx, target);
             } else {
-                super::operator_call::record_indexed_assignment(ctx, target, value);
-                if let InferTy::Resolved(t) = ctx.expr_ty(target) {
-                    super::flow::settle_unstable_for_expected_type(ctx, value, t);
-                }
+                let calls_set = super::operator_call::record_indexed_assignment(ctx, target, value);
                 let target_ty = ctx.expr_ty(target);
-                let stored = ctx.expr_ty(value);
+                let mut stored = ctx.expr_ty(value);
+                if !calls_set
+                    && let InferTy::Resolved(t) = target_ty
+                    && let Settled::AsDeclared(declared) =
+                        super::unstable_smartcast::settle_for_target(ctx, value, t)
+                {
+                    stored = InferTy::Resolved(declared);
+                }
                 let written = ctx
                     .in_progress
                     .contextual_integer_types
@@ -923,7 +931,7 @@ pub(super) fn post_expr<'db>(
                         }
                     };
                     if let Some(expected) = declared {
-                        super::flow::settle_unstable_for_expected_type(ctx, v, expected);
+                        super::unstable_smartcast::settle_for_target(ctx, v, expected);
                     }
                 }
                 // K46001: `return platformValue` against a non-null Kotlin
@@ -1304,7 +1312,7 @@ pub(super) fn post_expr<'db>(
 
         Expr::SafeCall { receiver, call } => {
             // `x?.f()` takes `x` as it is, nullable.
-            super::flow::settle_unstable_in_nullable_value(ctx, *receiver);
+            super::unstable_smartcast::settle_in_nullable_value(ctx, *receiver);
             let inner = ctx.expr_ty(*call);
             let ty = match inner {
                 InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
@@ -1326,7 +1334,9 @@ pub(super) fn post_expr<'db>(
             fallback,
         } => {
             // `x ?: y` takes `x` as it is, nullable.
-            super::flow::settle_unstable_in_nullable_value(ctx, *lhs_e);
+            super::unstable_smartcast::take_declared(ctx, *lhs_e);
+            super::unstable_smartcast::take_declared(ctx, *fallback);
+            super::unstable_smartcast::settle_in_nullable_value(ctx, *lhs_e);
             let lhs = ctx.expr_ty(*lhs_e);
             let rhs = ctx.expr_ty(*fallback);
             if super::flow::is_never(ctx, &rhs) {
@@ -1346,10 +1356,14 @@ pub(super) fn post_expr<'db>(
             let lhs_nonnull = strip_nullable_infer(ctx, lhs);
             let ty = lub_infer(ctx, lhs_nonnull, rhs);
             ctx.in_progress.record_expr(expr_id, ty);
+            super::unstable_smartcast::carry_to(ctx, expr_id, [*lhs_e, *fallback], true);
         }
 
         Expr::NotNullAssert(inner) => {
-            let ty = match super::flow::assertion_operand(ctx, *inner, expr_id) {
+            // `x!!` takes `x` as it is, so a smart cast `x` can't keep isn't
+            // needed there.
+            super::unstable_smartcast::take_asserted(ctx, *inner);
+            let ty = match ctx.expr_ty(*inner) {
                 InferTy::Resolved(t) => {
                     InferTy::Resolved(crate::kotlin_view::non_null(ctx.db, ctx.view, t))
                 }
@@ -1357,6 +1371,7 @@ pub(super) fn post_expr<'db>(
             };
             super::drive::assume_expr_non_null(ctx, *inner);
             ctx.in_progress.record_expr(expr_id, ty);
+            super::unstable_smartcast::carry_to(ctx, expr_id, [*inner], true);
         }
 
         Expr::Try {
@@ -1365,6 +1380,7 @@ pub(super) fn post_expr<'db>(
             finally,
             ..
         } => {
+            super::unstable_smartcast::take_declared(ctx, *body);
             let mut ty = ctx.expr_ty(*body);
             let finally_diverges = finally.is_some_and(|f| {
                 let fin_ty = ctx.expr_ty(f);
@@ -1385,7 +1401,26 @@ pub(super) fn post_expr<'db>(
             {
                 ty = exit;
             }
+            // A type argument that the body leaves open is the one a catch
+            // knows, as for any branching expression.
+            if !super::flow::is_java(ctx)
+                && let InferTy::Resolved(open) = ty
+            {
+                let completed =
+                    catches
+                        .iter()
+                        .fold(open, |ty, catch| match ctx.expr_ty(catch.body) {
+                            InferTy::Resolved(other) => {
+                                super::branch_join::complete(ctx, ty, other)
+                            }
+                            _ => ty,
+                        });
+                ty = InferTy::Resolved(completed);
+            }
             ctx.in_progress.record_expr(expr_id, ty);
+            if !finally_diverges {
+                super::unstable_smartcast::carry_to(ctx, expr_id, [*body], false);
+            }
         }
         Expr::Synchronized { lock, body } => {
             let (lock, body) = (*lock, *body);
@@ -1434,7 +1469,7 @@ pub(super) fn post_expr<'db>(
         Expr::StringConcat(parts) => {
             if !super::flow::is_java(ctx) {
                 for part in parts {
-                    super::flow::settle_unstable_in_any_value(ctx, *part);
+                    super::unstable_smartcast::settle_in_any_value(ctx, *part);
                 }
             }
             let ty = string_type(ctx.db, ctx.view);
@@ -1447,7 +1482,7 @@ pub(super) fn post_expr<'db>(
             safe,
         } => {
             if !super::flow::is_java(ctx) {
-                super::flow::settle_unstable_in_any_value(ctx, *operand);
+                super::unstable_smartcast::settle_in_any_value(ctx, *operand);
             }
             let operand_ty = ctx.expr_ty(*operand);
             let ty = super::resolve::resolve_type_ref_in_body_scope(
@@ -1484,7 +1519,7 @@ pub(super) fn post_expr<'db>(
             ..
         } => {
             if !super::flow::is_java(ctx) {
-                super::flow::settle_unstable_in_any_value(ctx, *operand);
+                super::unstable_smartcast::settle_in_any_value(ctx, *operand);
             }
             let (binding, pattern, tested) = (*binding, *pattern, *operand);
             super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
@@ -1580,7 +1615,12 @@ pub(super) fn post_expr<'db>(
             super::flow::post_match_scrutinee(ctx, stack, expr_id, *scrutinee, arms);
         }
 
-        Expr::Block { tail, .. } => {
+        Expr::Block { stmts, tail, .. } => {
+            for &stmt in stmts {
+                if let vlie_hir::Stmt::Expr(discarded) = hir.body.stmts[stmt] {
+                    super::unstable_smartcast::settle_in_any_value(ctx, discarded);
+                }
+            }
             let ty = match *tail {
                 Some(t) => ctx.expr_ty(t),
                 None => InferTy::Resolved(ctx.unit_type()),

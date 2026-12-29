@@ -359,8 +359,11 @@ fail silently).
   extension `invoke` follows applicable functions. Both explicit and
   implicit extension receivers can supply the property value. Class
   arguments from the dispatch receiver, including inherited arguments,
-  substitute the property's extension receiver and result types. A local
-  whose value can't be called hides no function of its name.
+  substitute the property's extension receiver and result types. A
+  property of an implicit receiver, an extension's too, is called at its
+  type there, under the smart casts of the call site. A value whose own
+  `invoke` operators don't take the arguments, or can't be accessed,
+  hides no function of its name.
 - **Kotlin extension properties** (`walk/extension_property.rs`): The
   nearest level of the implicit-receiver tower and then of the lexical
   scopes with a property that takes the receiver supplies it. Among the

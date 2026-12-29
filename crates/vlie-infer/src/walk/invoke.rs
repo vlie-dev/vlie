@@ -11,20 +11,21 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
-use super::call::{ReceiverCall, SelectionLookup};
-use super::candidate::Candidate;
+use super::call::{Pass, ReceiverCall, SelectionLookup};
+use super::candidate::{Candidate, CandidateResult, TypeArgFit};
 use super::implicit_it::ImplicitIt;
 use super::java_property::{Getters, JavaProperty};
 use super::kotlin_call::{ArityFallback, type_receiver_call};
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
-/// call's arguments. `None` when the receiver has no such property that the
+/// call's arguments. `on` says which receiver of the call that is. `None` when the receiver has no such property that the
 /// call can access, or its value doesn't take them.
 pub(super) fn member_property_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
+    on: super::narrow_places::CalledOn<'db>,
 ) -> Option<InferTy<'db>> {
     let field_scope =
         if super::receivers::call_class_qualifier(ctx, call.expr_id, receiver).is_some() {
@@ -48,8 +49,13 @@ pub(super) fn member_property_call<'db>(
                 receiver: owner,
                 member_index,
             } => {
-                let cast =
-                    super::resolve::member_callee_cast(ctx, call.expr_id, owner, member_index, ty);
+                let cast = super::resolve::member_callee_cast(
+                    ctx,
+                    call.expr_id,
+                    on,
+                    (owner, member_index),
+                    ty,
+                );
                 invoke_member_callee(ctx, call, cast)?
             }
             _ => value_call(ctx, call, ty)?,
@@ -170,6 +176,22 @@ pub(super) fn invokes_itself<'db>(
                 checker.is_assignable(super::overload::arg_type(ctx, arg), *formal)
             });
     }
+    member_invokes(ctx, call, value)
+        .into_iter()
+        .any(|(invoke, accessible)| {
+            accessible
+                && takes_callback_shapes(ctx, call, invoke.clone())
+                && super::bare_call::takes_arguments(ctx, call, invoke)
+        })
+}
+
+/// The `invoke` operators the class of `value` has, each with whether the body
+/// can access it.
+fn member_invokes<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> Vec<(Candidate<'db>, bool)> {
     super::receivers::member_classes(ctx, value)
         .into_iter()
         .filter_map(|class| SelectionLookup::at_site(ctx, call, class))
@@ -183,19 +205,13 @@ pub(super) fn invokes_itself<'db>(
                 ConventionName::Invoke.as_str(),
             )
             .into_iter()
-            .filter(move |member| {
-                member.candidate.accessible
-                    && !matches!(
-                        &member.candidate.name,
-                        ResolvedName::Member { owner, member_index }
-                            if super::resolve::kotlin_member_hidden(ctx, lookup.tid, *owner, *member_index)
-                    )
+            .map(move |member| {
+                let accessible =
+                    super::resolve::reaches_candidate(ctx, lookup.tid, &member.candidate);
+                (member.candidate, accessible)
             })
         })
-        .any(|invoke| {
-            takes_callback_shapes(ctx, call, invoke.candidate.clone())
-                && super::bare_call::takes_arguments(ctx, call, invoke.candidate)
-        })
+        .collect()
 }
 
 /// Whether an `invoke` of a value of type `value`, its own or an extension,
@@ -218,12 +234,54 @@ pub(super) fn invoke_applicable<'db>(
             })
 }
 
-/// [`invoke_applicable`] for the call `expr_id` while it is scheduled, with
+/// Whether an extension `invoke` that an implicit receiver or a local scope
+/// declares takes a value of type `value` and the arguments of `call`. It is
+/// asked with the value, before a function declared further out.
+pub(super) fn invoked_by_scoped_extension<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> bool {
+    let invoke = ReceiverCall {
+        method_name: ConventionName::Invoke.as_str(),
+        ..*call
+    };
+    let names = super::extension::call_names(ctx, &invoke, value, ArityFallback::Refused);
+    let given =
+        super::receivers::member_extensions(ctx, call.expr_id, invoke.method_name, &|name| {
+            names.contains(name)
+        });
+    names.iter().any(|name| {
+        let scoped = given.contains(name)
+            || match *name {
+                ResolvedName::Local(_) => true,
+                ResolvedName::Member { owner, .. } => {
+                    super::narrow_places::dispatch_receiver(ctx, owner).is_some()
+                }
+                _ => false,
+            };
+        scoped
+            && super::extension::candidate(ctx, call.expr_id, name)
+                .is_none_or(|candidate| takes_callback_shapes(ctx, call, candidate))
+    })
+}
+
+/// [`invoked_by_scoped_extension`] for the call `expr_id` while it is scheduled, with
 /// the types its arguments have so far. One not yet typed fits any parameter.
 pub(super) fn applicable_so_far<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     value: Type<'db>,
+) -> bool {
+    applicable_with_known_args(ctx, expr_id, value, &[])
+}
+
+/// Test the value against the argument types offered by a scope-tower search.
+pub(super) fn applicable_with_known_args<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    value: Type<'db>,
+    known_arg_tys: &[Option<Type<'db>>],
 ) -> bool {
     let Expr::Call {
         method_name,
@@ -236,7 +294,15 @@ pub(super) fn applicable_so_far<'db>(
     };
     let arg_tys: Vec<_> = args
         .iter()
-        .map(|&arg| super::integer_literal::given_type(ctx, arg))
+        .enumerate()
+        .map(|(index, &arg)| {
+            known_arg_tys
+                .get(index)
+                .copied()
+                .flatten()
+                .map(InferTy::Resolved)
+                .unwrap_or_else(|| super::integer_literal::given_type(ctx, arg))
+        })
         .collect();
     let call = ReceiverCall {
         expr_id,
@@ -244,8 +310,9 @@ pub(super) fn applicable_so_far<'db>(
         args,
         arg_tys: &arg_tys,
         type_args,
+        pass: Pass::Declared,
     };
-    invoke_applicable(ctx, &call, value)
+    invoked_by_scoped_extension(ctx, &call, value)
 }
 
 /// Whether the parameters of `candidate` can take the lambdas and references
@@ -257,6 +324,64 @@ fn takes_callback_shapes<'db>(
 ) -> bool {
     super::func::map_kotlin_candidate(ctx, call.expr_id, call.args, candidate)
         .is_some_and(|candidate| super::func::potentially_applicable(ctx, &candidate, call.args))
+}
+
+/// The `invoke` of the class of `value` that takes the arguments of `call` and
+/// that the body can't access.
+pub(super) fn inaccessible_invoke<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> Option<(vlie_salsa::TypeId<'db>, u32)> {
+    if matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
+        return None;
+    }
+    member_invokes(ctx, call, value)
+        .into_iter()
+        .find_map(|(invoke, accessible)| {
+            let ResolvedName::Member {
+                owner,
+                member_index,
+            } = invoke.name
+            else {
+                return None;
+            };
+            (!accessible
+                && takes_callback_shapes(ctx, call, invoke.clone())
+                && super::bare_call::takes_arguments(ctx, call, invoke))
+            .then_some((owner, member_index))
+        })
+}
+
+/// Whether a value of type `value` may have an `invoke` of its own that isn't
+/// known: the members of its class, or of one that extends, aren't all known, as
+/// those of a compiled class other than a Kotlin builtin.
+pub(super) fn may_have_unknown_invoke<'db>(ctx: &InferenceContext<'db>, value: Type<'db>) -> bool {
+    if matches!(value.kind(ctx.db), TypeKind::Function { .. })
+        || crate::kotlin_view::primitive_of(ctx.db, value).is_some()
+        || crate::kotlin_view::is_unit(ctx.db, ctx.view, value)
+    {
+        return false;
+    }
+    let classes = super::receivers::member_classes(ctx, value);
+    classes.is_empty()
+        || classes
+            .into_iter()
+            .any(|class| !super::resolve::member_closure_complete(ctx, class))
+}
+
+/// Whether an extension `invoke` in scope takes a value of type `value` and
+/// the arguments of `call`.
+pub(super) fn invoked_by_extension<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> bool {
+    let invoke = ReceiverCall {
+        method_name: ConventionName::Invoke.as_str(),
+        ..*call
+    };
+    !super::extension::call_names(ctx, &invoke, value, ArityFallback::Refused).is_empty()
 }
 
 /// Type an applicable extension-property call. A function or member invoke
@@ -316,11 +441,7 @@ pub(super) fn extension_property_call<'db>(
         {
             return false;
         }
-        let invoke = ReceiverCall {
-            method_name: ConventionName::Invoke.as_str(),
-            ..*call
-        };
-        !super::extension::call_names(ctx, &invoke, property.ty, ArityFallback::Refused).is_empty()
+        invoked_by_extension(ctx, call, property.ty)
     };
     let receivers = receiver.map_or_else(
         || super::receivers::implicit_receivers(ctx, call.expr_id),
@@ -431,9 +552,7 @@ pub(super) fn refused_implicit_it_call<'db>(
         return InferTy::Resolved(*ret);
     }
     let callee = InferTy::Resolved(ty);
-    if super::call::value_not_invokable(ctx, call.expr_id, &callee) {
-        super::call::report_function_expected(ctx, call.expr_id, call.method_name, &callee);
-    }
+    super::call::report_refused_value(ctx, call, &callee);
     ctx.error_ty()
 }
 
@@ -516,6 +635,59 @@ pub(super) fn invoke_member_callee<'db>(
     Some(result)
 }
 
+/// The ways the call `call` can call a value of the function type `value`,
+/// each as a candidate: `T.(P) -> R` takes its receiver as the first argument
+/// and, where an implicit receiver is a `T`, from there. A call that writes
+/// `invoke` calls the member of that name every function type has.
+pub(super) fn function_invocations<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    value: Type<'db>,
+) -> Vec<Candidate<'db>> {
+    let TypeKind::Function {
+        receiver,
+        params,
+        ret,
+        ..
+    } = value.kind(ctx.db)
+    else {
+        return Vec::new();
+    };
+    let class = vlie_def::kotlin_builtin_type_id_in_view(ctx.db, ctx.view, "Function").map_or_else(
+        || ResolvedName::Package(vlie_def::PackageName(Box::default())),
+        ResolvedName::Type,
+    );
+    let invoke = |params: Vec<Type<'db>>| Candidate {
+        name: class.clone(),
+        method_name: smol_str::SmolStr::new_static(ConventionName::Invoke.as_str()),
+        type_params: None,
+        params,
+        kotlin_mapping: None,
+        result: CandidateResult::declared(*ret),
+        varargs: false,
+        polymorphic_signature: false,
+        throws: Vec::new(),
+        thrown: Vec::new(),
+        accessible: true,
+        is_abstract: false,
+        cls_subst: None,
+        type_arg_fit: TypeArgFit::Fits,
+        called_on: Some(value),
+    };
+    let Some(receiver) = receiver else {
+        return vec![invoke(params.to_vec())];
+    };
+    let written = std::iter::once(*receiver).chain(params.iter().copied());
+    let mut invocations = vec![invoke(written.collect())];
+    if super::receivers::implicit_receivers(ctx, call)
+        .into_iter()
+        .any(|actual| super::extension::receiver_accepts(ctx, *receiver, actual))
+    {
+        invocations.push(invoke(params.to_vec()));
+    }
+    invocations
+}
+
 /// The type of calling a value of type `value` with the arguments of `call`.
 /// `None` when it takes no such arguments.
 pub(super) fn value_call<'db>(
@@ -530,8 +702,18 @@ pub(super) fn value_call<'db>(
         ..
     } = value.kind(ctx.db)
     {
+        let taken = function_invocations(ctx, call.expr_id, value)
+            .into_iter()
+            .find(|invoke| super::bare_call::takes_arguments(ctx, call, invoke.clone()));
+        if let Some(invoke) = taken {
+            return Some(super::call::type_value_call(ctx, call, &invoke));
+        }
+        // The only function of the value still gives its result where the
+        // number of arguments is right.
         let count = call.args.len();
-        if count == params.len() || (receiver.is_some() && count == params.len() + 1) {
+        if call.pass == Pass::Final
+            && (count == params.len() || (receiver.is_some() && count == params.len() + 1))
+        {
             settle_function_value_args(ctx, call.args, *receiver, params);
             return Some(InferTy::Resolved(*ret));
         }
@@ -558,29 +740,24 @@ pub(super) fn value_call<'db>(
 
 /// Settle pending unstable smart-cast arguments passed to a Kotlin function
 /// value (`f(x)` where `f: (T) -> R` or `R.(T) -> U`) against each parameter's
-/// resolved type.
+/// resolved type. The value doesn't take the arguments as a whole, so no
+/// selected function settles them.
 pub(super) fn settle_function_value_args<'db>(
     ctx: &mut InferenceContext<'db>,
     args: &[vlie_hir::ExprId<'db>],
     receiver: Option<Type<'db>>,
     params: &[Type<'db>],
 ) {
-    if super::flow::is_java(ctx)
-        || (ctx.in_progress.unstable_smartcasts.is_empty()
-            && ctx.in_progress.pending_local_smartcasts.is_empty())
-    {
-        return;
-    }
     let receiver_written = receiver.is_some() && args.len() == params.len() + 1;
     if receiver_written && let (Some(&arg), Some(recv_ty)) = (args.first(), receiver) {
-        super::flow::settle_unstable_for_expected_type(ctx, arg, recv_ty);
+        super::unstable_smartcast::settle_for_target(ctx, arg, recv_ty);
     }
     for (&arg, &param_ty) in args
         .iter()
         .skip(usize::from(receiver_written))
         .zip(params.iter())
     {
-        super::flow::settle_unstable_for_expected_type(ctx, arg, param_ty);
+        super::unstable_smartcast::settle_for_target(ctx, arg, param_ty);
     }
 }
 

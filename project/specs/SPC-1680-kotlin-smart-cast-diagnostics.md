@@ -21,13 +21,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                      |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
-| Gold fixtures     | `119` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 14 and 11 near misses, `K17006`: 6 and 3 near misses, `K17007`: 4) |
-| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                             |
+| Metric            | Value                                                                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                                                          |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                                                                  |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                                                        |
+| Gold fixtures     | `148` (`K17001`: 19 and 9 near misses, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 16 and 14 near misses, `K17006`: 6 and 3 near misses, `K17007`: 5 and 2 near misses) |
+| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `flow.rs` and `unstable_smartcast.rs`)                                                                                                |
 
 ## Scope
 
@@ -113,66 +113,17 @@ lint category, and `Counterpart::Kotlinc` in
   invoked for `Path` (`infer_path`) and `LocalRef`
   (`walk::expr::eval_one`) reads, defers `K17005` stability checks for
   bindings with candidate closure writes (`pending_local_smartcasts`,
-  keyed by `ExprId` with `declared: Type` and `suppress_diagnostic`)
-  until `InferenceContext::fixup`, where `captured_mutable_locals`
-  judges every recorded read against the body's complete
-  `in_place_closures` set and grounded stored-value types, clears
-  `InferenceResult::smart_casts` for every unstable read (`SPC-0560`),
-  and emits `K17005` only when `suppress_diagnostic` is false. It is not
-  applied to a plain assignment target (looking through `Annotated`). An
-  update also reads its target and can require a smart cast when the
-  operator depends on the narrowed type.
-- **Consumer-demand settlement** (`flow::settle_unstable_in_any_value`,
-  `flow::settle_unstable_in_nullable_value`,
-  `flow::settle_unstable_for_expected_type`,
-  `flow::settle_unstable_untyped_local_init`,
-  `call::settle_unstable_smartcast_arguments`,
-  `invoke::settle_function_value_args`): applies uniformly to pending
-  member-property reports (`unstable_smartcasts`, `K17001`–`K17004`,
-  `K17007`) and captured-local reports (`pending_local_smartcasts`,
-  `K17005`, setting `suppress_diagnostic` without removing the deferred
-  stability record; `K17006` is never suppressed):
-  - **Any-type consumers** (`Any?` — string templates,
-    `==`/`!=`/`===`/`!==`, `is`, `as`/`as?`, `when` subject) settle both
-    member-property and `K17005` reports on their value-producing tails.
-  - **Nullability-relaxing consumers** (`?:`, safe-call receiver, or a
-    nullable `if` branch) settle member-property reports and
-    pure-nullability `K17005` narrowings, while preserving type-test
-    narrowings.
-  - **Expected-type consumers** (typed local initializers, assignments,
-    returns, function-value calls, and resolved member/constructor
-    arguments using the Kotlin named-argument mapping) settle a read
-    when its declared type is a subtype of every candidate's expected
-    type (or when the expected type contains an error), and revert
-    unstable reads to their declared type so downstream assignments do
-    not inherit an impossible narrowing. For a method-owned type
-    parameter with no explicit type arguments or with Java platform
-    nullability (`T!`), demand is judged against the type parameter's
-    declared upper bound (with the parameter's nullability) rather than
-    a type argument inferred from the read's own narrowing.
-  - **Untyped local initializers** (`val s = x`,
-    `val s = if (c) x else "z"`,
-    `val s = when (k) { 1 -> x; else -> "z" }`) settle unstable reads
-    across every value-producing tail (`Block`, `If`, `Match`,
-    `Annotated`, `Opaque`), revert those reads to their declared types,
-    and recompute enclosing branch LUBs so the new local binding
-    receives its declared nullable or supertype type.
-- `flow::assertion_operand` types a non-null assertion (`!!`) from the
-  declared type of a local read when its narrowing may be unstable,
-  including through transparent operands. A stable narrowing contributes
-  its type directly. Call-argument closures awaiting classification
-  distinguish possible from established instability. For an undecided
-  read, an expected type that needs only the narrowed result registers a
-  deferred `K17005` check; otherwise the declared non-null result
-  carries the narrower alternative in `unstable_type_tests`. Call and
-  property lookup and initializer typing share the demand-driven
-  type-test mechanism: only a consumer that succeeds on the narrowed
-  alternative and fails on the declared result demands the deferred
-  check. The original read anchors remaining stability checks. A
-  selected parameter that accepts the declared result settles the check.
-  When instability is established during the walk, the ordinary type or
-  call-application mismatch reports a consumer that needs a narrower
-  type than the declared non-null result.
+  keyed by the read) until `InferenceContext::fixup`, where
+  `captured_mutable_locals` judges every recorded read against the
+  body's complete `in_place_closures` set and grounded stored-value
+  types, clears `InferenceResult::smart_casts` for every unstable read
+  (`SPC-0560`), and emits `K17005` only when `suppress_diagnostic` is
+  false. A use that takes the declared type sets that flag and leaves
+  the record (Values under an unstable smart cast); no use suppresses a
+  `K17006` implicit-invoke check. It is not applied to a plain
+  assignment target (looking through `Annotated`). An update also reads
+  its target and can require a smart cast when the operator depends on
+  the narrowed type.
 - `flow::check_unsafe_implicit_invoke`
   (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee
   (`g`), reporting `K12006` when the narrowed type stays `Nullable` and
@@ -193,6 +144,86 @@ lint category, and `Counterpart::Kotlinc` in
   (`TypeKind::Function` or `operator fun invoke`), avoiding speculative
   diagnostics when another overload or extension wins.
 
+### Values under an unstable smart cast
+
+A read whose smart cast isn't stable, of a member property or a captured
+local, has its declared type, and a use that takes that type needs no
+smart cast. The use alone decides the report, in
+`walk/unstable_smartcast.rs`:
+
+- **Calls**: A Kotlin call offers each argument by its declared type
+  first. `unstable_smartcast::searches` gives the argument types of two
+  searches of the whole scope tower, the declared ones and then the
+  narrowed ones, and a candidate that needs an unstable smart cast ends
+  no search while one further out needs none (`SPC-0550`). With a
+  nullable key, `m[k]` and `m.get(k)` on a `Map<K, V>` call the
+  extension `Map<out K, V>.get`, `k in list` calls
+  `Iterable<T>.contains`, and `pick(name)` calls an outer `pick(Any?)`
+  before a local `pick(String)`.
+- **Selected function**: `unstable_smartcast::settle_arguments` judges
+  each argument in order against the function the call selects, as its
+  receiver, its explicit type arguments and its named arguments make its
+  parameters. An argument whose declared type fits drops its report and
+  constrains the call's inference by that type. Any other keeps the
+  narrowed type and its report. A type parameter that the call writes no
+  argument for takes what its declared bound takes. A `Box<String?>`
+  takes a nullable argument for its `T`, a `Box<String>`, a `T & Any` or
+  a `T : Any` doesn't. This holds for members, extensions, top-level and
+  local functions, values of function types, constructors, the
+  superclass constructor, operators, indexed writes and assignment
+  operators.
+- **Branching values**: An `if`, a `when`, a `try`, `x ?: y` and `x!!`
+  take the reads that give their value by the declared types, through
+  any block around them (`unstable_smartcast::take_declared`). With
+  `value: Any?` under `is String`, `if (b) h.value else "x"` is an
+  `Any?`, which an `Any?` parameter takes and a `String?` parameter
+  doesn't. The expression then carries an `UnstableTypeTest` with each
+  read it depends on (`carry_to`). A use that only the narrowed type
+  satisfies reports the reads whose declared type it doesn't take.
+- **Captured locals in branches**: A captured local that gives a
+  branching expression its value keeps its narrowed type there, because
+  its smart cast may be stable, and its report waits for the use of the
+  whole expression. `?:`, a safe call and a branch beside a nullable one
+  drop the report when the smart cast says only that the local isn't
+  null (`settle_in_nullable_value`). A use that takes any value drops
+  every report: a string template, `==`/`!=`/`===`/`!==`, `is`,
+  `as`/`as?` or a `when` subject (`settle_in_any_value`).
+- **Assertions**: `x!!` takes a captured local by its declared type when
+  its smart cast may not be stable, through any annotation or block
+  around it, and by the narrowed type when it is stable
+  (`take_asserted`). Once a closure is known to break the smart cast,
+  the result has the non-null declared type and nothing narrower: with
+  `value: Any?` under `is String`, `value!!` is an `Any`, and a `String`
+  parameter or initializer reports the ordinary mismatch. While a
+  call-argument lambda that writes the local awaits classification
+  (`unclassified_closures`), the result carries the narrowed type in an
+  `UnstableTypeTest`, and a use that only this type satisfies demands
+  the `K17005` check of the read, which `fixup` settles. An expected
+  type that takes only the narrowed type demands it at once.
+- **Places with a type**: An initializer, an assignment, a function's
+  result and the result of a function literal report a read only when
+  their type takes the narrowed type and not the declared one
+  (`settle_for_target`), and a type that contains an error takes both.
+  Each parameter of a function value whose call doesn't fit as a whole
+  is such a place too (`invoke::settle_function_value_args`). A read
+  that needs no smart cast, as an argument or in such a place, reverts
+  to its declared type, so no later use inherits an impossible
+  narrowing: after `dst = value` a `var dst: String?` is a `String?`.
+- **Untyped variables**: `val s = x` needs no smart cast, and `s` has
+  the declared type of `x`. The reads that give an `if` or a `when` its
+  value count by their declared types too, and the variable has the type
+  the branches then have together (`take_copied`), so `s` in
+  `val s = if (c) x else "z"` is a `String?` for an `x: String?`.
+- **Receivers**: A call, a property read or an operator that an
+  extension takes on the declared type, or that a non-null declared type
+  has as a member, needs no smart cast of its receiver
+  (`settle_receiver`): `name.isNullOrEmpty()`, `name.let { }` and
+  `name + "x"` on a guarded `var name: String?`. The receiver then has
+  its declared type, so `it` in `name.let { it }` is a `String?`. A
+  captured local keeps its narrowed type, because its smart cast may be
+  stable. A `for` loop over a value that a null check alone guards
+  reports nothing.
+
 ### Member-property codes
 
 Each member-property code applies at an unqualified read (`x`), an
@@ -212,16 +243,18 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
 - **Trigger**: a member property read requires a smart cast on a source
   member property declared `var`. Pending `K17001`–`K17004`/`K17007`
   reports wait in `InProgressResult::unstable_smartcasts` and are
-  settled by the shared consumer-demand rules in **Shared machinery**
-  (any-type, nullability-relaxing, expected-type, and untyped-local
-  consumers). The value of a safe call `x?.p` is nullable, so a read of
-  `p` there needs no non-null smart cast, and only one to another class
-  waits for the use of the whole safe call. Any report no consumer
-  settles is emitted when the body's inference finishes. Equality
-  operands, a Kotlin `when` subject, and `when` equality entries take
-  the property's declared type when the stability report is dropped, so
-  an unstable property read cannot prove another receiver non-null
-  through a comparison. (REQ-6401)
+  settled by the shared rules in **Values under an unstable smart cast**
+  (any-type, nullability-relaxing and expected-type consumers, calls and
+  untyped locals), as in `ExecutionException(error)`,
+  `acceptNull(b.name)`, `val s: String? = b.name` and `val s = b.name`.
+  The value of a safe call `x?.p` is nullable, so a read of `p` there
+  needs no non-null smart cast, and only one to another class waits for
+  the use of the whole safe call. Any report no consumer settles is
+  emitted when the body's inference finishes. Equality operands, a
+  Kotlin `when` subject, and `when` equality entries take the property's
+  declared type when the stability report is dropped, so an unstable
+  property read cannot prove another receiver non-null through a
+  comparison. (REQ-6401)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
   property-read expression.
@@ -495,6 +528,15 @@ nothing.
 | `K17001` | `declared-type-suffices`                     | near miss: a non-null `var` property under `is` whose declared type satisfies the call receiver, call argument, or initializer                                                             |
 | `K17001` | `rejected-invoke-extension-wins`             | near miss: an inapplicable `var` property invoke candidate that yields cleanly to an applicable extension function                                                                         |
 | `K17001` | `named-nullable-argument`                    | near miss: a guarded nullable property passed by name to a nullable parameter of a function or constructor                                                                                 |
+| `K17001` | `argument-takes-declared-type`               | near miss: a guarded nullable `var` property indexing a `Map` of a non-null key                                                                                                            |
+| `K17001` | `branch-takes-declared-type`                 | near miss: a use takes the declared type of the read that gives an `if`, `when`, `try`, `?:` or `!!` its value                                                                             |
+| `K17001` | `branch-needs-smartcast`                     | only the narrowed type of the read that gives a branching expression or a function literal its value fits the use                                                                          |
+| `K17001` | `outer-scope-takes-declared-type`            | near miss: a function further out takes the declared type and a nearer one doesn't                                                                                                         |
+| `K17001` | `local-callable-takes-declared-type`         | near miss: a local function, function value, extension or operator takes the declared type                                                                                                 |
+| `K17001` | `local-callable-needs-smartcast`             | a local function, function value, extension or operator that takes only the narrowed type                                                                                                  |
+| `K17001` | `superclass-needs-smartcast`                 | the superclass constructor, with the type arguments the class writes, takes only the narrowed type                                                                                         |
+| `K17001` | `receiver-takes-declared-type`               | near miss: an extension takes the declared type of the receiver, or a `for` loop runs over it                                                                                              |
+| `K17001` | `receiver-needs-smartcast`                   | neither a member nor an extension takes the declared type of the receiver                                                                                                                  |
 | `K17002` | `nullable-when-subject`                      | near miss: a guarded custom-getter property used as the nullable subject of `when`                                                                                                         |
 | `K17002` | `implicit-invoke`                            | a custom-getter nullable function property invoked directly after a null check                                                                                                             |
 | `K17003` | `implicit-invoke`                            | a delegated nullable function property invoked directly after a null check                                                                                                                 |
@@ -505,6 +547,13 @@ nothing.
 | `K17007` | `non-null-type-test`                         | a non-null classpath Kotlin property (`Pair.first`) demanded under `is`                                                                                                                    |
 | `K17007` | `implicit-invoke`                            | a nullable function-typed classpath Kotlin property (`Pair.first`) invoked directly after a null check                                                                                     |
 | `K17007` | `declared-type-suffices`                     | near miss: a non-null classpath Kotlin property under `is` whose declared type satisfies the return                                                                                        |
+| `K17007` | `argument-needs-smartcast`                   | a guarded nullable classpath property passed where the member, bound, explicit type argument or invariant argument excludes null                                                           |
+| `K17007` | `argument-takes-declared-type`               | near miss: a guarded nullable classpath property taken by an extension, a nullable type argument or a free type parameter                                                                  |
+| `K17005` | `argument-takes-declared-type`               | near miss: a guarded captured `var` indexing a `Map` of a non-null key                                                                                                                     |
+| `K17005` | `branch-takes-declared-type`                 | near miss: a use takes the declared type of the captured `var` that gives a branch its value                                                                                               |
+| `K17005` | `branch-needs-smartcast`                     | only the narrowed type of the captured `var` that gives a branch its value fits the use                                                                                                    |
+| `K17005` | `receiver-takes-declared-type`               | near miss: a member or an extension takes the declared type of the captured `var`                                                                                                          |
+| `K17005` | `receiver-needs-smartcast`                   | neither a member nor an extension takes the declared type of the captured `var`                                                                                                            |
 | `K17005` | `lambda-write`                               | a lambda that reassigns the local                                                                                                                                                          |
 | `K17005` | `nested-lambda-write`                        | a lambda nested in another lambda that reassigns the local                                                                                                                                 |
 | `K17005` | `local-function-write`                       | a local function that reassigns the local                                                                                                                                                  |

@@ -565,6 +565,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/08-type-compatibility/UnsignedCompanionConstantsKeepType.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ValueClassCompanionPropertyKeepsType.kt,
   tests/diagnostics/kotlin/10-type-inference/FunctionTypeOverloadBeatsAVarargOfAFunInterface.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesBranchesTheirTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesConstructorArgumentItsTypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericBinaryOverloadFallbackIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericConstructorExpectedType.kt,

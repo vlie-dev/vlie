@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Type Inference requirements
@@ -160,11 +160,13 @@ the anonymous class, not the top-level enclosing class.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastNegativeIsElse.kt,
   crates/vlie-infer/src/refinements/tests.rs,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/diagnostics/kotlin/17-smart-casts/ThisTypeCheckSmartCastsReceivers.kt,
   tests/diagnostics/kotlin/17-smart-casts/ThisReceiverFactsFollowTheReceiver.kt,
   tests/diagnostics/kotlin/17-smart-casts/ThisSmartCastKeepsReceiverPriority.kt]
@@ -175,11 +177,16 @@ narrow the binding to `T` in the `then` branch and record that it is not
 implicit receiver, both where `this` is written and where a name without
 a receiver reaches its members and extensions.
 
+For a bare generic class or type alias in a Kotlin type test or cast,
+including an `is` entry of `when`, inference MUST complete the target's
+type arguments from the operand's type, using star projections for
+arguments that the operand cannot determine.
+
 ## REQ-2251
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
@@ -203,6 +210,8 @@ a receiver reaches its members and extensions.
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
   crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
@@ -430,13 +439,19 @@ declared type when the post-write narrowing is unstable.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/layers/types/kotlin/OperatorSelection.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionTypeExtensionReceiverResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
+  tests/layers/types/kotlin/OperatorSelection.kt]
 
 A member that the body of a Kotlin extension function names without a
 receiver MUST have its type with the type arguments of the extension's
-receiver type substituted.
+receiver type substituted. This includes the parameters and return type
+of a function-typed receiver, whether written directly, through a type
+alias or as a type parameter's bound.
 
 ## REQ-2260
 
@@ -2349,6 +2364,9 @@ cleanly with javac and kotlinc.
 - tests:
   [tests/diagnostics/kotlin/08-type-compatibility/LocalFunctionSignatures.kt,
   tests/diagnostics/kotlin/10-type-inference/FunctionValueTypesItsCallbacks.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheNearestLayerTypesLambdas.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheReceiverThatSuppliesIt.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueThatTakesNoArgumentLeavesTheFunction.kt,
   tests/layers/types/kotlin/ImplicitIt.kt]
 
 A call to a Kotlin local function, from its own body too, and a call
@@ -2402,3 +2420,25 @@ When a Kotlin call writes as many type arguments as the callee declares
 type parameters, the type inference MUST use them as the type
 parameters' types to select the callee and to type the call's lambda
 arguments.
+
+## REQ-6961
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/BranchPairsWithEmptyListIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BranchesWithOpenTypeArgumentJoinKnownOnes.kt,
+  tests/diagnostics/kotlin/10-type-inference/ComplementaryBranchesCompleteEachOther.kt,
+  tests/layers/types/kotlin/BranchOfUnknownType.kt,
+  tests/layers/types/kotlin/BranchOpenTypeArguments.kt]
+
+When one branch of a Kotlin `if`, `when`, `try` or `?:` leaves a type
+argument of its value unknown, the type of the whole expression MUST
+take that argument from the branches that know it, also where each
+branch knows an argument that another one leaves unknown. A branch whose
+own type is an error MUST leave the type of an `if`, a `when` or a `?:`
+to the other branches, in any order. A constructor call with a class
+type argument that nothing decides MUST keep the ones that are known,
+because Kotlin has no raw types.

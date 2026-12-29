@@ -324,6 +324,7 @@ fn accessors<'db>(
         args: &[],
         arg_tys: &[],
         type_args: &[],
+        pass: super::call::Pass::Final,
     };
     let Some(lookup) = SelectionLookup::at_site(ctx, &call, receiver) else {
         return Vec::new();

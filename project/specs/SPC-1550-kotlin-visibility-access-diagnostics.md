@@ -154,7 +154,10 @@ Every code in this theme has `Error` severity and is non-configurable.
   member is accessible in its declaring class and the classes nested
   there, and a companion object's in the class around it. `K04002`
   remains where no extension answers, for a function and for an invoked
-  property alike. (`REQ-5752`)
+  property alike. The call of a value whose class has an inaccessible
+  `invoke` follows the same rule: an accessible function of the name or
+  an extension `invoke` takes the call, and otherwise `K04002` names
+  `invoke`. (`REQ-5752`)
 - A field `x.name` that is inaccessible (private or package-private from
   another package, in source or in a class file) never hides an
   accessible inherited Kotlin property of the same name on a supertype

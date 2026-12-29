@@ -7,7 +7,7 @@
 use vlie_hir::{Expr, ExprId, PropertyReceiver};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
-use vlie_types::{Nullability, TypeKind};
+use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::refinements::{NarrowTarget, place_read};
@@ -78,30 +78,13 @@ pub(crate) fn resolve_narrow_target<'db>(
                     PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, *owner)),
                     name,
                 ),
-                // The property may be one the receiver inherits; select the
-                // innermost non-dispatch receiver in the lexical tower that
-                // supplies `receiver`'s members so nested receivers of the
-                // same class never share smart-cast facts and guards on an
-                // outer lambda match reads inside a local or anonymous class.
                 ResolvedName::Extension { receiver, .. } => {
-                    let matching: Vec<_> = lexical_receivers(ctx, expr)
-                        .into_iter()
-                        .filter(|r| {
-                            !matches!(r.id, PropertyReceiver::Dispatch(_))
-                                && class_with_members_of(ctx, r.ty, *receiver).is_some()
-                        })
-                        .collect();
-                    // A class receiver that inherits the property, or that
-                    // a smart cast gave it, keys it as `this.name` does.
-                    let selected = matching
-                        .iter()
-                        .find(|r| r.ty.nullability(ctx.db) != Nullability::Nullable)
-                        .or_else(|| matching.first())
-                        .map(|r| r.id)
-                        .unwrap_or_else(|| {
-                            PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, *receiver))
-                        });
-                    (selected, name)
+                    let supplier = ctx
+                        .property_receivers
+                        .get(&expr)
+                        .copied()
+                        .unwrap_or_else(|| supplying_receiver(ctx, expr, *receiver));
+                    (supplier, name)
                 }
                 _ => return None,
             }
@@ -119,6 +102,68 @@ pub(crate) fn resolve_narrow_target<'db>(
         receiver,
         name: name.clone(),
     })
+}
+
+/// The implicit receiver around `expr` that supplies the property of `owner` a
+/// bare name reads through a receiver. The property may be one the receiver
+/// inherits. The innermost such receiver of an extension or a function literal
+/// answers, so nested receivers of the same class never share smart-cast
+/// facts, and guards on an outer lambda match reads inside a local or anonymous
+/// class. A class receiver that a smart cast gave the property keys it as
+/// `this.name` does.
+fn supplying_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    owner: TypeId<'db>,
+) -> PropertyReceiver<'db> {
+    let (classes, matching): (Vec<_>, Vec<_>) = lexical_receivers(ctx, expr)
+        .into_iter()
+        .filter(|r| class_with_members_of(ctx, r.ty, owner).is_some())
+        .partition(|r| matches!(r.id, PropertyReceiver::Dispatch(_)));
+    matching
+        .iter()
+        .find(|r| r.ty.nullability(ctx.db) != Nullability::Nullable)
+        .or_else(|| matching.first())
+        .or_else(|| classes.first())
+        .map_or_else(
+            || PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner)),
+            |r| r.id,
+        )
+}
+
+/// What a call takes the property whose value it calls from.
+#[derive(Copy, Clone)]
+pub(super) enum CalledOn<'db> {
+    /// The receiver the call writes.
+    Written,
+    /// This implicit receiver.
+    Implicit(PropertyReceiver<'db>),
+}
+
+impl<'db> CalledOn<'db> {
+    /// The implicit receiver that supplies the property `name`, which a lookup
+    /// in the scopes around a call found: the declared extension around the
+    /// body, or an enclosing class. `None` for any other declaration.
+    pub(super) fn found_in_scope(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+    ) -> Option<Self> {
+        let receiver = match *name {
+            ResolvedName::Member { owner, .. } => {
+                PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner))
+            }
+            ResolvedName::Extension {
+                receiver: owner, ..
+            } => super::receivers::declared_extension(ctx)
+                .filter(|extension| class_with_members_of(ctx, extension.ty, owner).is_some())
+                .map_or_else(
+                    || PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner)),
+                    |extension| extension.id,
+                ),
+            _ => return None,
+        };
+        Some(Self::Implicit(receiver))
+    }
 }
 
 /// The place a Kotlin field access `a.b`, or a longer chain such as
@@ -289,31 +334,32 @@ pub(super) fn receiver_chain_stability<'db>(
     }
 }
 
-/// The place the property a call names holds, for `f()` on an implicit
-/// dispatch receiver of `owner`, for `this.f()`, and for a qualified `a.f()`,
-/// as [`resolve_narrow_target`] keys a read of it.
+/// The place the property a call names holds, for `f()` on the implicit
+/// receiver `on`, for `this.f()`, and for a qualified `a.f()`, as
+/// [`resolve_narrow_target`] keys a read of it.
 pub(super) fn callee_narrow_target<'db>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
-    owner: TypeId<'db>,
+    on: CalledOn<'db>,
 ) -> Option<NarrowTarget<'db>> {
     let body = &ctx.bwsm.body;
     let Expr::Call {
-        receiver,
+        receiver: written,
         method_name,
         ..
     } = &body.exprs[call]
     else {
         return None;
     };
-    let receiver = match *receiver {
-        None => PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner)),
-        Some(recv) => {
-            let Expr::This { qualifier } = &body.exprs[recv] else {
-                let base = resolve_narrow_target(ctx, place_read(body, recv))?;
+    let receiver = match on {
+        CalledOn::Implicit(receiver) => receiver,
+        CalledOn::Written => {
+            let written = (*written)?;
+            let Expr::This { qualifier } = &body.exprs[written] else {
+                let base = resolve_narrow_target(ctx, place_read(body, written))?;
                 return Some(NarrowTarget::qualified(base, [method_name.clone()]));
             };
-            kotlin_this(ctx, recv, qualifier.as_deref())?.0
+            kotlin_this(ctx, written, qualifier.as_deref())?.0
         }
     };
     Some(NarrowTarget::Property {
@@ -325,23 +371,19 @@ pub(super) fn callee_narrow_target<'db>(
 /// The enclosing dispatch receiver that owns or inherits `owner`, falling back
 /// to `owner` itself for non-instance owners such as top-level file facades.
 fn dispatch_receiver_id<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> TypeId<'db> {
+    match dispatch_receiver(ctx, owner).map(|class| class.kind(ctx.db)) {
+        Some(TypeKind::Applied { base, .. }) => *base,
+        _ => owner,
+    }
+}
+
+/// The innermost enclosing class that owns or inherits the members of `owner`,
+/// applied to its own type parameters.
+pub(super) fn dispatch_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+) -> Option<Type<'db>> {
     implicit_receiver_candidates(ctx)
         .into_iter()
-        .find_map(|self_ty| {
-            let TypeKind::Applied { base, .. } = self_ty.kind(ctx.db) else {
-                return None;
-            };
-            if *base == owner
-                || crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, self_ty)
-                    .iter()
-                    .any(|s| {
-                        matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner)
-                    })
-            {
-                Some(*base)
-            } else {
-                None
-            }
-        })
-        .unwrap_or(owner)
+        .find(|class| class_with_members_of(ctx, *class, owner).is_some())
 }

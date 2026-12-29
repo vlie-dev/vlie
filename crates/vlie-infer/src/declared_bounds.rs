@@ -13,7 +13,8 @@ use crate::context::resolve_type_ref_with_type_params;
 
 /// The class and interface types among the declared bounds of the type
 /// variable `owner`'s `index`-th, resolved with their arguments, for a type
-/// variable of a source class or a source method; a bound naming another
+/// variable of a source class or a source method. A Kotlin function bound
+/// contributes its parameterized function class. A bound naming another
 /// type variable is left out. `None` for any other owner, or when its
 /// declaration can't be found, so the caller falls back to the bare bound
 /// classes.
@@ -634,7 +635,7 @@ fn body_declared_bound_parts<'db>(
 /// Kotlin function-type bound to its nominal `FunctionN`/`SuspendFunctionN`
 /// class with arguments so typed bounds stay parallel to
 /// [`type_param_bound_classes`].
-fn applied_bound_parts_in_view<'db>(
+pub(crate) fn applied_bound_parts_in_view<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
@@ -666,30 +667,6 @@ fn applied_bound_parts_in_view<'db>(
                     bounds.push(applied);
                 }
             }
-        }
-    }
-    bounds
-}
-
-/// The class and interface types a resolved bound names: the bound itself,
-/// or each part of `A & B`, which the item tree keeps as one intersection.
-pub(crate) fn applied_bound_parts<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Type<'db>> {
-    match ty.kind(db) {
-        TypeKind::Applied { .. } => return vec![ty],
-        TypeKind::Intersection(_) => {}
-        _ => return Vec::new(),
-    }
-    let mut pending = vec![ty];
-    let mut seen = rustc_hash::FxHashSet::default();
-    let mut bounds = Vec::new();
-    while let Some(part) = pending.pop() {
-        if !seen.insert(part) {
-            continue;
-        }
-        match part.kind(db) {
-            TypeKind::Intersection(parts) => pending.extend(parts.iter().rev().copied()),
-            TypeKind::Applied { .. } => bounds.push(part),
-            _ => {}
         }
     }
     bounds

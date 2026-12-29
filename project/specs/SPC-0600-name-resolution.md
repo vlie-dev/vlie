@@ -1319,8 +1319,15 @@ arms.
   and keeps the use's nullability, and `vlie-infer` resolves the
   expansion in place of the reference, so a member use, a supertype and
   a type argument written through an alias behave as the aliased type
-  does. Navigation reads the declaration through `type_alias_in_scope`,
-  which retains the alias identity and honors class and type-parameter
+  does. Body type resolution (`walk/resolve.rs`) resolves lexical
+  classifiers before resolving a file-scope type reference with its
+  complete expansion. This retains the type arguments, function
+  signature and nullability supplied by an alias in a local declaration
+  or extension receiver. When a generic alias of a class is written
+  without type arguments, expansion retains the bare class type for
+  operand-driven completion in a Kotlin type test or cast (SPC-0560).
+  Navigation reads the declaration through `type_alias_in_scope`, which
+  retains the alias identity and honors class and type-parameter
   shadowing.
 - **Kotlin package type aliases**. The module tables read each Kotlin
   source's `file_top_levels` result. When the file has a matching

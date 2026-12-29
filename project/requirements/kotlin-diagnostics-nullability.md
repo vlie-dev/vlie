@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-nullability
-revised: 2026-12-20
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Nullability requirements
@@ -59,7 +59,9 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
+  [tests/diagnostics/kotlin/06-resolution/NullableAliasLocalUseIsFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
   tests/diagnostics/kotlin/12-nullability/EnclosingBuiltinMemberDoesNotShadowExtensionIsClean.kt,
@@ -207,7 +209,7 @@ marker.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
@@ -232,10 +234,13 @@ marker.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_unresolved_value.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_warning_enhancement.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_when_platform_branches.kt,
+  tests/diagnostics/kotlin/46-nullness/ToStringInheritedFromObjectIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt]
 
 When a Java platform-typed value flows into a non-null Kotlin receiver,
 initializer, reassignment, or return position, the type inference MUST
-report the configurable warning K46001 PlatformTypeCoercion.
+report the configurable warning K46001 PlatformTypeCoercion. The result
+of a member that a class inherits from `java.lang.Object` and
+`kotlin.Any` declares is no platform type.

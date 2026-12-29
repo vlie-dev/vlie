@@ -13,7 +13,7 @@ states: [REQ-6192]
 | Field             | Value                                                                                                                                                                                                                                                                                                                                                          |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                                |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 21 fixtures, of which 14 report it. Gold fixtures in themes 03, 06, 10, 11 and 12 also report it (three, six, one, six and three respectively), including calls of Java synthetic properties through implicit receivers and `JavaInterfaceConstructor.kt` (two reports). |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 22 fixtures, of which 14 report it. Gold fixtures in themes 03, 06, 10, 11 and 12 also report it (three, six, one, six and three respectively), including calls of Java synthetic properties through implicit receivers and `JavaInterfaceConstructor.kt` (two reports). |
 | Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                             |
 
 ## Scope
@@ -119,6 +119,9 @@ off silences no compiler-parity diagnostic.
   five positions so theme-12 Java-annotation warnings
   (`K12013`–`K12016`, `SPC-1630`) report cleanly without a duplicate
   platform-coercion advisory.
+- `equals`, `hashCode` and `toString` that a Java or a library class
+  inherits from `java.lang.Object` are the members of `kotlin.Any`
+  (`SPC-0550`), whose results are not platform types.
 - Kotlin library declarations retain the nullability of their metadata
   types. A Java field reached through a Kotlin extension still has its
   Java nullability, including platform nullability when the field is
@@ -146,6 +149,7 @@ inapplicable.
 | `K46001` | `incompatible-target`         | `near-miss`  | A platform value of an incompatible class reports the type mismatch without a platform coercion.                                         |
 | `K46001` | `indexed-write`               | `fires`      | Plain, compound and increment indexed writes each report exactly once.                                                                   |
 | `K46001` | `inferred-result`             | `near-miss`  | A function with an inferred result or a local with an inferred type does not coerce its platform value into an explicit non-null target. |
+| `K46001` | `inherited-any-member`        | `near-miss`  | The `toString`, `hashCode` and `equals` that a Java or a library class inherits from `java.lang.Object` return no platform type.         |
 | `K46001` | `initializer`                 | `fires`      | An explicit non-null local initializer from a platform type reports.                                                                     |
 | `K46001` | `iterator-receiver`           | `fires`      | Iteration over a Java platform collection reports once at iterator dispatch; synthetic hasNext and next do not repeat it.                |
 | `K46001` | `library-extension-field`     | `fires`      | A library extension preserves the Java field platform type, whose receiver reports.                                                      |

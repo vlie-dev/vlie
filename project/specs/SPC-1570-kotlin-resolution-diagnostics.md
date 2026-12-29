@@ -37,11 +37,10 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (351 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 156 firing `K06*` across 14
-  codes, 173 clean negatives and 22 firing only codes of other themes;
-  `K06013` and `K06014` are verified by byte-level unit tests over
-  temporary JARs).
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017`. The fixtures in
+  `tests/diagnostics/kotlin/06-resolution/` cover the conditions and
+  clean cases. `K06013` and `K06014` are verified by byte-level unit
+  tests over temporary JARs.
 - **1 registered without an emission site:**
   `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in
   value position reports `K06009`; `K06005` stays registered for
@@ -233,7 +232,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   receiver to the scope tower, including suspend and nested receiver
   lambdas (`SPC-0560`). Members and applicable extensions reached
   through those receiver scopes resolve without this diagnostic.
-  (REQ-7341, REQ-9716)
+  (REQ-7341, REQ-9716) The lookup after `invoke()` on a function-typed
+  or function-bounded extension receiver uses its substituted result
+  type (SPC-0560, REQ-2259), including across nested lambdas.
 - An extension-function-type callback from Kotlin source or binary
   metadata binds its receiver before member resolution, including when
   the callee is package-qualified or the receiver is a Java class.

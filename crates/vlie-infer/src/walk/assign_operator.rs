@@ -27,7 +27,8 @@ use crate::subtype_checker::SubtypeChecker;
 
 use super::call::ReceiverCall;
 use super::operator_call::{self, IndexedWrite, WriteKind};
-use super::operator_selection::{self, Miss, Reported, Selected, Selection};
+use super::operator_report::{self, Reported};
+use super::operator_selection::{self, Miss, Selected, Selection};
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
 /// value`, selects. Nothing is recorded when neither operator applies or
@@ -61,6 +62,12 @@ pub(super) fn record_kotlin_compound_assignment<'db>(
     let diagnostics = ctx.in_progress.diagnostics.len();
     let stored =
         if operator_call::is_built_in(ctx, value_name, &assignment.receiver, &assignment.args) {
+            operator_call::settle_built_in_operands(
+                ctx,
+                value_name,
+                &assignment.receiver,
+                &assignment.args,
+            );
             Some(assignment.take_built_in(ctx))
         } else {
             assignment.take_declared(ctx, assign_name, value_name)
@@ -90,6 +97,7 @@ impl<'db> Assignment<'db> {
             args: &self.args,
             arg_tys: &self.arg_tys,
             type_args: &[],
+            pass: super::call::Pass::Final,
         }
     }
 
@@ -174,7 +182,7 @@ impl<'db> Assignment<'db> {
             // operator's name resolves.
             (Some(assign), value) => {
                 let unresolved = |call: &ReceiverCall<'_, 'db>, missed: &Selection<'db>| {
-                    operator_selection::is_unresolved(ctx, call, target_ty, missed)
+                    operator_report::is_unresolved(ctx, call, target_ty, missed)
                 };
                 let (call, missed) = match &value {
                     Some(value)
@@ -234,6 +242,7 @@ impl<'db> Assignment<'db> {
         let function = base.as_deref().unwrap_or(function);
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Assign);
+        function.settle_arguments(ctx, &self.call(assign_name));
         operator_call::record(ctx, self.expr_id, function);
         if let Some(resolved) = function.resolved_name() {
             let receiver = ctx.expr_ty(self.target);

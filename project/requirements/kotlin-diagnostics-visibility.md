@@ -48,6 +48,7 @@ when a class extends a class or an interface extends an interface.
   tests/diagnostics/kotlin/04-visibility-and-access/ExtensionBesideInaccessibleMemberIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleFunctionTypedPropertyCallIsFlagged.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateExtensionOfAnotherFileThroughReceiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheNearestLayerTypesLambdas.kt,
   tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterNearMiss.kt,
   tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterSiblingNearMiss.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InternalExtensionOfAnotherModuleThroughReceiver.kt,

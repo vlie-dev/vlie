@@ -45,6 +45,7 @@ states:
     REQ-8550,
     REQ-8552,
     REQ-8553,
+    REQ-6961,
   ]
 ---
 
@@ -108,29 +109,28 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   before a hidden one of the same property.
 - **`walk/invoke.rs`**: Types a Kotlin call of a value. A value takes
   part in a call only when an `invoke` of it, its own or an extension,
-  takes the arguments, or its members aren't all known. Otherwise the
-  functions of its name are asked, those of an implicit receiver
-  included. Scheduling a call with a lambda argument and selection ask
-  this one question (`invoke_applicable`), with an explicit receiver as
-  without one: the `invoke` is accessible, its parameters can take the
-  lambdas' shapes, and it takes the types of the arguments typed so far.
-  When no function of the name takes the arguments' shape either, the
-  value stays the callee that the call is judged against. In a bare call
-  the property of a receiver's Java getter whose value is a function, or
-  has an `invoke` that takes the arguments, comes before a function
-  declared further out than the receiver. A value that needs an
-  extension `invoke` comes after every function that takes the
-  arguments. A member extension property can supply a callable value
-  when its dispatch receiver is implicit, including a function literal's
-  receiver. The property lookup follows the dispatch-receiver tower and
-  checks the explicit or implicit extension receiver and invocation
-  applicability before accepting a level. The dispatch receiver's class
-  arguments, projected through inheritance, substitute both types. A
-  property whose value has an applicable member `invoke` or function
-  type precedes a function at a farther dispatch level. Applicable local
-  or captured extension callables precede member extension properties. A
-  property whose receiver or invocation does not apply leaves later
-  levels open.
+  takes the arguments. Otherwise the functions of its name are asked,
+  those of an implicit receiver included. Scheduling a call and
+  selection both require the `invoke` to be accessible and its
+  parameters to take the lambdas' shapes and the types of the arguments
+  typed so far. When no function of the name takes the arguments' shape
+  either, the value stays the callee that the call is judged against. In
+  a bare call the property of a receiver's Java getter whose value is a
+  function, or has an `invoke` that takes the arguments, comes before a
+  function declared further out than the receiver. A value that needs a
+  top-level extension `invoke` comes after every function that takes the
+  arguments. One whose extension `invoke` an implicit receiver or a
+  local scope declares is asked with the value. A member extension
+  property can supply a callable value when its dispatch receiver is
+  implicit, including a function literal's receiver. The property lookup
+  follows the dispatch-receiver tower and checks the explicit or
+  implicit extension receiver and invocation applicability before
+  accepting a level. The dispatch receiver's class arguments, projected
+  through inheritance, substitute both types. A property whose value has
+  an applicable member `invoke` or function type precedes a function at
+  a farther dispatch level. Applicable local or captured extension
+  callables precede member extension properties. A property whose
+  receiver or invocation does not apply leaves later levels open.
 - **`walk/overload.rs`**: Implements Java phased applicability
   (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
   specificity (`more_specific`, `most_specific`),
@@ -144,7 +144,8 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   report Kotlin call-application diagnostics.
   `walk/kotlin_call/postponed.rs` drives Kotlin call scheduling
   (`schedule_call`) and postponed-atom completion
-  (`complete_kotlin_call`).
+  (`complete_kotlin_call`). `walk/kotlin_call/callee.rs` decides what a
+  call passes its arguments to: a function, or the value a name holds.
 - **`walk/callable_ref.rs` and `walk/callable_ref/`**: Resolve Kotlin
   callable references (`::f`, `x::f`, `T::f`, properties, extensions,
   and constructors) as postponed atoms against expected function,
@@ -327,20 +328,32 @@ formal types once to the check phase:
    known-argument narrowing when walking scopes in
    `bare_call::candidates_by_shape`, so an inapplicable explicitly
    imported extension does not hide a star- or default-imported one on
-   either an explicit or an implicit receiver. When a Kotlin call's
-   candidates expect different types of a lambda and every other
-   argument is typed, Kotlin selection runs over them before the lambda
-   is typed (`narrow_by_selection`): a unique winner alone gives the
-   expected types, so in `take({ x -> .. })` a function type parameter
-   types `x`, beside a `vararg` of a `fun interface`. Without one the
-   candidates stay in disagreement. When extension candidates disagree
-   on a lambda parameter type, selection retains their common function
-   receiver, parameter types, and suspension status after receiver and
-   plain-argument inference (`extension_expected_from_overloads`) if
-   every candidate gives the same known inputs. The lambda infers its
-   body without a candidate-specific return target, so the resulting
-   function type informs applicability, as in the result-type overloads
-   of `sumOf`.
+   either an explicit or an implicit receiver. A layer's candidates are
+   its functions and function values, and the member `invoke` operators
+   of the class of a value (`bare_call::mapped_candidates_by_shape`)
+   that the body can access. A value of an extension function type takes
+   its receiver from the implicit receivers or as its first argument
+   (`bare_call::function_value_forms`). A function comes before the call
+   of a value in the same layer, a value that doesn't take the arguments
+   hides nothing further out, and a function literal's receiver offers
+   its accessible member functions before its accessible properties
+   (`bare_call::property_candidates`). A member the body can't access
+   comes after every accessible member, property and extension. It is no
+   candidate of the call (`CallCandidates::Inaccessible`) and gives its
+   parameter types only to the arguments of a call that nothing else
+   takes. When a Kotlin call's candidates expect different types of a
+   lambda and every other argument is typed, Kotlin selection runs over
+   them before the lambda is typed (`narrow_by_selection`): a unique
+   winner alone gives the expected types, so in `take({ x -> .. })` a
+   function type parameter types `x`, beside a `vararg` of a
+   `fun interface`. Without one the candidates stay in disagreement.
+   When extension candidates disagree on a lambda parameter type,
+   selection retains their common function receiver, parameter types,
+   and suspension status after receiver and plain-argument inference
+   (`extension_expected_from_overloads`) if every candidate gives the
+   same known inputs. The lambda infers its body without a
+   candidate-specific return target, so the resulting function type
+   informs applicability, as in the result-type overloads of `sumOf`.
 3. The mapped `KotlinCandidate` queues lambda and callable-reference
    arguments as postponed atoms. Ordinary arguments are evaluated in
    lexical order (REQ-2352). A bound callable reference evaluates its
@@ -462,7 +475,8 @@ types, and a `Double` beats a `Float`
   `() -> T` one. The candidate's parameter types a lambda only when the
   lambda's receiver and parameters are known from it. Without a unique
   candidate, or with an input still unsolved, the lambda keeps the
-  target it had, or none.
+  target it had, or none. It selects none of the members the body can't
+  access (`CallCandidates::Inaccessible`).
 - **Operator candidates (`walk/operator_selection.rs`)**: The argument
   targets of an operator call, the calls of `get` with several indices
   included, come from the functions its final selection finds: the
@@ -512,12 +526,16 @@ types, and a `Double` beats a `Float`
   and incorporates ordinary argument types before attributing callbacks.
   The resulting class arguments instantiate functional and SAM parameter
   types, including their return types. Written type arguments supply the
-  instantiation directly. A constructor that would take the arguments
-  but isn't visible reports `K04002`, in a call, a supertype's
-  constructor call and `super(...)` alike. Argument attribution retains
-  the open signatures of hidden constructors and constructors of sealed
-  or enum classes for recovery. A viable visible constructor supplies
-  the argument targets first, then an applicable companion or object
+  instantiation directly. A class argument that neither the arguments
+  nor the target decide is the error type in its place, and the others
+  are kept (`generic_class_type`): `Pair("a", emptyList())` without a
+  target is a `Pair` of a `String` and a `List` of an unknown element,
+  never a raw `Pair`. A constructor that would take the arguments but
+  isn't visible reports `K04002`, in a call, a supertype's constructor
+  call and `super(...)` alike. Argument attribution retains the open
+  signatures of hidden constructors and constructors of sealed or enum
+  classes for recovery. A viable visible constructor supplies the
+  argument targets first, then an applicable companion or object
   `invoke`, then the rejected constructor signatures. Recovery types
   lambda inputs and bodies without making the rejected constructor
   eligible for selection.
@@ -590,6 +608,10 @@ source function of another file is no candidate.
   the receiver type before consulting the scope tower for applicable
   extensions. Recovery among inapplicable members is available after the
   extension search.
+- Kotlin function-type bounds contribute the members of their
+  parameterized function class. A function-type parameter takes an
+  argument whose class, supertype or type-variable bound is that
+  function class (`SPC-0510`).
 - **Read-only applicability and check-phase poly re-typing (JLS
   §18.5.1–§18.5.2)**: During Java overload selection,
   `walk/overload.rs::is_applicable` (`solve_for_applicability` /
@@ -1035,55 +1057,79 @@ compiled declarations.
   lexical block as well. A callable value of extension-function type
   offers an implicit-receiver shape where a receiver fits and a shape
   accepting the receiver as the first written argument. Expected-type
-  propagation for ordinary bare calls uses the same scope lookup.
-  Nominal callable values with an applicable invoke operator take
-  precedence over outer declarations in both callback attribution and
-  call selection. A nominal value whose incomplete hierarchy supplies no
-  applicable invoke remains available for recovery if no outer
-  declaration applies. The scope resolver includes source declarations
-  and classpath facades in the corresponding package levels. The
-  argument-applicability predicate allows a level with no applicable
-  candidate to fall through. The value of a Java getter's property on an
-  implicit receiver competes with the level `callees` selects, functions
-  and constructors alike (`invoke::bare_java_property_call`).
-  Constructors of a classifier participate in the call lookup alongside
-  callable declarations of its name, including package-qualified calls,
-  local classifiers, and nested classifiers declared or inherited by an
-  enclosing class. A classifier with an applicable functional-interface
-  constructor or object or companion `invoke` makes its scope
-  applicable. Functions and ordinary constructors at that level have
-  priority, followed by the functional-interface constructor and then
-  `invoke`. Kotlin annotation classes are constructible, including the
-  implicit zero-argument constructor of an annotation without an
-  explicit primary constructor.
+  propagation for ordinary bare calls uses the same scope lookup. A
+  callable value of a class type is eligible in its scope when an
+  accessible member `invoke` takes the arguments and the number of
+  written type arguments, and its `invoke` candidates come before outer
+  declarations in both callback attribution and call selection. A value
+  whose type or whose class's members aren't all known, as those of a
+  compiled class, doesn't end the search when no known `invoke` takes
+  the arguments. It remains available for recovery if no outer
+  declaration applies, and gives no expected types. The scope resolver
+  includes source declarations and classpath facades in the
+  corresponding package levels. The argument-applicability predicate
+  allows a level with no applicable candidate to fall through. The value
+  of a Java getter's property on an implicit receiver competes with the
+  level `callees` selects, functions and constructors alike
+  (`invoke::bare_java_property_call`). Constructors of a classifier
+  participate in the call lookup alongside callable declarations of its
+  name, including package-qualified calls, local classifiers, and nested
+  classifiers declared or inherited by an enclosing class. A classifier
+  with an applicable functional-interface constructor or object or
+  companion `invoke` makes its scope applicable. Functions and ordinary
+  constructors at that level have priority, followed by the
+  functional-interface constructor and then `invoke`. Kotlin annotation
+  classes are constructible, including the implicit zero-argument
+  constructor of an annotation without an explicit primary constructor.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype
-  method whatever nullness either writes. A parameter of a primitive and
-  one of its box are two methods where Java declares both, and so are
-  Kotlin's `Int` and `Int?`. Extensions in scope supply successive
-  levels; `extensions_in_scope_matching` filters by actual receiver and
-  argument applicability before accepting a level. A declaration answers
-  this extension search only as an extension function or as a value of
-  an extension-function type with a compatible receiver. Ordinary
-  enclosing methods (including builtin and class-file methods), enum
-  constants, and fields or properties of other known types do not
-  answer. Ordinary enclosing methods therefore cannot shadow outer or
-  default-imported extensions of the same name. Alias expansions,
-  flexible bounds, and intersection parts expose the receiver of a
-  function type; unknown and unsolved types remain eligible for
-  recovery. Methods of the explicit receiver remain eligible at its
-  member level. Receiver applicability solves the declared receiver's
-  generic constraints against the actual receiver, including invariant
-  arguments of both the inner class and its enclosing class, even if the
-  inner class has no own type parameters. A concrete overload with
-  incompatible receiver arguments is excluded before specificity
-  comparison. When no extension applies but the applicability search
-  encountered a receiver-compatible declaration, `extension::call_names`
-  can recover from the nearest receiver-compatible scope. A search with
-  no receiver-compatible declaration does not repeat the visible
-  extension lookup for recovery. Member recovery and unresolved-call
-  diagnostics consume the empty candidate set.
+  method whatever nullness either writes. The members of `kotlin.Any`
+  come before those of `java.lang.Object`, which Kotlin reads as `Any`,
+  so `toString()` inherited from it by a Java or a library class returns
+  a `String` and not a `String!`. A parameter of a primitive and one of
+  its box are two methods where Java declares both, and so are Kotlin's
+  `Int` and `Int?`. Extensions in scope supply successive levels;
+  `extensions_in_scope_matching` filters by actual receiver and argument
+  applicability before accepting a level. A declaration answers this
+  extension search only as an extension function or as a value of an
+  extension-function type with a compatible receiver. Ordinary enclosing
+  methods (including builtin and class-file methods), enum constants,
+  and fields or properties of other known types do not answer. Ordinary
+  enclosing methods therefore cannot shadow outer or default-imported
+  extensions of the same name. Alias expansions, flexible bounds, and
+  intersection parts expose the receiver of a function type; unknown and
+  unsolved types remain eligible for recovery. Methods of the explicit
+  receiver remain eligible at its member level. Receiver applicability
+  solves the declared receiver's generic constraints against the actual
+  receiver, including invariant arguments of both the inner class and
+  its enclosing class, even if the inner class has no own type
+  parameters. A concrete overload with incompatible receiver arguments
+  is excluded before specificity comparison. When no extension applies
+  but the applicability search encountered a receiver-compatible
+  declaration, `extension::call_names` can recover from the nearest
+  receiver-compatible scope. A search with no receiver-compatible
+  declaration does not repeat the visible extension lookup for recovery.
+  Member recovery and unresolved-call diagnostics consume the empty
+  candidate set.
+- A Kotlin call with an argument under an unstable smart cast searches
+  the whole tower twice (`infer_call_at`), members, extensions, local
+  declarations, implicit receivers and package levels alike.
+  `Pass::Declared` offers the declared types of the arguments and
+  accepts only a declaration that takes them. `Pass::Final` offers the
+  narrowed types and recovers where nothing applies. A nearer function
+  that needs the smart cast therefore gives way to one further out that
+  doesn't. Any other call has the final pass alone. Operators
+  (`operator_selection::select`), superclass constructors
+  (`check_supertype_constructor`) and the candidates that give a
+  callback its input types (`bare_call::candidates_by_shape`) search in
+  the same order. The selected function then settles each argument
+  (`unstable_smartcast::settle_arguments`, SPC-1680), and a
+  functional-interface constructor the one it takes.
+- A superclass call selects one constructor of the class as it is
+  written, `Named<String?>`, with the types its arguments settle on.
+  That outcome decides the visibility report, navigation and
+  `delegated_constructors`.
 - Within the first applicable level, after checking accessibility,
   selection prefers candidates that do not require a conversion to a
   Java SAM for a Kotlin declaration. Java declarations and overrides of

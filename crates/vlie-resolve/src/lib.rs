@@ -92,7 +92,7 @@ pub use receivers::{
     type_var_offers_member,
 };
 pub use resolve::{
-    CapturedLocal, ResolutionFacts, SwitchFacts, UseSite, WrittenFacts, capture_scope,
+    CaptureSite, CapturedLocal, ResolutionFacts, SwitchFacts, UseSite, WrittenFacts, capture_scope,
     capture_site, captured_local, class_layers, enclosing_type_ids,
     extension_properties_of_dispatch, is_inherited, is_inherited_by, is_visible, java_file_scope,
     members_over_type_closure, members_over_type_closure_any, package_class,

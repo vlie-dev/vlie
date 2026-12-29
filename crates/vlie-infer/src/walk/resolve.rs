@@ -630,7 +630,10 @@ pub(super) fn infer_path<'db>(
             receiver,
             member_index,
         } => {
-            let around = super::receivers::receivers_around_class(ctx);
+            let around: Vec<_> = super::receivers::receivers_around_class(ctx)
+                .into_iter()
+                .map(|around| around.ty)
+                .collect();
             let extended: Vec<Type<'db>> = super::receivers::extension_type(ctx, None)
                 .into_iter()
                 .chain(around)
@@ -735,9 +738,13 @@ pub(super) fn resolve_name_as_type_id<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    match body_scope_type_name(ctx, name, at)? {
-        crate::context::BodyTypeName::Class(tid) => Some(tid),
-        crate::context::BodyTypeName::TypeVariable { .. } => None,
+    match body_scope_type_name(ctx, name, at) {
+        Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
+        Some(crate::context::BodyTypeName::TypeVariable { .. }) => None,
+        None => {
+            let type_ref = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
+            vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref)
+        }
     }
 }
 
@@ -758,12 +765,13 @@ pub(super) fn inner_signature_type_name<'db>(
 
 /// What the simple type name `name`, written in the body, names when no local
 /// class or type variable of the method does: javac's `Resolve.findType` walk
-/// over the classes around the body, innermost first, then the file's imports
-/// and package. In each class a member type it declares comes first, then its
-/// own type variable, then a member type it inherits, so `Item` inside
+/// over the classes around the body, innermost first. In each class a member
+/// type it declares comes first, then its own type variable, then a member
+/// type it inherits, so `Item` inside
 /// `class Box<Item>` is the type variable beside a class `Item` the package
 /// or an import names (JLS 6.4.1). `at` is where the name is written; see
-/// [`local_class_type_id`].
+/// [`local_class_type_id`]. When no lexical classifier is found, the caller
+/// resolves the complete written type through the file's imports and package.
 fn body_scope_type_name<'db>(
     ctx: &InferenceContext<'db>,
     name: &str,
@@ -820,8 +828,7 @@ fn body_scope_type_name<'db>(
             return Some(BodyTypeName::Class(tid));
         }
     }
-    let type_ref = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
-    vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref).map(BodyTypeName::Class)
+    None
 }
 
 use crate::supertypes::nested_type_in;
@@ -1391,6 +1398,21 @@ pub(super) fn kotlin_member_hidden<'db>(
         || site != owner
             && member_visibility_and_name(ctx, owner, member_index)
                 .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
+}
+
+/// Whether the Kotlin body under inference can call `candidate`, a member
+/// function, through a receiver of the class `site`.
+pub(super) fn reaches_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    site: TypeId<'db>,
+    candidate: &super::candidate::Candidate<'db>,
+) -> bool {
+    candidate.accessible
+        && !matches!(
+            candidate.name,
+            ResolvedName::Member { owner, member_index }
+                if kotlin_member_hidden(ctx, site, owner, member_index)
+        )
 }
 
 pub(super) use vlie_def::FieldScope;
@@ -2082,9 +2104,15 @@ fn apply_member_smartcast<'db>(
         return base;
     };
     ctx.smart_casts.remove(&expr_id);
+    ctx.property_receivers.remove(&expr_id);
     let Some(target) = super::resolve_narrow_target(ctx, expr_id) else {
         return base;
     };
+    if ctx.refinements.narrows_receivers()
+        && let crate::refinements::NarrowTarget::Property { receiver, .. } = &target
+    {
+        ctx.property_receivers.insert(expr_id, *receiver);
+    }
     if !ctx.refinements.has_narrowing(&target) {
         return base;
     }
@@ -2120,7 +2148,12 @@ fn apply_member_smartcast<'db>(
                     expr_id,
                     crate::context::UnstableTypeTest {
                         narrowed,
-                        demand: crate::context::SmartcastDemand::Member(report),
+                        demands: smallvec::smallvec![crate::context::SmartcastDemand::Member(
+                            crate::context::UnstableSmartcast {
+                                declared: t,
+                                report,
+                            },
+                        )],
                     },
                 );
                 base
@@ -2202,14 +2235,26 @@ pub(super) struct CalleeCast<'db> {
     pub(super) unstable_report: Option<vlie_common::Diagnostic>,
 }
 
+/// The type of a member property of `on`, declared as `declared`, under the
+/// smart casts that hold where `call` calls its value.
+pub(super) fn member_callee_type<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    on: super::narrow_places::CalledOn<'db>,
+    declared: Type<'db>,
+) -> Type<'db> {
+    super::narrow_places::callee_narrow_target(ctx, call, on)
+        .map_or(declared, |target| ctx.callee_type(call, &target, declared))
+}
+
 /// Compute the smart-cast type and any deferred stability diagnostic for the
-/// member property `(owner, member_index)` invoked as a value at `call`
+/// member property `(owner, member_index)` of `on` invoked as a value at `call`
 /// (`f()`, `this.f()`, or `a.f()`).
 pub(super) fn member_callee_cast<'db>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
+    on: super::narrow_places::CalledOn<'db>,
+    (owner, member_index): (TypeId<'db>, u32),
     declared: Type<'db>,
 ) -> CalleeCast<'db> {
     use super::narrow_places::ChainStability;
@@ -2221,10 +2266,7 @@ pub(super) fn member_callee_cast<'db>(
     if super::flow::is_java(ctx) {
         return unchanged;
     }
-    let Some(target) = super::narrow_places::callee_narrow_target(ctx, call, owner) else {
-        return unchanged;
-    };
-    let narrowed = ctx.callee_type(call, &target, declared);
+    let narrowed = member_callee_type(ctx, call, on, declared);
     if narrowed == declared {
         return unchanged;
     }
@@ -2232,11 +2274,14 @@ pub(super) fn member_callee_cast<'db>(
         Expr::Call { method_name, .. } => method_name.clone(),
         _ => SmolStr::default(),
     };
-    let stability = match &ctx.bwsm.body.exprs[call] {
-        Expr::Call {
-            receiver: Some(recv),
-            ..
-        } => super::narrow_places::receiver_chain_stability(
+    let stability = match (on, &ctx.bwsm.body.exprs[call]) {
+        (
+            super::narrow_places::CalledOn::Written,
+            Expr::Call {
+                receiver: Some(recv),
+                ..
+            },
+        ) => super::narrow_places::receiver_chain_stability(
             ctx,
             *recv,
             owner,
@@ -3588,6 +3633,9 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
         {
             return method_type_param;
         }
+        // A file-scope Kotlin typealias can stand for a parameterized class
+        // or function type. Its complete expansion belongs to type-ref
+        // resolution below; a classifier ID alone loses the type arguments.
         match body_scope_type_name(ctx, name.as_str(), at) {
             Some(crate::context::BodyTypeName::Class(tid)) => {
                 return bare_class_type_in_body(ctx, tid, *nullable);
@@ -3612,12 +3660,8 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
         ..
     } = type_ref
         && let [first, rest @ ..] = &qualifier[..]
-        && let Some(head) = local_class_type_id(ctx, first.as_str(), at).or_else(|| {
-            match body_scope_type_name(ctx, first.as_str(), at) {
-                Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
-                _ => None,
-            }
-        })
+        && let Some(head) = local_class_type_id(ctx, first.as_str(), at)
+            .or_else(|| resolve_name_as_type_id(ctx, first.as_str(), at))
         && let Some(tid) = rest
             .iter()
             .map(|s| s.as_str())
@@ -5190,12 +5234,13 @@ pub(super) fn infer_field_access<'db>(
     // type from a type test provides it, report the stability diagnostic on
     // the receiver and type the access against the narrowed type.
     if !super::flow::is_java(ctx)
-        && let Some(test) = ctx.in_progress.unstable_type_tests.remove(&receiver_expr)
+        && let Some(test) =
+            super::unstable_smartcast::take_receiver_test(ctx, receiver_expr, receiver_t)
     {
         if let Some(ty) =
             resolve_field_on_narrowed(ctx, expr_id, receiver_expr, test.narrowed, field_name)
         {
-            ctx.in_progress.require_type_test(receiver_expr, test);
+            ctx.in_progress.require_type_test(test);
             return ty;
         }
         ctx.in_progress

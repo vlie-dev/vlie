@@ -6,12 +6,10 @@
 use smol_str::{SmolStr, format_smolstr};
 use vlie_def::ArgumentMappingError;
 use vlie_hir::{ExprId, HirNode, each_child};
-use vlie_resolve::ResolvedName;
-use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Type, TypeArg, TypeKind};
 
 use super::KotlinSelection;
-use super::mapping::{CandidateMapping, candidate_is_java, kt_parameters};
+use super::mapping::{CandidateMapping, candidate_is_java};
 use crate::context::InferenceContext;
 use crate::walk::candidate::Candidate;
 use crate::walk::overload::arg_type;
@@ -119,49 +117,6 @@ pub(in crate::walk) fn report_kotlin_overload(
             range,
             [SmolStr::new(function)],
         ));
-}
-
-/// The value-parameter `TypeRef`s of a fixed-arity (non-`vararg`) method or
-/// constructor on `owner` at `member_index`, covering both Kotlin source
-/// declarations (including top-level file facades) and binary class files.
-/// Extension receiver parameters are excluded so positions align with call
-/// arguments.
-pub(in crate::walk) fn fixed_value_param_refs<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
-) -> Option<Box<[vlie_def::TypeRef]>> {
-    if let Some(params) = kt_parameters(
-        ctx,
-        &ResolvedName::Member {
-            owner,
-            member_index,
-        },
-    ) {
-        if params
-            .iter()
-            .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG))
-        {
-            return None;
-        }
-        return Some(params.iter().map(|p| p.type_ref.clone()).collect());
-    }
-    let decl = ctx.type_decl(owner);
-    let fixed = decl.member(ctx.db, member_index).is_some_and(|member| {
-        matches!(
-            member.kind,
-            vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
-        ) && !member.modifiers.contains(vlie_def::Modifiers::VARARG)
-    });
-    if !fixed {
-        return None;
-    }
-    if let Some(params) = decl.kotlin_value_parameters(member_index) {
-        return Some(params.into_boxed_slice());
-    }
-    let params = decl.member_param_type_refs(ctx.db, member_index);
-    let receiver = usize::from(decl.kotlin_receiver_type(member_index).is_some());
-    Some(params.iter().skip(receiver).cloned().collect())
 }
 
 /// K11002–K11009: report Kotlin call-application diagnostics directly from
@@ -549,7 +504,7 @@ pub(in crate::walk) fn diagnose_kt_mapping_errors<'db>(
 /// but {2} supplied`) from a `TooManyArguments` or `NoValueForParameter`
 /// mapping failure.
 fn format_argument_count_parts(
-    entry: &super::selection::KotlinCandidate<'_>,
+    entry: &super::candidate::KotlinCandidate<'_>,
     supplied: usize,
 ) -> (SmolStr, SmolStr) {
     let was_were = if supplied == 1 { "was" } else { "were" };
