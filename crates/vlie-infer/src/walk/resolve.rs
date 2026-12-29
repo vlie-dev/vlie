@@ -4071,26 +4071,27 @@ fn enclosing_named_superclass_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db
         return object_type(ctx.db, ctx.view);
     };
     let tree = ctx.declarations(sf);
+    let owner = enclosing_owner_type_id(ctx);
     let Some(written) = ctx
         .func
         .item_loc(ctx.db)
         .and_then(|loc| vlie_def::navigate_class_item(tree, loc))
         .and_then(|cls| cls.superclass.as_ref())
-        .map(|tr| resolve_type_ref_impl(ctx.db, ctx.fim(), tr))
+        .map(|tr| crate::context::resolve_type_ref_with_owner(ctx.db, ctx.fim(), tr, owner))
     else {
         // The declaration also supplies implicit superclasses, including
         // Enum<E> for an enum E without an extends clause (JLS 8.9).
         return first_superclass(ctx, enclosing_class_type_with_identity_args(ctx));
     };
-    let TypeKind::Applied {
-        base: written_base, ..
-    } = written.kind(ctx.db)
-    else {
+    let base = owner
+        .and_then(|owner| ctx.supertypes_of(owner).superclass)
+        .or_else(|| match written.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        });
+    let Some(base) = base else {
         return written;
     };
-    let base = enclosing_owner_type_id(ctx)
-        .and_then(|owner| ctx.supertypes_of(owner).superclass)
-        .unwrap_or(*written_base);
     crate::supertypes::parameterized_supertypes(
         ctx.db,
         ctx.view,

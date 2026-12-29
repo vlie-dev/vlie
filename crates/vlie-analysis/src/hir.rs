@@ -474,10 +474,12 @@ mod tests {
         // Each unbraced loop wraps its body in three HIR expressions.
         let nesting = depth::MAX_DEPTH as usize * 3 / 4;
         let prefix = format!(
-            "class C {{ void f(boolean c) {{ int unset; {}",
+            "public class C {{ public C(boolean c) {{ int unset; {}",
             "while (c) ".repeat(nesting),
         );
-        let source = format!("{prefix}{{ var v; Nope n = null; int d = 1 / 0; unset++; }} }} }}");
+        let source = format!(
+            "{prefix}{{ var v; Nope n = null; int d = 1 / 0; unset++; open(); }} }} public void open() {{}} }}"
+        );
         check_deep_analysis(
             Language::Java,
             &source,
@@ -488,6 +490,7 @@ mod tests {
                 (DiagnosticKind::DivisionByConstantZero, "0"),
                 (DiagnosticKind::VariableMightNotBeInitialized, "unset"),
             ],
+            &[(DiagnosticKind::PossibleThisEscape, "(")],
         );
     }
 
@@ -512,6 +515,7 @@ mod tests {
                 (DiagnosticKind::KDivisionByZero, "1 / 0"),
                 (DiagnosticKind::KUninitializedVariable, "unset"),
             ],
+            &[],
         );
     }
 
@@ -529,6 +533,7 @@ mod tests {
         source: &str,
         innermost: usize,
         expected: [(DiagnosticKind, &str); 4],
+        extra_hir: &[(DiagnosticKind, &str)],
     ) {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
@@ -539,7 +544,13 @@ mod tests {
                         _ => TestDb::single_kotlin(source),
                     };
                     db.seal_workspace();
-                    enable(&mut db, DiagnosticKind::DivisionByConstantZero);
+                    enable_all(
+                        &mut db,
+                        &[
+                            DiagnosticKind::DivisionByConstantZero,
+                            DiagnosticKind::PossibleThisEscape,
+                        ],
+                    );
                     assert_lowered_past_the_depth_limit(db.db(), file, innermost);
                     std::thread::scope(|scope| {
                         // The database moves by `&mut`: it is `Send`, not `Sync`.
@@ -564,6 +575,17 @@ mod tests {
                                         })
                                         .collect();
                                     assert_eq!(found, [text], "{kind:?} in {reported:?}");
+                                }
+                                for &(kind, text) in extra_hir {
+                                    let found: Vec<_> = passes[2]
+                                        .iter()
+                                        .filter(|d| d.kind == kind)
+                                        .map(|d| {
+                                            assert!(usize::from(d.range.start()) >= innermost);
+                                            source[d.range].trim()
+                                        })
+                                        .collect();
+                                    assert_eq!(found, [text], "{kind:?} in {:?}", passes[2]);
                                 }
                             })
                             .expect("spawn the default-stack thread")
@@ -603,11 +625,19 @@ mod tests {
 
     /// Turn on `kind`, which is off by default.
     fn enable(db: &mut TestDb, kind: DiagnosticKind) {
+        enable_all(db, &[kind]);
+    }
+
+    /// Turn on each diagnostic in `kinds`, which are off by default.
+    fn enable_all(db: &mut TestDb, kinds: &[DiagnosticKind]) {
         let config = vlie_salsa::DiagnosticsConfig::new(
             db.db(),
             Default::default(),
             Default::default(),
-            std::collections::BTreeMap::from([(kind.code().to_string(), kind.default_severity())]),
+            kinds
+                .iter()
+                .map(|kind| (kind.code().to_string(), kind.default_severity()))
+                .collect(),
             Default::default(),
             true,
             None,

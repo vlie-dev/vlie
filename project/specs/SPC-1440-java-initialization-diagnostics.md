@@ -37,7 +37,7 @@ states:
 - `vlie-analysis` (`semantic/java/construction.rs`): `J24002`,
   `J24003`–`J24009`, `J24012`–`J24015`.
 - `vlie-analysis` (`module_graph.rs`): `J24010`.
-- `vlie-analysis` (`hir/java/this_escape.rs`): `J24011`.
+- `vlie-analysis` (`hir/java/this_escape/`): `J24011`.
 - `vlie-analysis` (`hir/java/construction.rs`): `J24001` and `J24002`.
 
 ## Scope
@@ -75,7 +75,7 @@ instance-initialization reads of static fields (`J24013`).
   and `J24002` for a name, call, or inner-class creation in a
   constructor's early construction context that resolves to an instance
   member of the class under construction.
-- `hir/java/this_escape.rs` (`ThisEscapeCheck`, a HIR-analysis file
+- `hir/java/this_escape/` (`ThisEscapeCheck`, a HIR-analysis file
   check): emits `J24011`, following calls across the bodies of a
   top-level class using resolved callees from inference.
 - **Severities and lint categories**:
@@ -102,7 +102,7 @@ instance-initialization reads of static fields (`J24013`).
 | `J24008` | `ConstructorCallNotAllowedHere`           | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.ctor.calls.not.allowed.here`                                          |
 | `J24009` | `RedundantConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.redundant.superclass.init`                                            |
 | `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph.rs`                                           | `compiler.warn.missing-explicit-ctor`                                               |
-| `J24011` | `PossibleThisEscape`                      | `Warning` | `hir/java/this_escape.rs`                                   | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
+| `J24011` | `PossibleThisEscape`                      | `Warning` | `hir/java/this_escape/`                                     | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
 | `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.forward.ref`                                                         |
 | `J24015` | `QualifiedSelfReference`                  | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.self.ref`                                                            |
 | `J24013` | `IllegalEnumStaticReference`              | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.illegal.enum.static.ref`                                              |
@@ -273,36 +273,54 @@ qualified exports, and `opens` directives do not.
 
 ### J24011 PossibleThisEscape
 
-A constructor or instance field initializer of a class that a subclass
-in another compilation unit can extend fires `J24011` when it hands the
-object under construction to code that subclass can supply (REQ-5159).
-Checked when the class is neither `final` nor `sealed`, it and every
-enclosing class are `public` or interface members, and its package is in
-the unnamed module or exported by its source root's module descriptor.
-Analysis units are each `public`/`protected` constructor not covered by
-`@SuppressWarnings("this-escape")`, plus each instance field initializer
-executed by such a constructor (or default constructor) directly or
-through a chain of `private`/package-private `this(...)` calls.
+A constructor, instance field initializer, or instance initializer block
+of a class that a subclass in another compilation unit can extend fires
+`J24011` when it hands the object under construction to code that
+subclass can supply (REQ-5159). Checked when the class is neither
+`final` nor `sealed`, it and every enclosing class are `public` or
+interface members, and its package is in the unnamed module or exported
+by its source root's module descriptor. Analysis units are each
+`public`/`protected` constructor (or implicit default constructor) and
+each instance field initializer and instance initializer block run on
+explicit or implicit `super(...)`, directly or through `this(...)`
+chains; `@SuppressWarnings("this-escape")` on a constructor or
+initializer suppresses leaks whose stack passes through it.
 
-Within the top-level class scope, Vlie follows `private`, `static`, and
-`final` methods, methods of non-externally-extensible classes, and
-`private`/package-private `this(...)` constructors; `super(...)`,
-`super.m` calls, uninvoked and invoked lambda bodies, instance
-initializer blocks, member/local/anonymous class creations, return
-values of followed methods, and arrays holding `this` are not followed
-into the analysis scope. Holders of `this` propagate in evaluation order
-across branches, `switch` cases, `try` clauses, and loops iterated to a
-fixed point (including `for` initializers); later reassignments do not
-clear a holder. A leak is an instance call on a holder declared outside
-scope (except `final` methods of `java.lang.Object`) or overridable, or
-passing a holder (or leaking bound lambda / method reference) to an
-out-of-scope or overridable method/constructor. Each unit reports at
-most once, at the leak whose innermost point comes first in source, with
-a related location per followed call; identical chains report once per
-top-level class.
+Within the top-level class scope, Vlie runs a single-pass iterative
+abstract evaluator over an explicit worklist and call stack (`SPC-0200`,
+`REQ-9889`) that tracks `(TypeId, Indirection)` references (`DIRECT`,
+`OUTER`, and `INDIRECT`) in evaluation order across branches, `switch`
+statements and expressions (`yield`, skipping case labels and pattern
+guards), `try` clauses, and loops iterated to fixed-point convergence
+(including `for` initializers); later reassignments do not clear a local
+reference. It follows `private`, `static`, and `final` methods, methods
+of non-externally-extensible classes, in-scope constructors (`this(...)`
+and `new`), instance field initializers and instance initializer blocks,
+member/local/anonymous class creations (using the explicit outer
+qualifier's type for `outer.new Inner()`, the constructed type for
+implicit outer capture, concrete override dispatch via
+`vlie_infer::overridden_methods` for single-type in-scope receivers, and
+non-public outer filtering), deferred lambdas and method references
+(producing `INDIRECT` references when their body or target would leak or
+return a tracked reference), return values of followed methods, arrays
+(`ArrayInit`, `ArrayNew`, indexing, enhanced `for`, and array
+`clone()`), `throw` expressions, and `super` calls and references
+(`super.m()`, `I.super.m()`, `C.super.m()` on the current class, and
+`super::m`); `super(...)` runs the class's own instance initializers
+without entering the superclass constructor, and an inner class's
+enclosing `Outer.super` qualifier is not treated as an outer-`this`
+reference. A leak is an instance call on a tracked reference declared
+outside scope (except `final` methods of `java.lang.Object`) or
+overridable, passing a tracked reference to an out-of-scope or
+overridable method/constructor (excluding pure `OUTER` references of
+non-public, local, or anonymous classes), or throwing a tracked
+reference. Initializer frames are trimmed after suppression checks,
+warnings are ordered from innermost leak backwards, redundant suffix
+chains are removed, and each unit reports at most once with a related
+location per followed call.
 
 - Level: `Warning` | Lint: `this-escape` (default off) | Stage: HIR
-  analysis (`vlie-analysis`, `hir/java/this_escape.rs`)
+  analysis (`vlie-analysis`, `hir/java/this_escape/`)
 - javac ref: `compiler.warn.possible.this.escape`,
   `compiler.warn.possible.this.escape.location`
 - Message:
@@ -459,6 +477,17 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24011` | `package-not-exported`                                  | near miss: a public class in a package its named module doesn't export                                                                                                                                                                                                                                                       |
 | `J24011` | `local-assigned-before-use`                             | a local passed out after an `if` that assigns it `this`, in an `else if` after the assigning branch, in a later catch clause, after a reassignment of another value and, in a `for` and a `while` loop and in a `for` statement's init, before the assignment that a later pass makes                                        |
 | `J24011` | `local-assigned-after-use`                              | near miss: a local passed out or called before it's assigned `this`, in the `then` branch when the `else` assigns it, in an earlier `switch` case or in the `try` block when a catch clause assigns it, a copy taken before the assignment, and the value of an assignment expression                                        |
+| `J24011` | `initializer-block`                                     | instance initializer blocks calling overridable methods or private helpers, directly, via the default constructor, and via `this(...)` into a private constructor, with near misses for static initializers, private calls, suppressed constructors, and final classes                                                       |
+| `J24011` | `class-creation`                                        | member, local, and anonymous class creations whose constructors, initializer blocks, invoked methods, or passed public inner instances leak `this`, with near misses for static nested classes, safe inner classes, and non-public inner or anonymous classes passed out                                                     |
+| `J24011` | `invoked-lambda`                                        | lambdas and method references stored in locals or cast and invoked, lambdas returning `this`, and stored leaking lambdas passed out, with near misses for uninvoked lambdas and safe invoked lambdas or method references                                                                                                    |
+| `J24011` | `returned-this`                                         | return values of followed instance and static methods returning `this` or an array holding `this`, with near misses for discarded returns, private calls on returned `this`, and null or fresh instance returns                                                                                                              |
+| `J24011` | `array-holding-this`                                    | array initializers and creations holding `this` passed out, indexed, iterated with enhanced `for`, or cloned, with near misses for `.length`, clean arrays, and array element assignments                                                                                                                                    |
+| `J24011` | `super-call`                                            | interface-qualified `I.super.m()`, `super::toString` passed out or invoked, and `super.m()` on an in-scope private superclass, with near misses for `super.getClass()`, final superclass methods, and non-leaking private interface or superclass methods                                                                    |
+| `J24011` | `overloaded-concrete-dispatch`                          | overloaded anonymous `Consumer<String>` calls and bound method references selecting the overriding `accept(String)` over `accept(Integer)`, with near misses when only the non-overriding overload leaks                                                                                                                     |
+| `J24011` | `qualified-class-creation`                              | explicitly qualified `this.new PrivateInner()` and `this.new PublicInner()` carrying the public qualifier type when passed out, with a near miss for unqualified `new PrivateInner()`                                                                                                                                        |
+| `J24011` | `class-qualified-super`                                 | self-qualified `Sub.super.open()` and inner `Sub.this.open()`, with near misses for `Sub.super.fixed()` and an inner class's enclosing `Sub.super.open()`                                                                                                                                                                    |
+| `J24011` | `long-loop-propagation`                                 | a `while` loop propagating `this` through 70 reverse-ordered local assignments to fixed-point convergence                                                                                                                                                                                                                    |
+| `J24011` | `switch-and-throw`                                      | a `switch` expression returning or yielding `this` whose result escapes, and `throw this` in an exception subclass constructor, with near misses for unused or null `switch` results, pattern guards, and plain `throw`                                                                                                      |
 
 ## Failure paths
 
