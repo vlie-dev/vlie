@@ -114,6 +114,7 @@ fn non_reifiable_instanceof_keywords<'db>(
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     bwsm.body
         .exprs
@@ -124,7 +125,7 @@ fn non_reifiable_instanceof_keywords<'db>(
                 .type_ref_resolution(&vlie_hir::TypeRefSource::TypeCheck { expr: *expr_id })
                 .is_some_and(|tested| !tested.is_reifiable(db))
         })
-        .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id))
+        .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id, body_base))
         .collect()
 }
 
@@ -133,13 +134,13 @@ fn instanceof_keyword<'db>(
     bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     root: &SyntaxNode,
     expr_id: vlie_hir::ExprId<'db>,
+    body_base: rowan::TextSize,
 ) -> Option<rowan::TextRange> {
     let range = bwsm
         .source_map
-        .expr_map_back
-        .get(expr_id)
+        .expr_source(expr_id)
         .and_then(|ptr| ptr.as_ref())
-        .map(|ptr| ptr.range)?;
+        .map(|ptr| ptr.file_range(body_base))?;
     let covering = match root.covering_element(range) {
         rowan::NodeOrToken::Node(n) => Some(n),
         rowan::NodeOrToken::Token(t) => t.parent(),
@@ -296,6 +297,7 @@ fn unswitchable_selectors<'db>(
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let mut found = Vec::new();
     for (expr_id, expr) in bwsm.body.exprs.iter() {
@@ -315,10 +317,9 @@ fn unswitchable_selectors<'db>(
         }
         let Some(range) = bwsm
             .source_map
-            .expr_map_back
-            .get(expr_id)
+            .expr_source(expr_id)
             .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.file_range(body_base))
         else {
             continue;
         };
@@ -401,6 +402,7 @@ fn unconditional_instanceof_keywords<'db>(
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let mut checker = vlie_infer::SubtypeChecker::new(db, cx.view());
     let mut found = Vec::new();
@@ -435,10 +437,9 @@ fn unconditional_instanceof_keywords<'db>(
         }
         let Some(range) = bwsm
             .source_map
-            .expr_map_back
-            .get(expr_id)
+            .expr_source(expr_id)
             .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.file_range(body_base))
         else {
             continue;
         };

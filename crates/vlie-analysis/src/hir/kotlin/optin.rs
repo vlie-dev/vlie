@@ -302,12 +302,13 @@ fn resolved_source_level(
         .into_iter()
         .find(|(_, node)| *node == declaration)?;
     let body = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
-    for (id, ptr) in body.source_map.expr_map_back.iter() {
+    for (id, ptr) in body.source_map.expr_source_entries() {
         let Some(ptr) = ptr else {
             continue;
         };
-        if value.text_range() != ptr.range {
+        if value.text_range() != ptr.file_range(body_base) {
             continue;
         }
         let Some(def) = inference

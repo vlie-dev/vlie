@@ -344,10 +344,9 @@ pub(super) fn qualified_constructed_class<'db>(
 pub(super) fn is_infix_call_expr<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
     ctx.bwsm
         .source_map
-        .expr_map_back
-        .get(expr_id)
+        .expr_source(expr_id)
         .and_then(|opt| opt.as_ref())
-        .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_INFIX_EXPR)
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_INFIX_EXPR)
 }
 
 /// Whether `expr_id` is the `get` call that a Kotlin index expression with
@@ -355,10 +354,9 @@ pub(super) fn is_infix_call_expr<'db>(ctx: &InferenceContext<'db>, expr_id: Expr
 pub(super) fn is_index_call<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
     ctx.bwsm
         .source_map
-        .expr_map_back
-        .get(expr_id)
+        .expr_source(expr_id)
         .and_then(|opt| opt.as_ref())
-        .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_INDEX_EXPR)
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_INDEX_EXPR)
 }
 
 /// Whether `expr_id` is a call the source writes through its receiver by
@@ -373,14 +371,13 @@ pub(super) fn is_written_receiver_call<'db>(
     // A safe call's own `Call` has no syntax of its own, the `SafeCall`
     // around it has, and both name the member they select.
     let source_map = &ctx.bwsm.source_map;
-    source_map.member_names.contains_key(&expr_id)
+    source_map.member_name(&expr_id).is_some()
         || source_map
-            .expr_map_back
-            .get(expr_id)
+            .expr_source(expr_id)
             .and_then(|opt| opt.as_ref())
             .is_some_and(|ptr| {
                 matches!(
-                    ptr.kind,
+                    ptr.kind(),
                     SyntaxKind::KT_CALL_EXPR
                         | SyntaxKind::KT_INFIX_EXPR
                         | SyntaxKind::KT_INDEX_EXPR
@@ -5611,7 +5608,7 @@ pub(super) fn report_target_contradiction<'db>(
     expr_id: ExprId<'db>,
 ) {
     let diagnostic = inference_failure(ctx, expr_id, false);
-    let diagnostic = match ctx.java_sites().invocation_positions.get(&expr_id) {
+    let diagnostic = match ctx.java_sites().invocation_position(&expr_id) {
         Some(&at) => diagnostic.with_reported_at(at),
         None => diagnostic,
     };
@@ -6147,7 +6144,7 @@ fn uses_receiver_out_of_sight<'db>(
         if body
             .local_classes
             .iter()
-            .any(|class| around.contains_range(class.declaration_site.range))
+            .any(|class| class.declaration_site.is_within_range_in_body(around))
         {
             return true;
         }
@@ -8498,7 +8495,7 @@ pub(super) fn last_argument_of<'db>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
 ) -> vlie_def::LastArgument {
-    if ctx.bwsm.source_map.trailing_lambda_calls.contains(&call) {
+    if ctx.bwsm.source_map.has_trailing_lambda(&call) {
         vlie_def::LastArgument::ToLastParameter
     } else {
         vlie_def::LastArgument::InOrder

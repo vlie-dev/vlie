@@ -557,21 +557,27 @@ fn shadowing<'db>(
             binding,
         } => {
             let body = vlie_hir::function_body(db, *body_owner);
-            let declared = body.source_map.binding_map_back.get(*binding)?.clone()?;
+            let body_base = vlie_hir::body_base_offset(db, *body_owner);
+            let declared = body.source_map.binding_source(*binding)?.clone()?;
             let end = body
                 .source_map
-                .expr_map
-                .keys()
-                .map(|ptr| ptr.range.end())
+                .expr_sources()
+                .map(|(ptr, _)| ptr)
+                .map(|ptr| ptr.file_range(body_base).end())
                 .max()?;
             let source = db.lookup_file(body_owner.file(db))?;
             let root = vlie_parser::SyntaxNode::new_root(
                 vlie_parser::queries::full_cst(db, source).green().clone(),
             );
-            let after = TextRange::new(declared.range.end(), end.max(declared.range.end()));
+            let after = TextRange::new(
+                declared.file_range(body_base).end(),
+                end.max(declared.file_range(body_base).end()),
+            );
             // A method keeps its own namespace, so only a variable is hidden.
             simple_names(&root, after, new_name)
-                .filter(|token| visible_in_expression(&body, *binding, token.text_range()))
+                .filter(|token| {
+                    visible_in_expression(&body, *binding, token.text_range(), body_base)
+                })
                 .filter_map(|token| symbol_at(db, source, token.text_range().start()))
                 .any(|named| {
                     named != *symbol
@@ -599,11 +605,12 @@ fn shadowing<'db>(
                     .into_iter()
                     .any(|func| {
                         let body = vlie_hir::function_body(db, func);
-                        body.source_map.binding_map_back.iter().any(|(id, ptr)| {
+                        let body_base = vlie_hir::body_base_offset(db, func);
+                        body.source_map.binding_source_entries().any(|(id, ptr)| {
                             ptr.as_ref().is_some_and(|ptr| {
                                 body.body.bindings[id].name == new_name
-                                    && ptr.range.end() <= range.start()
-                                    && visible_in_expression(&body, id, range)
+                                    && ptr.file_range(body_base).end() <= range.start()
+                                    && visible_in_expression(&body, id, range, body_base)
                             })
                         })
                     });
@@ -631,16 +638,16 @@ fn visible_in_expression<'db>(
     body: &vlie_hir::BodyWithSourceMap<'db>,
     binding: vlie_hir::BindingId<'db>,
     range: TextRange,
+    body_base: rowan::TextSize,
 ) -> bool {
     body.source_map
-        .binding_name_range(binding)
+        .binding_name_range_at(binding, body_base)
         .is_some_and(|name| name.end() <= range.start())
         && body
             .source_map
-            .expr_map
-            .iter()
-            .filter(|(ptr, _)| ptr.range.contains_range(range))
-            .min_by_key(|(ptr, _)| ptr.range.len())
+            .expr_sources()
+            .filter(|(ptr, _)| ptr.file_range(body_base).contains_range(range))
+            .min_by_key(|(ptr, _)| ptr.file_range(body_base).len())
             .and_then(|(_, expr)| body.scopes.expr_scopes.get(expr))
             .is_some_and(|&scope| in_scope(body, binding, scope))
 }
@@ -650,11 +657,7 @@ fn scopes_overlap<'db>(
     a: vlie_hir::BindingId<'db>,
     b: vlie_hir::BindingId<'db>,
 ) -> bool {
-    let at = |id| {
-        body.source_map
-            .binding_name_range(id)
-            .map(|name| name.start())
-    };
+    let at = |id| body.source_map.binding_name_start_in_body(id);
     let (earlier, later) = if at(a) < at(b) { (a, b) } else { (b, a) };
     body.scopes
         .iter()

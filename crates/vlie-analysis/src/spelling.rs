@@ -506,12 +506,13 @@ pub fn aliased_uses(
     let mut uses = Vec::new();
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let inference = vlie_infer::inference(db, func);
-        for (ptr, &expr) in &body.source_map.expr_map {
+        for (ptr, &expr) in body.source_map.expr_sources() {
             if !resolutions(db, view, &body.body, &inference, expr).contains(symbol) {
                 continue;
             }
-            let Some(node) = ptr.to_node(&root) else {
+            let Some(node) = ptr.node_in_file(&root, body_base) else {
                 continue;
             };
             uses.extend(

@@ -136,7 +136,10 @@ fun uses(xs: IntArray) {
         .filter(|(_, expr)| matches!(expr, Expr::Call { .. }))
         .filter_map(|(expr, _)| {
             Some((
-                body.source_map.expr_map_back.get(expr)?.as_ref()?.range,
+                body.source_map
+                    .expr_source(expr)?
+                    .as_ref()?
+                    .file_range(vlie_hir::body_base_offset(db, func)),
                 expr,
             ))
         })

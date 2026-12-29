@@ -443,10 +443,9 @@ fn declares_function<'db>(
     };
     vlie_hir::function_body(db, func)
         .source_map
-        .binding_map_back
-        .get(binding)
+        .binding_source(binding)
         .and_then(Option::as_ref)
-        .is_some_and(|ptr| ptr.kind == SyntaxKind::KT_FUN_DECL)
+        .is_some_and(|ptr| ptr.kind() == SyntaxKind::KT_FUN_DECL)
 }
 
 #[cfg(test)]

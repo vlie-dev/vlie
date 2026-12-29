@@ -415,9 +415,14 @@ pub fn implicit_read_reports_cycle<'db>(
             return true;
         }
         if class_init
+            && declared.inner_path(db).is_none()
+            && matches!(declared.owner(db), vlie_hir::BodyOwner::Member(_))
             && reader.file(db) == declared.file(db)
             && reader.item_loc(db) == declared.item_loc(db)
         {
+            // These are the same class's initializer and its member
+            // property value, which share a declaration anchor. Accessors
+            // and properties of nested classes have their own anchors.
             let value = function_body(db, body);
             if value
                 .body
@@ -1276,12 +1281,12 @@ pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     out.extend(implicit_return_type_diagnostics(db, file));
     out.extend(type_parameter_misuse_diagnostics(db, file));
     for func in file_functions(db, file) {
-        out.extend(inference(db, func).diagnostics.iter().cloned());
+        out.extend(inference(db, func).diagnostics_at(vlie_hir::body_base_offset(db, func)));
     }
     // A Java field initializer is checked against the field's type like any
     // assignment (JLS 8.3.2), so it is inferred for its diagnostics too.
     for func in vlie_hir::file_field_initializers(db, file) {
-        out.extend(inference(db, func).diagnostics.iter().cloned());
+        out.extend(inference(db, func).diagnostics_at(vlie_hir::body_base_offset(db, func)));
     }
     // J06007 for a type a signature of a Java local or anonymous class
     // names, which no class path of the semantic validator reaches.
@@ -1379,10 +1384,9 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
             }
             let Some(range) = bwsm
                 .source_map
-                .expr_map_back
-                .get(expr_id)
+                .expr_source(expr_id)
                 .and_then(|p| p.as_ref())
-                .map(|p| p.range)
+                .map(|p| p.file_range(vlie_hir::body_base_offset(db, func)))
             else {
                 continue;
             };
@@ -1503,6 +1507,7 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
             continue;
         }
         let bwsm = function_body(db, func);
+        let first = out.len();
         let mut named = rustc_hash::FxHashMap::default();
         let mut poisoned = rustc_hash::FxHashMap::default();
         for (call, read) in calls {
@@ -1534,6 +1539,10 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
         }
         out.extend(poisoned_block_diagnostics(&bwsm, &poisoned));
         out.extend(poisoned_condition_diagnostics(&bwsm, &named));
+        let base = vlie_hir::body_base_offset(db, func);
+        for diagnostic in &mut out[first..] {
+            *diagnostic = vlie_hir::diagnostic_at(diagnostic.clone(), base);
+        }
     }
     out
 }
@@ -1556,7 +1565,7 @@ fn poisoned_block_diagnostics<'db>(
         else {
             continue;
         };
-        let Some(&start) = bwsm.source_map.block_braces.get(&block) else {
+        let Some(&start) = bwsm.source_map.block_brace(&block) else {
             continue;
         };
         out.push(Diagnostic::with_args(
@@ -1804,9 +1813,8 @@ mod tests {
         let lowered = vlie_hir::function_body(db.db(), func);
         let expr = lowered
             .source_map
-            .expr_map
-            .iter()
-            .find(|(ptr, _)| ptr.kind == vlie_common::SyntaxKind::KT_LITERAL_EXPR)
+            .expr_sources()
+            .find(|(ptr, _)| ptr.kind() == vlie_common::SyntaxKind::KT_LITERAL_EXPR)
             .map(|(_, expr)| *expr)
             .unwrap();
         let result = inference(db.db(), func);
@@ -7863,7 +7871,7 @@ fun check() {
             .iter()
             .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::Lambda { .. }))
             .filter_map(|(expr, _)| {
-                let range = body.source_map.expr_map_back.get(expr)?.as_ref()?.range;
+                let range = body.source_map.expr_source(expr)?.as_ref()?.range_in_body();
                 Some((range.start(), expr))
             })
             .collect();
@@ -8017,7 +8025,7 @@ fun check(s0: S0, s2: S2, sext: SExt) {
             .iter()
             .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::Lambda { .. }))
             .filter_map(|(expr, _)| {
-                let range = body.source_map.expr_map_back.get(expr)?.as_ref()?.range;
+                let range = body.source_map.expr_source(expr)?.as_ref()?.range_in_body();
                 Some((range.start(), expr))
             })
             .collect();

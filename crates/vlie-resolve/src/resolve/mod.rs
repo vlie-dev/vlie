@@ -361,7 +361,7 @@ fn kotlin_call_locals<'db>(
             let lexical_scope = scopes.block_scope(declaring)?;
             let level = sites
                 .as_ref()
-                .and_then(|sites| sites.kotlin.local_declaration_blocks.get(&binding).copied())
+                .and_then(|sites| sites.kotlin().local_declaration_block_in_body(binding))
                 .map_or(
                     KotlinCallLevel::Scope(lexical_scope),
                     KotlinCallLevel::Block,
@@ -396,10 +396,11 @@ fn kotlin_call_locals<'db>(
         }
         let local_site = sites
             .as_ref()
-            .and_then(|sites| sites.local_class_scope(index));
+            .and_then(|sites| sites.local_class_scope_in_body(index));
         if let Some(at) = at
-            && !local_site
-                .is_some_and(|scope| scope.block.contains(at) && scope.declared.start() <= at)
+            && !local_site.is_some_and(|scope| {
+                scope.block_in_body().contains(at) && scope.declared_in_body().start() <= at
+            })
         {
             continue;
         }
@@ -418,7 +419,7 @@ fn kotlin_call_locals<'db>(
         };
         if let Some(class) = vlie_hir::local_class_type_id(db, &site.body.body, site.func, index) {
             let level = local_site.map_or(KotlinCallLevel::Scope(block), |scope| {
-                KotlinCallLevel::Block(scope.block)
+                KotlinCallLevel::Block(scope.block_in_body())
             });
             declarations.push((block, level, ResolvedName::Type(class)));
         }
@@ -1045,7 +1046,7 @@ pub fn capture_scope<'db>(
             .anonymous_classes
             .get(index as usize)
             .and_then(|info| info.declaration_site.as_ref())
-            .and_then(|ptr| creator_body.source_map.expr_map.get(ptr))
+            .and_then(|ptr| creator_body.source_map.expr_for_source(ptr))
             .and_then(|e| creator_body.scopes.expr_scopes.get(e).copied()),
         InnerClass::Local(index) => creator_body
             .scopes

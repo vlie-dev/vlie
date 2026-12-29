@@ -125,18 +125,18 @@ impl<'a, 'db> Scope<'a, 'db> {
         for (i, field) in bodies.fields.iter().enumerate() {
             let is_static = field
                 .cst_ptr
-                .to_node(self.root)
+                .node_in_file(self.root, vlie_hir::body_base_offset(self.db, creator))
                 .is_some_and(|n| has_static_modifier(&n));
             if !is_static {
-                items.push((field.cst_ptr.range.start(), InnerMember::Field(i as u32)));
+                items.push((field.cst_ptr.start_in_body(), InnerMember::Field(i as u32)));
             }
         }
         for (i, ptr) in bodies.initializers.iter().enumerate() {
             let is_static = ptr
-                .to_node(self.root)
+                .node_in_file(self.root, vlie_hir::body_base_offset(self.db, creator))
                 .is_some_and(|n| has_static_modifier(&n));
             if !is_static {
-                items.push((ptr.range.start(), InnerMember::Initializer(i as u32)));
+                items.push((ptr.start_in_body(), InnerMember::Initializer(i as u32)));
             }
         }
         items.sort_by_key(|(start, _)| *start);
@@ -221,7 +221,7 @@ impl<'a, 'db> Scope<'a, 'db> {
             inputs.outer_refs,
             target_ty,
         );
-        let site = self.expr_range(&inputs.bwsm, id);
+        let site = self.expr_range(id);
         let ctor_member = inputs
             .inference
             .constructor_resolution(id)
@@ -272,7 +272,7 @@ impl<'a, 'db> Scope<'a, 'db> {
             inputs.outer_refs,
             Some(anonymous_type_id),
         );
-        let site = self.expr_range(&inputs.bwsm, id);
+        let site = self.expr_range(id);
         let suppressible = self
             .frames
             .last()
@@ -314,7 +314,7 @@ impl<'a, 'db> Scope<'a, 'db> {
                 },
             );
         } else {
-            self.invoke_unknown(&inputs.bwsm, site, args, &inputs.arg_refs, &receiver_refs);
+            self.invoke_unknown(site, args, &inputs.arg_refs, &receiver_refs);
         }
     }
 

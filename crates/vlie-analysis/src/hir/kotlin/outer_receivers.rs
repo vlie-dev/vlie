@@ -77,12 +77,13 @@ fn check_outer_names<'db>(
             } => method_name,
             _ => continue,
         };
-        if sites.kotlin.context_parameter_names.contains(&expr)
-            || sites.kotlin.implicit_it.contains_key(&expr)
+        if sites.kotlin().is_context_parameter_name(&expr)
+            || sites.kotlin().implicit_it(&expr).is_some()
         {
             continue;
         }
-        let Some(range) = name_range(cx, &body, expr, name) else {
+        let Some(range) = name_range(cx, &body, expr, name, vlie_hir::body_base_offset(db, func))
+        else {
             continue;
         };
         let scope = body
@@ -283,14 +284,15 @@ fn name_range<'db>(
     body: &BodyWithSourceMap<'db>,
     expr: ExprId<'db>,
     name: &str,
+    body_base: rowan::TextSize,
 ) -> Option<TextRange> {
-    let ptr = body.source_map.expr_map_back.get(expr)?.as_ref()?;
-    if ptr.kind == SyntaxKind::STRING_REF {
-        return Some(ptr.range);
+    let ptr = body.source_map.expr_source(expr)?.as_ref()?;
+    if ptr.kind() == SyntaxKind::STRING_REF {
+        return Some(ptr.file_range(body_base));
     }
     // A node holds the trivia before its first token.
     let written = ptr
-        .to_node(&cx.cst_root())?
+        .node_in_file(&cx.cst_root(), body_base)?
         .descendants_with_tokens()
         .filter_map(|child| child.into_token())
         .find(|token| !token.kind().is_trivia())?;

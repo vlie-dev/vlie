@@ -1663,10 +1663,9 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn stmt_position(&self, stmt: vlie_hir::StmtId<'db>) -> Option<rowan::TextSize> {
         self.bwsm
             .source_map
-            .stmt_map_back
-            .get(stmt)
+            .stmt_source(stmt)
             .and_then(Option::as_ref)
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.range_in_body())
             .filter(|range| !range.is_empty())
             .map(|range| range.start())
     }
@@ -1684,11 +1683,10 @@ impl<'db> InferenceContext<'db> {
     /// type arguments between them. A name with no `.` before it, as in an
     /// unqualified call, is its own range.
     pub(crate) fn member_selection_range(&self, expr: ExprId<'db>) -> Option<rowan::TextRange> {
-        let name = *self.bwsm.source_map.member_names.get(&expr)?;
+        let name = *self.bwsm.source_map.member_name(&expr)?;
         Some(
             self.java_sites()
-                .member_selections
-                .get(&expr)
+                .member_selection(&expr)
                 .copied()
                 .unwrap_or(name),
         )
@@ -1700,8 +1698,7 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn selected_name_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
         self.bwsm
             .source_map
-            .member_names
-            .get(&expr)
+            .member_name(&expr)
             .copied()
             .unwrap_or_else(|| self.expr_diagnostic_range(expr))
     }
@@ -1726,12 +1723,12 @@ impl<'db> InferenceContext<'db> {
 
     /// The Java syntax the body's diagnostics read.
     pub(crate) fn java_sites(&self) -> &vlie_hir::JavaSites<'db> {
-        &self.sites().java
+        self.sites().java()
     }
 
     /// The Kotlin syntax the body's name classification reads.
     pub(crate) fn kotlin_sites(&self) -> &vlie_hir::KotlinSites<'db> {
-        &self.sites().kotlin
+        self.sites().kotlin()
     }
 
     /// A class instance creation `expr`, `outer.new T(args)` or `new T(args)`,
@@ -1741,11 +1738,10 @@ impl<'db> InferenceContext<'db> {
         let whole = self.expr_diagnostic_range(expr);
         let end = self
             .java_sites()
-            .creations
-            .get(&expr)
+            .creation(&expr)
             .and_then(|c| {
-                c.arguments_end
-                    .or_else(|| c.class_type.map(|t| t.range.end()))
+                c.arguments_end_in_body()
+                    .or_else(|| c.class_type.map(|t| t.range_in_body().end()))
             })
             .unwrap_or(whole.end());
         rowan::TextRange::new(whole.start(), end)
@@ -1773,11 +1769,10 @@ impl<'db> InferenceContext<'db> {
     /// are left out. A creation with no such tokens is its whole expression.
     pub(crate) fn creation_head_range(&self, creation: ExprId<'db>) -> rowan::TextRange {
         self.java_sites()
-            .creations
-            .get(&creation)
+            .creation(&creation)
             .and_then(|c| {
-                let keyword = c.new_keyword?;
-                let end = c.arguments_end.unwrap_or(keyword.end());
+                let keyword = c.new_keyword_in_body()?;
+                let end = c.arguments_end_in_body().unwrap_or(keyword.end());
                 Some(rowan::TextRange::new(keyword.start(), end))
             })
             .unwrap_or_else(|| self.expr_diagnostic_range(creation))
@@ -1790,8 +1785,7 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn local_header_range(&self, pat: vlie_hir::PatId<'db>) -> rowan::TextRange {
         let name = self.pat_range(pat);
         self.java_sites()
-            .local_header_starts
-            .get(&pat)
+            .local_header_start(&pat)
             .map_or(name, |&start| rowan::TextRange::new(start, name.end()))
     }
 
@@ -2135,8 +2129,7 @@ impl<'db> InferenceContext<'db> {
         let mut parenthesized_types: Vec<rowan::TextRange> = self
             .bwsm
             .source_map
-            .parenthesized
-            .iter()
+            .parenthesized_expressions()
             .filter(|(expr, _)| self.in_progress.is_type_name(**expr))
             .map(|(_, range)| *range)
             .collect();

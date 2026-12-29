@@ -19,13 +19,16 @@ pub(crate) fn expression_type<'db>(
     let mut best: Option<(TextRange, Type<'db>)> = None;
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let candidates: Vec<_> = body
             .source_map
-            .expr_map
-            .iter()
-            .filter(|(ptr, _)| ptr.range.contains_range(range))
-            .filter(|(ptr, _)| best.as_ref().is_none_or(|(r, _)| ptr.range.len() < r.len()))
-            .map(|(ptr, &expr)| (ptr.range, expr))
+            .expr_sources()
+            .filter(|(ptr, _)| ptr.file_range(body_base).contains_range(range))
+            .filter(|(ptr, _)| {
+                best.as_ref()
+                    .is_none_or(|(r, _)| ptr.file_range(body_base).len() < r.len())
+            })
+            .map(|(ptr, &expr)| (ptr.file_range(body_base), expr))
             .collect();
         if candidates.is_empty() {
             continue;

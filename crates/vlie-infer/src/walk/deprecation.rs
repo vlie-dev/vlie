@@ -149,7 +149,7 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
 /// nothing.
 fn report_inferred_variable_types(ctx: &mut InferenceContext<'_>, removal: bool, ordinary: bool) {
     let sites = std::sync::Arc::clone(ctx.sites());
-    for &(binding, at) in sites.java.inferred_type_variables.iter() {
+    for &(binding, at) in sites.java().inferred_type_variables().iter() {
         let Some(InferTy::Resolved(ty)) = ctx
             .binding_types
             .get(&binding)
@@ -271,17 +271,16 @@ fn use_range<'db>(
         Used::Member(..) if matches!(ctx.bwsm.body.exprs[id], Expr::Path(_)) => {
             Some(ctx.expr_diagnostic_range(id))
         }
-        Used::Member(..) => Some(ctx.bwsm.source_map.member_names.get(&id).copied()?),
-        Used::Type(_) => ctx.bwsm.source_map.member_names.get(&id).copied(),
+        Used::Member(..) => Some(ctx.bwsm.source_map.member_name(&id).copied()?),
+        Used::Type(_) => ctx.bwsm.source_map.member_name(&id).copied(),
         Used::Constructor(..) => None,
     };
     let at = match selected {
-        Some(name) => sites.member_selections.get(&id).copied().unwrap_or(name),
+        Some(name) => sites.member_selection(&id).copied().unwrap_or(name),
         // A class literal's type is reported at its last name, `.Old` in
         // `p.Old.class`, where javac attributes the type.
         None => sites
-            .class_literal_names
-            .get(&id)
+            .class_literal_name(&id)
             .copied()
             .unwrap_or_else(|| ctx.expr_diagnostic_range(id)),
     };
@@ -489,8 +488,7 @@ fn uses<'db>(ctx: &InferenceContext<'db>) -> Vec<(ExprId<'db>, Used<'db>)> {
         {
             let has_cst_class_type = ctx
                 .java_sites()
-                .method_refs
-                .get(&id)
+                .method_ref(&id)
                 .is_some_and(|site| site.class_type_qualifier);
             if !has_cst_class_type {
                 let resolved =

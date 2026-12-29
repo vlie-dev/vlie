@@ -47,6 +47,7 @@ MUST fall back to a full reparse.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/invalidation.rs]
 
 An edit that changes only trivia, whitespace or comments, MUST NOT
 invalidate the reparsed tree's downstream queries.

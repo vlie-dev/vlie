@@ -38,7 +38,7 @@ pub(crate) fn executable_bodies<'db>(
         let mut visit =
             |class, methods: &[vlie_hir::AnonMethodInfo], bodies: &vlie_hir::InnerBodies| {
                 let mut members: Vec<InnerMember> = bodies
-                    .sites(methods)
+                    .sites_at(methods, vlie_hir::body_base_offset(db, func))
                     .filter(|&(_, range)| wanted(range))
                     .map(|(member, _)| member)
                     .collect();

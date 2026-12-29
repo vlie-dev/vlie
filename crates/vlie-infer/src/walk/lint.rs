@@ -157,7 +157,7 @@ pub(crate) fn check_lints(ctx: &mut InferenceContext<'_>) {
                 receiver: Some(r), ..
             } if unchecked_call && call_on_raw_type(ctx, id, *r) => {
                 // At the `(` of the argument list, as javac reports a call.
-                if let Some(&at) = ctx.bwsm.source_map.invocation_sites.get(&id) {
+                if let Some(&at) = ctx.bwsm.source_map.invocation_site(&id) {
                     found.push(Diagnostic::new(DiagnosticKind::UncheckedCallOnRawType, at));
                 }
             }
@@ -173,7 +173,7 @@ pub(crate) fn check_lints(ctx: &mut InferenceContext<'_>) {
                     super::resolve::enclosing_class_type_with_identity_args(ctx),
                 ) =>
             {
-                if let Some(&at) = ctx.bwsm.source_map.invocation_sites.get(&id) {
+                if let Some(&at) = ctx.bwsm.source_map.invocation_site(&id) {
                     found.push(Diagnostic::new(DiagnosticKind::UncheckedCallOnRawType, at));
                 }
             }
@@ -313,7 +313,7 @@ fn raw_inferred_variable_type_arguments<'db>(
     found: &mut Vec<Diagnostic>,
 ) {
     let sites = std::sync::Arc::clone(ctx.sites());
-    for &(binding, at) in sites.java.inferred_type_variables.iter() {
+    for &(binding, at) in sites.java().inferred_type_variables().iter() {
         let Some(ty) = ctx
             .binding_types
             .get(&binding)
@@ -471,7 +471,7 @@ fn trusted_non_reifiable_varargs<'db>(
     ctx: &InferenceContext<'db>,
 ) -> Option<(vlie_hir::BindingId<'db>, smol_str::SmolStr)> {
     let body = &ctx.bwsm.body;
-    let parameter = ctx.java_sites().safe_varargs?;
+    let parameter = ctx.java_sites().safe_varargs()?;
     let binding = parameter.binding;
     // The parameter's type, as its first use reads it; an unused parameter
     // converts nothing.
@@ -711,7 +711,7 @@ fn invocation_lints<'db>(
         .in_progress
         .invocations
         .keys()
-        .filter_map(|&id| Some((*ctx.bwsm.source_map.invocation_sites.get(&id)?, id)))
+        .filter_map(|&id| Some((*ctx.bwsm.source_map.invocation_site(&id)?, id)))
         .collect();
     sites.sort_by_key(|(at, _)| (at.start(), at.end()));
     for (at, id) in sites {
@@ -972,11 +972,11 @@ fn unchecked_assignments<'db>(
 /// first token of any other expression.
 fn value_site<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> TextRange {
     let sites = &ctx.bwsm.source_map;
-    if let Some(&at) = sites.selection_sites.get(&expr) {
+    if let Some(&at) = sites.selection_site(&expr) {
         return at;
     }
     if matches!(ctx.bwsm.body.exprs[expr], Expr::Call { .. })
-        && let Some(&at) = sites.invocation_sites.get(&expr)
+        && let Some(&at) = sites.invocation_site(&expr)
     {
         return at;
     }
@@ -1221,7 +1221,7 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
         }
         if redundant
             && bound.iter().all(|&b| b)
-            && let Some(&at) = ctx.bwsm.source_map.invocation_sites.get(&id)
+            && let Some(&at) = ctx.bwsm.source_map.invocation_site(&id)
         {
             sites.push(at);
         }
@@ -1238,7 +1238,7 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
 /// alone, without array brackets after its name, as `var` requires (JLS
 /// 14.4).
 fn single_declarator<'db>(ctx: &InferenceContext<'db>, pat: vlie_hir::PatId<'db>) -> bool {
-    ctx.java_sites().sole_declarators.contains(&pat)
+    ctx.java_sites().is_sole_declarator(&pat)
 }
 
 /// The class of the field the assignment target `target` names, when it is
@@ -1370,11 +1370,11 @@ fn constructor_of_raw_type<'db>(
 /// class's body's `{`, where its implicit constructor invokes the
 /// superclass's, or else the creation's `new`.
 fn creation_site<'db>(ctx: &InferenceContext<'db>, creation: ExprId<'db>) -> Option<TextRange> {
-    let site = ctx.java_sites().creations.get(&creation)?;
+    let site = ctx.java_sites().creation(&creation)?;
     if matches!(ctx.bwsm.body.exprs[creation], Expr::NewAnonymous { .. }) {
-        site.class_body_brace
+        site.class_body_brace_in_body()
     } else {
-        site.new_keyword
+        site.new_keyword_in_body()
     }
 }
 
@@ -1513,9 +1513,8 @@ fn static_interface_method_calls<'db>(ctx: &InferenceContext<'db>, found: &mut V
         let at = ctx
             .bwsm
             .source_map
-            .invocation_sites
-            .get(&id)
-            .or_else(|| ctx.bwsm.source_map.member_names.get(&id))
+            .invocation_site(&id)
+            .or_else(|| ctx.bwsm.source_map.member_name(&id))
             .copied();
         if let Some(at) = at {
             let name = owner
@@ -1659,7 +1658,7 @@ fn redundant_cast<'db>(
 
 /// Whether the type a cast writes, before its `)`, holds an annotation.
 fn cast_type_annotated<'db>(ctx: &InferenceContext<'db>, cast: ExprId<'db>) -> bool {
-    ctx.java_sites().annotated_casts.contains(&cast)
+    ctx.java_sites().is_annotated_cast(&cast)
 }
 
 fn display<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> String {

@@ -242,11 +242,13 @@ of 200 timed edits per file and mode (SPC-0830).
    (`file_import_map`, `type_decl`, `resolution_diagnostics`,
    supertypes, override tables, `module_graph`) and all queries keyed by
    other workspace files stay memoized (`REQ-1158`). Body-level queries
-   that carry file-absolute source positions (`function_body`,
-   `body_sites`, body inference, `flow_diagnostics`, `body_hints`, and
-   `body_uses`) and per-file diagnostic aggregators re-execute for both
-   the edited body and any later body in the same file whose byte
-   offsets shifted.
+   that directly read the current tree (`function_body`, `body_sites`)
+   can re-execute, but their declaration-relative results backdate for
+   unchanged bodies whose absolute offsets shifted. Their inference and
+   `body_hints` remain memoized, storing body-relative diagnostic and
+   hint ranges. `type_diagnostics` and `inlay_hints` add the current
+   body base at the file boundary; flow diagnostics and body uses can
+   re-execute as those still carry file positions.
 
 ### Asynchronous stub cache writer
 

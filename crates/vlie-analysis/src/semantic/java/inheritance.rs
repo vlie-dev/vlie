@@ -943,7 +943,9 @@ pub(crate) fn anonymous_classes<'db>(cx: &SemanticContext<'db>) -> Vec<Anonymous
             let Some(at) = info
                 .declaration_site
                 .as_ref()
-                .and_then(|site| site.to_node(&root))
+                .and_then(|site| {
+                    site.node_in_file(&root, vlie_hir::body_base_offset(db, declaring))
+                })
                 .and_then(|creation| anonymous_class_position(&creation))
             else {
                 continue;

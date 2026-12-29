@@ -289,10 +289,9 @@ fn is_destructuring_component<'db>(
     binding: vlie_hir::BindingId<'db>,
 ) -> bool {
     source_map
-        .binding_map_back
-        .get(binding)
+        .binding_source(binding)
         .and_then(|ptr| ptr.as_ref())
-        .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_DESTRUCTURING_COMPONENT)
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_DESTRUCTURING_COMPONENT)
 }
 
 /// Whether a Kotlin body's end is reachable from its entry along a path that

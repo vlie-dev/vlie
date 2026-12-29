@@ -125,7 +125,9 @@ impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
                 .anonymous_classes
                 .get(anonymous.index as usize)
                 .and_then(|info| info.declaration_site.as_ref())
-                .and_then(|site| site.to_node(&root))
+                .and_then(|site| {
+                    site.node_in_file(&root, vlie_hir::body_base_offset(db, anonymous.declaring))
+                })
                 .and_then(|creation| {
                     creation
                         .children()

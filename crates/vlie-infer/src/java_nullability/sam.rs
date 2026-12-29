@@ -220,7 +220,7 @@ pub(super) fn collect_lambda_returned_exprs<'db>(
                 value: Some(v),
                 target,
             } => {
-                if target.is_some() || bwsm.source_map.unresolved_jump_labels.contains_key(&expr) {
+                if target.is_some() || bwsm.source_map.unresolved_jump_label(&expr).is_some() {
                     out.push(*v);
                 }
             }

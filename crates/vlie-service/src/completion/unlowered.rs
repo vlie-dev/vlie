@@ -31,7 +31,7 @@ use super::receiver::{Receiver, named_type};
 use crate::implementation::all_supertypes;
 use crate::navigation::{is_type_declaration, source_type, type_decl};
 
-/// What `receiver`, a node absent from `body.source_map.expr_map`, stands
+/// What `receiver`, a node absent from the body source map, stands
 /// for. `core` is its range without leading trivia; `bodies` are the file's
 /// function bodies. Any other expression, such as a call whose result the
 /// qualifier of a `super` took, stands for nothing that can be read
@@ -86,9 +86,11 @@ pub(super) fn declared_inner_class<'db>(
     bodies: &[FunctionLoc<'db>],
     node: &SyntaxNode,
 ) -> Option<TypeId<'db>> {
-    let declares =
-        |site: &vlie_hir::CstPtr| site.range == node.text_range() && site.kind == node.kind();
     for &func in bodies {
+        let body_base = vlie_hir::body_base_offset(db, func);
+        let declares = |site: &vlie_hir::CstPtr| {
+            site.file_range(body_base) == node.text_range() && site.kind() == node.kind()
+        };
         let body = vlie_hir::function_body(db, func);
         if let Some(index) = body
             .body

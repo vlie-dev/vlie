@@ -295,7 +295,7 @@ parameter and from inference for the property of a Java getter
   callers rely on emptiness as a synthetic-expression detection signal.
   Every diagnostic emitter on expressions therefore resolves ranges
   through `InferenceContext::expr_diagnostic_range`, which checks in
-  order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_sites`
+  order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_site`
   (`crates/vlie-hir/src/source_map.rs`, for precise per-construct
   overrides such as enhanced-`for` `next`, try-with-resources `close`,
   and the call or access inside a Kotlin safe call), and (3) a
@@ -303,7 +303,7 @@ parameter and from inference for the property of a Java getter
   `LocalRef` -> `binding_range`). This eliminates zero-width diagnostics
   that editors and CLI users cannot see or act on; ancestor fallback
   ranges can be wider than the synthesized call, so constructs needing a
-  tighter anchor register an entry in `BodySourceMap::report_sites`.
+  tighter anchor register an entry in `BodySourceMap::report_site`.
 - Two explicit constructors produce empty ranges where a condition
   genuinely has no source span: `Diagnostic::at_point(kind, offset)` for
   missing tokens and EOF (`REQ-5354`), and

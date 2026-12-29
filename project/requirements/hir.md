@@ -34,7 +34,8 @@ entry of its arena.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [crates/vlie-hir/tests/it/lower_misc_tests.rs,
+  crates/vlie-hir/tests/it/main.rs]
 
 Every HIR node that lowering did not synthesize MUST have a `CstPtr` in
 the body source map's back-map.

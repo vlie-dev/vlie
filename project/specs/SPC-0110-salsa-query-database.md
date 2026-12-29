@@ -370,18 +370,18 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   red nodes and wrappers are `Rc`-backed (`!Send + !Sync`) and unstable
   across revisions; Salsa 0.28's `Send + Sync` storage bounds enforce
   this transitively at compile time. Queries instead return owned data
-  and stable pointers — `CstPtr`
-  (`{ range: TextRange, kind: SyntaxKind }` in `vlie-hir`, resolved in
-  `O(depth)` via `CstPtr::to_node`), `FileAstId` (`vlie-def`, resolved
-  via `declaration_node`), `Arc<rowan::GreenNode>` (re-rooted via
-  `ParseResult::cst`), and `TextRange`/`SyntaxKind` — paying the cost of
-  re-resolving nodes in consuming queries. Consumers materialize a
-  transient `SyntaxNode` view on demand (via `ParseResult::cst`) for
-  short operations such as lowering, formatting, or cursor lookup,
-  paying the small view-construction cost in exchange for `Send + Sync`,
-  revision-safe `GreenNode` sharing. No `AstPtr` type exists in the
-  codebase. No type reaching a Salsa query, input, or `VlieDatabase`
-  contains `Rc`, `RefCell`, or `Cell` (`REQ-3513`).
+  and stable pointers — `CstPtr` (owned identity in `vlie-hir`, resolved
+  in `O(depth)` via `CstPtr::node_in_file` with the owning body's base
+  offset), `FileAstId` (`vlie-def`, resolved via `declaration_node`),
+  `Arc<rowan::GreenNode>` (re-rooted via `ParseResult::cst`), and
+  `TextRange`/`SyntaxKind` — paying the cost of re-resolving nodes in
+  consuming queries. Consumers materialize a transient `SyntaxNode` view
+  on demand (via `ParseResult::cst`) for short operations such as
+  lowering, formatting, or cursor lookup, paying the small
+  view-construction cost in exchange for `Send + Sync`, revision-safe
+  `GreenNode` sharing. No `AstPtr` type exists in the codebase. No type
+  reaching a Salsa query, input, or `VlieDatabase` contains `Rc`,
+  `RefCell`, or `Cell` (`REQ-3513`).
 - **Full-parse observations**: `FullParseObservations` holds the latest
   slow full parse per file and its content hash outside Salsa, shared by
   database clones and preserved across input rebuilds. Observation reads

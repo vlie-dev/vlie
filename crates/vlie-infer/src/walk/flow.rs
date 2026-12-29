@@ -1180,8 +1180,7 @@ pub(super) fn post_when_guard<'db>(ctx: &mut InferenceContext<'db>, guard: ExprI
 pub(super) fn is_synthetic(ctx: &InferenceContext<'_>, expr: ExprId<'_>) -> bool {
     ctx.bwsm
         .source_map
-        .expr_map_back
-        .get(expr)
+        .expr_source(expr)
         .is_none_or(|ptr| ptr.is_none())
 }
 

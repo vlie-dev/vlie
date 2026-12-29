@@ -55,6 +55,7 @@ pub use lower::{
 mod pat;
 mod scope_index;
 mod scopes;
+mod sites;
 mod source_map;
 mod sparse;
 mod stmt;
@@ -63,8 +64,9 @@ mod walk;
 
 pub use binding::{AnnotationRef, Binding, CatchClause, Label, MatchArm};
 pub use bodies::{
-    annotation_sites, class_init_property_values, declared_bodies, file_annotation_bodies,
-    file_field_initializers, file_functions, inner_class_bodies,
+    annotation_sites, body_base_offset, body_offset_in_ancestor, body_syntax,
+    class_init_property_values, declared_bodies, file_annotation_bodies, file_field_initializers,
+    file_functions, inner_class_bodies,
 };
 pub use contracts::{file_contracts, function_contract};
 pub use def_id::{DefId, DefKind, MemberId};
@@ -84,11 +86,14 @@ pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, IntroductionRule, PatternIntroduction,
     ScopeData, ScopeIdx, ScopeKind,
 };
+pub use sites::{
+    BodySites, CaseLabelRange, CaseLabelSite, CatchSite, CreationSite, ExplicitTypeArgument,
+    IMPLICIT_PARAMETER, ImplicitVariable, JavaSites, JavacSite, KotlinSites, LocalClassScope,
+    LocalClassSite, MethodRefSite, ParameterlessLambda, SafeVarargsParameter, SwitchCaseSite,
+};
 pub use source_map::{
-    BodySites, BodySourceMap, CaseLabelSite, CatchSite, ConventionSite, ConventionSiteKind,
-    CreationSite, CstPtr, ExplicitTypeArgument, IMPLICIT_PARAMETER, ImplicitVariable, JavaSites,
-    JavacSite, KotlinSites, LocalClassSite, MethodRefSite, ParameterlessLambda, ResourceClose,
-    SafeVarargsParameter, SwitchCaseSite,
+    BodySourceMap, ConventionSite, ConventionSiteKind, CstPtr, ResourceClose, diagnostic_at,
+    range_in_body,
 };
 pub use sparse::{SparseKey, SparseMap, SparseSet};
 pub use stmt::Stmt;
@@ -387,9 +392,16 @@ pub struct InnerPropertyInfo {
     /// Whether the property's initializer or delegate determines its omitted type.
     pub implicit_value: bool,
     /// The range of its getter with a body, [`InnerMember::Accessor`].
-    pub getter: Option<rowan::TextRange>,
+    pub(crate) getter: Option<rowan::TextRange>,
     /// The range of its setter with a body.
-    pub setter: Option<rowan::TextRange>,
+    pub(crate) setter: Option<rowan::TextRange>,
+}
+
+impl InnerPropertyInfo {
+    /// Whether the property implements a getter of its own.
+    pub fn has_getter(&self) -> bool {
+        self.getter.is_some()
+    }
 }
 
 /// The bodies an anonymous or local class declares besides its methods: a
@@ -409,21 +421,46 @@ pub struct InnerBodies {
     /// The range of each part of the class that creating a Kotlin instance
     /// runs, in that order, which together are the one body
     /// [`InnerMember::ClassInit`] names. Empty when there is none.
-    pub class_init: Box<[rowan::TextRange]>,
+    pub(crate) class_init: Box<[rowan::TextRange]>,
     /// The range of each annotation whose values are in the one body
     /// [`InnerMember::Annotations`] names. Empty when there is none.
-    pub annotations: Box<[rowan::TextRange]>,
+    pub(crate) annotations: Box<[rowan::TextRange]>,
 }
 
 impl InnerBodies {
+    fn make_relative(&mut self, base: rowan::TextSize) {
+        for field in &mut self.fields {
+            field.cst_ptr.make_relative(base);
+        }
+        for ptr in &mut self.initializers {
+            ptr.make_relative(base);
+        }
+        for property in &mut self.properties {
+            property.cst_ptr.make_relative(base);
+            if let Some(range) = &mut property.getter {
+                *range -= base;
+            }
+            if let Some(range) = &mut property.setter {
+                *range -= base;
+            }
+        }
+        for range in &mut self.class_init {
+            *range -= base;
+        }
+        for range in &mut self.annotations {
+            *range -= base;
+        }
+    }
+
     /// Each body of a class with these bodies and `methods`, but a default
     /// constructor, with the range of the source it is lowered from: the
     /// methods and constructors, the field initializers, the initializer
     /// blocks, each part of a Kotlin class's initialization, the accessors,
     /// then the annotations on the declarations that are none of these.
-    pub fn sites(
+    pub fn sites_at(
         &self,
         methods: &[AnonMethodInfo],
+        body_base: rowan::TextSize,
     ) -> impl Iterator<Item = (InnerMember, rowan::TextRange)> {
         let methods = (0..)
             .zip(methods)
@@ -455,6 +492,7 @@ impl InnerBodies {
                     .iter()
                     .map(|&annotation| (InnerMember::Annotations, annotation)),
             )
+            .map(move |(member, range)| (member, source_map::to_file_range(range, body_base)))
     }
 }
 
@@ -562,6 +600,36 @@ pub struct BodyWithSourceMap<'db> {
     pub scopes: BodyScopes<'db>,
 }
 
+impl BodyWithSourceMap<'_> {
+    pub(crate) fn make_relative(&mut self, base: rowan::TextSize) {
+        if base == rowan::TextSize::default() {
+            return;
+        }
+        self.source_map.make_relative(base);
+        for (_, expr) in self.body.exprs.iter_mut() {
+            if let Expr::Foreign(ptr) = expr {
+                ptr.make_relative(base);
+            }
+        }
+        for class in &mut self.body.local_classes {
+            class.declaration_site.make_relative(base);
+            for method in &mut class.methods {
+                method.cst_ptr.make_relative(base);
+            }
+            class.bodies.make_relative(base);
+        }
+        for class in &mut self.body.anonymous_classes {
+            if let Some(ptr) = &mut class.declaration_site {
+                ptr.make_relative(base);
+            }
+            for method in &mut class.methods {
+                method.cst_ptr.make_relative(base);
+            }
+            class.bodies.make_relative(base);
+        }
+    }
+}
+
 /// The range of each declaration's name in `file`, indexed by the
 /// [`vlie_def::FileAstId`] the item tree gives the declaration.
 ///
@@ -660,6 +728,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
     contracts::set_memo_capacity(db, cap);
     body_sites::set_lru_capacity(db, cap);
     decl_name_ranges::set_lru_capacity(db, cap);
+    bodies::set_memo_capacity(db, cap);
 }
 
 #[cfg(test)]

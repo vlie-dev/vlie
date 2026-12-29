@@ -25,10 +25,9 @@ pub(super) fn declarations(
         let body = vlie_hir::function_body(db, body_owner);
         let named_here = body
             .source_map
-            .binding_names
-            .iter()
-            .filter(|(_, range)| overlaps(within, **range));
-        for (binding, &range) in named_here {
+            .binding_name_ranges_at(vlie_hir::body_base_offset(db, body_owner))
+            .filter(|(_, range)| overlaps(within, *range));
+        for (binding, range) in named_here {
             let Some((kind, bits)) = class(db, body_owner, binding, root) else {
                 continue;
             };
@@ -67,10 +66,9 @@ pub(super) fn class<'db>(
     // destructured lambda parameter's names a token, gets no class at its uses.
     let node = body
         .source_map
-        .binding_map_back
-        .get(binding)
+        .binding_source(binding)
         .and_then(|ptr| ptr.as_ref())
-        .and_then(|ptr| ptr.to_node(root));
+        .and_then(|ptr| ptr.node_in_file(root, vlie_hir::body_base_offset(db, body_owner)));
     if node.is_none() && !java {
         return None;
     }

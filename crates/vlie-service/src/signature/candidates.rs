@@ -45,11 +45,11 @@ pub(crate) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
     let file = access.file;
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let Some((_, &expr)) = body
             .source_map
-            .expr_map
-            .iter()
-            .find(|(p, _)| p.range == range)
+            .expr_sources()
+            .find(|(p, _)| p.file_range(body_base) == range)
         else {
             continue;
         };

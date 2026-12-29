@@ -97,8 +97,8 @@ pub fn class_init_property_values<'db>(
 /// Each body the item tree of `file` declares, a Java field's initializer
 /// included, with the declaration in `root`, the file's syntax tree, that it
 /// is lowered from. A Kotlin class's initialization is one body with a node
-/// per part ([`crate::InnerBodies::class_init`]). Lowers no body, so it
-/// leaves out what a body declares; [`InnerBodies::sites`] lists that.
+/// per part of the class initialization. Lowers no body, so it leaves out
+/// what a body declares; [`crate::InnerBodies::sites_at`] lists that.
 pub fn declared_bodies<'db>(
     db: &'db dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
@@ -109,6 +109,210 @@ pub fn declared_bodies<'db>(
     walk.fields = true;
     walk.run();
     walk.sites
+}
+
+/// The file offset of the declaration that anchors `func`'s source sites.
+/// A Kotlin property value can also read its constructor parameters, so
+/// its containing class anchors it. A getter can point at the property
+/// name, so the property declaration anchors it. Scripts start at zero.
+/// A missing declaration has no source positions and uses zero.
+pub fn body_base_offset(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> rowan::TextSize {
+    body_base_offset_value(db, func).into()
+}
+
+#[salsa::tracked(lru = 128, returns(copy))]
+fn body_base_offset_value(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> u32 {
+    body_base(db, func).unwrap_or_default().into()
+}
+
+fn body_base(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::TextSize> {
+    if func.inner_step(db).is_some() {
+        return Some(body_base_offset(db, func.parent(db)) + inner_anchor_start(db, func)?);
+    }
+    let file = db.lookup_file(func.file(db))?;
+    if func.owner(db) == BodyOwner::Script {
+        return Some(rowan::TextSize::default());
+    }
+    if let Some(annotated) = func.annotated(db) {
+        return annotation_base(db, file, func, annotated);
+    }
+    let tree = item_tree(db, file);
+    let loc = func.item_loc(db)?;
+    let class = vlie_def::navigate_class_item(tree, loc);
+    let id = match func.owner(db) {
+        BodyOwner::DefaultConstructor | BodyOwner::ClassInit => class?.ast_id,
+        BodyOwner::Accessor { .. } => func.property_item(db, tree)?.ast_id,
+        BodyOwner::Member(_) => {
+            if let Some(member) = func.class_member(db, tree) {
+                match member {
+                    MemberItem::Property(_) => class?.ast_id,
+                    _ => crate::lower::member_ast_id(member)?.0,
+                }
+            } else if loc.nesting.is_empty() {
+                match tree.items.get(loc.top_level as usize)? {
+                    Item::Function(function) => function.ast_id,
+                    Item::Property(property) => property.ast_id,
+                    _ => return None,
+                }
+            } else {
+                return None;
+            }
+        }
+        BodyOwner::Annotations(_) | BodyOwner::Script => return None,
+    };
+    declaration_starts(db, file)
+        .get(id.0 as usize)
+        .copied()
+        .map(Into::into)
+}
+
+/// The anchor of an inner body relative to its immediate parent body.
+fn inner_anchor_start(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::TextSize> {
+    let step = func.inner_step(db)?;
+    let parent = func.parent(db);
+    let lowered = function_body(db, parent);
+    let (methods, bodies) = crate::lower::inner_class_members(&lowered.body, step.class)?;
+    let class_site = || match step.class {
+        InnerClass::Local(index) => Some(
+            &lowered
+                .body
+                .local_classes
+                .get(index as usize)?
+                .declaration_site,
+        ),
+        InnerClass::Anonymous(index) => lowered
+            .body
+            .anonymous_classes
+            .get(index as usize)?
+            .declaration_site
+            .as_ref(),
+    };
+    let ptr = match step.member {
+        InnerMember::Method(index) => &methods.get(index as usize)?.cst_ptr,
+        InnerMember::Field(index) => &bodies.fields.get(index as usize)?.cst_ptr,
+        InnerMember::Initializer(index) => bodies.initializers.get(index as usize)?,
+        InnerMember::Accessor { property, .. } => {
+            &bodies.properties.get(property as usize)?.cst_ptr
+        }
+        InnerMember::Property(_)
+        | InnerMember::ClassInit
+        | InnerMember::DefaultConstructor
+        | InnerMember::Annotations => class_site()?,
+    };
+    Some(ptr.start_in_body())
+}
+
+/// The offset of a nested body's anchor in an ancestor body, independent of
+/// either body's position in the file.
+pub fn body_offset_in_ancestor<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    mut body: FunctionLoc<'db>,
+    ancestor: FunctionLoc<'db>,
+) -> Option<rowan::TextSize> {
+    let mut offset = rowan::TextSize::default();
+    while body != ancestor {
+        offset += inner_anchor_start(db, body)?;
+        body = body.parent(db);
+    }
+    Some(offset)
+}
+
+fn annotation_base(
+    db: &dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+    func: FunctionLoc<'_>,
+    annotated: Annotated,
+) -> Option<rowan::TextSize> {
+    if annotated == Annotated::Package {
+        if file.language(db) != Language::Java {
+            return Some(rowan::TextSize::default());
+        }
+        let root = vlie_parser::queries::full_cst(db, file).cst();
+        return root
+            .children()
+            .find(|node| node.kind() == SyntaxKind::PACKAGE_DECL)
+            .map(|node| node.text_range().start());
+    }
+    let tree = item_tree(db, file);
+    let id = match annotated {
+        Annotated::Member(index) if func.in_file_scope(db) => {
+            match tree.items.get(index as usize)? {
+                Item::Class(class) => class.ast_id,
+                Item::Function(function) => function.ast_id,
+                Item::Property(property) => property.ast_id,
+                Item::TypeAlias(alias) => alias.ast_id,
+                _ => return None,
+            }
+        }
+        Annotated::Member(index) => {
+            let class = vlie_def::navigate_class_item(tree, func.item_loc(db)?)?;
+            match class.members.get(index as usize)? {
+                MemberItem::Nested(class) => class.ast_id,
+                MemberItem::Property(property) => property.ast_id,
+                MemberItem::TypeAlias(alias) => alias.ast_id,
+                other => crate::lower::member_ast_id(other)?.0,
+            }
+        }
+        Annotated::RecordComponents => {
+            vlie_def::navigate_class_item(tree, func.item_loc(db)?)?.ast_id
+        }
+        Annotated::Package => return None,
+    };
+    declaration_starts(db, file)
+        .get(id.0 as usize)
+        .copied()
+        .map(Into::into)
+}
+
+/// Keep the file-position projection independent of the item tree and HIR.
+#[salsa::tracked(lru = 128, returns(clone))]
+fn declaration_starts(
+    db: &dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+) -> std::sync::Arc<[u32]> {
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    vlie_def::declaration_nodes(&root, file.language(db))
+        .iter()
+        .map(|node| node.text_range().start().into())
+        .collect()
+}
+
+/// The syntax containing the source sites of a body, with its own
+/// origin. Moving the declaration in the file preserves this green subtree.
+// SAFETY: the owned green node contains no Salsa values.
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+pub fn body_syntax(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::GreenNode> {
+    let file = db.lookup_file(func.file(db))?;
+    let base = body_base_offset(db, func);
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let body = function_body(db, func);
+    let map = &body.source_map;
+    let end = map
+        .expr_sources()
+        .map(|(ptr, _)| ptr.file_range(base).end())
+        .chain(
+            map.binding_name_ranges_at(base)
+                .map(|(_, range)| range.end()),
+        )
+        .chain(map.implicit_property_name_at(base).map(|range| range.end()))
+        .chain(map.implicit_return_anchor_at(base))
+        .max()
+        .unwrap_or(base);
+    let span = rowan::TextRange::new(base, end);
+    let node = root
+        .covering_element(span)
+        .into_node()
+        .or_else(|| root.covering_element(span).parent())?;
+    let anchor = node
+        .ancestors()
+        .find(|node| node.text_range().start() == base)?;
+    Some(anchor.green().to_owned())
+}
+
+pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
+    declaration_starts::set_lru_capacity(db, cap);
+    body_syntax::set_lru_capacity(db, cap);
+    body_base_offset_value::set_lru_capacity(db, cap);
 }
 
 /// The bodies of `file` that no other body declares, but for a Java field's
@@ -537,7 +741,10 @@ fn class_member_bodies<'db>(
                 None => return Vec::new(),
             },
         };
-    let mut members: Vec<InnerMember> = bodies.sites(methods).map(|(member, _)| member).collect();
+    let mut members: Vec<InnerMember> = bodies
+        .sites_at(methods, rowan::TextSize::default())
+        .map(|(member, _)| member)
+        .collect();
     // The parts of a class's initialization are one body, and so are its
     // annotations.
     members.dedup();

@@ -282,7 +282,10 @@ fn primary_constructor_property_count<'db>(db: &'db dyn Db, tid: TypeId<'db>, na
         return 0;
     };
     let root = vlie_parser::queries::full_cst(db, file).cst();
-    let Some(node) = info.declaration_site.to_node(&root) else {
+    let Some(node) = info
+        .declaration_site
+        .node_in_file(&root, crate::body_base_offset(db, func))
+    else {
         return 0;
     };
     vlie_def::kotlin_primary_constructor_property_names(&node)
@@ -341,10 +344,12 @@ fn has_primary_constructor<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
     };
     db.lookup_file(func.file(db)).is_some_and(|file| {
         let root = vlie_parser::queries::full_cst(db, file).cst();
-        info.declaration_site.to_node(&root).is_some_and(|node| {
-            node.children()
-                .any(|c| c.kind() == vlie_common::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
-        })
+        info.declaration_site
+            .node_in_file(&root, crate::body_base_offset(db, func))
+            .is_some_and(|node| {
+                node.children()
+                    .any(|c| c.kind() == vlie_common::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+            })
     })
 }
 
@@ -381,7 +386,7 @@ fn anonymous_class_members<'db>(
         .declaration_site
         .clone()?;
     let root = vlie_parser::queries::full_cst(db, sf).cst();
-    let creation = site.to_node(&root)?;
+    let creation = site.node_in_file(&root, crate::body_base_offset(db, func))?;
     // The creation's own class body, a child of it: a class body among its
     // arguments, `new A(new B() {}) {}`, is another creation's.
     match sf.language(db) {
@@ -497,7 +502,9 @@ pub fn local_class_item<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<vlie_d
     let language = sf.language(db);
     let parsed = vlie_parser::queries::full_cst(db, sf);
     let root = parsed.cst();
-    let node = info.declaration_site.to_node(&root)?;
+    let node = info
+        .declaration_site
+        .node_in_file(&root, crate::body_base_offset(db, func))?;
     let mut class = vlie_def::class_item_from_node(file, &node, language)?;
     vlie_def::normalize_java_class_declaration(db, sf, &mut class);
     Some(class)

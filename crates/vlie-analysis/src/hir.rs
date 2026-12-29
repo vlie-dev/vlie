@@ -139,25 +139,27 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// expression's reported at the source it stands for
     /// ([`BodySourceMap::expr_diagnostic_range`]).
     pub fn expr_diagnostic_range(&self, id: ExprId<'db>) -> rowan::TextRange {
-        self.source_map.expr_diagnostic_range(self.body, id)
+        self.source_map.expr_diagnostic_range_at(
+            self.body,
+            id,
+            vlie_hir::body_base_offset(self.db, self.func),
+        )
     }
 
     /// The source range of an expression, if it maps back to the CST.
     pub fn expr_range(&self, id: ExprId<'db>) -> Option<rowan::TextRange> {
         self.source_map
-            .expr_map_back
-            .get(id)
+            .expr_source(id)
             .and_then(|p| p.as_ref())
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.file_range(vlie_hir::body_base_offset(self.db, self.func)))
     }
 
     /// The source range of a statement, if it maps back to the CST.
     pub fn stmt_range(&self, id: StmtId<'db>) -> Option<rowan::TextRange> {
         self.source_map
-            .stmt_map_back
-            .get(id)
+            .stmt_source(id)
             .and_then(|p| p.as_ref())
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.file_range(vlie_hir::body_base_offset(self.db, self.func)))
     }
 
     /// The source range of any [`HirNode`], if it maps back to the CST.
@@ -359,9 +361,7 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
         out.extend(
             function_body(db, func)
                 .source_map
-                .diagnostics
-                .iter()
-                .cloned(),
+                .diagnostics_at(vlie_hir::body_base_offset(db, func)),
         );
     }
     if !checks.is_empty() {
@@ -606,13 +606,17 @@ mod tests {
         let mut deepest = 0;
         for func in file_functions(db, file) {
             let body = function_body(db, func);
-            assert!(body.source_map.diagnostics.is_empty());
+            assert!(body.source_map.diagnostics().is_empty());
             let mut level = 0;
             walk_body(&body.body, |step| match step {
                 WalkStep::Enter(node) => {
                     level += u32::from(node.as_expr().is_some());
                     if let Some(expr) = node.as_expr()
-                        && usize::from(body.source_map.expr_range(expr).start()) >= innermost
+                        && usize::from(
+                            body.source_map
+                                .expr_range_at(expr, vlie_hir::body_base_offset(db, func))
+                                .start(),
+                        ) >= innermost
                     {
                         deepest = deepest.max(level);
                     }

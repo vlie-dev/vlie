@@ -31,20 +31,26 @@ fn cst_ptr_to_node_returns_none_for_out_of_range_root() {
         .find(|n| n.kind() == SyntaxKind::FIELD_DECL)
         .expect("field node");
     // Pointer starting before `field`'s offset must return None, not panic.
-    let before = CstPtr::new(
+    let before = CstPtr::from_file_range(
         TextRange::new(TextSize::from(0), TextSize::from(5)),
         SyntaxKind::CLASS_DECL,
+        TextSize::default(),
     );
-    assert!(before.to_node(&field).is_none());
+    assert!(before.node_in_file(&field, TextSize::default()).is_none());
     // Pointer extending past the file root must return None, not panic.
-    let past_end = CstPtr::new(
+    let past_end = CstPtr::from_file_range(
         TextRange::new(TextSize::from(100), TextSize::from(120)),
         SyntaxKind::CLASS_DECL,
+        TextSize::default(),
     );
-    assert!(past_end.to_node(&root).is_none());
+    assert!(past_end.node_in_file(&root, TextSize::default()).is_none());
     // Valid pointer inside `field` still resolves.
-    let valid = CstPtr::new(field.text_range(), SyntaxKind::FIELD_DECL);
-    assert_eq!(valid.to_node(&root), Some(field));
+    let valid = CstPtr::from_file_range(
+        field.text_range(),
+        SyntaxKind::FIELD_DECL,
+        TextSize::default(),
+    );
+    assert_eq!(valid.node_in_file(&root, TextSize::default()), Some(field));
 }
 
 #[test]
@@ -446,7 +452,11 @@ fn malformed_cyclic_arenas_terminate_without_panic() {
     // 1. Cyclic `parent_local_index` in `local_class_type_id`.
     let make_local = |parent| LocalClassInfo {
         name: SmolStr::new_inline("C"),
-        declaration_site: CstPtr::new(TextRange::empty(TextSize::from(0)), SyntaxKind::CLASS_DECL),
+        declaration_site: CstPtr::from_file_range(
+            TextRange::empty(TextSize::from(0)),
+            SyntaxKind::CLASS_DECL,
+            TextSize::default(),
+        ),
         methods: Box::new([]),
         bodies: InnerBodies::default(),
         parent_local_index: Some(parent),
@@ -507,7 +517,7 @@ fn malformed_cyclic_arenas_terminate_without_panic() {
         TextRange::default()
     );
     let mut java_sites = JavaSites::default();
-    java_sites.name_chains.insert(f0);
+    java_sites.record_name_chain(f0);
     assert_eq!(java_sites.qualified_name(&chain_body, f0), None);
 }
 

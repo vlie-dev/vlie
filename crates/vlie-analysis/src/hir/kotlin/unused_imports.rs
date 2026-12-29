@@ -357,11 +357,12 @@ impl<'db> Bodies<'db> {
             .collect();
         for func in bodies {
             let body = function_body(db, func);
+            let body_base = vlie_hir::body_base_offset(db, func);
             let infer = inference(db, func);
             uses.broken |= infer
                 .diagnostics
                 .iter()
-                .chain(body.source_map.diagnostics.iter())
+                .chain(body.source_map.diagnostics().iter())
                 .any(|d| d.kind.default_severity() == Severity::Error);
             uses.called
                 .extend(infer.operator_resolutions().iter().map(|(_, def)| *def));
@@ -371,18 +372,20 @@ impl<'db> Bodies<'db> {
                     .iter()
                     .filter_map(|(expr, _)| infer.call_resolutions.get(expr).copied()),
             );
-            for (ptr, &expr) in &body.source_map.expr_map {
-                *typed.entry((ptr.range, ptr.kind)).or_default() |= has_type(db, &infer, expr);
+            for (ptr, &expr) in body.source_map.expr_sources() {
+                *typed
+                    .entry((ptr.file_range(body_base), ptr.kind()))
+                    .or_default() |= has_type(db, &infer, expr);
                 uses.resolved
-                    .entry((ptr.range, ptr.kind))
+                    .entry((ptr.file_range(body_base), ptr.kind()))
                     .or_default()
                     .extend(resolutions(&infer, expr));
             }
-            for site in &body.source_map.convention_sites {
+            for site in body.source_map.convention_sites() {
                 let resolved = infer.call_resolutions.get(site.expr).is_some()
                     || infer.operator_resolutions_of(site.expr).next().is_some();
                 if resolved {
-                    sites.push(site.range);
+                    sites.push(site.file_range(body_base));
                     continue;
                 }
                 match (site.kind, &body.body.exprs[site.expr]) {

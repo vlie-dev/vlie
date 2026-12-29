@@ -337,6 +337,7 @@ fn body_references<'db>(
     let kotlin = file.language(db).is_kotlin();
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let inference = vlie_infer::inference(db, func);
         let of_uses = contexts.is_some().then(|| {
             #[cfg(any(test, feature = "reference-test-probes"))]
@@ -346,42 +347,40 @@ fn body_references<'db>(
                 expected_classes(db, file, &body, &inference),
             )
         });
-        for site in &body.source_map.convention_sites {
+        for site in body.source_map.convention_sites() {
             for symbol in convention_resolutions(db, view, &inference, site) {
-                found.insert((symbol, site.range, ReferenceKind::Operator));
+                found.insert((symbol, site.file_range(body_base), ReferenceKind::Operator));
             }
         }
         let narrowed: FxHashSet<_> = inference.smart_casts().iter().copied().collect();
-        for (ptr, &expr) in body.source_map.expr_map.iter() {
+        for (ptr, &expr) in body.source_map.expr_sources() {
             // Lowering maps a short Kotlin template entry to the name
             // inside a token. The range already excludes its dollar prefix.
-            if ptr.kind == SyntaxKind::STRING_REF {
-                let Some(name) = file
-                    .content(db)
-                    .get(std::ops::Range::<usize>::from(ptr.range))
-                else {
+            if ptr.kind() == SyntaxKind::STRING_REF {
+                let range = ptr.file_range(body_base);
+                let Some(name) = file.content(db).get(std::ops::Range::<usize>::from(range)) else {
                     continue;
                 };
                 let name = vlie_parser::identifier_name(name);
                 // The entry is the name itself, the implicit `it` included.
                 if narrowed.contains(&expr) {
-                    index.smart_casts.insert(ptr.range);
+                    index.smart_casts.insert(range);
                 }
                 for symbol in resolutions(db, view, &body.body, &inference, expr) {
                     if spellings_of(db, view, &mut spellings, symbol)
                         .is_some_and(|spellings| spellings.spells(name))
                     {
-                        found.insert((symbol, ptr.range, ReferenceKind::Read));
+                        found.insert((symbol, range, ReferenceKind::Read));
                         if kotlin {
-                            record_nullness(db, &inference, expr, symbol, ptr.range, index);
+                            record_nullness(db, &inference, expr, symbol, range, index);
                         }
                     }
                 }
                 continue;
             }
-            for (label, symbol) in
-                crate::argument_labels::call_labels(db, view, &body, &inference, expr, root)
-            {
+            for (label, symbol) in crate::argument_labels::call_labels(
+                db, view, &body, &inference, expr, root, body_base,
+            ) {
                 found.insert((symbol, label.text_range(), ReferenceKind::Read));
             }
             let symbols = resolutions(db, view, &body.body, &inference, expr);
@@ -398,7 +397,7 @@ fn body_references<'db>(
                     &body.body,
                     &symbols,
                     expr,
-                    || ptr.to_node(root),
+                    || ptr.node_in_file(root, body_base),
                 )
             {
                 found.insert((alias, token.text_range(), ReferenceKind::TypeRef));
@@ -408,7 +407,7 @@ fn body_references<'db>(
             if symbols.is_empty() && operators.peek().is_none() && !smart_cast {
                 continue;
             }
-            let Some(node) = ptr.to_node(root) else {
+            let Some(node) = ptr.node_in_file(root, body_base) else {
                 continue;
             };
             for symbol in operators {

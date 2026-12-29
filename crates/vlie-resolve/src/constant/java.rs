@@ -119,6 +119,7 @@ pub(super) struct Evaluator<'a, 'db> {
     bwsm: &'a BodyWithSourceMap<'db>,
     fim: &'a FileImportMap<'db>,
     facts: ConstantFacts<'a, 'db>,
+    scope_base: rowan::TextSize,
     /// Each visited expression. Both pending and non-constant expressions
     /// have `None` entries so cyclic dependencies evaluate as non-constant.
     memo: FxHashMap<ExprId<'db>, Option<Constant>>,
@@ -150,9 +151,16 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             bwsm,
             fim,
             facts,
+            scope_base: rowan::TextSize::default(),
             memo: FxHashMap::default(),
             worklist: Vec::new(),
         }
+    }
+
+    /// Rebase file-positioned synthetic HIR into the declaration scope.
+    pub(super) fn with_scope_base(mut self, scope_base: rowan::TextSize) -> Self {
+        self.scope_base = scope_base;
+        self
     }
 
     /// Collects the constant expression and local-variable values for the body.
@@ -401,10 +409,13 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         let position = self
             .bwsm
             .source_map
-            .expr_map_back
-            .get(at)
+            .expr_source(at)
             .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| ptr.range.start());
+            .map(|ptr| {
+                ptr.start_in_body()
+                    .checked_sub(self.scope_base)
+                    .unwrap_or_default()
+            });
         let owner = crate::hierarchy::class_in_expression(
             self.db, self.fim, self.func, position, &type_ref,
         )?;

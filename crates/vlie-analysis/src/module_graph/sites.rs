@@ -343,15 +343,16 @@ pub(super) fn collect_visibility_sites<'db>(
             continue;
         }
         let bwsm = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         for (id, _) in bwsm.body.exprs.iter() {
             let Some(type_name) = inference.type_name(id) else {
                 continue;
             };
             let tid = type_name.type_id();
-            let Some(Some(ptr)) = bwsm.source_map.expr_map_back.get(id) else {
+            let Some(Some(ptr)) = bwsm.source_map.expr_source(id) else {
                 continue;
             };
-            let Some(node) = ptr.to_node(root) else {
+            let Some(node) = ptr.node_in_file(root, body_base) else {
                 continue;
             };
             let qualifier = match (type_name, node.kind()) {

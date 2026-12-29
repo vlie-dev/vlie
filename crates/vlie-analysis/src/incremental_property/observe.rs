@@ -35,8 +35,11 @@ fn binding_site<'db>(db: &'db dyn Db, owner: FunctionLoc<'db>, id: BindingId<'db
     let body = vlie_hir::function_body(db, owner);
     let site = body
         .source_map
-        .binding_name_range(id)
-        .unwrap_or_else(|| body.source_map.binding_range(id));
+        .binding_name_range_at(id, vlie_hir::body_base_offset(db, owner))
+        .unwrap_or_else(|| {
+            body.source_map
+                .binding_range_at(id, vlie_hir::body_base_offset(db, owner))
+        });
     format!(
         "{}@{site:?} in {}",
         body.body.bindings[id].name,

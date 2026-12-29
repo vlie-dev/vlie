@@ -123,7 +123,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
         &|lambda| infer.is_called_in_place(lambda),
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
         inputs,
-        &|jump| bwsm.source_map.unresolved_jump_labels.contains_key(&jump),
+        &|jump| bwsm.source_map.unresolved_jump_label(&jump).is_some(),
     )
 }
 
@@ -217,6 +217,7 @@ fn loop_escaping_lambdas<'db>(
 
 /// One function body with the inputs its flow passes read.
 pub struct FlowBody<'db> {
+    body_base: rowan::TextSize,
     bwsm: Arc<BodyWithSourceMap<'db>>,
     infer: Arc<InferenceResult<'db>>,
     /// `None` for a Kotlin body.
@@ -246,6 +247,7 @@ impl<'db> FlowBody<'db> {
             KotlinInputs::default()
         };
         Some(Self {
+            body_base: vlie_hir::body_base_offset(db, func),
             bwsm,
             infer,
             java,
@@ -304,6 +306,9 @@ impl<'db> FlowBody<'db> {
             );
         }
         diagnostics
+            .into_iter()
+            .map(|d| vlie_hir::diagnostic_at(d, self.body_base))
+            .collect()
     }
 
     /// Liveness over `graph` for every local.

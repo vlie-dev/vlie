@@ -74,8 +74,7 @@ pub(crate) fn check_unexpected_type(ctx: &mut InferenceContext<'_>) {
         if ctx
             .bwsm
             .source_map
-            .expr_map_back
-            .get(id)
+            .expr_source(id)
             .and_then(|o| o.as_ref())
             .is_none()
         {

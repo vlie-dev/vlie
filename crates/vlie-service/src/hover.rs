@@ -371,11 +371,11 @@ fn local_type(
     let mut ty = *inference.binding_types.get(*binding)?;
     if file.language(db) != Language::Java {
         let body = vlie_hir::function_body(db, *body_owner);
+        let body_base = vlie_hir::body_base_offset(db, *body_owner);
         if let Some(narrowed) = body
             .source_map
-            .expr_map
-            .iter()
-            .filter(|(ptr, _)| ptr.range.contains_range(range))
+            .expr_sources()
+            .filter(|(ptr, _)| ptr.file_range(body_base).contains_range(range))
             .find_map(|(_, &id)| {
                 let resolved = inference.path_resolutions.get(id)?;
                 (resolved.kind == *symbol)

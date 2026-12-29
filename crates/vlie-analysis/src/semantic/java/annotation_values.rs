@@ -1035,10 +1035,10 @@ fn statement_scope<'db>(
         } else {
             node
         };
-        let ptr = vlie_hir::CstPtr::new(statement.text_range(), statement.kind());
         bodies.iter().find_map(|(func, body)| {
-            let stmt = body.source_map.stmt_map.get(&ptr)?;
-            let scope = body.scopes.stmt_scopes.get(stmt)?;
+            let base = vlie_hir::body_base_offset(db, *func);
+            let stmt = body.source_map.stmt_for_node(&statement, base)?;
+            let scope = body.scopes.stmt_scopes.get(&stmt)?;
             Some((*func, *scope))
         })
     })

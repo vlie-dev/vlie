@@ -186,8 +186,10 @@ fn delegate_in_body<'db>(
     let view = view_of(db, file);
     file_bodies(db, file).into_iter().find_map(|func| {
         let body = vlie_hir::function_body(db, func);
-        let site = body.source_map.convention_sites.iter().find(|site| {
-            site.kind == vlie_hir::ConventionSiteKind::Delegate && site.range == token.text_range()
+        let body_base = vlie_hir::body_base_offset(db, func);
+        let site = body.source_map.convention_sites().iter().find(|site| {
+            site.kind == vlie_hir::ConventionSiteKind::Delegate
+                && site.file_range(body_base) == token.text_range()
         })?;
         let inference = vlie_infer::inference(db, func);
         let mut called = crate::spelling::convention_resolutions(db, view, &inference, site);
@@ -270,33 +272,38 @@ fn local_declared_here<'db>(
     let mut best = None;
     for func in file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         // A binding lowered from a raw token, such as a for-each variable,
         // has no syntax pointer, only the range of its name.
-        if let Some((binding, _)) = body
-            .source_map
-            .binding_names
-            .iter()
-            .find(|(binding, name)| {
-                name.contains_range(range) && names(token, &body.body.bindings[*binding].name)
-            })
+        if let Some((binding, _)) =
+            body.source_map
+                .binding_name_ranges_at(body_base)
+                .find(|(binding, name)| {
+                    name.contains_range(range) && names(token, &body.body.bindings[*binding].name)
+                })
         {
             return Some(DefKind::Local {
                 body_owner: func,
                 binding,
             });
         }
-        for (binding, ptr) in body.source_map.binding_map_back.iter() {
+        for (binding, ptr) in body.source_map.binding_source_entries() {
             let Some(ptr) = ptr else { continue };
-            if !ptr.range.contains_range(range) || !names(token, &body.body.bindings[binding].name)
+            if !ptr.file_range(body_base).contains_range(range)
+                || !names(token, &body.body.bindings[binding].name)
             {
                 continue;
             }
             if best
                 .as_ref()
-                .is_none_or(|(p, _): &(vlie_hir::CstPtr, _)| ptr.range.len() < p.range.len())
+                .is_none_or(|(best_range, _, _, _): &(TextRange, _, _, _)| {
+                    ptr.file_range(body_base).len() < best_range.len()
+                })
             {
                 best = Some((
+                    ptr.file_range(body_base),
                     ptr.clone(),
+                    body_base,
                     DefKind::Local {
                         body_owner: func,
                         binding,
@@ -305,7 +312,7 @@ fn local_declared_here<'db>(
             }
         }
     }
-    let (declarator, kind) = best?;
+    let (_, declarator, body_base, kind) = best?;
     // The binding's syntax covers its type and initializer too: only its
     // first identifier with the name is the declared name. The pointer
     // names the node, where the range alone can cover just a token, as a
@@ -313,7 +320,7 @@ fn local_declared_here<'db>(
     let source = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(source.green().clone());
     let spellings = crate::spelling::Spellings::of(db, &kind)?;
-    let declared = declarator.to_node(&root).and_then(|node| {
+    let declared = declarator.node_in_file(&root, body_base).and_then(|node| {
         crate::spelling::name_token(&node, &spellings, crate::spelling::NameRole::Declaration)
     })?;
     (declared.text_range() == range).then_some(kind)
@@ -405,13 +412,14 @@ fn in_body<'db>(
     let mut best: Option<(TextRange, FunctionLoc<'_>, ExprId<'_>)> = None;
     for func in file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
-        for (ptr, &expr) in body.source_map.expr_map.iter() {
-            if ptr.range.contains_range(range)
+        let body_base = vlie_hir::body_base_offset(db, func);
+        for (ptr, &expr) in body.source_map.expr_sources() {
+            if ptr.file_range(body_base).contains_range(range)
                 && best
                     .as_ref()
-                    .is_none_or(|(r, _, _)| ptr.range.len() < r.len())
+                    .is_none_or(|(r, _, _)| ptr.file_range(body_base).len() < r.len())
             {
-                best = Some((ptr.range, func, expr));
+                best = Some((ptr.file_range(body_base), func, expr));
             }
         }
     }
@@ -420,22 +428,24 @@ fn in_body<'db>(
         return found;
     };
     let body = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let view = view_of(db, file);
     let mut around: Vec<_> = body
         .source_map
-        .expr_map
-        .iter()
-        .filter(|(ptr, _)| ptr.range.contains_range(range))
+        .expr_sources()
+        .filter(|(ptr, _)| ptr.file_range(body_base).contains_range(range))
         .map(|(ptr, &expr)| (ptr.clone(), expr))
         .collect();
-    around.sort_by_key(|(ptr, _)| ptr.range.len());
+    around.sort_by_key(|(ptr, _)| ptr.file_range(body_base).len());
     // A label names a parameter of the call around it and nothing else.
     if crate::argument_labels::is_label(token) {
         return around
             .iter()
             .flat_map(|&(_, expr)| {
-                crate::argument_labels::call_labels(db, view, &body, &inference, expr, &root)
+                crate::argument_labels::call_labels(
+                    db, view, &body, &inference, expr, &root, body_base,
+                )
             })
             .find(|(label, _)| label == token)
             .map(|(_, symbol)| symbol)
@@ -443,7 +453,7 @@ fn in_body<'db>(
             .collect();
     }
     for (ptr, expr) in around {
-        let Some(node) = ptr.to_node(&root) else {
+        let Some(node) = ptr.node_in_file(&root, body_base) else {
             continue;
         };
         let resolved = crate::spelling::raw_resolutions(&body.body, &inference, expr);

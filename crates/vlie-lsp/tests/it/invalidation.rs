@@ -618,7 +618,7 @@ fn trivia_body_fixture(language: Language, insert: &str) -> String {
              \x20       return x;\n\
              \x20   }}\n\
              \x20   int second(int q) {{\n\
-             \x20       int y = q + 2;\n\
+             \x20       var y = q + 2; int bad = true; first(3);\n\
              \x20       return first(y);\n\
              \x20   }}\n\
              }}\n"
@@ -634,7 +634,7 @@ fn trivia_body_fixture(language: Language, insert: &str) -> String {
              \x20       return x\n\
              \x20   }}\n\
              \x20   fun second(q: Int): Int {{\n\
-             \x20       val y = q + 2\n\
+             \x20       val y = q + 2; val bad: Boolean = 42\n\
              \x20       return first(y)\n\
              \x20   }}\n\
              }}\n"
@@ -655,20 +655,28 @@ fn logged_queries(events: &[String], key_filter: Option<&str>) -> Vec<String> {
     names
 }
 
+/// A downstream memo that reads only HIR and sites. It stays memoized
+/// when both of those results backdate.
+#[salsa::tracked]
+fn body_layout_probe<'db>(db: &'db dyn vlie_salsa::Db, func: vlie_hir::FunctionLoc<'db>) -> usize {
+    let body = vlie_hir::function_body(db, func);
+    let sites = vlie_hir::body_sites(db, func);
+    body.body.exprs.len() + sites.kotlin().local_class_scopes().len()
+}
+
 /// REQ-1158: whitespace-only and comment-only edits inside a Java method body
 /// or Kotlin function body backdate `item_tree` and leave declaration readers
 /// memoized (`file_import_map`, `resolution_diagnostics`, `type_decl`,
 /// `supertypes_in_view`, `override_table`, and `module_graph`), while
-/// body-level queries carrying file-absolute positions (`function_body`,
-/// `body_sites`, `inference_acyclic`, `flow_diagnostics`, `body_hints`, and
-/// `body_uses`, plus Java `body_constants` and `not_effectively_final_locals`)
-/// re-execute for both the edited body and a later body in the same file whose
-/// byte offsets shifted.
+/// body-relative HIR and sites backdate for a later body, leaving its
+/// inference and inlay hints memoized even when its file position shifts.
+/// The file-facing diagnostic and hint positions shift with the declaration.
 #[test]
 fn trivia_only_body_edits_leave_declaration_readers_memoized() {
     let edits = [
         ("whitespace", "        \n        "),
         ("comment", " /* trivia-only comment inside body */"),
+        ("expression", ""),
     ];
     for language in [Language::Java, Language::Kotlin] {
         let library = match language {
@@ -706,6 +714,15 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
         let run_all = |db: &TestDb, text: &str| {
             let results = run_every_class(db, file, warm_at(text));
             let _ = vlie_analysis::module_graph::module_graph(db.db());
+            let tree = vlie_def::queries::item_tree(db.db(), file);
+            let second = vlie_hir::file_functions(db.db(), file)
+                .into_iter()
+                .find(|f| {
+                    f.function_item(db.db(), tree)
+                        .is_some_and(|item| item.name.as_str() == "second")
+                })
+                .expect("second body");
+            let _ = body_layout_probe(db.db(), second);
             results
         };
         *logs.lock() = Some(Vec::new());
@@ -742,29 +759,41 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
             );
         }
 
-        let expected_body_queries: &[&str] = match language {
-            Language::Java => &[
-                "body_constants",
-                "body_hints",
-                "body_sites",
-                "body_uses",
-                "flow_diagnostics",
-                "function_body",
-                "inference_acyclic",
-                "not_effectively_final_locals",
-            ],
-            _ => &[
-                "body_hints",
-                "body_sites",
-                "body_uses",
-                "flow_diagnostics",
-                "function_body",
-                "inference_acyclic",
-            ],
+        for memo in ["body_layout_probe", "inference_acyclic", "body_hints"] {
+            assert!(
+                warmed.iter().any(|name| name == memo),
+                "{language:?}: warm run never executed {memo}"
+            );
+        }
+
+        let positions = |db: &TestDb, text: &str| {
+            let at = TextSize::of(&text[..text.find("second(").expect("second declaration")]);
+            let diagnostics = vlie_analysis::all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.range.start() >= at && matches!(d.code(), "J08001" | "K08001"))
+                .cloned()
+                .collect::<Vec<_>>();
+            let hints = vlie_service::inlay_hints::inlay_hints(
+                db.db(),
+                file,
+                TextRange::new(at, TextSize::of(text)),
+                Default::default(),
+            );
+            assert!(
+                !diagnostics.is_empty(),
+                "{language:?}: missing later-body diagnostic"
+            );
+            assert!(!hints.is_empty(), "{language:?}: missing later-body hint");
+            (diagnostics, hints)
         };
+        let (before_diagnostics, before_hints) = positions(&db, &before);
 
         for (edit_kind, insert) in edits {
-            let after = trivia_body_fixture(language, insert);
+            let after = if edit_kind == "expression" {
+                trivia_body_fixture(language, insert).replace("p + 1", "p + 1000")
+            } else {
+                trivia_body_fixture(language, insert)
+            };
             db.set_file_text(file, &after);
             *logs.lock() = Some(Vec::new());
             run_all(&db, &after);
@@ -789,19 +818,50 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
                 );
             }
 
-            // Body-level queries re-execute for both the edited body (`first`)
-            // and the shifted later body (`second`) because `BodyWithSourceMap`,
-            // `BodySites`, and per-body diagnostics hold file-absolute ranges.
-            for &expected in expected_body_queries {
+            for expected in [
+                "function_body",
+                "body_sites",
+                "inference_acyclic",
+                "body_hints",
+            ] {
                 assert!(
                     first_ran.iter().any(|name| name == expected),
-                    "{language:?}/{edit_kind}: expected edited body to re-run {expected}: {first_ran:?}"
-                );
-                assert!(
-                    second_ran.iter().any(|name| name == expected),
-                    "{language:?}/{edit_kind}: expected shifted later body to re-run {expected}: {second_ran:?}"
+                    "{language:?}/{edit_kind}: edited body did not run {expected}: {first_ran:?}"
                 );
             }
+            for memo in [
+                "body_layout_probe",
+                "inference_acyclic",
+                "inference_cyclic",
+                "inference_complete",
+                "body_hints",
+            ] {
+                assert!(
+                    !second_ran.iter().any(|name| name == memo),
+                    "{language:?}/{edit_kind}: shifted body re-executed {memo}: {second_ran:?}"
+                );
+            }
+            let shift = TextSize::of(after.as_str()) - TextSize::of(before.as_str());
+            let (diagnostics, hints) = positions(&db, &after);
+            assert_eq!(
+                diagnostics,
+                before_diagnostics
+                    .iter()
+                    .cloned()
+                    .map(|d| vlie_hir::diagnostic_at(d, shift))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                hints,
+                before_hints
+                    .iter()
+                    .cloned()
+                    .map(|mut hint| {
+                        hint.offset += shift;
+                        hint
+                    })
+                    .collect::<Vec<_>>()
+            );
         }
     }
 }

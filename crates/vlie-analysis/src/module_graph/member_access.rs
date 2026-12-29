@@ -303,7 +303,10 @@ impl<'db> Checks<'_, 'db> {
             ClassModule::ClassPath if reader.own.is_some() && reader.class_path_is_unnamed => None,
             _ => return None,
         };
-        let name = body.bwsm.source_map.member_names.get(&id).copied()?;
+        let name = body
+            .bwsm
+            .source_map
+            .member_name_at(&id, vlie_hir::body_base_offset(self.db, body.owner))?;
         let at = vlie_parser::positioning::member_selection(root, name);
         match (reader.own, site) {
             (Some(own), Some(module)) => self.member_of_named(own, module, tid, &package, at),
@@ -433,8 +436,9 @@ impl<'db> Checks<'_, 'db> {
         }
         let at = match &bwsm.body.exprs[id] {
             vlie_hir::Expr::Call { .. } => {
-                let ptr = bwsm.source_map.expr_map_back.get(id)?.as_ref()?;
-                let call = ptr.to_node(root)?;
+                let ptr = bwsm.source_map.expr_source(id)?.as_ref()?;
+                let call =
+                    ptr.node_in_file(root, vlie_hir::body_base_offset(self.db, body.owner))?;
                 call.children()
                     .find(|c| c.kind() == SyntaxKind::ARG_LIST)?
                     .first_token()?
@@ -446,7 +450,9 @@ impl<'db> Checks<'_, 'db> {
             // the field read's own.
             _ => {
                 let selected = body.selection_on(id).unwrap_or(id);
-                let name = bwsm.source_map.member_names.get(&selected).copied()?;
+                let name = bwsm
+                    .source_map
+                    .member_name_at(&selected, vlie_hir::body_base_offset(self.db, body.owner))?;
                 let selection = vlie_parser::positioning::member_selection(root, name);
                 rowan::TextRange::at(selection.start(), 1.into())
             }

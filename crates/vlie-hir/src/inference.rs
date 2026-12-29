@@ -334,12 +334,25 @@ pub struct InferenceResult<'db> {
     /// The type inferred for each local of the body, so a body that captures
     /// one (e.g. an anonymous class's method) reads it from the declaring body.
     pub binding_types: SparseMap<BindingId<'db>, Type<'db>>,
-    /// Diagnostics emitted during type inference.
+    /// Diagnostics in the body's coordinate system. Related locations
+    /// retain their own file coordinates. Use `diagnostics_at` at the
+    /// file boundary.
     pub diagnostics: Box<[Diagnostic]>,
     extras: Option<Box<InferenceExtras<'db>>>,
 }
 
 impl<'db> InferenceResult<'db> {
+    /// Diagnostics materialized at the current file position of this body.
+    pub fn diagnostics_at(
+        &self,
+        body_base: rowan::TextSize,
+    ) -> impl Iterator<Item = Diagnostic> + '_ {
+        self.diagnostics
+            .iter()
+            .cloned()
+            .map(move |d| crate::diagnostic_at(d, body_base))
+    }
+
     /// Returns an empty `InferenceResult` with zero heap allocations.
     pub fn empty() -> Self {
         Self {

@@ -1411,7 +1411,7 @@ pub(super) fn post_expr<'db>(
                         range,
                         [smol_str::SmolStr::new(found)],
                     );
-                    if let Some(keyword) = ctx.bwsm.source_map.statement_keywords.get(&expr_id) {
+                    if let Some(keyword) = ctx.bwsm.source_map.statement_keyword(&expr_id) {
                         diagnostic = diagnostic.with_reported_at(keyword.start());
                     }
                     ctx.in_progress.diagnostics.push(diagnostic);
@@ -2117,7 +2117,7 @@ fn synchronized_on_value_based<'db>(
     if !crate::identity::is_value_based(ctx.db, ctx.view, *base) {
         return;
     }
-    let Some(&keyword) = ctx.bwsm.source_map.statement_keywords.get(&statement) else {
+    let Some(&keyword) = ctx.bwsm.source_map.statement_keyword(&statement) else {
         return;
     };
     let name = ctx.type_printer().display_type(ty);
@@ -2401,7 +2401,7 @@ fn check_kotlin_compound_assignment<'db>(
     use vlie_resolve::ConventionName;
 
     // Parenthesized LHS is already reported by `KWrappedLhsInAssignment` (K01066).
-    if ctx.bwsm.source_map.parenthesized.contains_key(&target) {
+    if ctx.bwsm.source_map.parenthesized_range(&target).is_some() {
         return false;
     }
     let conventions: &[ConventionName] = match op {

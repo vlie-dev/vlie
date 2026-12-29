@@ -71,11 +71,11 @@ pub(crate) fn collect_explicit_close_of_try_resources<'db>(
         };
         if method_name.as_str() != "close"
             || !args.is_empty()
-            || bwsm.source_map.resource_closes.contains_key(&call_id)
+            || bwsm.source_map.resource_close(&call_id).is_some()
         {
             continue;
         }
-        let Some(&dot) = bwsm.source_map.method_selection_sites.get(&call_id) else {
+        let Some(&dot) = bwsm.source_map.method_selection_site(&call_id) else {
             continue;
         };
         let is_resource = match &bwsm.body.exprs[*receiver] {
@@ -140,8 +140,7 @@ pub(crate) fn collect_explicit_close_of_try_resources<'db>(
         }
         let range = bwsm
             .source_map
-            .member_names
-            .get(&call_id)
+            .member_name(&call_id)
             .filter(|name| name.end() >= dot.start())
             .map_or(dot, |name| rowan::TextRange::new(dot.start(), name.end()));
         sites.push(range);
@@ -176,8 +175,7 @@ pub(crate) fn collect_unreferenced_resources<'db>(
     vlie_common::counters::record_check(kind);
     let mut resources: Vec<BindingId<'db>> = bwsm
         .source_map
-        .resource_closes
-        .values()
+        .resource_close_targets()
         .filter_map(|close| match close {
             ResourceClose::Declared(binding) => Some(*binding),
             ResourceClose::Expression(_) => None,
@@ -202,12 +200,7 @@ pub(crate) fn collect_unreferenced_resources<'db>(
             })
             .collect();
         let sourced = |e: ExprId<'db>| {
-            !assigned.contains(&e)
-                && body
-                    .source_map
-                    .expr_map_back
-                    .get(e)
-                    .is_some_and(Option::is_some)
+            !assigned.contains(&e) && body.source_map.expr_source(e).is_some_and(Option::is_some)
         };
         for (e, def) in infer.path_resolutions.iter() {
             if let DefKind::Local {
@@ -250,11 +243,7 @@ pub(crate) fn collect_unreferenced_resources<'db>(
         };
         if path.segments.len() != 1
             || plain_targets.contains(&e)
-            || !bwsm
-                .source_map
-                .expr_map_back
-                .get(e)
-                .is_some_and(Option::is_some)
+            || !bwsm.source_map.expr_source(e).is_some_and(Option::is_some)
         {
             continue;
         }
@@ -273,9 +262,9 @@ pub(crate) fn collect_unreferenced_resources<'db>(
         }
     }
     resources.retain(|b| !referenced.contains(b));
-    resources.sort_by_key(|b| bwsm.source_map.binding_names.get(*b).map(|r| r.start()));
+    resources.sort_by_key(|b| bwsm.source_map.binding_name_range(*b).map(|r| r.start()));
     for binding in resources {
-        if let Some(&at) = bwsm.source_map.binding_names.get(binding) {
+        if let Some(at) = bwsm.source_map.binding_name_range(binding) {
             out.push(Diagnostic::with_args(
                 kind,
                 at,
@@ -301,8 +290,7 @@ pub(crate) fn collect_resource_variables<'db>(
     }
     let mut resources: Vec<ExprId<'db>> = bwsm
         .source_map
-        .resource_closes
-        .values()
+        .resource_close_targets()
         .filter_map(|close| match close {
             ResourceClose::Expression(expr) => Some(*expr),
             ResourceClose::Declared(_) => None,

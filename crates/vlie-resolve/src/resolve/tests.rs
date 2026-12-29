@@ -1405,10 +1405,9 @@ fn java_local_is_not_in_scope_before_its_own_declaration() {
     let mut stmts: Vec<_> = bws.scopes.stmt_scopes.iter().collect();
     stmts.sort_by_key(|(id, _)| {
         bws.source_map
-            .stmt_map_back
-            .get(**id)
+            .stmt_source(**id)
             .and_then(|p| p.as_ref())
-            .map(|p| p.range.start())
+            .map(|p| p.start_in_body())
     });
     let first_scope = *stmts.first().expect("the body has statements").1;
     let last_scope = *stmts.last().expect("the body has statements").1;

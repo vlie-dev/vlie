@@ -111,13 +111,14 @@ fn emitted_strings(cx: &SemanticContext<'_>, root: &SyntaxNode) -> Vec<Emitted> 
     for func in bodies {
         let constants = vlie_resolve::constant::body_constants(db, func);
         let bwsm = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let ranges: Vec<rowan::TextRange> = bwsm
             .body
             .exprs
             .iter()
             .filter(|(id, _)| constants.get(*id).is_some())
-            .filter_map(|(id, _)| bwsm.source_map.expr_map_back.get(id)?.as_ref())
-            .map(|ptr| ptr.range)
+            .filter_map(|(id, _)| bwsm.source_map.expr_source(id)?.as_ref())
+            .map(|ptr| ptr.file_range(body_base))
             .collect();
         for (id, _) in bwsm.body.exprs.iter() {
             let Some(Constant::String(value)) = constants.get(id) else {
@@ -125,10 +126,9 @@ fn emitted_strings(cx: &SemanticContext<'_>, root: &SyntaxNode) -> Vec<Emitted> 
             };
             let Some(range) = bwsm
                 .source_map
-                .expr_map_back
-                .get(id)
+                .expr_source(id)
                 .and_then(|ptr| ptr.as_ref())
-                .map(|ptr| ptr.range)
+                .map(|ptr| ptr.file_range(body_base))
             else {
                 continue;
             };

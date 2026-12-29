@@ -769,10 +769,10 @@ fn check_multicatch_disjoint<'db>(ctx: &mut InferenceContext<'db>, anchors: &mut
         .collect();
     let mut found = Vec::new();
     for (body, types) in clauses {
-        let Some(site) = ctx.java_sites().catch_clauses.get(&body) else {
+        let Some(site) = ctx.java_sites().catch_clause(&body) else {
             continue;
         };
-        let ranges = &site.alternatives;
+        let ranges = site.alternatives_in_body();
         if ranges.len() != types.len() {
             continue;
         }
@@ -1164,7 +1164,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         // A declared resource's implicit close is J23005. An expression
         // resource's is J23001 at the expression, like any call.
         if let Some(&vlie_hir::ResourceClose::Declared(binding)) =
-            self.ctx.bwsm.source_map.resource_closes.get(&expr)
+            self.ctx.bwsm.source_map.resource_close(&expr)
         {
             if !self.collect {
                 self.check_interruptible_resource(expr, binding, &tids);
@@ -1417,7 +1417,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// The `catch (T e)` header of the clause whose block is `body`, which a
     /// clause error covers because javac reports it at `catch` (ADR-0531).
     fn catch_header(&self, body: ExprId<'db>) -> Option<rowan::TextRange> {
-        self.ctx.java_sites().catch_clauses.get(&body)?.header
+        self.ctx.java_sites().catch_clause(&body)?.header_in_body()
     }
 
     /// The `UnreachableCatch` warning: a catch clause of a checked type the
@@ -1477,8 +1477,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                             .iter()
                             .any(|&earlier| self.anchors.subtype(db, t, earlier))
                     });
-                if all_caught
-                    && let Some(&at) = self.ctx.bwsm.source_map.catch_keywords.get(&c.binding)
+                if all_caught && let Some(&at) = self.ctx.bwsm.source_map.catch_keyword(&c.binding)
                 {
                     let names: Vec<String> = catchable
                         .iter()

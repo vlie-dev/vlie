@@ -283,6 +283,11 @@ impl<'db> CapturedLocals<'db> {
             let at = body.body.body_expr.map_or(TextSize::from(0), |expr| {
                 body.source_map.expr_range(expr).start()
             });
+            let at = at
+                + self
+                    .owner
+                    .and_then(|owner| vlie_hir::body_offset_in_ancestor(db, member, owner))
+                    .unwrap_or_default();
             (self.position(at), member.as_id())
         });
         members
@@ -694,6 +699,9 @@ fn record_member_writes<'db>(
     let Some(placement) = captured.members.get(&member).cloned() else {
         return;
     };
+    let Some(offset) = vlie_hir::body_offset_in_ancestor(db, member, func) else {
+        return;
+    };
     for (id, expr) in member_body.body.exprs.iter() {
         let Some(target) = written_target(expr) else {
             continue;
@@ -727,7 +735,7 @@ fn record_member_writes<'db>(
                         class_start: placement.class_start,
                     },
                     site: (member, id),
-                    available_at: member_body.source_map.expr_range(id).end(),
+                    available_at: member_body.source_map.expr_range(id).end() + offset,
                 },
                 Stored::Deferred,
             );
@@ -740,7 +748,7 @@ fn record_member_writes<'db>(
                 Capture {
                     closure: CapturingClosure::Lambdas(lambdas),
                     site: (member, id),
-                    available_at: member_body.source_map.expr_range(id).end(),
+                    available_at: member_body.source_map.expr_range(id).end() + offset,
                 },
                 Stored::Deferred,
             );
@@ -804,7 +812,7 @@ fn class_declaration_start(bwsm: &BodyWithSourceMap<'_>, class: InnerClass) -> O
             .as_ref()?,
         InnerClass::Local(i) => &bwsm.body.local_classes.get(i as usize)?.declaration_site,
     };
-    Some(site.range.start())
+    Some(site.start_in_body())
 }
 
 /// Whether `scope` is inside a lambda or local function of its body.

@@ -228,9 +228,11 @@ fn enclosing_scope<'db>(
     let mut best: Option<(rowan::TextSize, FunctionLoc<'db>, ScopeIdx<'db>)> = None;
     for &func in bodies {
         let body = vlie_hir::function_body(db, func);
-        for (ptr, expr) in body.source_map.expr_map.iter() {
-            let len = ptr.range.len();
-            if !ptr.range.contains_range(core) || best.is_some_and(|(best_len, ..)| best_len <= len)
+        let body_base = vlie_hir::body_base_offset(db, func);
+        for (ptr, expr) in body.source_map.expr_sources() {
+            let len = ptr.file_range(body_base).len();
+            if !ptr.file_range(body_base).contains_range(core)
+                || best.is_some_and(|(best_len, ..)| best_len <= len)
             {
                 continue;
             }
@@ -329,14 +331,15 @@ fn binding_value<'db>(
         return Lookup::UnknownType;
     };
     let body = vlie_hir::function_body(db, func);
-    let node = match body.source_map.binding_map_back.get(binding) {
-        Some(Some(ptr)) => ptr.to_node(&root),
-        _ => body.source_map.binding_names.get(binding).and_then(|name| {
-            match root.covering_element(*name) {
+    let node = match body.source_map.binding_source(binding) {
+        Some(Some(ptr)) => ptr.node_in_file(&root, vlie_hir::body_base_offset(db, func)),
+        _ => body
+            .source_map
+            .binding_name_range_at(binding, vlie_hir::body_base_offset(db, func))
+            .and_then(|name| match root.covering_element(name) {
                 rowan::NodeOrToken::Node(node) => Some(node),
                 rowan::NodeOrToken::Token(token) => token.parent(),
-            }
-        }),
+            }),
     };
     let Some(node) = node else {
         return Lookup::UnknownType;

@@ -1251,22 +1251,20 @@ fn declaration_start<'db>(
     body: &vlie_hir::Body<'db>,
     index: u32,
 ) -> Option<rowan::TextSize> {
-    let range = match class.origin_ref(db) {
-        DeclOrigin::Local { .. } => {
-            body.local_classes
-                .get(index as usize)?
-                .declaration_site
-                .range
-        }
-        _ => {
-            body.anonymous_classes
-                .get(index as usize)?
-                .declaration_site
-                .as_ref()?
-                .range
-        }
+    let start = match class.origin_ref(db) {
+        DeclOrigin::Local { .. } => body
+            .local_classes
+            .get(index as usize)?
+            .declaration_site
+            .start_in_body(),
+        _ => body
+            .anonymous_classes
+            .get(index as usize)?
+            .declaration_site
+            .as_ref()?
+            .start_in_body(),
     };
-    Some(range.start())
+    Some(start)
 }
 
 /// Where the local or anonymous class `class` is declared in the body that
@@ -1395,9 +1393,9 @@ fn local_class_in_body<'db>(
         .enumerate()
         .filter(|(_, lc)| named(lc))
         .filter_map(|(i, _)| {
-            let scope = sites.local_class_scope(i)?;
-            let declared = scope.declared.start();
-            (scope.block.contains(at) && declared <= at).then_some((i as u32, declared))
+            let scope = sites.local_class_scope_in_body(i)?;
+            let declared = scope.declared_in_body().start();
+            (scope.block_in_body().contains(at) && declared <= at).then_some((i as u32, declared))
         })
         .max_by_key(|&(_, declared)| declared)?;
     vlie_hir::local_class_type_id(db, body, func, found)

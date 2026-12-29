@@ -148,14 +148,10 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
             let body = vlie_hir::function_body(db, *body_owner);
             // A binding lowered from a raw token, such as a for-each
             // variable, has only the range of its name.
-            let Some(ptr) = body
-                .source_map
-                .binding_map_back
-                .get(*binding)
-                .cloned()
-                .flatten()
-            else {
-                let name = *body.source_map.binding_names.get(*binding)?;
+            let Some(ptr) = body.source_map.binding_source(*binding).cloned().flatten() else {
+                let name = body
+                    .source_map
+                    .binding_name_range_at(*binding, vlie_hir::body_base_offset(db, *body_owner))?;
                 return Some(NavTarget {
                     file: body_owner.file(db),
                     full_range: name,
@@ -165,7 +161,7 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
             let source = db.lookup_file(body_owner.file(db))?;
             let parse = vlie_parser::queries::full_cst(db, source);
             let root = SyntaxNode::new_root(parse.green().clone());
-            let node = ptr.to_node(&root)?;
+            let node = ptr.node_in_file(&root, vlie_hir::body_base_offset(db, *body_owner))?;
             let spellings = crate::spelling::Spellings::of(db, kind)?;
             let focus = crate::spelling::name_token(
                 &node,
@@ -291,10 +287,11 @@ fn declared_property<'db>(
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<DefKind<'db>> {
     let body = vlie_hir::function_body(db, body_owner);
-    let ptr = body.source_map.binding_map_back.get(binding)?.clone()?;
     let source = db.lookup_file(body_owner.file(db))?;
     let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
-    let node = ptr.to_node(&root)?;
+    let node =
+        body.source_map
+            .binding_node(binding, &root, vlie_hir::body_base_offset(db, body_owner))?;
     let declares = match node.kind() {
         SyntaxKind::KT_PROPERTY_DECL => node
             .parent()

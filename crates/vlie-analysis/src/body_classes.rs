@@ -42,16 +42,22 @@ pub fn anonymous_at<'db>(
     let mut best: Option<(TextRange, TypeId<'db>)> = None;
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
-        for (ptr, &expr) in body.source_map.expr_map.iter() {
+        let body_base = vlie_hir::body_base_offset(db, func);
+        for (ptr, &expr) in body.source_map.expr_sources() {
             let Expr::NewAnonymous {
                 anonymous_type_id, ..
             } = &body.body.exprs[expr]
             else {
                 continue;
             };
-            let holds = ptr.range.contains(offset) || ptr.range.end() == offset;
-            if holds && best.as_ref().is_none_or(|(r, _)| ptr.range.len() < r.len()) {
-                best = Some((ptr.range, *anonymous_type_id));
+            let holds = ptr.file_range(body_base).contains(offset)
+                || ptr.file_range(body_base).end() == offset;
+            if holds
+                && best
+                    .as_ref()
+                    .is_none_or(|(r, _)| ptr.file_range(body_base).len() < r.len())
+            {
+                best = Some((ptr.file_range(body_base), *anonymous_type_id));
             }
         }
     }
@@ -77,7 +83,10 @@ fn body_class_node(db: &dyn Db, tid: TypeId<'_>) -> Option<(vlie_common::FileId,
     let file = func.file(db);
     let source = db.lookup_file(file)?;
     let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
-    Some((file, site.to_node(&root)?))
+    Some((
+        file,
+        site.node_in_file(&root, vlie_hir::body_base_offset(db, func))?,
+    ))
 }
 
 /// The members of the local or anonymous class `tid` with their positions in

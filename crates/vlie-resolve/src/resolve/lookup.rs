@@ -244,15 +244,15 @@ impl<'db> Lookup<'_, 'db> {
             if let Mode::KotlinCallee(ns) = self.mode {
                 let at = match site.class {
                     vlie_hir::InnerClass::Local(index) => vlie_hir::body_sites(self.db, owner)
-                        .local_class_scope(index as usize)
-                        .map(|scope| scope.declared.start()),
+                        .local_class_scope_in_body(index as usize)
+                        .map(|scope| scope.declared_in_body().start()),
                     vlie_hir::InnerClass::Anonymous(index) => site
                         .body
                         .body
                         .anonymous_classes
                         .get(index as usize)
                         .and_then(|info| info.declaration_site.as_ref())
-                        .map(|ptr| ptr.range.start()),
+                        .map(|ptr| ptr.start_in_body()),
                 };
                 let found = kotlin_call_locals(
                     self.db,

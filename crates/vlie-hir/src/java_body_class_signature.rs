@@ -81,7 +81,11 @@ pub fn java_body_class_signatures<'db>(
             .filter_map(|(i, info)| {
                 let index = u32::try_from(i).ok()?;
                 let tid = crate::local_class_type_id(db, body, func, index)?;
-                Some((tid, info.declaration_site.to_node(&root)))
+                Some((
+                    tid,
+                    info.declaration_site
+                        .node_in_file(&root, crate::body_base_offset(db, func)),
+                ))
             });
         let anonymous = body
             .anonymous_classes
@@ -90,7 +94,12 @@ pub fn java_body_class_signatures<'db>(
             .filter_map(|(i, info)| {
                 let index = u32::try_from(i).ok()?;
                 let tid = crate::anonymous_class_type_id(db, func, index);
-                Some((tid, info.declaration_site.as_ref()?.to_node(&root)))
+                Some((
+                    tid,
+                    info.declaration_site
+                        .as_ref()?
+                        .node_in_file(&root, crate::body_base_offset(db, func)),
+                ))
             });
         for (class, decl) in local.chain(anonymous) {
             if let Some(decl) = decl {

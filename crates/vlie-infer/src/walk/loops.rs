@@ -139,12 +139,7 @@ pub(super) fn record_jump<'db>(
     label: Option<LabelId>,
     jump: LoopJump,
 ) {
-    if ctx
-        .bwsm
-        .source_map
-        .unresolved_jump_labels
-        .contains_key(&expr)
-    {
+    if ctx.bwsm.source_map.unresolved_jump_label(&expr).is_some() {
         return;
     }
     let Some((target, depth)) = ctx.refinements.loop_target(label) else {

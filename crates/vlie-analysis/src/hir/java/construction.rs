@@ -164,7 +164,7 @@ fn inner_initializer_index(
             let ordinal = bodies.fields[..index as usize]
                 .iter()
                 .filter(|earlier| {
-                    earlier.name == field.name && earlier.cst_ptr.kind == field.cst_ptr.kind
+                    earlier.name == field.name && earlier.cst_ptr.kind() == field.cst_ptr.kind()
                 })
                 .count();
             members
@@ -172,11 +172,11 @@ fn inner_initializer_index(
                 .enumerate()
                 .filter(|(_, member)| match member {
                     MemberItem::Field(item) => {
-                        field.cst_ptr.kind == SyntaxKind::FIELD_DECL
+                        field.cst_ptr.kind() == SyntaxKind::FIELD_DECL
                             && item.name.as_str() == field.name.as_str()
                     }
                     MemberItem::EnumConstant(item) => {
-                        field.cst_ptr.kind == SyntaxKind::ENUM_CONSTANT
+                        field.cst_ptr.kind() == SyntaxKind::ENUM_CONSTANT
                             && item.name.as_str() == field.name.as_str()
                     }
                     _ => false,
@@ -223,6 +223,7 @@ fn initializer_forward_references<'db>(
         return;
     };
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let assigned: rustc_hash::FxHashSet<_> = bwsm
         .body
@@ -273,13 +274,7 @@ fn initializer_forward_references<'db>(
         {
             continue;
         }
-        let Some(range) = bwsm
-            .source_map
-            .expr_map_back
-            .get(id)
-            .and_then(|p| p.as_ref())
-            .map(|p| p.range)
-        else {
+        let Some(ptr) = bwsm.source_map.expr_source(id).and_then(|p| p.as_ref()) else {
             continue;
         };
         // The enclosing body also stores annotation values of local types,
@@ -291,10 +286,11 @@ fn initializer_forward_references<'db>(
             .body
             .local_classes
             .iter()
-            .any(|class| class.declaration_site.range.contains_range(range))
+            .any(|class| class.declaration_site.contains_pointer_in_body(ptr))
         {
             continue;
         }
+        let range = ptr.file_range(body_base);
         out.push(Diagnostic::with_args(
             DiagnosticKind::IllegalFieldReference,
             range,
@@ -323,12 +319,13 @@ fn early_instance_member_uses<'db>(
         let bwsm = vlie_hir::function_body(db, *f);
         bwsm.body
             .body_expr
-            .and_then(|e| bwsm.source_map.expr_map_back.get(e).cloned().flatten())
-            .is_some_and(|p| p.range == block.text_range())
+            .and_then(|e| bwsm.source_map.expr_source(e).cloned().flatten())
+            .is_some_and(|p| p.file_range(vlie_hir::body_base_offset(db, *f)) == block.text_range())
     }) else {
         return;
     };
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let fim = cx.import_map();
     let root = cx.cst_root();
@@ -382,10 +379,9 @@ fn early_instance_member_uses<'db>(
     for (expr_id, expr) in bwsm.body.exprs.iter() {
         let Some(range) = bwsm
             .source_map
-            .expr_map_back
-            .get(expr_id)
+            .expr_source(expr_id)
             .and_then(|p| p.as_ref())
-            .map(|p| p.range)
+            .map(|p| p.file_range(body_base))
         else {
             continue;
         };

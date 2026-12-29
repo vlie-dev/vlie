@@ -103,8 +103,8 @@ pub(crate) fn check_serializable_access(ctx: &mut InferenceContext<'_>) {
         // javac reports a selection at its `.`, the position of its tree.
         let sites = &ctx.bwsm.source_map;
         let selected = match expr {
-            Expr::FieldAccess { .. } => sites.selection_sites.get(&id),
-            Expr::Call { .. } => sites.method_selection_sites.get(&id),
+            Expr::FieldAccess { .. } => sites.selection_site(&id),
+            Expr::Call { .. } => sites.method_selection_site(&id),
             _ => None,
         };
         let diagnostic = Diagnostic::with_args(kind, at, [name]);
@@ -217,7 +217,7 @@ fn entry_context(ctx: &InferenceContext<'_>) -> EntryContext {
                     .anonymous_classes
                     .get(index as usize)
                     .and_then(|info| info.declaration_site.as_ref())
-                    .map(|site| site.range),
+                    .map(|site| site.range_in_body()),
             ),
             vlie_hir::InnerClass::Local(index) => (
                 vlie_hir::local_class_type_id(db, &parent_body.body, parent, index),
@@ -225,7 +225,7 @@ fn entry_context(ctx: &InferenceContext<'_>) -> EntryContext {
                     .body
                     .local_classes
                     .get(index as usize)
-                    .map(|info| info.declaration_site.range),
+                    .map(|info| info.declaration_site.range_in_body()),
             ),
         };
         if class.is_some_and(|class| is_serializable(ctx, class)) {
@@ -236,10 +236,9 @@ fn entry_context(ctx: &InferenceContext<'_>) -> EntryContext {
             let in_lambda = parent_inference.serializable_functions().iter().any(|&id| {
                 parent_body
                     .source_map
-                    .expr_map_back
-                    .get(id)
+                    .expr_source(id)
                     .and_then(|ptr| ptr.as_ref())
-                    .is_some_and(|ptr| ptr.range.contains_range(site))
+                    .is_some_and(|ptr| ptr.contains_range_in_body(site))
             });
             if in_lambda {
                 entry.serializable = true;

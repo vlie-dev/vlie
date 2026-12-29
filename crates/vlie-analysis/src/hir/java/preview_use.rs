@@ -79,13 +79,13 @@ pub(super) fn primitive_pattern_uses<'db>(
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let expr_range = |id| {
         bwsm.source_map
-            .expr_map_back
-            .get(id)
+            .expr_source(id)
             .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.file_range(body_base))
     };
     let primitive_of = |id| {
         inference
@@ -163,7 +163,7 @@ pub(super) fn primitive_pattern_uses<'db>(
                 let mut pats: Vec<PatId<'db>> = arms.iter().map(|arm| arm.pat).collect();
                 found.extend(
                     pats.iter()
-                        .flat_map(|&p| record_component_uses(cx, &bwsm, &inference, p)),
+                        .flat_map(|&p| record_component_uses(cx, &bwsm, &inference, p, body_base)),
                 );
                 while let Some(pat) = pats.pop() {
                     match &bwsm.body.pats[pat] {
@@ -186,10 +186,9 @@ pub(super) fn primitive_pattern_uses<'db>(
                         {
                             if let Some(range) = bwsm
                                 .source_map
-                                .pat_map_back
-                                .get(pat)
+                                .pat_source(pat)
                                 .and_then(|ptr| ptr.as_ref())
-                                .map(|ptr| ptr.range)
+                                .map(|ptr| ptr.file_range(body_base))
                             {
                                 found.push(range);
                             }
@@ -205,7 +204,9 @@ pub(super) fn primitive_pattern_uses<'db>(
                 ..
             } => {
                 if let Some(pattern) = pattern {
-                    found.extend(record_component_uses(cx, &bwsm, &inference, *pattern));
+                    found.extend(record_component_uses(
+                        cx, &bwsm, &inference, *pattern, body_base,
+                    ));
                 }
                 if primitive_of(*operand).is_some()
                     && let Some(range) = expr_range(*operand)
@@ -235,6 +236,7 @@ fn record_component_uses<'db>(
     bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     inference: &vlie_hir::InferenceResult<'db>,
     root: PatId<'db>,
+    body_base: rowan::TextSize,
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let primitive = |ty: vlie_types::Type<'db>| match ty.kind(db) {
@@ -332,10 +334,9 @@ fn record_component_uses<'db>(
                     if preview
                         && let Some(range) = bwsm
                             .source_map
-                            .pat_map_back
-                            .get(field)
+                            .pat_source(field)
                             .and_then(|ptr| ptr.as_ref())
-                            .map(|ptr| ptr.range)
+                            .map(|ptr| ptr.file_range(body_base))
                     {
                         found.push(range);
                     }

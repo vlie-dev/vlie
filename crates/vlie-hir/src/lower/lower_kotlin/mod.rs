@@ -415,7 +415,7 @@ fn param_list_end(node: &SyntaxNode) -> Option<rowan::TextSize> {
     child_node(node, SyntaxKind::KT_PARAM_LIST).map(|list| list.text_range().end())
 }
 
-/// [`crate::BodySourceMap::implicit_return_anchor`] of the declaration
+/// The implicit return anchor of the declaration
 /// `node`, which has an expression body when `has_expression_body`.
 pub(crate) fn implicit_return_anchor(
     node: &SyntaxNode,

@@ -183,10 +183,9 @@ fn excluded_ranges(bwsm: &BodyWithSourceMap<'_>) -> Vec<rowan::TextRange> {
 
 fn range_of(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>) -> Option<rowan::TextRange> {
     bwsm.source_map
-        .expr_map_back
-        .get(expr)
+        .expr_source(expr)
         .and_then(|p| p.as_ref())
-        .map(|p| p.range)
+        .map(|p| p.range_in_body())
 }
 
 fn describe(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>, what: &str) -> String {

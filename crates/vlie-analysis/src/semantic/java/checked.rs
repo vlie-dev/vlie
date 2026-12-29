@@ -188,8 +188,10 @@ fn local_class_tid<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<
     bodies.iter().find_map(|&func| {
         let body = vlie_hir::function_body(db, func);
         let index = body.body.local_classes.iter().position(|info| {
-            info.declaration_site.range == node.text_range()
-                && info.declaration_site.kind == node.kind()
+            info.declaration_site
+                .file_range(vlie_hir::body_base_offset(db, func))
+                == node.text_range()
+                && info.declaration_site.kind() == node.kind()
         })?;
         vlie_hir::local_class_type_id(db, &body.body, func, index as u32)
     })

@@ -1443,6 +1443,7 @@ declared in a body.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-hir/src/tests.rs,
+  crates/vlie-hir/tests/it/lower_misc_tests.rs,
   crates/vlie-hir/tests/it/main.rs]
 
 HIR body lowering MUST record a source map from each HIR node to its CST

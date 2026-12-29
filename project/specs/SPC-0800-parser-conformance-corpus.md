@@ -273,8 +273,8 @@ sequentially:
 - Panics during item-tree collection or `function_body` lowering record
   a `FilePanic` in `hir_panics` and leave subsequent units checked.
 - `Expr::Missing` nodes are tolerated only when
-  `source_map.expr_map_back` maps them to `SyntaxKind::ERROR`
-  (`REQ-2606`); any other `Expr::Missing` counts as
+  `BodySourceMap::expr_source` identifies a pointer to
+  `SyntaxKind::ERROR` (`REQ-2606`); any other `Expr::Missing` counts as
   `hir_unexpected_missing` and appends a `hir_unexpected_missing:` entry
   to the unit's `structural_failures`.
 - `vlie_hir::validate_body(&result.body)` checks HIR arena invariants

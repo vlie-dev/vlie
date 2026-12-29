@@ -88,9 +88,8 @@ fn has_conditional_patterns(bwsm: &BodyWithSourceMap<'_>) -> bool {
         .any(|(_, scope)| scope.introduced_by.is_some())
 }
 
-/// The constant expressions of `bwsm`, a Java body lowered for `func`'s
-/// scope but not `func`'s own body: the field initialization of a class,
-/// which runs its field initializers and initializer blocks as one body.
+/// The constant expressions of a Java body, with positions relative to
+/// the declaration that `func` names.
 pub fn constants_of_body<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -117,6 +116,25 @@ pub fn constants_of_body_with<'db>(
     };
     let fim = file_import_map(db, sf);
     Evaluator::with_facts(db, func, bwsm, &fim, ConstantFacts::Facts(facts)).all()
+}
+
+/// The constants in a synthesized Java field-initialization body. The
+/// synthesized source map uses file offsets, while name resolution reads
+/// the declaration scope of `func` in its own coordinates.
+pub fn constants_of_file_positioned_body_with<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    scope_base: rowan::TextSize,
+    facts: &dyn ResolutionFacts<'db>,
+) -> BodyConstants<'db> {
+    let Some(sf) = db.lookup_file(func.file(db)) else {
+        return BodyConstants::default();
+    };
+    let fim = file_import_map(db, sf);
+    Evaluator::with_facts(db, func, bwsm, &fim, ConstantFacts::Facts(facts))
+        .with_scope_base(scope_base)
+        .all()
 }
 
 /// The constant values of `func`'s body `bwsm` under `facts`.

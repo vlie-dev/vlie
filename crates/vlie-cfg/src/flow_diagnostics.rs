@@ -311,7 +311,10 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
         }
     }
     crate::counters::flush_state_work();
-    Arc::from(out)
+    let base = vlie_hir::body_base_offset(db, func);
+    out.into_iter()
+        .map(|d| vlie_hir::diagnostic_at(d, base))
+        .collect()
 }
 
 /// Whether `func`'s source file is Kotlin (or a Kotlin script).
@@ -332,10 +335,9 @@ pub(crate) fn expr_range(
     expr: ExprId<'_>,
 ) -> Option<rowan::TextRange> {
     source_map
-        .expr_map_back
-        .get(expr)
+        .expr_source(expr)
         .and_then(|p| p.as_ref())
-        .map(|ptr| ptr.range)
+        .map(|ptr| ptr.range_in_body())
 }
 
 /// Whether `func`'s source file is Java (`UnreachableStatement` is an error in
@@ -464,10 +466,9 @@ pub(crate) fn unreachable_statements<'db>(
             }
             let range = bwsm
                 .source_map
-                .stmt_map_back
-                .get(stmt)
+                .stmt_source(stmt)
                 .and_then(|p| p.as_ref())
-                .map(|p| p.range)
+                .map(|p| p.range_in_body())
                 .or_else(|| expr.and_then(|e| expr_range(&bwsm.source_map, e)))?;
             let owner = lambdas
                 .iter()
@@ -523,7 +524,7 @@ fn collect_completion_diagnostics<'db>(
         let ranges = walks
             .all()
             .flat_map(|w| w.fall_throughs.iter())
-            .filter_map(|group| bwsm.source_map.statement_keywords.get(group).copied())
+            .filter_map(|group| bwsm.source_map.statement_keyword(group).copied())
             .collect();
         out.extend(
             ordered(ranges)
@@ -538,8 +539,7 @@ fn collect_completion_diagnostics<'db>(
             continue;
         };
         for (i, arm) in arms.iter().enumerate() {
-            let Some(&(head, after_empty_case)) =
-                bwsm.source_map.binding_pattern_heads.get(&arm.body)
+            let Some(&(head, after_empty_case)) = bwsm.source_map.binding_pattern_head(&arm.body)
             else {
                 continue;
             };

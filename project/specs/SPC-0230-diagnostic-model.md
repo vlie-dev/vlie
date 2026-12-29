@@ -383,7 +383,7 @@ call, or the block around a Kotlin `when` that declares its subject),
 use emptiness to detect synthetic expressions. Diagnostic emitters
 instead call `InferenceContext::expr_diagnostic_range`
 (`crates/vlie-infer/src/context.rs`), which checks `expr_range`, falls
-back to `BodySourceMap::report_sites`
+back to `BodySourceMap::report_site`
 (`crates/vlie-hir/src/source_map.rs`), and then walks `Call` and
 `FieldAccess` receiver chains and `LocalRef` -> `binding_range` so every
 diagnostic highlights real, actionable source text rather than an

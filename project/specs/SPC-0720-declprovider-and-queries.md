@@ -725,7 +725,8 @@ through `vlie_infer::supertypes`:
   enclosing method type parameters, and enclosing named classes via
   `LocalTypeLookup`. A name written in a body names a local class from
   its declaration to the end of the innermost block that holds the
-  declaration (`BodySites::local_class_scope`), in both languages.
+  declaration (`BodySites::local_class_scope_in_body`), in both
+  languages.
 - **Layering trade-off:** Direct supertype edges and inherited nested
   types for local and anonymous classes live in `vlie-resolve`'s tracked
   hierarchy queries alongside top-level and nested classes, while

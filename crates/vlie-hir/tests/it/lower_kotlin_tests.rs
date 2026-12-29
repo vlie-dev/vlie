@@ -8,9 +8,9 @@ fn source_map_round_trip_kotlin() {
     let tc = LoweringTestCase::kotlin("fun bar(): Int = 42", "bar");
     let result = vlie_hir::function_body(&*tc.db, tc.func());
 
-    for (id, ptr) in result.source_map.expr_map_back.iter() {
+    for (id, ptr) in result.source_map.expr_source_entries() {
         if let Some(p) = ptr {
-            let round_tripped_id = result.source_map.expr_map.get(p);
+            let round_tripped_id = result.source_map.expr_for_source(p);
             assert_eq!(
                 round_tripped_id,
                 Some(&id),

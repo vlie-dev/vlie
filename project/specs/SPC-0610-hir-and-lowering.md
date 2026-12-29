@@ -72,11 +72,11 @@ shared `Body` carries single-language constructs where needed (such as
 Kotlin `SafeCall`/`Elvis`/`NotNullAssert`/`when` subjects and Java
 `Synchronized`/`Yield` and loop/statement metadata tables), while
 language-specific diagnostics recover original CST shape via
-`BodySourceMap` (`parenthesized`, `statement_keywords`,
-`invocation_sites`, `selection_sites`, or `CstPtr::to_node`) rather than
-duplicating CST syntax into HIR nodes. This unified representation holds
-while shared variants outnumber per-language variants and downstream
-analyses remain predominantly language-neutral.
+`BodySourceMap` (`parenthesized_range`, `statement_keyword`,
+`invocation_site`, `selection_site`, or `CstPtr::node_in_file`) rather
+than duplicating CST syntax into HIR nodes. This unified representation
+holds while shared variants outnumber per-language variants and
+downstream analyses remain predominantly language-neutral.
 
 HIR covers executable bodies—methods, constructors, initializers, Java
 field initializers, Java enum constant creations, Java implicit default
@@ -117,7 +117,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `stmt.rs`, `pat.rs`, `binding.rs` | `Stmt`, `Pat`, `Binding`, `Label`, `MatchArm`, `CatchClause`, `AnnotationRef`.                                                                                                                                                                                                                                               |
 | `def_id.rs`                       | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                              |
 | `scopes.rs`, `scope_index.rs`     | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`), and `ScopeIndex`.                                                                                                                         |
-| `source_map.rs`                   | `CstPtr` (`O(depth)` range lookup returning `None` when outside root bounds), `BodySourceMap`, `BodySites`, `JavaSites`, `KotlinSites`, `ResourceClose`.                                                                                                                                                                     |
+| `source_map.rs`, `sites.rs`       | `CstPtr` (`O(depth)` range lookup returning `None` when outside root bounds), `BodySourceMap`, `BodySites`, `JavaSites`, `KotlinSites`, `ResourceClose`.                                                                                                                                                                     |
 | `inference.rs`                    | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                                            |
 | `narrowing.rs`                    | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`.                                                                                                                                                                                                                                                      |
 | `sparse.rs`                       | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                       |
@@ -240,11 +240,11 @@ pub struct FunctionLoc {
   their types, including members of local and anonymous classes. The
   initializer, delegate or expression-bodied getter that supplies an
   omitted type records the property name range in
-  `BodySourceMap::implicit_property_name`.
+  `BodySourceMap::implicit_property_name_at`.
 - `declared_bodies(db, file, root)`: Pairs each body the item tree
   declares, Java field initializers included, with the syntax node it is
   lowered from, without lowering any. A class initialization has one
-  node per part. Together with `InnerBodies::sites`, which gives the
+  node per part. Together with `InnerBodies::sites_at`, which gives the
   same for the members of a class a body declares, it is how editor
   requests find the bodies at a position.
 - `file_field_initializers(db, file)`: Enumerates Java field
@@ -453,10 +453,40 @@ distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`,
 
 ### Source map (`BodySourceMap`)
 
-`CstPtr { range: TextRange, kind: SyntaxKind }`
-(`crates/vlie-hir/src/source_map.rs`) holds no syntax-tree reference and
-resolves back to a `SyntaxNode` in `O(depth)` by descending via
-`child_or_token_at_range`.
+`CstPtr` (`crates/vlie-hir/src/source_map.rs`) holds an owned range and
+syntax kind. Its `kind`, `range_in_body`, `file_range`, and
+`node_in_file` accessors read the position and kind without exposing its
+fields. `node_in_file` resolves the pointer in the current file's CST in
+`O(depth)` by descending via `child_or_token_at_range`. `file_range` and
+`node_in_file` receive the declaring body's base offset; `from_node`
+takes the same base when constructing a search pointer. The stored
+ranges are relative to the full declaring syntax. Lowering records its
+source sites before normalizing them against the anchor; file-facing
+readers add the current base and lookups subtract it. The body and site
+results can backdate when earlier text shifts their declaration without
+changing its syntax. Inference diagnostics use the same body-relative
+coordinates, including reported positions, suppression positions, and
+replacements. `type_diagnostics` materializes them at the file boundary
+through `InferenceResult::diagnostics_at`. Related locations retain
+their own file coordinates.
+
+`body_base_offset(db, func)` projects the declaration's start from the
+current CST. A file-level declaration is indexed by its `FileAstId`
+through the file's `declaration_starts` query. The per-body offset
+projection is tracked independently, so a change to another declaration
+can backdate it. The class declaration anchors class initialization and
+Kotlin member property values, which can read constructor parameters. An
+accessor uses its property's start, since a getter can supply the type
+at the property name. Nested bodies read their declaration pointers from
+their declaring body. A script or missing declaration uses zero.
+
+The forward and back maps are writable within `vlie-hir`. Consumers read
+the forward map through `expr_for_node`, `pat_for_node`, `stmt_for_node`
+and `binding_for_node`, or through the source-pointer lookups and
+iterators. The corresponding node accessors take the body base and file
+root. Source entries distinguish a recorded synthetic node from an
+absent entry. Site metadata is exposed through individual lookups and
+iterators rather than the underlying tables.
 
 `BodySourceMap<'db>` stores:
 
@@ -816,7 +846,7 @@ uses the entry's original index, including skipped underscore entries.
   the end of its parameter list, or `None` when it has no parameter
   list. A member or top-level function of that shape, or a method of a
   local or anonymous class, records the same position in the
-  `BodySourceMap::implicit_return_anchor` of its own body. Local
+  `BodySourceMap::implicit_return_anchor_at` of its own body. Local
   `val x by d` and class-member `by` properties set
   `Stmt::Let::delegate` (`REQ-7905`). Property delegate lambdas resolve
   names in the lowering body's scopes (`REQ-8527`). Subject-less `when`
@@ -1027,18 +1057,19 @@ ordinary operand, to `Expr::Missing`.
   `DeclOrigin::Anonymous` and `DeclOrigin::Local` carry `owner`
   alongside `top_level`, `nesting`, and `inner`.
 - **`body_sites`:** A separate Salsa tracked query, for every address
-  including a class initialization, records `BodySites::java` and
-  `BodySites::kotlin` (owned diagnostic ranges, offsets, names, type
-  references, and the scope of each local class) on demand from the
-  lowered body and CST, so `vlie-infer` holds zero `full_cst`
-  dependencies and does not compete for `full_cst` LRU capacity.
-  `KotlinSites::implicit_it` links each name `it`, and each bare call
-  `it(..)`, to the innermost lambda around it that is written without a
-  parameter list (`ParameterlessLambda::Own`), and
+  including a class initialization, records the Java and Kotlin site
+  tables, read through `BodySites::java()` and `BodySites::kotlin()`
+  (owned diagnostic ranges, offsets, names, type references, and the
+  scope of each local class) on demand from the lowered body and CST, so
+  `vlie-infer` holds zero `full_cst` dependencies and does not compete
+  for `full_cst` LRU capacity. `KotlinSites::implicit_it` links each
+  name `it`, and each bare call `it(..)`, to the innermost lambda around
+  it that is written without a parameter list
+  (`ParameterlessLambda::Own`), and
   `KotlinSites::parameterless_lambda_around` gives the next one around
   such a lambda, a step counted as `scope_steps`. A link that leaves the
   body of a local or anonymous class's member is
-  `ParameterlessLambda::Enclosing`, and `KotlinSites::class_lambdas` of
+  `ParameterlessLambda::Enclosing`, and `KotlinSites::class_lambda` of
   the declaring body links each class it declares to the innermost such
   lambda around the class, where the member's link goes on. Whether a
   lambda takes an implicit parameter depends on its expected type, so

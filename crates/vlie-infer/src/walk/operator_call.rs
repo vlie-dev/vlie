@@ -214,9 +214,9 @@ pub(super) fn lowered_convention<'db>(
     let Expr::Call { method_name, .. } = &ctx.bwsm.body.exprs[expr_id] else {
         return None;
     };
-    let syntax = (*ctx.bwsm.source_map.expr_map_back.get(expr_id)?).as_ref()?;
+    let syntax = (*ctx.bwsm.source_map.expr_source(expr_id)?).as_ref()?;
     matches!(
-        syntax.kind,
+        syntax.kind(),
         SyntaxKind::KT_RANGE_EXPR | SyntaxKind::KT_INDEX_EXPR
     )
     .then(|| ConventionName::from_name(method_name))
@@ -721,9 +721,17 @@ fn token_range<'db>(
 ) -> Option<TextRange> {
     let whole = ctx.expr_diagnostic_range(outer);
     let start = before.map_or(whole.start(), |operand| ctx.expr_range(operand).end());
-    let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
-    let text = file.content(ctx.db);
-    let mut rest = text.get(usize::from(start)..usize::from(whole.end()))?;
+    let green = vlie_hir::body_syntax(ctx.db, ctx.func)?;
+    let root = vlie_parser::SyntaxNode::new_root(green);
+    if start > whole.end() {
+        return None;
+    }
+    let span = TextRange::new(start, whole.end());
+    if !root.text_range().contains_range(span) {
+        return None;
+    }
+    let text = root.text().slice(span).to_string();
+    let mut rest = text.as_str();
     loop {
         rest = rest.trim_start();
         rest = if let Some(inner) = rest.strip_prefix(')') {

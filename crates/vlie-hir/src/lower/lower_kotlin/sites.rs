@@ -11,10 +11,10 @@ use text_size::TextRange;
 use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
-use crate::source_map::IMPLICIT_PARAMETER;
-use crate::source_map::KotlinSites;
-use crate::source_map::LocalClassScope;
-use crate::source_map::ParameterlessLambda;
+use crate::IMPLICIT_PARAMETER;
+use crate::KotlinSites;
+use crate::LocalClassScope;
+use crate::ParameterlessLambda;
 use crate::{Body, BodySourceMap, Expr, ExprId, InnerClass};
 
 /// The Kotlin sites of `body`, read from `root`, the syntax tree of its file.
@@ -22,6 +22,7 @@ pub(crate) fn record<'db>(
     body: &Body<'db>,
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
+    body_base: text_size::TextSize,
 ) -> KotlinSites<'db> {
     let mut sites = KotlinSites::default();
     let node_of = |id| {
@@ -29,14 +30,18 @@ pub(crate) fn record<'db>(
             .expr_map_back
             .get(id)
             .and_then(|p| p.as_ref())
-            .and_then(|p| p.to_node(root))
+            .and_then(|p| p.node_in_file(root, body_base))
     };
     let template_of = |id| {
         let ptr = source_map.expr_map_back.get(id)?.as_ref()?;
-        let within =
-            ptr.kind == SyntaxKind::STRING_REF && root.text_range().contains_range(ptr.range);
+        let within = ptr.kind == SyntaxKind::STRING_REF
+            && root.text_range().contains_range(ptr.file_range(body_base));
         within
-            .then(|| root.covering_element(ptr.range).into_token()?.parent())
+            .then(|| {
+                root.covering_element(ptr.file_range(body_base))
+                    .into_token()?
+                    .parent()
+            })
             .flatten()
     };
     let mut context_parameters = ContextParameters::default();
@@ -119,7 +124,7 @@ pub(crate) fn record<'db>(
         ) {
             continue;
         }
-        if let Some(block) = ptr.to_node(root).and_then(|node| {
+        if let Some(block) = ptr.node_in_file(root, body_base).and_then(|node| {
             node.ancestors().skip(1).find(|parent| {
                 matches!(
                     parent.kind(),
@@ -135,11 +140,14 @@ pub(crate) fn record<'db>(
     let anonymous = (0..)
         .zip(&body.anonymous_classes)
         .filter_map(|(index, class)| {
-            let node = class.declaration_site.as_ref()?.to_node(root)?;
+            let node = class
+                .declaration_site
+                .as_ref()?
+                .node_in_file(root, body_base)?;
             Some((InnerClass::Anonymous(index), node))
         });
     let local = (0..).zip(&body.local_classes).filter_map(|(index, class)| {
-        let node = class.declaration_site.to_node(root)?;
+        let node = class.declaration_site.node_in_file(root, body_base)?;
         Some((InnerClass::Local(index), node))
     });
     sites.class_lambdas = anonymous
@@ -150,7 +158,7 @@ pub(crate) fn record<'db>(
         .local_classes
         .iter()
         .map(|class| {
-            let node = class.declaration_site.to_node(root)?;
+            let node = class.declaration_site.node_in_file(root, body_base)?;
             Some(LocalClassScope {
                 declared: node.text_range(),
                 block: node.parent()?.text_range(),

@@ -41,7 +41,7 @@ pub(super) fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
             let lowered = vlie_hir::function_body(db, func);
             BodyEstimate {
                 exprs: lowered.body.exprs.len(),
-                key: body_key(content, &lowered),
+                key: body_key(content, &lowered, vlie_hir::body_base_offset(db, func)),
                 func: BodyAddress::new(db, func),
             }
         })
@@ -50,9 +50,17 @@ pub(super) fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
 
 /// The ledger name of a body: the hash of its body expression's source text,
 /// which an edit elsewhere in the file leaves alone.
-fn body_key(content: &str, lowered: &vlie_hir::BodyWithSourceMap<'_>) -> Option<CostKey> {
+fn body_key(
+    content: &str,
+    lowered: &vlie_hir::BodyWithSourceMap<'_>,
+    body_base: rowan::TextSize,
+) -> Option<CostKey> {
     let root = lowered.body.body_expr?;
-    let range = lowered.source_map.expr_map_back.get(root)?.as_ref()?.range;
+    let range = lowered
+        .source_map
+        .expr_source(root)?
+        .as_ref()?
+        .file_range(body_base);
     let text = content.get(usize::from(range.start())..usize::from(range.end()))?;
     Some(CostKey::Body(vlie_common::ContentHash::of(text)))
 }

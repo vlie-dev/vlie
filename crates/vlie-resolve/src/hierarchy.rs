@@ -508,7 +508,7 @@ fn declaring_body_scope<'db>(
             if info.parent_local_index.is_some() || info.parent_anonymous_index.is_some() {
                 return None;
             }
-            Some((func, Some(info.declaration_site.range.start())))
+            Some((func, Some(info.declaration_site.start_in_body())))
         }
         DeclOrigin::Anonymous { .. } => {
             let info = body.anonymous_classes.get(index as usize)?;
@@ -516,7 +516,7 @@ fn declaring_body_scope<'db>(
                 func,
                 info.declaration_site
                     .as_ref()
-                    .map(|site| site.range.start()),
+                    .map(|site| site.start_in_body()),
             ))
         }
         _ => None,
@@ -551,9 +551,12 @@ fn body_scope_name<'db>(
                 && info.name.as_str() == head
         })
         .filter_map(|(i, _)| {
-            let scope = vlie_hir::body_sites(db, func).local_class_scope(i)?;
-            at.is_none_or(|at| scope.declared.start() <= at && scope.block.contains_inclusive(at))
-                .then_some((i, scope.declared.start()))
+            let scope = vlie_hir::body_sites(db, func).local_class_scope_in_body(i)?;
+            at.is_none_or(|at| {
+                scope.declared_in_body().start() <= at
+                    && scope.block_in_body().contains_inclusive(at)
+            })
+            .then_some((i, scope.declared_in_body().start()))
         })
         .max_by_key(|(_, start)| *start)
         .and_then(|(i, _)| local_class_type_id(db, body, func, i as u32));

@@ -121,7 +121,7 @@ fn synthetic_expected_exhaustive<'db>(
                 .any(|a| crate::exhaustiveness::has_pattern_or_null_label(&bwsm.body, a.pat))
         {
             exhaustive.insert(expr_id);
-        } else if let Some(Some(ptr)) = bwsm.source_map.expr_map_back.get(expr_id) {
+        } else if let Some(Some(ptr)) = bwsm.source_map.expr_source(expr_id) {
             pending.push((expr_id, ptr.clone()));
         }
     }
@@ -137,7 +137,11 @@ fn synthetic_expected_exhaustive<'db>(
         }
         let orig_bwsm = vlie_hir::function_body(db, orig_func);
         pending.retain(|(synth_id, ptr)| {
-            let Some(&orig_expr) = orig_bwsm.source_map.expr_map.get(ptr) else {
+            let Some(orig_expr) = orig_bwsm.source_map.expr_for_file_range(
+                ptr.file_range(rowan::TextSize::default()),
+                ptr.kind(),
+                vlie_hir::body_base_offset(db, orig_func),
+            ) else {
                 return true;
             };
             if vlie_resolve::ResolutionFacts::switch_is_enhanced(
@@ -170,7 +174,13 @@ fn check<'db>(
     let facts = vlie_resolve::SwitchFacts::new(loc, &is_enhanced);
     // A constant condition folds here as in a method body (JLS 15.29, 16):
     // `while (ON) { x = 1; break; }` assigns `x` on every exit.
-    let constants = vlie_resolve::constant::constants_of_body_with(db, loc, bwsm, &facts);
+    let constants = vlie_resolve::constant::constants_of_file_positioned_body_with(
+        db,
+        loc,
+        bwsm,
+        vlie_hir::body_base_offset(db, loc),
+        &facts,
+    );
     let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, loc, bwsm, &is_enhanced);
     let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &expected_exhaustive);
     let fields: FxHashSet<_> = init.fields.iter().map(|(b, _)| *b).collect();
@@ -178,11 +188,10 @@ fn check<'db>(
     // A delegated constructor's assignments report at its invocation.
     let range = |e| {
         bwsm.source_map
-            .expr_map_back
-            .get(e)
+            .expr_source(e)
             .and_then(|p| p.as_ref())
-            .or_else(|| bwsm.source_map.report_sites.get(&e))
-            .map(|p| p.range)
+            .or_else(|| bwsm.source_map.report_site(&e))
+            .map(|p| p.range_in_body())
     };
     let mut out = Vec::new();
 

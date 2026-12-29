@@ -77,9 +77,10 @@ impl<'a, 'db> Scope<'a, 'db> {
         let root_expr = bwsm.body.body_expr;
         let run_implicit_inits = entry.is_constructor
             && root_expr.is_some()
-            && !self.has_explicit_ctor_invocation(&bwsm);
+            && !self.has_explicit_ctor_invocation(entry.func, &bwsm);
         let implicit_site = root_expr
-            .and_then(|root| self.expr_range(&bwsm, root))
+            .and_then(|root| bwsm.source_map.expr_source(root)?.as_ref())
+            .map(|ptr| ptr.file_range(vlie_hir::body_base_offset(self.db, entry.func)))
             .unwrap_or_default();
         let initial_this = if run_implicit_inits {
             entry.refs.this_refs.clone()
@@ -625,17 +626,16 @@ impl<'a, 'db> Scope<'a, 'db> {
     }
 
     fn finish_throw(&mut self, id: ExprId<'db>) {
-        let (val, bwsm) = {
+        let val = {
             let Some(frame) = self.frames.last_mut() else {
                 return;
             };
             let val = frame.pop_val();
-            let bwsm = Arc::clone(&frame.bwsm);
             frame.push_val(Vec::new());
-            (val, bwsm)
+            val
         };
         if !val.is_empty()
-            && let Some(site) = self.expr_range(&bwsm, id)
+            && let Some(site) = self.expr_range(id)
         {
             self.leak_at_current(site);
         }

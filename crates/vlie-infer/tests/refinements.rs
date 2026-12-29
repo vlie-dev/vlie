@@ -153,10 +153,9 @@ fn read_nullabilities(source: &str, fn_name: &str) -> Vec<Nullability> {
             } if method_name.as_str() == "use" => {
                 let range = hir
                     .source_map
-                    .expr_map_back
-                    .get(id)
+                    .expr_source(id)
                     .and_then(|p| p.as_ref())?
-                    .range;
+                    .file_range(vlie_hir::body_base_offset(db, func));
                 let ty = result.expr_types.get(*recv)?;
                 Some((range.start(), ty.nullability(db)))
             }

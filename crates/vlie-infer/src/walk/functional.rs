@@ -1019,8 +1019,7 @@ fn check_method_ref_declaration<'db>(
     };
     let (qualifier_args, method_args) = ctx
         .java_sites()
-        .method_refs
-        .get(&mref)
+        .method_ref(&mref)
         .map_or((false, false), |site| {
             (site.qualifier_type_args, site.method_type_args)
         });

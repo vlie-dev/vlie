@@ -28,8 +28,9 @@ pub(super) fn text_occurrences<'db>(
                 return Ok(());
             }
             let body = vlie_hir::function_body(db, *body_owner);
-            let doc = parameter_doc(&root, &body, *binding);
-            Some((body, *binding, doc))
+            let body_base = vlie_hir::body_base_offset(db, *body_owner);
+            let doc = parameter_doc(&root, &body, *binding, body_base);
+            Some((body, *binding, doc, body_base))
         }
         _ => None,
     };
@@ -53,9 +54,9 @@ pub(super) fn text_occurrences<'db>(
             token.kind(),
             SyntaxKind::DOC_COMMENT | SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT
         );
-        if let Some((body, binding, parameter_doc)) = &local
+        if let Some((body, binding, parameter_doc, body_base)) = &local
             && parameter_doc.as_ref() != Some(&token)
-            && !visible_in_expression(body, *binding, token.text_range())
+            && !visible_in_expression(body, *binding, token.text_range(), *body_base)
         {
             continue;
         }
@@ -93,13 +94,14 @@ fn parameter_doc<'db>(
     root: &SyntaxNode,
     body: &vlie_hir::BodyWithSourceMap<'db>,
     binding: vlie_hir::BindingId<'db>,
+    body_base: rowan::TextSize,
 ) -> Option<SyntaxToken> {
     if !body.body.params.iter().any(
         |&id| matches!(body.body.pats[id], vlie_hir::Pat::Bind { binding: b, .. } if b == binding),
     ) {
         return None;
     }
-    let range = body.source_map.binding_name_range(binding)?;
+    let range = body.source_map.binding_name_range_at(binding, body_base)?;
     let owner = vlie_parser::positioning::token_at_offset(root, range.start())
         .right_biased()?
         .parent_ancestors()

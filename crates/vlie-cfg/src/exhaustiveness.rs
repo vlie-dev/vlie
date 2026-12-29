@@ -57,12 +57,8 @@ pub(crate) fn collect_exhaustiveness<'db>(
         if coverage.covers(ty.capture_upper_bound(db), arms) != Some(false) {
             continue;
         }
-        if let Some(ptr) = source_map
-            .expr_map_back
-            .get(expr_id)
-            .and_then(|p| p.as_ref())
-        {
-            out.push(Diagnostic::new(kind, ptr.range));
+        if let Some(ptr) = source_map.expr_source(expr_id).and_then(|p| p.as_ref()) {
+            out.push(Diagnostic::new(kind, ptr.range_in_body()));
         }
     }
 }
@@ -134,7 +130,7 @@ pub(crate) fn exhaustive_whens<'db>(
                 return None;
             }
             // The implicit true of a subjectless when is not a Boolean subject.
-            bwsm.source_map.expr_map_back.get(*scrutinee)?.as_ref()?;
+            bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
             let ty = infer.expr_types.get(*scrutinee)?;
             let mut patterns: Vec<_> = arms
                 .iter()

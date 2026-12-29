@@ -188,8 +188,11 @@ pub(super) fn trimmed<'db>(cx: &HirContext<'_, 'db>, range: TextRange) -> Option
 /// The range of the source `id` spells, with the parentheses it is written
 /// in and without the trivia around it.
 pub(super) fn source_range<'db>(cx: &HirContext<'_, 'db>, id: ExprId<'db>) -> Option<TextRange> {
-    let range = match cx.source_map().parenthesized.get(&id) {
-        Some(&range) => range,
+    let range = match cx
+        .source_map()
+        .parenthesized_range_at(&id, vlie_hir::body_base_offset(cx.db(), cx.func()))
+    {
+        Some(range) => range,
         None => cx.expr_diagnostic_range(id),
     };
     trimmed(cx, range)
