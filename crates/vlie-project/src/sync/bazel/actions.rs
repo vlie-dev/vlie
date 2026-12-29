@@ -1,19 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Configured JVM compiler action inputs from Bazel's action graph.
+//! Configured JVM compiler action inputs from Bazel's action graph
+//! (REQ-9520, REQ-9522).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
+use super::model::AspectTarget;
 use crate::sync::options::SyncError;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ActionGraph {
+struct RawGraph {
     #[serde(default)]
     targets: Vec<ActionTarget>,
     #[serde(default)]
@@ -75,6 +77,7 @@ struct Plugin {
 #[derive(Deserialize)]
 struct PluginOption {
     key: String,
+    #[serde(default)]
     value: String,
 }
 
@@ -85,6 +88,10 @@ pub(super) struct TargetActions {
     pub(super) kapt: Option<CompilerInputs>,
     pub(super) ksp: Option<CompilerInputs>,
     pub(super) ksp2: Option<CompilerInputs>,
+    /// Outputs of Javac actions that compile none of the target's sources,
+    /// such as Android resource compilation.
+    #[serde(default)]
+    pub(super) auxiliary_outputs: Vec<String>,
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -142,7 +149,19 @@ impl CompilerInputs {
                     .join(",")
             ));
         }
-        args.extend_from_slice(self.values("--kotlin_passthrough_flags"));
+        for flag in self.values("--kotlin_passthrough_flags") {
+            args.push(match flag.split_once('=') {
+                Some((name @ ("-Xplugin" | "-Xfriend-paths"), paths)) => {
+                    let paths: Vec<_> = paths
+                        .split(',')
+                        .filter(|path| !path.is_empty())
+                        .map(absolute)
+                        .collect();
+                    format!("{name}={}", paths.join(","))
+                }
+                _ => flag.clone(),
+            });
+        }
         for path in self.values("--compiler_plugin_classpath") {
             args.push(format!("-Xplugin={}", absolute(path)));
         }
@@ -176,23 +195,107 @@ impl CompilerInputs {
     }
 }
 
-pub(super) fn parse_actions(bytes: &[u8]) -> Result<FxHashMap<String, TargetActions>, SyncError> {
-    let mut graph: ActionGraph = serde_json::from_slice(bytes)
+struct ParsedAction {
+    configuration_id: u32,
+    is_tool: bool,
+    mnemonic: String,
+    inputs: CompilerInputs,
+}
+
+impl ParsedAction {
+    fn outputs(&self) -> impl Iterator<Item = &String> {
+        ["--output", "--abi_jar", "--generated_java_srcjar"]
+            .into_iter()
+            .flat_map(|flag| self.inputs.values(flag))
+    }
+}
+
+/// The compiler actions of an action graph, by target label.
+#[derive(Default)]
+pub(super) struct ActionGraph(FxHashMap<String, Vec<ParsedAction>>);
+
+impl ActionGraph {
+    /// The compiler actions of one configured target.
+    pub(super) fn actions_for(&self, target: &AspectTarget) -> TargetActions {
+        let mut result = TargetActions::default();
+        let Some(actions) = self.0.get(&target.label) else {
+            return result;
+        };
+        // A label can have actions in several configurations. Keep the ones
+        // that write under the output root the aspect reported.
+        let mut eligible: Vec<&ParsedAction> = actions
+            .iter()
+            .filter(|action| {
+                target.output_root.is_empty()
+                    || action.outputs().next().is_none()
+                    || action
+                        .outputs()
+                        .any(|path| Path::new(path).starts_with(&target.output_root))
+            })
+            .collect();
+        // A target can also appear in the graph as a build tool. Prefer its
+        // target-configuration compilation when both configurations exist.
+        eligible.sort_by_key(|action| (action.outputs().next().is_none(), action.is_tool));
+        let Some(configuration) = eligible.first().map(|action| action.configuration_id) else {
+            return result;
+        };
+        eligible.retain(|action| action.configuration_id == configuration);
+        let sources: FxHashSet<&str> = target
+            .srcs
+            .iter()
+            .chain(&target.generated_srcs)
+            .chain(&target.generated_srcjars)
+            .map(|file| file.path.as_str())
+            .chain(
+                eligible
+                    .iter()
+                    .flat_map(|action| action.inputs.values("--generated_java_srcjar"))
+                    .map(String::as_str),
+            )
+            .collect();
+        let compiles_sources = |action: &ParsedAction| {
+            ["--sources", "--source_jars"]
+                .into_iter()
+                .flat_map(|flag| action.inputs.values(flag))
+                .any(|path| sources.contains(path.as_str()))
+        };
+        // Android resource compilation is another Javac action of the same
+        // configured target.
+        eligible.sort_by_key(|action| !compiles_sources(action));
+        for action in eligible {
+            let slot = match action.mnemonic.as_str() {
+                "KotlinCompile" => &mut result.kotlin,
+                "KotlinKapt" => &mut result.kapt,
+                "KotlinKsp" => &mut result.ksp,
+                "KotlinKsp2" => &mut result.ksp2,
+                "Javac" if target.is_android() && !compiles_sources(action) => {
+                    result
+                        .auxiliary_outputs
+                        .extend_from_slice(action.inputs.values("--output"));
+                    continue;
+                }
+                "Javac" => &mut result.java,
+                _ => continue,
+            };
+            if slot.is_none() {
+                *slot = Some(action.inputs.clone());
+            }
+        }
+        result
+    }
+}
+
+pub(super) fn parse_actions(bytes: &[u8]) -> Result<ActionGraph, SyncError> {
+    let graph: RawGraph = serde_json::from_slice(bytes)
         .map_err(|err| SyncError::ParseError(format!("invalid Bazel action graph: {err}")))?;
     let labels: FxHashMap<_, _> = graph.targets.into_iter().map(|t| (t.id, t.label)).collect();
-    let tool_configurations: rustc_hash::FxHashSet<_> = graph
+    let tool_configurations: FxHashSet<_> = graph
         .configuration
         .into_iter()
         .filter(|c| c.is_tool)
         .map(|c| c.id)
         .collect();
-    // A target can also appear in the graph as a build tool. Prefer its
-    // target-configuration compilation when both configurations exist.
-    graph
-        .actions
-        .sort_by_key(|action| tool_configurations.contains(&action.configuration_id));
-    let mut result = FxHashMap::<String, TargetActions>::default();
-    let mut selected_configuration = FxHashMap::default();
+    let mut result = FxHashMap::<String, Vec<ParsedAction>>::default();
     for action in graph.actions {
         let Some(label) = labels.get(&action.target_id) else {
             continue;
@@ -203,21 +306,6 @@ pub(super) fn parse_actions(bytes: &[u8]) -> Result<FxHashMap<String, TargetActi
         ) {
             continue;
         }
-        let selected = selected_configuration
-            .entry(label.clone())
-            .or_insert(action.configuration_id);
-        if *selected != action.configuration_id {
-            continue;
-        }
-        let target = result.entry(label.clone()).or_default();
-        let slot = match action.mnemonic.as_str() {
-            "KotlinCompile" => &mut target.kotlin,
-            "KotlinKapt" => &mut target.kapt,
-            "KotlinKsp" => &mut target.ksp,
-            "KotlinKsp2" => &mut target.ksp2,
-            "Javac" => &mut target.java,
-            _ => continue,
-        };
         let java = action.mnemonic == "Javac";
         let inputs = CompilerInputs::parse(
             action.arguments.into_iter().chain(
@@ -228,9 +316,110 @@ pub(super) fn parse_actions(bytes: &[u8]) -> Result<FxHashMap<String, TargetActi
             ),
             java,
         );
-        if slot.is_none() {
-            *slot = Some(inputs);
+        result.entry(label.clone()).or_default().push(ParsedAction {
+            configuration_id: action.configuration_id,
+            is_tool: tool_configurations.contains(&action.configuration_id),
+            mnemonic: action.mnemonic,
+            inputs,
+        });
+    }
+    Ok(ActionGraph(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn java_builder_flags_preserve_javac_options() {
+        let arguments = [
+            "--output",
+            "out.jar",
+            "--javacopts",
+            "--source",
+            "17",
+            "--target=17",
+            "--add-opens",
+            "m/p=ALL-UNNAMED",
+            "--",
+            "--processors",
+            "P",
+        ];
+        let inputs = CompilerInputs::parse(arguments.into_iter().map(str::to_owned), true);
+        assert_eq!(inputs.values("--output"), ["out.jar"]);
+        assert_eq!(
+            inputs.values("--javacopts"),
+            [
+                "--source",
+                "17",
+                "--target=17",
+                "--add-opens",
+                "m/p=ALL-UNNAMED"
+            ]
+        );
+        assert_eq!(inputs.values("--processors"), ["P"]);
+    }
+
+    #[test]
+    fn android_actions_match_the_configuration_and_sources() {
+        let targets: Vec<AspectTarget> = serde_json::from_value(json!([
+            {"label": "//:lib", "kind": "android_library", "srcs": [{"path": "L.java"}],
+                "output_root": "bazel-out/cfg/bin"},
+            {"label": "//:lib", "kind": "android_library", "srcs": [{"path": "L.java"}],
+                "output_root": "bazel-out/unbuilt/bin"},
+        ]))
+        .unwrap();
+        let graph = json!({
+            "targets": [{"id": 1, "label": "//:lib"}],
+            "actions": [
+                {"targetId": 1, "mnemonic": "Javac", "arguments": [
+                    "--source_jars", "bazel-out/cfg/bin/R.srcjar",
+                    "--output", "bazel-out/cfg/bin/R.jar"]},
+                {"targetId": 1, "mnemonic": "Javac", "arguments": [
+                    "--sources", "L.java", "--output", "bazel-out/cfg/bin/lib.jar"]},
+            ],
+        });
+        let graph = parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+        let built = graph.actions_for(&targets[0]);
+        assert_eq!(built.java.unwrap().values("--sources"), ["L.java"]);
+        assert_eq!(built.auxiliary_outputs, ["bazel-out/cfg/bin/R.jar"]);
+        assert!(graph.actions_for(&targets[1]).java.is_none());
+    }
+
+    /// The sources a Javac action compiles can come from KAPT or from source
+    /// archives only; the resource action comes first in both graphs.
+    #[test]
+    fn android_actions_match_generated_sources() {
+        let targets: Vec<AspectTarget> = serde_json::from_value(json!([
+            {"label": "//:kapt", "kind": "android_library", "srcs": [{"path": "K.kt"}]},
+            {"label": "//:archive", "kind": "android_instrumentation_test",
+                "generated_srcjars": [{"path": "Input.srcjar"}]},
+        ]))
+        .unwrap();
+        let graph = json!({
+            "targets": [{"id": 1, "label": "//:kapt"}, {"id": 2, "label": "//:archive"}],
+            "actions": [
+                {"targetId": 1, "mnemonic": "Javac", "arguments": [
+                    "--source_jars", "R.srcjar", "--output", "kapt-R.jar"]},
+                {"targetId": 1, "mnemonic": "Javac", "arguments": [
+                    "--source_jars", "Kapt.srcjar", "--output", "kapt.jar"]},
+                {"targetId": 1, "mnemonic": "KotlinKapt", "arguments": [
+                    "--sources", "K.kt", "--generated_java_srcjar", "Kapt.srcjar"]},
+                {"targetId": 2, "mnemonic": "Javac", "arguments": [
+                    "--source_jars", "R.srcjar", "--output", "archive-R.jar"]},
+                {"targetId": 2, "mnemonic": "Javac", "arguments": [
+                    "--source_jars", "Input.srcjar", "--output", "archive.jar"]},
+            ],
+        });
+        let graph = parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+        for (target, source_jar, resource_jar) in [
+            (&targets[0], "Kapt.srcjar", "kapt-R.jar"),
+            (&targets[1], "Input.srcjar", "archive-R.jar"),
+        ] {
+            let actions = graph.actions_for(target);
+            assert_eq!(actions.java.unwrap().values("--source_jars"), [source_jar]);
+            assert_eq!(actions.auxiliary_outputs, [resource_jar]);
         }
     }
-    Ok(result)
 }

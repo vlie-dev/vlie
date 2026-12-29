@@ -158,7 +158,12 @@ jobs:
       # any is missing.
       - &test-tools
         name: Install Gradle, Maven, Bazel and nextest
-        run: mise install gradle maven bazel github:nextest-rs/nextest
+        run: |
+          mise install gradle maven bazel github:nextest-rs/nextest
+          # Bazel runs from temporary workspaces outside mise.toml's scope.
+          # Select the installed version even there, ahead of runner Bazelisk.
+          bazel_path=$(mise which bazel)
+          dirname "$bazel_path" >> "$GITHUB_PATH"
       # The API-change scenario compiles its result with javac and kotlinc
       # (REQ-1416).
       - &kotlinc
@@ -190,11 +195,25 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/bazel_sync.rs', 'crates/vlie-project/tests/bazel_kotlin_sync.rs', 'crates/vlie-workspace/tests/bazel_bootstrap.rs', 'mise.toml') }}
+          key: bazel-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/bazel_sync.rs', 'crates/vlie-project/tests/bazel_kotlin_sync.rs', 'crates/vlie-project/tests/fixtures/bazel-android/**', 'crates/vlie-workspace/tests/bazel_bootstrap.rs', 'mise.toml') }}
           restore-keys: bazel-sync-tests-v1-
       - &bazel-repository-env
         name: Point Bazel sync tests at the shared repository cache
         run: echo "VLIE_TEST_BAZEL_REPO_CACHE=$HOME/.cache/bazel-repo-cache" >> "$GITHUB_ENV"
+      # Android's SDK and toolchain repositories are expensive to resolve on
+      # a cold runner, and rules_android compiles its build tools from source.
+      # Do both before the test deadline, in the workspace the integration test
+      # will use for its actual aspect build and aquery. The libraries need the
+      # same tools as the application, without its packaging.
+      - &bazel-android-fetch
+        name: Prepare the Android Bazel fixture dependencies
+        run: |
+          fixture="$RUNNER_TEMP/bazel-android-fixture"
+          cp -R crates/vlie-project/tests/fixtures/bazel-android "$fixture"
+          cd "$fixture"
+          bazel fetch --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" //...
+          bazel build --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" -- //... -//:app
+          echo "VLIE_TEST_BAZEL_ANDROID_WORKSPACE=$fixture" >> "$GITHUB_ENV"
       - name: Download the xtask binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -270,6 +289,7 @@ jobs:
         run: cargo xtask maven-test-repository
       - *bazel-repository-cache
       - *bazel-repository-env
+      - *bazel-android-fetch
       # Clippy has its own job, for the whole workspace. The `ci` profile runs
       # every selected test, so one failure doesn't hide the others.
       - name: Test the change

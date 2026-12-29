@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Translate aspect-extracted Bazel JVM target metadata into Vlie's
-//! [`ProjectConfig`].
+//! Translate aspect-extracted Bazel Java, Kotlin, and Android JVM target
+//! metadata into Vlie's [`ProjectConfig`] (REQ-9519, REQ-9522).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -38,6 +38,9 @@ pub(super) struct AspectTarget {
     /// Package path relative to the workspace root, empty for the root package.
     #[serde(default)]
     pub(super) package: String,
+    /// Rule kind reported by the aspect.
+    #[serde(default)]
+    pub(super) kind: String,
     /// Whether this target is a test rule (`*_test`).
     #[serde(default)]
     pub(super) is_test: bool,
@@ -48,8 +51,12 @@ pub(super) struct AspectTarget {
     #[serde(default)]
     pub(super) actions: TargetActions,
     /// Whether the action query failed and may have omitted compiler inputs.
+    /// Also set when an Android target has no action for its sources.
     #[serde(default)]
     pub(super) actions_incomplete: bool,
+    /// Configured binary output root from the aspect.
+    #[serde(default)]
+    pub(super) output_root: String,
     /// Hand-written Java and Kotlin source files.
     #[serde(default)]
     pub(super) srcs: Vec<AspectFile>,
@@ -96,6 +103,36 @@ pub(super) struct AspectTarget {
     pub(super) java_home: Option<String>,
 }
 
+impl AspectTarget {
+    /// Whether this is an Android rule, whose providers can merge away
+    /// compilation metadata.
+    pub(super) fn is_android(&self) -> bool {
+        self.kind.contains("android_")
+    }
+
+    /// Adopt the resolved compiler actions of a Kotlin or Android target.
+    pub(super) fn apply_actions(&mut self, actions: TargetActions) {
+        if !(self.is_kotlin || self.is_android() || actions.kotlin.is_some()) {
+            return;
+        }
+        self.is_kotlin |= actions.kotlin.is_some();
+        if self.is_android() {
+            let has_java = self
+                .srcs
+                .iter()
+                .chain(&self.generated_srcs)
+                .any(|file| file.path.ends_with(".java"));
+            let kapt_java = actions
+                .kapt
+                .iter()
+                .any(|action| !action.values("--generated_java_srcjar").is_empty());
+            self.actions_incomplete =
+                actions.java.is_none() && (has_java || kapt_java || actions.kotlin.is_none());
+        }
+        self.actions = actions;
+    }
+}
+
 /// Convert a Bazel-reported path (execroot-relative or absolute) into an
 /// absolute path on disk.
 pub(super) fn resolve_execroot_path(execution_root: &Path, raw: &str) -> PathBuf {
@@ -131,9 +168,21 @@ struct WorkspaceJarIndex {
 fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> WorkspaceJarIndex {
     let mut jar_to_compilation = FxHashMap::default();
     let mut target_compilations = FxHashMap::default();
+    let mut auxiliary_jars: FxHashSet<&str> = FxHashSet::default();
+    let mut index = |jar: &str, target: &AspectTarget| {
+        let comp_name = if target.is_test { "test" } else { "main" };
+        let owner = (target.label.clone(), comp_name.to_owned());
+        jar_to_compilation
+            .entry(jar.to_owned())
+            .or_insert_with(|| owner.clone());
+        let abs = slash_string(&resolve_execroot_path(execution_root, jar));
+        jar_to_compilation.entry(abs).or_insert(owner);
+    };
+    // Actions establish ownership of actual source compiler outputs. Index
+    // these before merged providers, which can re-expose a dependency's jar.
     for target in targets {
         let comp_name = if target.is_test { "test" } else { "main" }.to_owned();
-        target_compilations.insert(target.label.clone(), comp_name.clone());
+        target_compilations.insert(target.label.clone(), comp_name);
         let action_jars = target
             .actions
             .kotlin
@@ -151,19 +200,49 @@ fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> Work
                     .iter()
                     .flat_map(|action| action.values("--kapt_generated_stub_jar")),
             );
-        for jar in target
-            .compile_jars
+        let source_outputs: Vec<&String> = target
+            .actions
+            .java
             .iter()
-            .chain(&target.class_jars)
+            .flat_map(|action| action.values("--output"))
             .chain(action_jars)
-        {
-            jar_to_compilation
-                .entry(jar.clone())
-                .or_insert_with(|| (target.label.clone(), comp_name.clone()));
-            let abs = slash_string(&resolve_execroot_path(execution_root, jar));
-            jar_to_compilation
-                .entry(abs)
-                .or_insert_with(|| (target.label.clone(), comp_name.clone()));
+            .collect();
+        for jar in &source_outputs {
+            index(jar, target);
+        }
+        auxiliary_jars.extend(
+            target
+                .actions
+                .auxiliary_outputs
+                .iter()
+                .chain(
+                    target
+                        .actions
+                        .kapt
+                        .iter()
+                        .flat_map(|action| action.values("--kapt_generated_class_jar")),
+                )
+                .map(String::as_str),
+        );
+        let consumed: FxHashSet<&String> = [&target.actions.kotlin, &target.actions.java]
+            .into_iter()
+            .flatten()
+            .flat_map(|action| action.values("--classpath"))
+            .chain(&target.compile_classpath)
+            .collect();
+        for jar in target.compile_jars.iter().chain(&target.class_jars) {
+            if consumed.contains(jar) && !source_outputs.contains(&jar) {
+                auxiliary_jars.insert(jar.as_str());
+            }
+        }
+    }
+    for target in targets {
+        for jar in target.compile_jars.iter().chain(&target.class_jars) {
+            // A resource jar consumed by one configured target remains an
+            // archive even when another merged provider exposes the same jar.
+            if !auxiliary_jars.contains(jar.as_str()) {
+                index(jar, target);
+            }
         }
     }
     WorkspaceJarIndex {
@@ -291,7 +370,24 @@ fn build_target_classpath(
     let exported_set: FxHashSet<&str> = target.exports.iter().map(String::as_str).collect();
     let mut incomplete = failed_targets.contains(&target.label);
 
-    for raw_jar in &target.compile_classpath {
+    // The JVM model exposes Android boot jars as ordinary archives, as
+    // Gradle does for its Android compilations.
+    let android = target.is_android()
+        || target
+            .boot_classpath
+            .iter()
+            .chain(&target.compile_classpath)
+            .any(|jar| {
+                Path::new(jar)
+                    .file_name()
+                    .is_some_and(|name| name == "android.jar")
+            });
+    let android_boot = if android {
+        target.boot_classpath.as_slice()
+    } else {
+        &[]
+    };
+    for raw_jar in android_boot.iter().chain(&target.compile_classpath) {
         let abs_path = resolve_execroot_path(execution_root, raw_jar);
         let abs_str = slash_string(&abs_path);
         let workspace_match = index
@@ -423,10 +519,30 @@ fn action_target(
                 variant.generated_srcjars.push(generated.clone());
             }
         }
+        if target.is_android() {
+            for path in inputs.values("--generated_sources_output") {
+                if !variant.generated_srcjars.iter().any(|f| f.path == *path) {
+                    variant.generated_srcjars.push(file(path));
+                }
+            }
+        }
         variant.boot_classpath = inputs.values("--bootclasspath").to_vec();
+    } else if target.is_android() {
+        // The Kotlin action lists the Android platform on its classpath.
+        variant.boot_classpath.clear();
     }
     variant.compile_classpath = inputs.values("--classpath").to_vec();
     variant.javac_options = inputs.values("--javacopts").to_vec();
+    if let Some(system) = inputs.values("--system").first() {
+        let system = if system == "none" {
+            system.clone()
+        } else {
+            slash_string(&resolve_execroot_path(execution_root, system))
+        };
+        variant
+            .javac_options
+            .extend(["--system".to_owned(), system]);
+    }
     variant.javac_options_tokenized = true;
     variant.annotation_processors = inputs.values("--processors").to_vec();
     variant.processor_classpath = inputs.values("--processorpath").to_vec();
@@ -524,10 +640,23 @@ pub(super) fn prepare_project_config(
     mut targets: Vec<AspectTarget>,
     failed_targets: &FxHashSet<String>,
 ) -> Result<PreparedProject, SyncError> {
-    targets.sort_by(|a, b| a.label.cmp(&b.label));
-    targets.dedup_by(|a, b| a.label == b.label);
-
+    // Keep a deterministic, usable configuration for each target's model.
+    // Index outputs of the other built configurations as well so dependency
+    // edges through platform transitions still resolve to their source module.
+    targets.sort_by(|a, b| {
+        let missing = |t: &AspectTarget| {
+            (
+                t.actions_incomplete,
+                t.is_kotlin && t.actions.kotlin.is_none(),
+            )
+        };
+        a.label
+            .cmp(&b.label)
+            .then(missing(a).cmp(&missing(b)))
+            .then(a.output_root.cmp(&b.output_root))
+    });
     let index = index_workspace_jars(execution_root, &targets);
+    targets.dedup_by(|a, b| a.label == b.label);
     let staging = StagingDirGuard::new(workspace_root)?;
     let mut jar_pool = Vec::new();
     let mut jar_index = FxHashMap::default();
@@ -621,12 +750,16 @@ pub(super) fn prepare_project_config(
                 &mut jar_index,
             );
 
-            let generated_sources_incomplete =
-                sources.generated_incomplete || failed_targets.contains(&target.label);
+            // Without a compiler action, neither the classpath nor what the
+            // compilation generates is known.
+            let actions_incomplete = variant.actions_incomplete
+                || (variant.is_kotlin && target.actions.kotlin.is_none());
+            let generated_sources_incomplete = actions_incomplete
+                || sources.generated_incomplete
+                || failed_targets.contains(&target.label);
             let classpath_incomplete = cp.incomplete
                 || compiler.boot_classpath_incomplete
-                || variant.actions_incomplete
-                || (variant.is_kotlin && target.actions.kotlin.is_none())
+                || actions_incomplete
                 || variant
                     .processor_classpath
                     .iter()

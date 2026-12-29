@@ -66,13 +66,13 @@ Language names describe the source languages Vlie supports.
 
 ## Pre-alpha status
 
-| Area              | Available today                                                                                                                                                                                                                | In progress                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Java              | Analysis and formatting for Java 8–27, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                                 | Additional compiler parity                                                               |
-| Kotlin            | Parsing and version checks through Kotlin 2.5, smart casts, opt-in checks on resolved calls and properties, and analysis of classpath declarations and extension defaults                                                      | Broader diagnostic and type-inference parity                                             |
-| Build integration | Trusted Maven, Gradle, and Bazel (Java and Kotlin JVM targets on Bazel 7–9) sync, including mixed Maven/Gradle workspaces and Android debug variants                                                                           | Additional Bazel rule families (Android), build layouts, and dependency resolution cases |
-| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                                | Broader refactoring support and more verified installation environments                  |
-| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and transactional Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                            |
+| Area              | Available today                                                                                                                                                                                                                | In progress                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Java              | Analysis and formatting for Java 8–27, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                                 | Additional compiler parity                                                     |
+| Kotlin            | Parsing and version checks through Kotlin 2.5, smart casts, opt-in checks on resolved calls and properties, and analysis of classpath declarations and extension defaults                                                      | Broader diagnostic and type-inference parity                                   |
+| Build integration | Trusted Maven, Gradle, and Bazel (Java, Kotlin, and Android JVM targets on Bazel 7–9) sync, including mixed Maven/Gradle workspaces and Android debug variants                                                                 | Additional Bazel rule families, build layouts, and dependency resolution cases |
+| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                                | Broader refactoring support and more verified installation environments        |
+| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and transactional Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                  |
 
 Java, Kotlin, and Kotlin scripts offer **Extract to local variable** for
 eligible expressions. The action inserts a local binding before its
@@ -627,18 +627,19 @@ it, is synced in each worktree. `vlie sync` always runs the build.
 Maven, Gradle, and Bazel still perform the build and code generation.
 `vlie sync` runs the trusted build tool to capture modules, compiler
 options, classpaths, and source roots, including generated sources
-exposed by the build (for Bazel, Java and Kotlin JVM targets on Bazel
-7–9 via a bundled Starlark aspect). Bazel sync re-extracts affected
-targets after local BUILD or Starlark macro edits when a compatible
-complete model is available. Gradle sync uses the project's wrapper when
-present and works with older releases such as Gradle 5.5 and 6.0 on a
-compatible JDK. It discovers installed JDKs in standard macOS, Linux,
-and Windows locations, SDKMAN and mise, and uses them for toolchains and
-JVM retry. Gradle sync also exposes compiled Scala, Groovy, and other
-JVM compiler outputs whose sources Vlie does not analyze to dependent
-Java and Kotlin compilations, including modules with no Java or Kotlin
-sources. Vlie then analyzes the model natively. Trust grants are per
-workspace and can be granted, listed, or revoked with `vlie trust`.
+exposed by the build (for Bazel, Java, Kotlin, and Android JVM targets
+on Bazel 7–9 via a bundled Starlark aspect and resolved compiler
+actions). Bazel sync re-extracts affected targets after local BUILD or
+Starlark macro edits when a compatible complete model is available.
+Gradle sync uses the project's wrapper when present and works with older
+releases such as Gradle 5.5 and 6.0 on a compatible JDK. It discovers
+installed JDKs in standard macOS, Linux, and Windows locations, SDKMAN
+and mise, and uses them for toolchains and JVM retry. Gradle sync also
+exposes compiled Scala, Groovy, and other JVM compiler outputs whose
+sources Vlie does not analyze to dependent Java and Kotlin compilations,
+including modules with no Java or Kotlin sources. Vlie then analyzes the
+model natively. Trust grants are per workspace and can be granted,
+listed, or revoked with `vlie trust`.
 
 Maven sync honors custom local repository locations. Installed reactor
 siblings remain module dependencies so edits to their sources reach

@@ -419,3 +419,72 @@ fn bootstraps_mixed_bazel_sources_and_qualified_kotlin_friends() {
     assert!(javac_options_of(&db, helper).enable_preview);
     assert!(vlie_salsa::can_read_internal(&db, mixed, friend));
 }
+
+/// REQ-9522: Android and Kotlin JVM compilations use ordinary language roots,
+/// including mixed hand-written and generated source directories.
+#[test]
+fn bootstraps_bazel_android_and_kotlin_mixed_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write_file(&root.join("MODULE.bazel"), "module(name = \"fixture\")\n");
+    let generated = ".vlie/bazel-gen/android";
+    for (path, content) in [
+        ("android/Lib.java", "package sample; public class Lib {}"),
+        ("android/Lib.kt", "package sample\nclass KLib"),
+        (
+            ".vlie/bazel-gen/android/Gen.java",
+            "package sample; class Gen {}",
+        ),
+        (
+            ".vlie/bazel-gen/android/Gen.kt",
+            "package sample\nclass KGen",
+        ),
+        ("jvm/Jvm.kt", "package sample\nclass Jvm"),
+    ] {
+        write_file(&root.join(path), content);
+    }
+    let model = serde_json::json!({
+        "version": 4, "build_system": "bazel", "module_edges_complete": true,
+        "modules": [
+            {"id": "//android:lib", "path": "android", "source_roots": [
+                {"path": "android", "kind": "source", "language": "java"},
+                {"path": "android", "kind": "source", "language": "kotlin"},
+                {"path": generated, "kind": "source", "language": "java", "generated": true},
+                {"path": generated, "kind": "source", "language": "kotlin", "generated": true}
+            ], "compilations": [{"name": "main", "source_roots": ["android", generated],
+                "scopes": ["compile"], "source_filter": {"includes": [
+                    "Lib.java", "Lib.kt", "Gen.java", "Gen.kt"]},
+                "java_compiler_args": ["--release", "17"],
+                "kotlin_compiler_args": ["-jvm-target", "17"]}]},
+            {"id": "//jvm:lib", "path": "jvm", "source_roots": [
+                {"path": "jvm", "kind": "source", "language": "kotlin"}
+            ], "compilations": [{"name": "main", "source_roots": ["jvm"],
+                "scopes": ["compile"], "kotlin_compiler_args": ["-jvm-target", "17"]}]}
+        ]
+    });
+    write_file(&root.join(".vlie/project.json"), &model.to_string());
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    assert!(report.model_warning.is_none(), "{:?}", report.model_warning);
+    let assignments = db.module_assignments().unwrap();
+    for (suffix, module, generated) in [
+        ("android/Lib.java", "//android:lib", false),
+        ("android/Lib.kt", "//android:lib", false),
+        ("android/Gen.java", "//android:lib", true),
+        ("android/Gen.kt", "//android:lib", true),
+        ("jvm/Jvm.kt", "//jvm:lib", false),
+    ] {
+        let id = report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).ends_with(suffix))
+            .unwrap_or_else(|| panic!("missing indexed source {suffix}"));
+        assert_eq!(assignments.module_of(&db, id).as_deref(), Some(module));
+        assert_eq!(
+            vlie_salsa::is_generated_path(&db, &vlie_common::logical_path(vfs.file_path(id))),
+            generated
+        );
+    }
+}

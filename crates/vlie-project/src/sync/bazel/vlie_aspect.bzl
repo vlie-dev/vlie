@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Vlie Development Team
 # SPDX-License-Identifier: Apache-2.0
 
-"""Vlie Bazel aspect for extracting JVM target compilation metadata."""
+"""Vlie Bazel aspect for Java, Kotlin, and Android JVM inputs (REQ-9522)."""
 
 _JAVA_RUNTIME_TOOLCHAIN_TYPE = "@bazel_tools//tools/jdk:runtime_toolchain_type"
 _JAVA_TOOLCHAIN_TYPE = "@bazel_tools//tools/jdk:toolchain_type"
@@ -182,8 +182,11 @@ def _extract_target(target, ctx, propagate):
             class_jars.append(out.class_jar.path)
             # A source archive may contain Kotlin even when the rule has a
             # custom kind and no direct Kotlin files. Request its outputs
-            # so configured action inputs can be materialized.
-            if is_kotlin or generated_srcjars:
+            # so configured action inputs can be materialized. Android
+            # rules need them for the same reason, as do rules whose merged
+            # providers carry no compilation metadata.
+            if (is_kotlin or generated_srcjars or comp_info == None or
+                ctx.rule.kind.startswith("android_")):
                 artifact_files.append(out.class_jar)
         if out.compile_jar != None:
             compile_jars.append(out.compile_jar.path)
@@ -253,6 +256,7 @@ def _extract_target(target, ctx, propagate):
         "package": target.label.package,
         "name": target.label.name,
         "kind": ctx.rule.kind,
+        "output_root": ctx.bin_dir.path,
         "is_test": ctx.rule.kind.endswith("_test"),
         "is_kotlin": is_kotlin,
         "srcs": srcs,

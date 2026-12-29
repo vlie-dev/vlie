@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Bazel sync: invoke Bazel with the bundled Starlark aspect to extract Java and Kotlin
-//! target compilation metadata into `.vlie/project.json` (REQ-9519, REQ-9520,
-//! REQ-9521).
+//! Bazel sync: invoke Bazel with the bundled Starlark aspect to extract Java,
+//! Kotlin, and Android JVM target compilation metadata into
+//! `.vlie/project.json` (REQ-9519, REQ-9520, REQ-9521, REQ-9522).
 
 mod actions;
 mod bep;
@@ -298,14 +298,21 @@ fn extract_targets(
     if !targets.is_empty() {
         let mut command = Command::new(bazel);
         let query_scope = if scoped {
-            format!(
+            let labels = format!(
                 "set({})",
                 targets
                     .iter()
                     .map(|target| format!("\"{}\"", target.label))
                     .collect::<Vec<_>>()
                     .join(" ")
-            )
+            );
+            // Platform transitions, such as Android ABI splits, put actions
+            // in configurations that only the dependency graph reaches.
+            if targets.iter().any(model::AspectTarget::is_android) {
+                format!("deps({labels})")
+            } else {
+                labels
+            }
         } else {
             "deps(//...)".to_owned()
         };
@@ -337,19 +344,16 @@ fn extract_targets(
             options.report_warn(&error);
             action_failure = Some(error);
         }
-        let mut graph = match actions::parse_actions(&output.stdout) {
+        let graph = match actions::parse_actions(&output.stdout) {
             Ok(graph) => graph,
             Err(_) if action_failure.is_some() => Default::default(),
             Err(err) => return Err(err),
         };
         for target in &mut targets {
-            if let Some(resolved) = graph.remove(&target.label)
-                && (target.is_kotlin || resolved.kotlin.is_some())
-            {
-                target.is_kotlin = true;
-                target.actions = resolved;
+            target.apply_actions(graph.actions_for(target));
+            if action_failure.is_some() {
+                target.actions_incomplete |= target.is_kotlin || target.is_android();
             }
-            target.actions_incomplete = target.is_kotlin && action_failure.is_some();
         }
     }
 

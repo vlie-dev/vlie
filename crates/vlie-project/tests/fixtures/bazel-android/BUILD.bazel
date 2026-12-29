@@ -1,0 +1,61 @@
+
+load("@rules_android//android:rules.bzl", "android_binary", "android_library")
+load("@rules_java//java:defs.bzl", "java_plugin")
+load("@rules_java//toolchains:default_java_toolchain.bzl", "default_java_toolchain")
+load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library")
+load("@rules_kotlin//kotlin:core.bzl", "kt_kotlinc_options")
+
+# rules_java's release-specific toolchains use JDK 25 independently of
+# --java_runtime_version. Keep the fixture's javac and Android build tools
+# on the same JDK 21 runtime as its Kotlin compiler. The sources of the
+# Android build tools need Java 17, the language version in .bazelrc.
+default_java_toolchain(
+    name = "fixture_java_toolchain",
+    java_runtime = "@rules_java//toolchains:remotejdk_21",
+    source_version = "17",
+    target_version = "17",
+)
+
+java_plugin(name = "processor", srcs = ["Processor.java"], processor_class = "sample.Processor")
+genrule(
+    name = "generate",
+    outs = ["Gen.java"],
+    cmd = "echo 'package sample; public class Gen {}' > $@",
+)
+# aapt2 rejects an Android package name of a single segment.
+android_library(
+    name = "lib",
+    srcs = ["Lib.java", ":generate"],
+    manifest = "AndroidManifest.xml",
+    custom_package = "sample.fixture",
+    resource_files = ["res/values/strings.xml"],
+    javacopts = ["-Xlint:unchecked"],
+    plugins = [":processor"],
+)
+kt_android_library(
+    name = "kotlin",
+    srcs = ["KLib.kt", "Mixed.java"],
+    manifest = "AndroidManifest.xml",
+    custom_package = "sample.fixture",
+    deps = [":lib"],
+)
+kt_kotlinc_options(name = "jvm_options", jvm_target = "11", warn = "error")
+kt_jvm_library(name = "jvm", srcs = ["Jvm.kt"], kotlinc_opts = ":jvm_options")
+kt_android_library(
+    name = "kotlin_app",
+    srcs = ["KApp.kt"],
+    manifest = "AndroidManifest.xml",
+    custom_package = "sample.fixture",
+    deps = [":kotlin", ":jvm"],
+    plugins = [":processor"],
+)
+android_binary(
+    name = "app",
+    srcs = ["App.java"],
+    manifest = "AndroidManifest.xml",
+    custom_package = "sample.fixture",
+    deps = [":lib", ":kotlin", ":kotlin_app"],
+    javacopts = ["-Xlint:deprecation"],
+    plugins = [":processor"],
+)
