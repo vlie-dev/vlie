@@ -40,6 +40,11 @@ show what `this` is, and before the last expression of a multi-line
 lambda they show the lambda it is the value of, such as `^let`. Each
 kind of hint has its own `vlie.inlayHints.*` setting.
 
+Kotlin analysis includes the companion `serializer` functions generated
+for classes annotated with `kotlinx.serialization.Serializable` or a
+`MetaSerializable` marker, including generic serializers and named
+companions.
+
 Editor color previews recognize constant Android and Compose color
 calls, including Kotlin palettes built from unsigned values.
 

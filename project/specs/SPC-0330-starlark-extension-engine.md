@@ -1257,10 +1257,10 @@ feed every downstream Java stage:
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),
   `ExtensionFailure`, `ExtensionFact`, and `ExtensionReport`.
   `source_declarations(db, file)` routes Java files through
-  `java_declarations` and all other files through `item_tree`. Plugins
-  augment `ItemTree` and never mutate the CST (`REQ-1403`), because the
-  CST is the lossless record of source bytes — rewriting it breaks
-  round-trip fidelity, incremental reparse, and the anchoring of
+  `java_declarations` and Kotlin files through `kotlin_declarations`.
+  Plugins augment `ItemTree` and never mutate the CST (`REQ-1403`),
+  because the CST is the lossless record of source bytes — rewriting it
+  breaks round-trip fidelity, incremental reparse, and the anchoring of
   diagnostics and edits, and synthetic members have no source bytes of
   their own. The trade-off is that navigation and hover must attribute
   synthetic members to their originating source declaration

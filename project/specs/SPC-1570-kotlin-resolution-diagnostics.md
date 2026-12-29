@@ -260,9 +260,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   a lambda argument takes its parameters from the same static scope and
   then the companion. When nothing takes the name and the class and its
   companion are fully known, the access reports an unresolved reference,
-  matching kotlinc 2.x. Beside a companion, a call of a static entry or
-  property that can't be invoked reports `K06007`, and a static function
-  keeps its argument diagnostics. An `object`'s name is its instance.
+  matching kotlinc 2.x. The serialization-generated companion member
+  `serializer` participates in the same member lookup as source-written
+  companion methods, including beside imported functions of that name
+  (REQ-9716). Beside a companion, a call of a static entry or property
+  that can't be invoked reports `K06007`, and a static function keeps
+  its argument diagnostics. An `object`'s name is its instance.
   (REQ-9948)
 - A name read with no call is a variable, a property or a classifier: a
   function of the same name takes no part, so a member, inherited or

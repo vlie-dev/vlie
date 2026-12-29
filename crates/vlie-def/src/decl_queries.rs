@@ -308,14 +308,18 @@ fn visible_declarations<'db>(
             .collect();
         // An internal class of a module this one is no friend of counts only
         // where nothing else has the name: it then resolves, and what uses it
-        // reports the access.
+        // reports the access. The written visibility is an index-level fact:
+        // augmentation itself resolves annotation names through this filter.
         let readable: SmallVec<[TypeId<'db>; 1]> = named
             .iter()
             .copied()
             .filter(|&tid| match tid.origin(db) {
                 DeclOrigin::Source(owner) => {
                     vlie_salsa::can_read_internal(db, from, owner)
-                        || type_decl(db, tid).visibility(db) != crate::Visibility::Internal
+                        || db.lookup_file(owner).is_none_or(|source| {
+                            class_item_for_fqn(item_tree(db, source), tid.fqn_ref(db))
+                                .is_none_or(|class| class.visibility != crate::Visibility::Internal)
+                        })
                 }
                 _ => true,
             })
@@ -423,12 +427,22 @@ fn is_kotlin_file(db: &dyn Db, file: FileId) -> bool {
 
 /// Whether `tid` is the facade class of a Kotlin source file.
 fn is_kotlin_source_facade(db: &dyn Db, tid: TypeId<'_>) -> bool {
-    match tid.origin(db) {
-        DeclOrigin::Source(file) => {
-            is_kotlin_file(db, file) && type_decl(db, tid).is_kotlin_file_facade(db)
-        }
-        _ => false,
+    let DeclOrigin::Source(file) = tid.origin(db) else {
+        return false;
+    };
+    let Some(source) = db.lookup_file(file) else {
+        return false;
+    };
+    if source.language(db) != vlie_salsa::Language::Kotlin {
+        return false;
     }
+    let [name] = &*tid.fqn_ref(db).class_path else {
+        return false;
+    };
+    // Use the same raw names as the workspace index. Resolving a full type
+    // here would re-enter declaration augmentation during annotation lookup.
+    let types = indexed_file_types(db, source);
+    types.kotlin_facade.as_ref() == Some(name) && !types.classes.contains(name)
 }
 
 /// Whether a declaration in `declaring` is visible through the compilation
@@ -1367,7 +1381,7 @@ pub fn declared_member<'db>(
         return same;
     };
     let kotlin = projection.kotlin_decl(&loc, member_index);
-    let tree = item_tree(db, file);
+    let tree = crate::extensions::source_declarations(db, file);
     let file_id = file.file_id(db);
     let class_at = |at: &ItemLoc| {
         if *at == loc {
@@ -3276,6 +3290,102 @@ mod tests {
         assert!(
             m.modifiers.contains(crate::item_tree::Modifiers::ABSTRACT),
             "Kotlin interface function without a body must be implicitly abstract"
+        );
+    }
+
+    #[test]
+    fn kotlin_annotation_lookup_uses_raw_source_visibility() {
+        use std::collections::BTreeMap;
+        let mut fixture = TestDb::new();
+        let (source, from) = fixture.add_file_at(
+            "src/Same.kt",
+            "package p\nannotation class Marker\n@Marker class Marked\nclass SameKt\nfun top() {}",
+            vlie_salsa::Language::Kotlin,
+        );
+        let (_, facade) = fixture.add_file_at(
+            "src/Facade.kt",
+            "package p\nfun another() {}",
+            vlie_salsa::Language::Kotlin,
+        );
+        let (_, hidden) = fixture.add_file_at(
+            "src/Hidden.kt",
+            "package p\ninternal annotation class Tag\ninternal class HiddenOnly",
+            vlie_salsa::Language::Kotlin,
+        );
+        let (_, public) = fixture.add_file_at(
+            "src/Public.kt",
+            "package p\nannotation class Tag",
+            vlie_salsa::Language::Kotlin,
+        );
+        let (_, java) = fixture.add_file_at(
+            "src/Caller.java",
+            "package p; class Caller {}",
+            vlie_salsa::Language::Java,
+        );
+        fixture.seal_workspace();
+        let modules = BTreeMap::from([
+            (from, "app".into()),
+            (facade, "app".into()),
+            (hidden, "lib".into()),
+            (public, "app".into()),
+            (java, "app".into()),
+        ]);
+        let assignments =
+            vlie_salsa::ModuleAssignments::new(fixture.db(), modules, BTreeMap::new());
+        fixture.db_mut().set_module_assignments(assignments);
+        let db = fixture.db();
+        // Looking up Marker while augmenting its own file must never require
+        // that file's augmented tree.
+        let raw = item_tree(db, source);
+        let declared = crate::extensions::source_declarations(db, source);
+        assert!(Arc::ptr_eq(raw, declared));
+        let index = ScopedTypeIndex::new(db, from);
+        assert!(index.lookup("p", "FacadeKt").is_empty());
+        let class = index.lookup("p", "SameKt");
+        assert_eq!(class.len(), 1);
+        assert_eq!(class[0].origin(db), DeclOrigin::Source(from));
+        let candidates = index.lookup("p", "Tag");
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].origin(db), DeclOrigin::Source(public));
+        let hidden_only = index.lookup("p", "HiddenOnly");
+        assert_eq!(hidden_only.len(), 1);
+        assert_eq!(hidden_only[0].origin(db), DeclOrigin::Source(hidden));
+        let java_index = ScopedTypeIndex::new(db, java);
+        let facade_types = java_index.lookup("p", "FacadeKt");
+        assert_eq!(facade_types.len(), 1);
+        assert_eq!(facade_types[0].origin(db), DeclOrigin::Source(facade));
+    }
+
+    #[test]
+    fn generated_serializer_companion_field_maps_to_type() {
+        let mut fixture = TestDb::new();
+        fixture.add_file_at(
+            "src/kotlinx/serialization/Serialization.kt",
+            "package kotlinx.serialization\nannotation class Serializable\ninterface KSerializer<T>",
+            vlie_salsa::Language::Kotlin,
+        );
+        let (_, java_id) =
+            fixture.add_file_at("src/User.java", "class User {}", vlie_salsa::Language::Java);
+        let (_, file) = fixture.add_file_at(
+            "src/R.kt",
+            "import kotlinx.serialization.Serializable\n@Serializable class R<T>",
+            vlie_salsa::Language::Kotlin,
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let jvm = ClassViewKey::of_file(db, java_id);
+        let owner = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::new("".into(), Box::new([SmolStr::new("R")])),
+        );
+        let companion = companion_type_id_in(db, jvm.declared(), owner).unwrap();
+        let decl = type_decl_in(db, jvm, owner);
+        let field = decl.members_by_name(db, &crate::Name::new("Companion"));
+        assert_eq!(field.len(), 1);
+        assert_eq!(
+            declared_member(db, jvm, owner, field.first().unwrap().member_index),
+            DeclaredMember::Type(companion),
         );
     }
 

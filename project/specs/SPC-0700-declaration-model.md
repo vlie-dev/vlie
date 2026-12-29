@@ -20,10 +20,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
 
 ## Scope
 
@@ -318,7 +318,22 @@ and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
   and method type-parameter lookups all read Java files through
   `java_declarations`, so resolution, inference, flow, semantic checks,
   completion, and navigation see synthetic members uniformly. Kotlin
-  files bypass `java_declarations`.
+  files bypass `java_declarations` and use `kotlin_declarations`.
+- **Kotlin serialization:** The declared view supplies serialization
+  members for source classes annotated with
+  `kotlinx.serialization.Serializable` or with an annotation marked
+  `kotlinx.serialization.MetaSerializable` in source or Kotlin bytecode.
+  A class's existing companion receives the generated `serializer`, or
+  the declared view supplies a companion when none exists. The method
+  has its own unbounded invariant type parameters and one
+  `KSerializer<T>` parameter per class type parameter, in declaration
+  order. It returns `KSerializer<Class<T, ...>>`. A serializable object
+  or companion receives its own serializer. A serializable companion's
+  own member takes priority over an enclosing serializable class's
+  member. Enum classes, sealed interfaces, and interfaces with a custom
+  serializer also receive companion serializers. The synthetic
+  declarations use the annotated class's source location and preserve
+  all written member slots. The JVM projection reads the same view.
 
 ### Persistence and caching
 

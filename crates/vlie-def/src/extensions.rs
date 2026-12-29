@@ -9,7 +9,8 @@
 //! every reader of a Java class sees the members through `vlie-def`'s
 //! accessors. A plugin reads one class as [`vlie_ext_abi::ClassDecl`],
 //! made here from the file's own tree, and returns members this module
-//! checks and converts back. A Kotlin file is never extended.
+//! checks and converts back. Kotlin compiler-generated declarations are
+//! supplied by the declared source view.
 
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -344,13 +345,13 @@ impl JavaDeclarations {
 }
 
 /// The item tree holding `file`'s declarations as every reader of a source
-/// class takes them: a Java file's with its plugins' members appended, any
-/// other file's own (ADR-0686).
+/// class takes them: a Java file with its plugins' members appended, or a
+/// Kotlin file with its compiler-generated declarations appended.
 pub fn source_declarations(db: &dyn Db, file: SourceFile) -> &Arc<ItemTree> {
     if file.language(db) == vlie_salsa::Language::Java {
         &java_declarations(db, file).tree
     } else {
-        item_tree(db, file)
+        crate::serialization::kotlin_declarations(db, file)
     }
 }
 
