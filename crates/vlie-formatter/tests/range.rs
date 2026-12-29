@@ -336,10 +336,7 @@ fn a_large_file_range_edit_is_confined() {
     let source = large_java(1_400);
     assert!(source.lines().count() >= 9_800);
     let edit = format("A.java", &source, at(&source, "a  +  b + 700;")).unwrap();
-    assert_eq!(
-        replaced(&source, &edit),
-        "        int sum = a  +  b + 700;"
-    );
+    assert_eq!(replaced(&source, &edit), "        int sum = a  +  b + 700;");
     assert_eq!(edit.new_text, "        int sum = a + b + 700;");
 }
 

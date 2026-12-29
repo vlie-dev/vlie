@@ -13,17 +13,19 @@
 //! Every comment run between two significant tokens splits monotonically at the
 //! first newline, preserving original relative order across all comments.
 
-use rustc_hash::FxHashMap;
 use rowan::NodeOrToken;
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
 use vlie_common::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 
-use crate::cst::{SyntaxElement, first_token_of, is_significant_token, last_token_of, next_token_of};
+use crate::cst::{
+    SyntaxElement, first_token_of, is_significant_token, last_token_of, next_token_of,
+};
 use crate::ir::{
-    FormatElement, empty_line, hard_line, indent, inline_suffix, line_suffix, line_suffix_boundary, list,
-    source_text, space,
+    FormatElement, empty_line, hard_line, indent, inline_suffix, line_suffix, line_suffix_boundary,
+    list, source_text, space,
 };
 
 /// Kind of source comment.
@@ -234,6 +236,29 @@ impl Comments {
         self.trailing_node.contains_key(node)
     }
 
+    /// Whether a comment of its own prints in front of `element`.
+    pub(crate) fn leads(&self, element: &SyntaxElement) -> bool {
+        match element {
+            NodeOrToken::Node(node) => self.has_leading(node),
+            NodeOrToken::Token(token) => self.has_token_leading(token),
+        }
+    }
+
+    /// Whether a comment prints behind `token` on its line, as a comment of the
+    /// token or of a node that ends with it.
+    pub(crate) fn trails_on_line(&self, token: &SyntaxToken) -> bool {
+        let end = token.text_range().end();
+        let nodes = token
+            .parent_ancestors()
+            .take_while(|node| node.text_range().end() == end);
+        self.trailing_token
+            .get(token)
+            .into_iter()
+            .chain(nodes.filter_map(|node| self.trailing_node.get(&node)))
+            .flatten()
+            .any(|&id| self.all[id].position != CommentPosition::OwnLine)
+    }
+
     /// Earliest byte offset of `node` including any attached leading comments.
     pub(crate) fn start_with_leading(&self, node: &SyntaxNode) -> Option<TextSize> {
         let base = self.trimmed_range(node)?.start();
@@ -274,7 +299,11 @@ impl Comments {
                     .get(token)
                     .and_then(|ids| ids.first().copied())
                     .or_else(|| self.dangling_close.get(token).map(|ids| ids.start));
-                Some(first.map_or(token.text_range(), |id| self.all[id].range).start())
+                Some(
+                    first
+                        .map_or(token.text_range(), |id| self.all[id].range)
+                        .start(),
+                )
             }
         }
     }
@@ -289,7 +318,10 @@ impl Comments {
                     .into_iter()
                     .flatten()
                     .rfind(|&&id| self.all[id].position != CommentPosition::OwnLine);
-                Some(last.map_or(token.text_range(), |&id| self.all[id].range).end())
+                Some(
+                    last.map_or(token.text_range(), |&id| self.all[id].range)
+                        .end(),
+                )
             }
         }
     }
@@ -593,7 +625,10 @@ impl Comments {
 /// such a node ends depends on the line breaks inside it.
 pub(crate) fn is_verbatim(node: &SyntaxNode) -> bool {
     let kind = node.kind();
-    if matches!(kind, SyntaxKind::ERROR | SyntaxKind::KT_STRING_TEMPLATE_EXPR) {
+    if matches!(
+        kind,
+        SyntaxKind::ERROR | SyntaxKind::KT_STRING_TEMPLATE_EXPR
+    ) {
         return true;
     }
     // Elsewhere `<` is an operator.
@@ -630,7 +665,9 @@ fn scan(root: &SyntaxNode) -> (Vec<TextRange>, Vec<TextRange>) {
         match element {
             NodeOrToken::Token(token) if is_significant_token(&token) => tokens.push(range),
             NodeOrToken::Node(node)
-                if verbatim.last().is_none_or(|last| last.end() <= range.start())
+                if verbatim
+                    .last()
+                    .is_none_or(|last| last.end() <= range.start())
                     && is_verbatim(&node) =>
             {
                 verbatim.push(range);
@@ -799,10 +836,19 @@ mod tests {
             ["// header", "/* block */"]
         );
         let local = first(&root, SyntaxKind::LOCAL_VAR_DECL);
-        assert_eq!(texts(&comments, &comments.trailing_node, &local), ["// on x"]);
+        assert_eq!(
+            texts(&comments, &comments.trailing_node, &local),
+            ["// on x"]
+        );
         let empty = first(&root, SyntaxKind::BLOCK);
-        assert_eq!(texts(&comments, &comments.dangling_node, &empty), ["// empty"]);
-        assert_eq!(all(&comments), ["// header", "/* block */", "// empty", "// on x"]);
+        assert_eq!(
+            texts(&comments, &comments.dangling_node, &empty),
+            ["// empty"]
+        );
+        assert_eq!(
+            all(&comments),
+            ["// header", "/* block */", "// empty", "// on x"]
+        );
     }
 
     /// REQ-8203: an inline comment before closing punctuation belongs to what
@@ -820,10 +866,15 @@ mod tests {
             })
             .and_then(|list| list.first_child())
             .expect("the call has an argument");
-        assert_eq!(texts(&comments, &comments.leading_node, &argument), ["/* name */"]);
+        assert_eq!(
+            texts(&comments, &comments.leading_node, &argument),
+            ["/* name */"]
+        );
         let word = first(&root, SyntaxKind::BREAK_STMT)
             .first_token()
-            .and_then(|token| std::iter::successors(Some(token), next_token_of).find(is_significant_token))
+            .and_then(|token| {
+                std::iter::successors(Some(token), next_token_of).find(is_significant_token)
+            })
             .expect("the statement has a keyword");
         assert!(comments.has_token_trailing(&word));
     }

@@ -13,14 +13,13 @@ use rowan::NodeOrToken;
 use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
-use crate::comments::{Comments, newlines_between};
+use crate::comments::{Comments, is_verbatim, newlines_between};
 use crate::ir::{
-    FormatElement, empty_line, hard_line, line_suffix_boundary, list,
-    soft_line_or_space, space,
+    FormatElement, empty_line, hard_line, line_suffix_boundary, list, soft_line_or_space, space,
 };
 
 use super::{
-    SyntaxElement, allows_preceding_line_suffix, format_token,
+    SyntaxElement, allows_preceding_line_suffix, clause_gap, format_token,
     needs_space_between_elements, significant_children, verbatim_run,
 };
 
@@ -85,6 +84,13 @@ pub(crate) trait Frontend {
         significant_children(node, self.comments())
     }
 
+    /// The children of `node` for a layout that takes `node` apart itself
+    /// instead of passing it to [`Frontend::format_node`]. `None` for a node
+    /// that prints as the source has it.
+    fn unwrapped(&self, node: &SyntaxNode) -> Option<Vec<SyntaxElement>> {
+        (!is_verbatim(node)).then(|| self.children(node))
+    }
+
     /// The default spacing between two siblings.
     fn spacing(&self, prev: &SyntaxElement, next: &SyntaxElement) -> Gap {
         Gap::space_if(needs_space_between_elements(prev, next, self.comments()))
@@ -112,7 +118,7 @@ pub(crate) trait Frontend {
             Gap::Line => out.push(hard_line()),
             Gap::SoftLineOrSpace => out.push(soft_line_or_space()),
             Gap::Tight | Gap::Space => {
-                if !allows_preceding_line_suffix(next) {
+                if !allows_preceding_line_suffix(next, self.comments()) {
                     out.push(line_suffix_boundary());
                 }
                 if gap == Gap::Space {
@@ -171,6 +177,30 @@ pub(crate) trait Frontend {
         self.format_sequence(node, depth, |prev, next| self.spacing(prev, next))
     }
 
+    /// Lowers a `do` statement. Without its `while` or its braces, the
+    /// statements below the body read as part of it, and only their line breaks
+    /// keep them apart: `continue` and `b` would join into `continue b`.
+    fn format_do_while(&self, node: &SyntaxNode, depth: usize) -> FormatElement {
+        let is_while =
+            |kind: SyntaxKind| matches!(kind, SyntaxKind::WHILE_KW | SyntaxKind::KT_WHILE_KW);
+        let clause = node
+            .children_with_tokens()
+            .find(|child| is_while(child.kind()))
+            .map_or(node.text_range().end(), |child| child.text_range().start());
+        self.format_sequence(node, depth, |prev, next| {
+            if is_while(next.kind()) {
+                clause_gap(self, prev)
+            } else if next.text_range().start() < clause
+                && !matches!(prev.kind(), SyntaxKind::DO_KW | SyntaxKind::KT_DO_KW)
+                && newlines_between(prev, next, self.comments()) > 0
+            {
+                Gap::Line
+            } else {
+                self.spacing(prev, next)
+            }
+        })
+    }
+
     /// Emits `items` one per line, with one blank line where the source or
     /// `rules` has any. A `;` stays on the line of the item before it.
     fn push_items(
@@ -187,9 +217,7 @@ pub(crate) trait Frontend {
             let Some(first) = run.first() else { continue };
             if let Some(prev) = prev {
                 let recovery_gap = self.recovery_gap(prev, first);
-                if first.kind() == SyntaxKind::SEMICOLON
-                    || recovery_gap == Some(Gap::Tight)
-                {
+                if first.kind() == SyntaxKind::SEMICOLON || recovery_gap == Some(Gap::Tight) {
                     self.push_gap(Gap::Tight, first, out);
                 } else if rules.newlines_end_statements && recovery_gap == Some(Gap::Space) {
                     self.push_gap(Gap::Space, first, out);

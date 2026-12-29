@@ -34,22 +34,17 @@ pub(crate) fn operator_chain<F: Frontend>(
 ) -> FormatElement {
     let comments = frontend.comments();
     let mut links: Vec<(SyntaxNode, Vec<SyntaxElement>)> = Vec::new();
-    let mut current = root.clone();
-    loop {
-        let children = frontend.children(&current);
-        let left = match children.first() {
-            Some(NodeOrToken::Node(left))
-                if left.kind() == root.kind() && children.len() >= 2 =>
-            {
-                Some(left.clone())
-            }
-            _ => None,
-        };
-        links.push((current, children));
-        match left {
-            Some(left) => current = left,
-            None => break,
+    let mut next = Some((root.clone(), frontend.children(root)));
+    while let Some((node, children)) = next.take() {
+        if let Some(NodeOrToken::Node(left)) = children.first()
+            && left.kind() == root.kind()
+            && children.len() >= 2
+        {
+            next = frontend
+                .unwrapped(left)
+                .map(|children| (left.clone(), children));
         }
+        links.push((node, children));
     }
 
     let mut out = Vec::new();
@@ -94,8 +89,10 @@ pub(crate) fn call_chain<F: Frontend>(
     let is_dot = |element: &SyntaxElement| rules.dots.contains(&element.kind());
     let mut links: Vec<(SyntaxNode, Vec<SyntaxElement>)> = Vec::new();
     let mut receiver = root.clone();
-    while rules.links.contains(&receiver.kind()) {
-        let mut children = frontend.children(&receiver).into_iter();
+    while rules.links.contains(&receiver.kind())
+        && let Some(children) = frontend.unwrapped(&receiver)
+    {
+        let mut children = children.into_iter();
         let (Some(NodeOrToken::Node(inner)), rest) = (children.next(), children) else {
             break;
         };
@@ -178,20 +175,20 @@ pub(crate) fn if_ladder<F: Frontend>(
     };
     let mut out = Vec::new();
     let mut links = Vec::new();
-    let mut current = Some(root.clone());
-    while let Some(node) = current.take() {
+    let mut current = Some((root.clone(), frontend.children(root)));
+    while let Some((node, children)) = current.take() {
         out.extend(comments.format_leading(&node));
-        let children = frontend.children(&node);
         let mut own = children.as_slice();
         if let [head @ .., keyword, NodeOrToken::Node(next)] = own
             && keyword.kind() == else_kind
             && next.kind() == root.kind()
+            && let Some(children) = frontend.unwrapped(next)
         {
             own = &own[..=head.len()];
-            current = Some(next.clone());
+            current = Some((next.clone(), children));
         }
         frontend.push_sequence(own, depth, gap, &mut out);
-        if let Some(next) = &current {
+        if let Some((next, _)) = &current {
             frontend.push_gap(Gap::Space, &NodeOrToken::Node(next.clone()), &mut out);
         }
         links.push(node);
@@ -204,7 +201,7 @@ pub(crate) fn if_ladder<F: Frontend>(
 
 /// What goes before a clause, such as `else` or `catch`, that follows `prev`:
 /// a line break when a comment ends the line there.
-pub(crate) fn clause_gap<F: Frontend>(frontend: &F, prev: &SyntaxElement) -> Gap {
+pub(crate) fn clause_gap<F: Frontend + ?Sized>(frontend: &F, prev: &SyntaxElement) -> Gap {
     match prev {
         NodeOrToken::Node(node) if frontend.comments().has_trailing_line_break(node) => Gap::Line,
         _ => Gap::Space,

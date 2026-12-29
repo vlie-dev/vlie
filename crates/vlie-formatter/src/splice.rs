@@ -34,7 +34,8 @@ pub struct SplicedRegion {
 /// carries the formatter's layout inside it, rebased onto the indentation the
 /// file has there, and the separator on a side that had no whitespace. An edit
 /// for a deletion covers the whitespace around the deleted text. A region the
-/// source map can't isolate, such as one inside verbatim output, gives `None`.
+/// source map can't isolate, such as one inside verbatim output, gives `None`,
+/// as does one that isn't a range of `source`.
 ///
 /// # Errors
 ///
@@ -53,6 +54,8 @@ pub fn format_splices(
     Ok(regions
         .iter()
         .map(|region| {
+            // The caller's range can lie outside the text or inside a character.
+            source.get(std::ops::Range::<usize>::from(region.range))?;
             if region.range.is_empty() {
                 let at = region.range.start();
                 (!inside_verbatim(root, at))
@@ -85,16 +88,14 @@ struct Rebase<'a> {
 impl Rebase<'_> {
     /// `text` with the indentation after each newline rebased.
     fn apply(&self, text: &str, out: &mut String) {
-        for (index, line) in text.split('\n').enumerate() {
-            if index == 0 {
-                out.push_str(line);
-                continue;
-            }
+        let mut lines = text.split('\n').peekable();
+        out.push_str(lines.next().unwrap_or_default());
+        while let Some(line) = lines.next() {
             out.push('\n');
             let rest = line.trim_start_matches([' ', '\t']);
-            // A line that ends here is blank, unless a token follows the gap.
-            if rest.starts_with(['\r', '\n']) {
-                out.push_str(rest);
+            // A line that ends inside the gap is blank. A token follows the
+            // last one.
+            if rest.is_empty() && lines.peek().is_some() {
                 continue;
             }
             let indent = &line[..line.len() - rest.len()];
@@ -335,8 +336,5 @@ fn indent_at(text: &str, offset: usize) -> &str {
 /// Whether writing `right` straight after `left` would join two tokens. A
 /// label belongs right after its word, so its `@` doesn't join.
 pub fn glues(left: &str, right: &str) -> bool {
-    left.chars()
-        .next_back()
-        .zip(right.chars().next())
-        .is_some_and(|(last, next)| next != '@' && joins(last, next))
+    !right.starts_with('@') && joins(left, right)
 }

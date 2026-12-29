@@ -37,6 +37,7 @@
 //! | A Kotlin `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/properties.rs::kotlin_error_regions_are_preserved_verbatim` |
 //! | An unfinished Java file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/properties.rs::an_unfinished_java_file_keeps_its_code` |
 //! | An unfinished Kotlin file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/properties.rs::an_unfinished_kotlin_file_keeps_its_code` |
+//! | A region beside the block of a lambda prints each comment once. | a pure data structure or algorithm | REQ-1421 | `tests/formatting.rs::a_region_beside_the_block_of_a_lambda_prints_each_comment_once` |
 //! | A file that ends inside a comment or literal gets no line break there. | a pure data structure or algorithm | REQ-1421, REQ-1422 | `tests/formatting.rs::a_file_that_ends_inside_a_token_gets_no_final_line_break` |
 //! | Two source texts never join into another token. | a pure data structure or algorithm | REQ-1420 | `tests/printer.rs::texts_that_would_join_get_a_space` |
 //! | A group breaks when it exceeds the line width. | a pure data structure or algorithm | REQ-8207 | `tests/printer.rs::group_breaks_when_exceeding_line_width` |
@@ -52,6 +53,8 @@
 //! | A line's target indentation is the formatter's. | a pure data structure or algorithm | REQ-9860 | `tests/range.rs::line_indentation_matches_formatter_indent_for_java_and_kotlin` |
 //! | A spliced region takes the formatter's layout on the file's indentation. | a pure data structure or algorithm | REQ-8359 | `tests/splice.rs::a_replaced_region_is_laid_out_on_the_files_indentation` |
 //! | A splice inside verbatim text has no edit. | a pure data structure or algorithm | REQ-1422, REQ-8359 | `tests/splice.rs::a_region_inside_verbatim_text_gives_no_edit` |
+//! | A blank line in a spliced region gets no indentation. | a pure data structure or algorithm | REQ-8359 | `tests/splice.rs::a_blank_line_in_a_region_gets_no_indentation` |
+//! | A splice range that is no range of the text has no edit. | a pure data structure or algorithm | REQ-8359 | `tests/splice.rs::a_region_that_is_no_range_of_the_text_gives_no_edit` |
 //! | Java static imports sort last, or first where the setting says so. | a pure data structure or algorithm | REQ-3313, REQ-9934 | `imports::tests::java_statics_can_sort_before_the_type_imports` |
 //! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `imports::tests::kotlin_aliases_can_sort_into_a_trailing_section` |
 //! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/formatting.rs::other_languages_are_an_error` |
@@ -160,7 +163,7 @@ fn spans_covering(
     let blank = |from: TextSize, to: TextSize| {
         source
             .get(usize::from(from)..usize::from(to))
-            .is_none_or(|gap| gap.trim_ascii().is_empty())
+            .is_some_and(|gap| gap.trim_ascii().is_empty())
     };
     let first = spans.partition_point(|[start, _]| start.source_offset < range.start());
     let after = spans.partition_point(|[_, end]| end.source_offset <= range.end());
@@ -240,7 +243,7 @@ fn format_with_comments(
         parts.push(frontend(body, source, comments));
     }
     let doc = ir::list(parts);
-    if cst::ends_open(root) {
+    if cst::ends_open(root, language) {
         return Ok(printer::print_fragment(&doc, options));
     }
     Ok(printer::print(&doc, options))

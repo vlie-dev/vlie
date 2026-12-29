@@ -17,8 +17,8 @@ use vlie_parser::SyntaxNode;
 use crate::comments::{Comments, is_verbatim, newlines_between};
 use crate::cst::{
     Delimited, Frontend, Gap, ItemRules, MAX_FORMAT_DEPTH, SyntaxElement, brace_body, clause_gap,
-    delimited_list, first_sig_token, format_token, format_verbatim_node, if_ladder, is_word_like,
-    last_sig_token, needs_space_between_elements, wrap_comments,
+    delimited_list, first_sig_token, format_verbatim_node, if_ladder, is_word_like, last_sig_token,
+    needs_space_between_elements, wrap_comments,
 };
 use crate::ir::{FormatElement, expand_group, hard_line, indent, list, soft_line};
 
@@ -65,8 +65,9 @@ impl Frontend for KotlinCtx<'_> {
         }
 
         let depth = depth + 1;
-        let delimited =
-            |open, close| delimited_list(self, self.children(node), (open, close), depth, soft_line);
+        let delimited = |open, close| {
+            delimited_list(self, self.children(node), (open, close), depth, soft_line)
+        };
         let inner = match node.kind() {
             SyntaxKind::KT_CLASS_BODY | SyntaxKind::KT_BLOCK => brace_body(self, node, depth),
             SyntaxKind::KT_MODIFIER_LIST => self.format_modifier_list(node, depth),
@@ -120,12 +121,7 @@ impl Frontend for KotlinCtx<'_> {
                 })
             }
             SyntaxKind::KT_IF_EXPR => return if_ladder(self, node, depth, SyntaxKind::KT_ELSE_KW),
-            SyntaxKind::KT_DO_WHILE_STMT => {
-                self.format_sequence(node, depth, |prev, next| match next.kind() {
-                    SyntaxKind::KT_WHILE_KW => clause_gap(self, prev),
-                    _ => self.spacing(prev, next),
-                })
-            }
+            SyntaxKind::KT_DO_WHILE_STMT => self.format_do_while(node, depth),
             SyntaxKind::KT_TRY_EXPR => {
                 self.format_sequence(node, depth, |prev, next| match next.kind() {
                     SyntaxKind::KT_CATCH_CLAUSE | SyntaxKind::KT_FINALLY_CLAUSE => {
@@ -247,11 +243,11 @@ impl KotlinCtx<'_> {
             self.children(node),
             (SyntaxKind::L_BRACE, SyntaxKind::R_BRACE),
         );
-        let Some(open) = parts.open else {
+        let Some(open) = &parts.open else {
             return self.format_spaced(node, depth);
         };
-        let mut head = parts.before;
-        head.push(NodeOrToken::Token(open));
+        let mut head = parts.before.clone();
+        head.push(NodeOrToken::Token(open.clone()));
         let mut out = Vec::new();
         self.push_sequence(&head, depth, |_, _| Gap::Space, &mut out);
         if !parts.inner.is_empty() {
@@ -259,11 +255,11 @@ impl KotlinCtx<'_> {
             self.push_items(&parts.inner, depth, ItemRules::preserving(false), &mut body);
             out.push(indent(list(body)));
         }
-        if let Some(close) = parts.close {
+        if !parts.tail.is_empty() {
             if !parts.inner.is_empty() {
                 out.push(hard_line());
             }
-            out.push(format_token(&close, self.comments));
+            parts.push_tail(self, depth, &mut out);
         }
         expand_group(list(out))
     }
@@ -350,6 +346,9 @@ fn kt_declaration_needs_space(
 ) -> bool {
     if next.kind() == SyntaxKind::KT_DESTRUCTURING_DECL {
         return true;
+    }
+    if comments.leads(next) {
+        return needs_space_between_elements(prev, next, comments);
     }
     // A supertype list owns its colon. Type annotations keep the colon tight.
     if first_sig_token(next).is_some_and(|token| token.kind() == SyntaxKind::COLON) {

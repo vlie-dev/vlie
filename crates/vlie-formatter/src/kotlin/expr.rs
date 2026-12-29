@@ -48,27 +48,30 @@ impl KotlinCtx<'_> {
 
         // The parser wraps the statements of a lambda in a `KT_BLOCK` without
         // braces. They are laid out as the lambda's own, so a single
-        // expression stays flat and nothing is indented twice.
-        let block = node.children().find(|child| {
-            child.kind() == SyntaxKind::KT_BLOCK
-                && !child
-                    .children_with_tokens()
-                    .any(|element| element.kind() == SyntaxKind::L_BRACE)
-        });
-        let body = match (&block, body) {
-            (Some(block), []) => self.children(block),
-            (Some(block), [NodeOrToken::Node(only)]) if only == block => self.children(block),
-            _ => body.to_vec(),
+        // expression stays flat and nothing is indented twice. A block beside
+        // a recovery region is one of the lambda's items instead.
+        let block = match body {
+            [NodeOrToken::Node(only)]
+                if only.kind() == SyntaxKind::KT_BLOCK
+                    && !only
+                        .children_with_tokens()
+                        .any(|element| element.kind() == SyntaxKind::L_BRACE) =>
+            {
+                self.unwrapped(only).map(|children| (only, children))
+            }
+            _ => None,
         };
-        let (leading, trailing) = block.as_ref().map_or_else(Default::default, |block| {
-            let mut leading = self.comments.format_leading(block);
-            leading.extend(self.comments.format_dangling(block));
-            (leading, self.comments.format_trailing(block))
-        });
+        let (leading, body, trailing) = match block {
+            Some((block, children)) => (
+                self.comments.format_leading(block),
+                children,
+                self.comments.format_trailing(block),
+            ),
+            None => (Vec::new(), body.to_vec(), Vec::new()),
+        };
 
         let expanded = body.len() > 1
             || !leading.is_empty()
-            || (body.is_empty() && !trailing.is_empty())
             || body.iter().any(|element| {
                 element.as_node().is_some_and(|node| {
                     matches!(
@@ -88,19 +91,18 @@ impl KotlinCtx<'_> {
         } else {
             soft_line_or_space()
         };
-        let empty = body.is_empty() && leading.is_empty() && trailing.is_empty();
-        if !empty {
+        if !body.is_empty() {
             let mut inner = vec![edge.clone()];
             inner.extend(leading);
             self.push_items(&body, depth, ItemRules::preserving(true), &mut inner);
             inner.extend(trailing);
             out.push(indent(list(inner)));
         }
-        if let Some(close) = &parts.close {
-            if !empty || !header.is_empty() {
+        if !parts.tail.is_empty() {
+            if !body.is_empty() || !header.is_empty() {
                 out.push(edge);
             }
-            out.push(format_token(close, self.comments));
+            parts.push_tail(self, depth, &mut out);
         }
 
         if expanded {

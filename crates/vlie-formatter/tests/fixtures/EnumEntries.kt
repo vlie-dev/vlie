@@ -1,2 +1,2 @@
 enum class Short{First,Second}
-enum class Long{FirstEntryOfTheEnumeration,SecondEntryOfTheEnumeration,ThirdEntryOfTheEnumeration,FourthEntryOfTheEnumeration}
+enum class Long{FirstEntryOfTheEnumeration,SecondEntryOfTheEnumeration,ThirdEntryOfTheEnumeration,FourthEntryOfTheEnumeration,FifthEntryOfTheEnumeration}

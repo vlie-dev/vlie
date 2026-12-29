@@ -3,5 +3,9 @@ enum class Short {
 }
 
 enum class Long {
-    FirstEntryOfTheEnumeration, SecondEntryOfTheEnumeration, ThirdEntryOfTheEnumeration, FourthEntryOfTheEnumeration
+    FirstEntryOfTheEnumeration,
+    SecondEntryOfTheEnumeration,
+    ThirdEntryOfTheEnumeration,
+    FourthEntryOfTheEnumeration,
+    FifthEntryOfTheEnumeration
 }

@@ -7,8 +7,8 @@
 use text_size::{TextRange, TextSize};
 use vlie_formatter::ir::{
     FormatElement, best_fitting, empty_line, expand_group, group, hard_line, indent, inline_suffix,
-    line_suffix, line_suffix_boundary, list, no_break, soft_line, soft_line_or_space, source_text, space, static_text,
-    verbatim,
+    line_suffix, line_suffix_boundary, list, no_break, soft_line, soft_line_or_space, source_text,
+    space, static_text, verbatim,
 };
 use vlie_formatter::printer::print;
 use vlie_formatter::{FormatOptions, IndentStyle, SourceMapEntry};
@@ -284,10 +284,7 @@ fn an_inline_suffix_counts_in_the_line_and_forces_no_break() {
             ]),
         ])
     };
-    assert_eq!(
-        print(&layouts(suffix), &options(80)).code,
-        "(\na /*c*/\nb)"
-    );
+    assert_eq!(print(&layouts(suffix), &options(80)).code, "(\na /*c*/\nb)");
     let line = line_suffix(list(vec![space(), static_text("//c")]));
     assert_eq!(print(&layouts(line), &options(80)).code, "(a //c\nb)");
 }
@@ -338,12 +335,26 @@ fn texts_that_would_join_get_a_space() {
         (&["1.0..", ".5"], "1.0.. .5"),
         (&["/", "*"], "/ *"),
         (&["-", ">"], "- >"),
+        (&["=", ">"], "= >"),
+        (&[";", ";"], "; ;"),
+        (&["+", "="], "+ ="),
+        (&["/", "="], "/ ="),
+        (&["^", "="], "^ ="),
+        (&["==", "="], "== ="),
+        (&["..", "<"], ".. <"),
+        (&["..", "."], ".. ."),
+        (&["A", "?", ".", "b"], "A? .b"),
+        (&["A", "?", ":", "b"], "A? :b"),
+        (&["1", ".5"], "1 .5"),
+        (&["a", ".", "5"], "a. 5"),
         (&["=", "="], "= ="),
         (&["\"a\"", "\"b\""], "\"a\" \"b\""),
         (&["return", "@a"], "return @a"),
         (&["a", "(", "b", ")"], "a(b)"),
         (&["List", "<", "A", ">", ">"], "List<A>>"),
         (&["a", ".", "b", "?"], "a.b?"),
+        (&["1", "..", "5"], "1..5"),
+        (&["A", ".", "<", "T", ">", "f"], "A.<T>f"),
     ] {
         assert_eq!(print(&apart(parts), &options(80)).code, expected);
     }
@@ -361,6 +372,8 @@ fn texts_that_touch_in_the_source_stay_together() {
     for (a, b, expected) in [
         ("return", "@a", "return@a"),
         ("text", "$name", "text$name"),
+        (";", ";", ";;"),
+        ("String?", "::", "String?::"),
         ("-", "-x", "- -x"),
     ] {
         assert_eq!(print(&touching(a, b), &options(80)).code, expected);
@@ -370,7 +383,11 @@ fn texts_that_touch_in_the_source_stay_together() {
 /// The space that keeps two texts apart counts in the width.
 #[test]
 fn a_separating_space_counts_in_the_width() {
-    let doc = group(list(vec![apart(&["ab", "cd"]), soft_line(), static_text("e")]));
+    let doc = group(list(vec![
+        apart(&["ab", "cd"]),
+        soft_line(),
+        static_text("e"),
+    ]));
     assert_eq!(print(&doc, &options(6)).code, "ab cde");
     assert_eq!(print(&doc, &options(5)).code, "ab cd\ne");
     let doc = best_fitting(vec![apart(&["ab", "cd"]), static_text("x")]);

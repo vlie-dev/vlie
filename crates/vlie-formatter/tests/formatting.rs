@@ -9,10 +9,11 @@ mod support;
 use std::fmt::Write as _;
 
 use support::{fixture_dir, fixtures, format_lossless, language, parse};
-use vlie_common::Language;
+use vlie_common::{Language, SyntaxKind};
 use vlie_formatter::{
     FormatError, FormatOptions, IndentStyle, format_node_with_source, format_source,
 };
+use vlie_parser::SyntaxNode;
 
 fn width(line_width: u16) -> FormatOptions {
     FormatOptions {
@@ -104,26 +105,33 @@ fn a_file_that_ends_inside_a_token_gets_no_final_line_break() {
     for (name, source) in [
         ("A.java", "class A {\n/* still editing"),
         ("A.java", "class A { int  a; /** doc *"),
-        ("A.java", "class A { String s=\"abc"),
-        ("A.java", "class A { String s=\"abc\\\""),
         ("A.java", "class A { char  c='"),
         ("A.java", "class A { String s=\"\"\""),
         ("A.java", "class A { String s=\"\"\"\n  a"),
+        ("A.java", "class A { String s=\"\"\"\n  a\\\"\"\""),
+        ("A.java", "class A { String s=\"\"\"\n\\\\\\\"\"\""),
         ("A.kt", "fun f() {\n/* still editing"),
+        ("A.kt", "fun f() {\n/* outer /* inner */"),
+        ("A.kt", "/** doc /* inner */ *"),
         ("A.kt", "val  a = \""),
         ("A.kt", "val  a = \"abc"),
         ("A.kt", "val  a = \"\"\"abc"),
         ("A.kt", "val  a = \"abc $b"),
         ("A.kt", "val  a = \"abc ${b}"),
-        ("A.kt", "val  a = 'x"),
     ] {
         let formatted = format_lossless(name, source, &FormatOptions::default());
         assert!(!formatted.ends_with('\n'), "{source:?} -> {formatted:?}");
     }
     for (name, source) in [
         ("A.java", "class A { /* done */"),
+        ("A.java", "class A { /* outer /* done */"),
         ("A.java", "class A { String s=\"abc\""),
+        ("A.java", "class A { String s=\"abc"),
+        ("A.java", "class A { String s=\"abc\\\""),
+        ("A.java", "class A { String s=\"\"\"\n  a\\\\\"\"\""),
+        ("A.kt", "fun f() {\n/* outer /* inner */ */"),
         ("A.kt", "val  a = \"abc\""),
+        ("A.kt", "val  a = 'x"),
         ("A.kt", "val  a = \"${b"),
     ] {
         let formatted = format_lossless(name, source, &FormatOptions::default());
@@ -224,7 +232,13 @@ fn deep_nesting_formats_without_overflowing_the_stack() {
         )
     };
     let java = |open: &str, middle: &str, close: &str| {
-        let source = nested("class A {{ void f() {{ x = ", open, middle, close, "; }} }}");
+        let source = nested(
+            "class A {{ void f() {{ x = ",
+            open,
+            middle,
+            close,
+            "; }} }}",
+        );
         ("A.java", source.replace("{{", "{").replace("}}", "}"))
     };
     let kotlin = |open: &str, middle: &str, close: &str| {
@@ -265,6 +279,34 @@ fn deep_nesting_formats_without_overflowing_the_stack() {
         .expect("the thread starts")
         .join()
         .expect("no case overflows the stack");
+}
+
+/// `REQ-1421`: the parser puts a recovery region inside the block of a lambda.
+/// A tree that has it beside the block still prints each comment once.
+#[test]
+fn a_region_beside_the_block_of_a_lambda_prints_each_comment_once() {
+    let source = "val a = { /* before */ g() /* after */ ) }\n";
+    let block = parse("A.kt", source)
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_BLOCK)
+        .unwrap();
+    let region = block.last_child().unwrap();
+    assert_eq!(region.kind(), SyntaxKind::ERROR);
+    let lambda = block.parent().unwrap();
+    let green = lambda
+        .green()
+        .replace_child(
+            block.index(),
+            block.green().remove_child(region.index()).into(),
+        )
+        .insert_child(block.index() + 1, region.green().to_owned().into());
+    let root = SyntaxNode::new_root(lambda.replace_with(green));
+
+    let options = FormatOptions::default();
+    let printed = format_node_with_source(&root, source, Language::Kotlin, &options).unwrap();
+    for text in ["/* before */", "g()", "/* after */ )"] {
+        assert_eq!(printed.code.matches(text).count(), 1, "{}", printed.code);
+    }
 }
 
 /// Any other language is an error that names it, not text in some layout.

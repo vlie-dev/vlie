@@ -53,28 +53,23 @@ struct Command<'a> {
 /// The end of the text printed last, to tell whether the next text would join
 /// it into another token.
 #[derive(Copy, Clone, Debug, Default)]
-struct Seam {
-    last: Option<(TextSize, char)>,
+struct Seam<'a> {
+    last: Option<(TextSize, &'a str)>,
 }
 
-impl Seam {
+impl<'a> Seam<'a> {
     /// Records `text` from `range`, and returns whether it needs a space in
     /// front when nothing else separates it from the text before.
     ///
     /// The parts of a string template and of a label touch in the source and
     /// were read as separate tokens. No source has two touching signs, but a
     /// spliced tree can.
-    fn joins(&mut self, text: &str, range: TextRange) -> bool {
-        let joined = self
-            .last
-            .zip(text.chars().next())
-            .is_some_and(|((end, last), next)| {
-                (end < range.start() || matches!(last, '+' | '-' | '!')) && joins(last, next)
-            });
-        if let Some(last) = text.chars().next_back() {
-            self.last = Some((range.end(), last));
-        }
-        joined
+    fn joins(&mut self, text: &'a str, range: TextRange) -> bool {
+        self.last
+            .replace((range.end(), text))
+            .is_some_and(|(end, last)| {
+                (end < range.start() || last.ends_with(['+', '-', '!'])) && joins(last, text)
+            })
     }
 
     /// Something separates the text before from the text after.
@@ -83,20 +78,38 @@ impl Seam {
     }
 }
 
-/// Whether text ending in `last` and text starting with `next` can read as one
-/// token: two words, a word and the `@` of a label, two equal operator or
-/// quote characters, or anything after a backslash.
-pub(crate) fn joins(last: char, next: char) -> bool {
+/// The operators of Java and Kotlin with more than one character. Longer ones
+/// that start with one of these need no entry. `>>` has none: two `>` close
+/// nested type arguments.
+const OPERATORS: [&str; 32] = [
+    "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "==", "!=", "<=", ">=", "<<", "&&",
+    "||", "!!", "->", "=>", "::", "..", "...", "..<", "?.", "?:", ";;", "//", "/*", "\"\"", "\'\'",
+    "``",
+];
+
+/// Whether `left` and `right` can read as one token where they meet: two words,
+/// a word and the `@` of a label, a number and its fraction, an operator or a
+/// quote split between them, or anything after a backslash.
+pub(crate) fn joins(left: &str, right: &str) -> bool {
+    let (Some(last), Some(next)) = (left.chars().next_back(), right.chars().next()) else {
+        return false;
+    };
     let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let digit = |c: char| c.is_ascii_digit();
     last == '\\'
         || (word(last) && (word(next) || next == '@'))
         || (last == '$' && next == '"')
-        || (last == next
-            && matches!(
-                last,
-                '+' | '-' | '!' | '.' | '&' | '|' | '=' | ':' | '/' | '<' | '"' | '\'' | '`'
-            ))
-        || matches!((last, next), ('/', '*') | ('-', '>') | ('!' | '<' | '>', '='))
+        || (digit(last)
+            && right
+                .strip_prefix('.')
+                .is_some_and(|rest| rest.starts_with(digit)))
+        || (digit(next) && left.ends_with('.') && !left.ends_with(".."))
+        || OPERATORS.iter().any(|operator| {
+            (1..operator.len()).any(|at| {
+                let (start, end) = operator.split_at(at);
+                left.ends_with(start) && right.starts_with(end)
+            })
+        })
 }
 
 /// An item on the explicit printer work stack.
@@ -136,7 +149,7 @@ struct Printer<'a> {
     pending_space: bool,
     /// Whether the next text follows without a space or line break.
     no_break: bool,
-    seam: Seam,
+    seam: Seam<'a>,
     line_suffixes: Vec<Command<'a>>,
     measure_buf: Vec<(bool, Command<'a>)>,
     /// Whether an element breaks a line whatever the width, by its address in
@@ -755,11 +768,11 @@ impl<'a> Printer<'a> {
         let mut next = 0;
         while let Some(&(element, ..)) = order.get(next) {
             let mut breaks = false;
-            let mut visit = |child: &'a FormatElement| match self.breaks.get(&std::ptr::from_ref(child))
-            {
-                Some(&known) => breaks |= known,
-                None => order.push((child, next, false)),
-            };
+            let mut visit =
+                |child: &'a FormatElement| match self.breaks.get(&std::ptr::from_ref(child)) {
+                    Some(&known) => breaks |= known,
+                    None => order.push((child, next, false)),
+                };
             match element {
                 FormatElement::Line(LineMode::Hard | LineMode::Empty)
                 | FormatElement::LineSuffix { inline: false, .. }
@@ -771,7 +784,9 @@ impl<'a> Printer<'a> {
                 FormatElement::Group { content, .. } | FormatElement::Indent(content) => {
                     visit(content);
                 }
-                FormatElement::BestFitting(variants) => variants.first().into_iter().for_each(visit),
+                FormatElement::BestFitting(variants) => {
+                    variants.first().into_iter().for_each(visit)
+                }
                 FormatElement::List(items) => items.iter().for_each(visit),
                 FormatElement::Space
                 | FormatElement::NoBreak
@@ -813,7 +828,7 @@ impl<'a> Printer<'a> {
 }
 
 /// The text of a text element, and whether it needs a space in front of it.
-fn measured_text<'a>(element: &'a FormatElement, seam: &mut Seam) -> (&'a str, bool) {
+fn measured_text<'a>(element: &'a FormatElement, seam: &mut Seam<'a>) -> (&'a str, bool) {
     match element {
         FormatElement::SourceText { text, range } | FormatElement::Verbatim { text, range }
             if !text.is_empty() =>

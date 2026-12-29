@@ -7,6 +7,7 @@ use rowan::NodeOrToken;
 use vlie_common::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 
+use crate::comments::newlines_between;
 use crate::ir::{
     FormatElement, best_fitting, empty_line, expand_group, group, hard_line, indent, list,
     soft_line, soft_line_or_space,
@@ -22,35 +23,57 @@ pub(crate) struct Delimited {
     pub(crate) before: Vec<SyntaxElement>,
     pub(crate) open: Option<SyntaxToken>,
     pub(crate) inner: Vec<SyntaxElement>,
-    pub(crate) close: Option<SyntaxToken>,
+    /// The closing delimiter and what recovery put after it. Empty when the
+    /// source has no closing delimiter.
+    pub(crate) tail: Vec<SyntaxElement>,
 }
 
 impl Delimited {
     pub(crate) fn new(
-        children: Vec<SyntaxElement>,
+        mut children: Vec<SyntaxElement>,
         (open_kind, close_kind): (SyntaxKind, SyntaxKind),
     ) -> Self {
-        let mut parts = Self {
-            before: Vec::new(),
-            open: None,
-            inner: Vec::new(),
-            close: None,
-        };
-        for child in children {
-            match &child {
-                NodeOrToken::Token(token) if token.kind() == open_kind && parts.open.is_none() => {
-                    parts.open = Some(token.clone());
-                    parts.before = std::mem::take(&mut parts.inner);
-                }
-                NodeOrToken::Token(token) if token.kind() == close_kind => {
-                    if let Some(earlier) = parts.close.replace(token.clone()) {
-                        parts.inner.push(NodeOrToken::Token(earlier));
-                    }
-                }
-                _ => parts.inner.push(child),
+        let opening = children.iter().enumerate().find_map(|(index, child)| {
+            let token = child.as_token().filter(|token| token.kind() == open_kind)?;
+            Some((index, token.clone()))
+        });
+        let (before, open) = match opening {
+            Some((index, open)) => {
+                let inner = children.split_off(index + 1);
+                let mut before = std::mem::replace(&mut children, inner);
+                before.truncate(index);
+                (before, Some(open))
             }
+            None => (Vec::new(), None),
+        };
+        let close = children
+            .iter()
+            .rposition(|child| child.kind() == close_kind)
+            .unwrap_or(children.len());
+        let tail = children.split_off(close);
+        Self {
+            before,
+            open,
+            inner: children,
+            tail,
         }
-        parts
+    }
+
+    /// Emits the closing delimiter. What follows it keeps its line breaks.
+    pub(crate) fn push_tail<F: Frontend>(
+        &self,
+        frontend: &F,
+        depth: usize,
+        out: &mut Vec<FormatElement>,
+    ) {
+        let gap = |prev: &SyntaxElement, next: &SyntaxElement| {
+            if newlines_between(prev, next, frontend.comments()) > 0 {
+                Gap::Line
+            } else {
+                frontend.spacing(prev, next)
+            }
+        };
+        frontend.push_sequence(&self.tail, depth, gap, out);
     }
 }
 
@@ -68,9 +91,9 @@ pub(crate) fn brace_body<F: Frontend>(
     );
     let mut out = Vec::new();
     frontend.push_sequence(&parts.before, depth, |_, _| Gap::Space, &mut out);
-    if let Some(open) = parts.open {
-        let has_trailing_comment = comments.has_token_trailing(&open);
-        let open = NodeOrToken::Token(open);
+    if let Some(open) = &parts.open {
+        let has_trailing_comment = comments.has_token_trailing(open);
+        let open = NodeOrToken::Token(open.clone());
         if !parts.before.is_empty() {
             frontend.push_gap(Gap::Space, &open, &mut out);
         }
@@ -99,11 +122,11 @@ pub(crate) fn brace_body<F: Frontend>(
         out.push(indent(list(body)));
     }
 
-    if let Some(close) = parts.close {
+    if !parts.tail.is_empty() {
         if !parts.inner.is_empty() {
             out.push(hard_line());
         }
-        out.push(format_token(&close, comments));
+        parts.push_tail(frontend, depth, &mut out);
     }
 
     expand_group(list(out))
@@ -177,7 +200,10 @@ fn enum_entries<F: Frontend>(
         |prev, next| {
             let after_comma =
                 last_sig_token(prev).is_some_and(|token| token.kind() == SyntaxKind::COMMA);
-            match (after_comma && next.kind() != SyntaxKind::SEMICOLON, multiline) {
+            match (
+                after_comma && next.kind() != SyntaxKind::SEMICOLON,
+                multiline,
+            ) {
                 (true, true) => Gap::Line,
                 (true, false) => Gap::SoftLineOrSpace,
                 (false, _) => frontend.spacing(prev, next),
@@ -241,12 +267,12 @@ pub(crate) fn delimited_list<F: Frontend>(
     let spacing = |prev: &SyntaxElement, next: &SyntaxElement| frontend.spacing(prev, next);
     let mut out = Vec::new();
     // The parameter of `x -> y` has no delimiters to break at.
-    if parts.open.is_none() && parts.close.is_none() {
+    if parts.open.is_none() && parts.tail.is_empty() {
         frontend.push_sequence(&parts.inner, depth, spacing, &mut out);
         return list(out);
     }
-    let mut head = parts.before;
-    head.extend(parts.open.map(NodeOrToken::Token));
+    let mut head = parts.before.clone();
+    head.extend(parts.open.clone().map(NodeOrToken::Token));
     frontend.push_sequence(&head, depth, spacing, &mut out);
 
     if !parts.inner.is_empty() {
@@ -264,12 +290,12 @@ pub(crate) fn delimited_list<F: Frontend>(
             &mut body,
         );
         out.push(indent(list(body)));
-        out.push(edge());
+        if !parts.tail.is_empty() {
+            out.push(edge());
+        }
     }
 
-    if let Some(close) = parts.close {
-        out.push(format_token(&close, frontend.comments()));
-    }
+    parts.push_tail(frontend, depth, &mut out);
 
     group(list(out))
 }

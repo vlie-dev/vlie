@@ -116,8 +116,14 @@ fn a_deletion_keeps_one_run_of_whitespace() {
             "class A {\n    int x;\n\n    «»\n    int y;\n}\n",
             "class A {\n    int x;\n\n    int y;\n}\n",
         ),
-        ("class A {\n    int x = - «» -y;\n}\n", "class A {\n    int x = - -y;\n}\n"),
-        ("class A {\n    int  «»  x;\n}\n", "class A {\n    int x;\n}\n"),
+        (
+            "class A {\n    int x = - «» -y;\n}\n",
+            "class A {\n    int x = - -y;\n}\n",
+        ),
+        (
+            "class A {\n    int  «»  x;\n}\n",
+            "class A {\n    int x;\n}\n",
+        ),
         (
             "class A {\n\n    «»\n    int x;\n}\n",
             "class A {\n\n    int x;\n}\n",
@@ -131,11 +137,57 @@ fn a_deletion_keeps_one_run_of_whitespace() {
     }
 }
 
+/// `REQ-8359`: a blank line inside a region stays empty where the file's
+/// indentation is deeper than the formatter's.
+#[test]
+fn a_blank_line_in_a_region_gets_no_indentation() {
+    assert_eq!(
+        splice(
+            "A.java",
+            "class A {\n            «void f(){a();\n\nb();}»\n}\n",
+            false
+        )
+        .as_deref(),
+        Some(
+            "class A {\n            void f() {\n                a();\n\n                b();\n            }\n}\n"
+        )
+    );
+}
+
+/// A range outside the text or inside a character is no region.
+#[test]
+fn a_region_that_is_no_range_of_the_text_gives_no_edit() {
+    let source = "class A { String s = \"é\"; }";
+    let inside = source.find('é').unwrap() + 1;
+    let end = source.len();
+    for (start, end) in [
+        (inside, inside),
+        (inside, end),
+        (0, inside),
+        (end + 1, end + 1),
+        (0, end + 5),
+    ] {
+        let range = TextRange::new(
+            TextSize::try_from(start).unwrap(),
+            TextSize::try_from(end).unwrap(),
+        );
+        for insertion in [false, true] {
+            let region = SplicedRegion { range, insertion };
+            assert_eq!(format("A.java", source, region), None, "{range:?}");
+        }
+    }
+}
+
 /// Windows line endings of the file stay in the edit.
 #[test]
 fn an_edit_keeps_the_files_line_endings() {
     assert_eq!(
-        splice("A.java", "class A {\r\n    «void f(){g();}»\r\n}\r\n", false).as_deref(),
+        splice(
+            "A.java",
+            "class A {\r\n    «void f(){g();}»\r\n}\r\n",
+            false
+        )
+        .as_deref(),
         Some("class A {\r\n    void f() {\r\n        g();\r\n    }\r\n}\r\n")
     );
 }
@@ -158,6 +210,10 @@ fn texts_glue_when_they_would_read_as_one_token() {
         ("-", "-x", true),
         ("a", "(b)", false),
         ("return", "@label", false),
+        ("a();", ";", true),
+        ("1..", "5", false),
+        ("1..", "<5", true),
+        ("String.", "<T>f()", false),
         ("a ", "b", false),
         ("", "b", false),
         ("a", "", false),

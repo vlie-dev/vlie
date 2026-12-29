@@ -17,8 +17,8 @@ use vlie_parser::SyntaxNode;
 use crate::comments::{Comments, is_verbatim};
 use crate::cst::{
     Frontend, Gap, ItemRules, MAX_FORMAT_DEPTH, SyntaxElement, brace_body, clause_gap,
-    delimited_list, first_sig_token, format_verbatim_node, if_ladder, is_word_like,
-    needs_space_between_elements, wrap_comments,
+    delimited_list, first_sig_token, format_verbatim_node, if_ladder, needs_space_between_elements,
+    wrap_comments,
 };
 use crate::ir::{FormatElement, hard_line, indent, list, soft_line};
 
@@ -63,8 +63,9 @@ impl Frontend for JavaCtx<'_> {
         }
 
         let depth = depth + 1;
-        let delimited =
-            |open, close| delimited_list(self, self.children(node), (open, close), depth, soft_line);
+        let delimited = |open, close| {
+            delimited_list(self, self.children(node), (open, close), depth, soft_line)
+        };
         let inner = match node.kind() {
             SyntaxKind::ENUM_BODY
             | SyntaxKind::CLASS_BODY
@@ -100,12 +101,7 @@ impl Frontend for JavaCtx<'_> {
                     _ => self.spacing(prev, next),
                 })
             }
-            SyntaxKind::DO_WHILE_STMT => {
-                self.format_sequence(node, depth, |prev, next| match next.kind() {
-                    SyntaxKind::WHILE_KW => clause_gap(self, prev),
-                    _ => self.spacing(prev, next),
-                })
-            }
+            SyntaxKind::DO_WHILE_STMT => self.format_do_while(node, depth),
             SyntaxKind::TRY_STMT => {
                 self.format_sequence(node, depth, |prev, next| match next.kind() {
                     SyntaxKind::CATCH_CLAUSE | SyntaxKind::FINALLY_CLAUSE => clause_gap(self, prev),
@@ -259,6 +255,9 @@ fn declaration_needs_space(
     {
         return false;
     }
+    if comments.leads(next) {
+        return needs_space_between_elements(prev, next, comments);
+    }
     // No space between a type/record/method/constructor name and `<...>` or `(...)`.
     if matches!(
         next,
@@ -273,11 +272,11 @@ fn declaration_needs_space(
     ) {
         return false;
     }
-    // Space after `TYPE_PARAM_LIST` in generic methods (`<T> void f()`).
-    if matches!(prev, NodeOrToken::Node(p) if p.kind() == SyntaxKind::TYPE_PARAM_LIST) {
-        let next_first = first_sig_token(next).map(|t| t.kind());
-        return next_first
-            .is_some_and(|k| is_word_like(k) || k == SyntaxKind::L_BRACE || k == SyntaxKind::AT);
+    // Space before an annotation after the type parameters (`<T> @A void f()`).
+    if prev.kind() == SyntaxKind::TYPE_PARAM_LIST
+        && first_sig_token(next).is_some_and(|token| token.kind() == SyntaxKind::AT)
+    {
+        return true;
     }
     needs_space_between_elements(prev, next, comments)
 }

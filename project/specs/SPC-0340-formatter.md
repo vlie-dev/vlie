@@ -179,7 +179,8 @@ token, even when multiple pairs share a node.
 - A block comment before `,`, `;`, `)` or `]` belongs to what the
   punctuation follows, so the punctuation prints after it.
 - Commas and semicolons can print before a pending suffix. A semicolon
-  with a comment of its own on its line stays behind the suffix. Binary
+  with a comment of its own on its line stays behind the suffix. A
+  comment that belongs to the next statement isn't its own. Binary
   expressions and call chains emit their final trailing comments outside
   the group so that moving a separator leaves the group's layout
   unchanged. Operators, member access dots and negated Kotlin keywords
@@ -187,9 +188,11 @@ token, even when multiple pairs share a node.
   comment on an opening parenthesis keeps a single block-like argument
   on the next line.
 - A final line break already present in a verbatim slice satisfies the
-  document's final break. A file that ends inside a comment, a string, a
-  character literal or a text block retains its original ending,
-  including the absence of a newline, which would become part of it.
+  document's final break. A file whose last token would take in a line
+  break after it keeps its original ending, without a newline. The lexer
+  of the language decides this: an unclosed comment, nested ones in
+  Kotlin included, a text block that ends in an escaped quote, or an
+  unclosed Kotlin string.
 - Intentional single blank lines between declarations, statements, and
   comment blocks are preserved while collapsing excess blank lines.
 
@@ -211,7 +214,12 @@ even when the parser wraps it in an `ERROR` node.
 - The printer keeps tokens separate when removing whitespace would
   change tokenization. For example, `- -x` retains the space between the
   two negations, `1.0.. .5` the space after the range operator, and
-  `@[First Second]` the space between the annotations.
+  `@[First Second]` the space between the annotations. Two texts that
+  the source keeps apart also stay apart where an operator of either
+  language could be split between them, as in `a(); ;`, because Kotlin
+  reads `;;` as one token, or `String? .orEmpty()`. A stray `>` stays
+  apart from the `>` before it, because Java reads `>>` as one token.
+  Texts that touch in the source, as in `for (;;)`, stay together.
 - Explicit type arguments stay against the name after them, as in
   `String.<T>valueOf(1)` and `new <T>A()`. A Kotlin `super<A>` holds no
   spaces, and `catch` stands apart from its parenthesis.
@@ -233,7 +241,8 @@ even when the parser wraps it in an `ERROR` node.
   comments or class bodies and lists that exceed the available width
   break after each comma. A blank line separates the entries from
   subsequent members. Kotlin entries can own their trailing comma or
-  semicolon.
+  semicolon. An entry list with an `ERROR` region prints as the source
+  has it, from its first entry to its last comma or semicolon.
 - The Kotlin frontend accepts both `Language::Kotlin` and
   `Language::KotlinScript`.
 - Neighboring recovery nodes print as one verbatim span at every level
@@ -256,10 +265,14 @@ even when the parser wraps it in an `ERROR` node.
   `FormatElement::Verbatim` with internal whitespace untouched.
 - **Unfinished code**: A list or condition without its closing `)`, `]`
   or `>` prints as the source has it, because where it ends depends on
-  its line breaks. A body without its `}` is laid out as far as it goes.
-  A string or character literal without its closing quote ends its line,
-  so no later token moves into it. What follows a text block opener on
-  its line stays there.
+  its line breaks. This also holds for a link of an operator chain, a
+  call chain or an `else if` ladder: the layout of the chain stops
+  there. A body without its `}` is laid out as far as it goes, and what
+  recovery puts behind a closing `}` prints behind it. A `do` without
+  its `while` or its braces keeps the line breaks between the statements
+  that it takes in. A string or character literal without its closing
+  quote ends its line, so no later token moves into it. What follows a
+  text block opener on its line stays there.
 - Left-nested binary chains, call/member chains, and `if`/`else if`
   ladders lower iteratively with a bounded depth fallback
   (`MAX_FORMAT_DEPTH = 256`). The 100 ms budget for a 1,000-line Java or
@@ -350,15 +363,16 @@ configuration file reads in `vlie-lsp`.
   tree once and returns one edit per `SplicedRegion`. An edit for an
   inserted or replaced region covers exactly its text: the layout inside
   it, with each line rebased from the printed indentation onto the
-  indentation the file has there, and the separator on a side of an
-  insertion that had no whitespace. Existing whitespace beside a region
-  stays. An edit for a deletion keeps one of the two whitespace runs the
-  deletion brought together, or takes the printed separator when neither
-  breaks a line. A deletion inside an `ERROR` subtree or a Kotlin string
-  template has no edit, as has one the source map can't separate from
-  its neighbors. Inserted line breaks follow the file's line endings. A
-  region whose tokens the source map can't isolate, as inside verbatim
-  output, has no edit.
+  indentation the file has there, blank lines left empty, and the
+  separator on a side of an insertion that had no whitespace. Existing
+  whitespace beside a region stays. An edit for a deletion keeps one of
+  the two whitespace runs the deletion brought together, or takes the
+  printed separator when neither breaks a line. A deletion inside an
+  `ERROR` subtree or a Kotlin string template has no edit, as has one
+  the source map can't separate from its neighbors. Inserted line breaks
+  follow the file's line endings. A region whose tokens the source map
+  can't isolate, as inside verbatim output, has no edit, nor has a range
+  that lies outside the text or starts or ends inside a character.
 - **`line_indentation` (`REQ-9860`, `REQ-9972`)**: Computes the
   formatter's target indentation string for the line containing `offset`
   (formatting directly for non-empty lines and using an in-memory

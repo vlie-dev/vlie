@@ -12,3 +12,7 @@ fun signs() {
 
 @[First Second("x")]
 fun annotated() {}
+
+fun String? .orEmpty() = 1
+
+fun nullable(x: String?, y: Any) = x ?: y as? String
