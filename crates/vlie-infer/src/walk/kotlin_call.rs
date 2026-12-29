@@ -379,9 +379,9 @@ pub(super) enum ArityFallback {
 /// declared result of the first member of the name, a best-effort type for
 /// a call nothing fits; `None` when it refuses.
 /// When a Kotlin call has no applicable candidate with the arguments' declared
-/// types and at least one argument carries a pending [`UnstableTypeTest`],
+/// types and at least one argument carries a pending `UnstableTypeTest`,
 /// retry selection with those arguments narrowed. If a candidate becomes
-/// applicable, emit the stability diagnostic for every argument whose narrowing
+/// applicable, demand the stability check for every argument whose narrowing
 /// was actually required and return the narrowed selection and argument types.
 pub(super) fn retry_with_unstable_type_test_args<'db>(
     ctx: &mut InferenceContext<'db>,
@@ -437,7 +437,7 @@ pub(super) fn retry_with_unstable_type_test_args<'db>(
     }
     for arg in needed {
         if let Some(test) = ctx.in_progress.unstable_type_tests.remove(&arg) {
-            ctx.in_progress.diagnostics.push(test.report);
+            ctx.in_progress.require_type_test(arg, test);
         }
     }
     Some((selection, narrowed_tys))

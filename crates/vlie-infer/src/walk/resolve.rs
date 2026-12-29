@@ -2016,7 +2016,10 @@ fn apply_member_smartcast<'db>(
                 );
                 ctx.in_progress.unstable_type_tests.insert(
                     expr_id,
-                    crate::context::UnstableTypeTest { narrowed, report },
+                    crate::context::UnstableTypeTest {
+                        narrowed,
+                        demand: crate::context::SmartcastDemand::Member(report),
+                    },
                 );
                 base
             }
@@ -2242,6 +2245,7 @@ pub(super) fn local_smartcast<'db>(
         ctx.in_progress.pending_local_smartcasts.insert(
             expr_id,
             crate::context::PendingLocalSmartcast {
+                read_expr: expr_id,
                 binding,
                 read,
                 kind: vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
@@ -5093,7 +5097,7 @@ pub(super) fn infer_field_access<'db>(
         if let Some(ty) =
             resolve_field_on_narrowed(ctx, expr_id, receiver_expr, test.narrowed, field_name)
         {
-            ctx.in_progress.diagnostics.push(test.report);
+            ctx.in_progress.require_type_test(receiver_expr, test);
             return ty;
         }
         ctx.in_progress

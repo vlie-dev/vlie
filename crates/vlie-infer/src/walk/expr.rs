@@ -1334,10 +1334,7 @@ pub(super) fn post_expr<'db>(
         }
 
         Expr::NotNullAssert(inner) => {
-            // `x!!` takes `x` as it is, so a smart cast `x` can't keep isn't
-            // needed there.
-            super::flow::settle_unstable_in_nullable_value(ctx, *inner);
-            let ty = match ctx.expr_ty(*inner) {
+            let ty = match super::flow::assertion_operand(ctx, *inner, expr_id) {
                 InferTy::Resolved(t) => {
                     InferTy::Resolved(crate::kotlin_view::non_null(ctx.db, ctx.view, t))
                 }

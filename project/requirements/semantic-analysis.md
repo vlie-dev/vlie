@@ -1539,7 +1539,7 @@ cross-file, rather than be reported as an unresolved reference.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaAnonymousObjectMethod.kt,
@@ -1550,6 +1550,8 @@ cross-file, rather than be reported as an unresolved reference.
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableShadowedInAnonymousObjectIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaSameNamedMember.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt]
 
 When a method of an anonymous object, or a lambda or local function

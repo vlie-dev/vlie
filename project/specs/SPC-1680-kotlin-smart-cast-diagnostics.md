@@ -2,7 +2,7 @@
 id: SPC-1680
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6401,
@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                      |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
-| Gold fixtures     | `117` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 13 and 10 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
+| Gold fixtures     | `119` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 14 and 11 near misses, `K17006`: 6 and 3 near misses, `K17007`: 4) |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                             |
 
 ## Scope
@@ -134,8 +134,8 @@ lint category, and `Counterpart::Kotlinc` in
   - **Any-type consumers** (`Any?` — string templates,
     `==`/`!=`/`===`/`!==`, `is`, `as`/`as?`, `when` subject) settle both
     member-property and `K17005` reports on their value-producing tails.
-  - **Nullability-relaxing consumers** (`!!`, `?:`, safe-call receiver,
-    or a nullable `if` branch) settle member-property reports and
+  - **Nullability-relaxing consumers** (`?:`, safe-call receiver, or a
+    nullable `if` branch) settle member-property reports and
     pure-nullability `K17005` narrowings, while preserving type-test
     narrowings.
   - **Expected-type consumers** (typed local initializers, assignments,
@@ -156,6 +156,22 @@ lint category, and `Counterpart::Kotlinc` in
     `Annotated`, `Opaque`), revert those reads to their declared types,
     and recompute enclosing branch LUBs so the new local binding
     receives its declared nullable or supertype type.
+- `flow::assertion_operand` types a non-null assertion (`!!`) from the
+  declared type of a local read when its narrowing may be unstable,
+  including through transparent operands. A stable narrowing contributes
+  its type directly. Call-argument closures awaiting classification
+  distinguish possible from established instability. For an undecided
+  read, an expected type that needs only the narrowed result registers a
+  deferred `K17005` check; otherwise the declared non-null result
+  carries the narrower alternative in `unstable_type_tests`. Call and
+  property lookup and initializer typing share the demand-driven
+  type-test mechanism: only a consumer that succeeds on the narrowed
+  alternative and fails on the declared result demands the deferred
+  check. The original read anchors remaining stability checks. A
+  selected parameter that accepts the declared result settles the check.
+  When instability is established during the walk, the ordinary type or
+  call-application mismatch reports a consumer that needs a narrower
+  type than the declared non-null result.
 - `flow::check_unsafe_implicit_invoke`
   (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee
   (`g`), reporting `K12006` when the narrowed type stays `Nullable` and
@@ -409,7 +425,9 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   because `Expr::Call` carries no callee `ExprId` for a bare
   implicit-invoke call (`g`), so stability is checked in
   `flow::check_unsafe_implicit_invoke` rather than
-  `resolve::local_smartcast`.
+  `resolve::local_smartcast`. An explicit assertion followed by
+  invocation (`g!!()`) uses the assertion result as its receiver and
+  needs no implicit non-null refinement of the captured local.
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/flow.rs`); anchored on the call
   expression.
@@ -426,69 +444,70 @@ need (`REQ-9433`). A near miss is a condition the reference compiler
 accepts, tested by a fixture that names it with `//! tests:` and expects
 nothing.
 
-| Code     | Condition                                    | What the fixture shows                                                                                                                                     |
-| -------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `K17001` | `qualified-leaf`                             | a mutable `var` property read through a stable qualified path `b.name`                                                                                     |
-| `K17001` | `intermediate-chain`                         | a `val` property read through an unstable `var` intermediate property `c.inner.text`, naming `inner`                                                       |
-| `K17001` | `non-null-type-test`                         | a non-null `var` property under `is` demanded by an overloaded call receiver, call argument, or typed initializer                                          |
-| `K17001` | `implicit-invoke`                            | a bare, `this`-qualified, or qualified `var` property invoked as a function or `operator fun invoke` value                                                 |
-| `K17001` | `non-null-parameter`                         | a guarded nullable `var` property passed to a non-null parameter, including a reordered named argument                                                     |
-| `K17001` | `member-call-receiver`                       | a guarded nullable `var` property dereferenced as a member-call receiver                                                                                   |
-| `K17001` | `mutable-receiver`                           | a mutable nullable receiver property dereferenced after a safe-call result equals a non-null operand                                                       |
-| `K17001` | `before-explicit-write`                      | a guarded `var` property read before an explicit `this.p = null` write                                                                                     |
-| `K17001` | `before-implicit-write`                      | a guarded `this.p` property read before an implicit `p = null` write                                                                                       |
-| `K17001` | `before-loop-write`                          | a guarded `var` property read before a loop body that reassigns `this.p`                                                                                   |
-| `K17001` | `other-receiver-write-keeps-extension`       | writing `this@Enclosing.p` leaves the extension receiver's `this.p` narrowing active                                                                       |
-| `K17001` | `implicit-extension-still-narrowed`          | writing `this@Enclosing.p` leaves the implicit extension receiver's `p` narrowing active                                                                   |
-| `K17001` | `enclosing-receiver-only`                    | guarding `this@Enclosing.p` narrows only `this@Enclosing.p` and not the extension receiver                                                                 |
-| `K17001` | `loop-write-on-other-receiver`               | a loop write to `this@Enclosing.p` preserves the extension receiver's `this.p` narrowing                                                                   |
-| `K17001` | `same-type-dispatch-only`                    | in `Same.distinct()`, guarding `this@Same.p` narrows only the dispatch receiver and not the extension receiver of the same type                            |
-| `K17001` | `contract-on-extension`                      | `checkNotNull(this@fn.p)` narrows the extension receiver's `this.p`                                                                                        |
-| `K17001` | `contract-on-implicit-extension`             | `checkNotNull(this@fn.p)` narrows the implicit extension receiver's `p`                                                                                    |
-| `K17001` | `dispatch-alias-bare`                        | guarding `this@Same.p` narrows bare `p` on the same dispatch receiver                                                                                      |
-| `K17001` | `dispatch-alias-this`                        | guarding `this@Same.p` narrows `this.p` on the same dispatch receiver                                                                                      |
-| `K17001` | `mutable-lambda-receiver-property`           | guarding a mutable `var` property on a lambda receiver and reading it by bare name                                                                         |
-| `K17001` | `write-to-other-lambda-receiver-keeps-outer` | a loop write to a bare `var` property on an inner lambda receiver preserves an outer lambda receiver's narrowing                                           |
-| `K17001` | `nullable-use`                               | near miss: a guarded nullable `var` property used in nullable/untyped initializers, assignments, returns, comparisons, `is`, templates, or nullable params |
-| `K17001` | `declared-type-suffices`                     | near miss: a non-null `var` property under `is` whose declared type satisfies the call receiver, call argument, or initializer                             |
-| `K17001` | `rejected-invoke-extension-wins`             | near miss: an inapplicable `var` property invoke candidate that yields cleanly to an applicable extension function                                         |
-| `K17001` | `named-nullable-argument`                    | near miss: a guarded nullable property passed by name to a nullable parameter of a function or constructor                                                 |
-| `K17002` | `nullable-when-subject`                      | near miss: a guarded custom-getter property used as the nullable subject of `when`                                                                         |
-| `K17002` | `implicit-invoke`                            | a custom-getter nullable function property invoked directly after a null check                                                                             |
-| `K17003` | `implicit-invoke`                            | a delegated nullable function property invoked directly after a null check                                                                                 |
-| `K17004` | `interface-property`                         | an implicitly open interface property read through `this` or a qualified receiver under `is`                                                               |
-| `K17004` | `override-property`                          | an `override val` property in an open class read under `is` for field access and method call                                                               |
-| `K17004` | `implicit-invoke`                            | an open nullable function property invoked directly after a null check                                                                                     |
-| `K17004` | `final-override`                             | near miss: an `override val` in a final class or a `final override val` in an open class                                                                   |
-| `K17007` | `non-null-type-test`                         | a non-null classpath Kotlin property (`Pair.first`) demanded under `is`                                                                                    |
-| `K17007` | `implicit-invoke`                            | a nullable function-typed classpath Kotlin property (`Pair.first`) invoked directly after a null check                                                     |
-| `K17007` | `declared-type-suffices`                     | near miss: a non-null classpath Kotlin property under `is` whose declared type satisfies the return                                                        |
-| `K17005` | `lambda-write`                               | a lambda that reassigns the local                                                                                                                          |
-| `K17005` | `nested-lambda-write`                        | a lambda nested in another lambda that reassigns the local                                                                                                 |
-| `K17005` | `local-function-write`                       | a local function that reassigns the local                                                                                                                  |
-| `K17005` | `anonymous-object-method-write`              | a method of an anonymous object, created after the guard, that reassigns the local; an edit that drops the write clears it                                 |
-| `K17005` | `nested-anonymous-object-write`              | a method of an anonymous object nested in another object's method or `init` block                                                                          |
-| `K17005` | `closure-in-anonymous-object-write`          | a lambda or local function inside an anonymous object's `init` block, property initializer or getter                                                       |
-| `K17005` | `anonymous-object-in-closure-write`          | the `init` block of an anonymous object that a lambda creates                                                                                              |
-| `K17005` | `local-class-member-write`                   | a method, `init` block, constructor, property initializer or getter of a local class                                                                       |
-| `K17005` | `same-named-member-write`                    | an unqualified write in an object method when the object declares or inherits a member of the same name                                                    |
-| `K17005` | `read-in-earlier-closure`                    | a narrowed read in a lambda, a `noinline` lambda argument or a local function written before the lambda or anonymous object that reassigns the local       |
-| `K17005` | `anonymous-object-in-place-write`            | near miss: a write directly in an anonymous object's `init` block, property initializer, getter or setter                                                  |
-| `K17005` | `shadowed-in-member-body`                    | near miss: an object method writes its own local, a local of an enclosing object method, or `this.x`                                                       |
-| `K17005` | `read-before-closure`                        | near miss: a narrowed read before the lambda, local function, anonymous object or local class that reassigns the local                                     |
-| `K17005` | `read-in-in-place-closure`                   | near miss: a read in `run { }`, `forEach { }`, or the lambda of a source `inline` function or method, before the reassigning lambda                        |
-| `K17005` | `read-in-later-argument`                     | near miss: a read in a call argument after a lambda argument that reassigns the local                                                                      |
-| `K17005` | `written-in-in-place-closure`                | near miss: a write in an inlined lambda, `run { }` or `forEach { }`, before the read                                                                       |
-| `K17005` | `value-stored-in-member-body`                | near miss: a member body that stores a value of the narrowed type, by assignment, `+=` or `++`                                                             |
-| `K17005` | `read-only-capture`                          | near miss: a lambda that only reads the local                                                                                                              |
-| `K17005` | `local-of-the-closure`                       | near miss: a `var` declared and reassigned inside the same lambda                                                                                          |
-| `K17005` | `nullable-use`                               | near miss: a guarded captured nullable `var` used in string interpolation, `!!`, `?:`, `?.`, comparisons, `is`, `as`, `when` subject, or nullable contexts |
-| `K17006` | `lambda-write`                               | a lambda that reassigns the callee local, with and without an `&&` guard                                                                                   |
-| `K17006` | `local-function-write`                       | a local function that reassigns the callee local                                                                                                           |
-| `K17006` | `anonymous-object-method-write`              | a method of an anonymous object that reassigns the callee local                                                                                            |
-| `K17006` | `read-in-earlier-closure`                    | an implicit invoke in a lambda or local function written before the closure that reassigns the callee local                                                |
-| `K17006` | `read-before-closure`                        | near miss: an implicit invoke before the lambda that reassigns the callee local                                                                            |
-| `K17006` | `read-in-in-place-closure`                   | near miss: an implicit invoke in `run { }` before the lambda that reassigns the callee local                                                               |
+| Code     | Condition                                    | What the fixture shows                                                                                                                                                                     |
+| -------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `K17001` | `qualified-leaf`                             | a mutable `var` property read through a stable qualified path `b.name`                                                                                                                     |
+| `K17001` | `intermediate-chain`                         | a `val` property read through an unstable `var` intermediate property `c.inner.text`, naming `inner`                                                                                       |
+| `K17001` | `non-null-type-test`                         | a non-null `var` property under `is` demanded by an overloaded call receiver, call argument, or typed initializer                                                                          |
+| `K17001` | `implicit-invoke`                            | a bare, `this`-qualified, or qualified `var` property invoked as a function or `operator fun invoke` value                                                                                 |
+| `K17001` | `non-null-parameter`                         | a guarded nullable `var` property passed to a non-null parameter, including a reordered named argument                                                                                     |
+| `K17001` | `member-call-receiver`                       | a guarded nullable `var` property dereferenced as a member-call receiver                                                                                                                   |
+| `K17001` | `mutable-receiver`                           | a mutable nullable receiver property dereferenced after a safe-call result equals a non-null operand                                                                                       |
+| `K17001` | `before-explicit-write`                      | a guarded `var` property read before an explicit `this.p = null` write                                                                                                                     |
+| `K17001` | `before-implicit-write`                      | a guarded `this.p` property read before an implicit `p = null` write                                                                                                                       |
+| `K17001` | `before-loop-write`                          | a guarded `var` property read before a loop body that reassigns `this.p`                                                                                                                   |
+| `K17001` | `other-receiver-write-keeps-extension`       | writing `this@Enclosing.p` leaves the extension receiver's `this.p` narrowing active                                                                                                       |
+| `K17001` | `implicit-extension-still-narrowed`          | writing `this@Enclosing.p` leaves the implicit extension receiver's `p` narrowing active                                                                                                   |
+| `K17001` | `enclosing-receiver-only`                    | guarding `this@Enclosing.p` narrows only `this@Enclosing.p` and not the extension receiver                                                                                                 |
+| `K17001` | `loop-write-on-other-receiver`               | a loop write to `this@Enclosing.p` preserves the extension receiver's `this.p` narrowing                                                                                                   |
+| `K17001` | `same-type-dispatch-only`                    | in `Same.distinct()`, guarding `this@Same.p` narrows only the dispatch receiver and not the extension receiver of the same type                                                            |
+| `K17001` | `contract-on-extension`                      | `checkNotNull(this@fn.p)` narrows the extension receiver's `this.p`                                                                                                                        |
+| `K17001` | `contract-on-implicit-extension`             | `checkNotNull(this@fn.p)` narrows the implicit extension receiver's `p`                                                                                                                    |
+| `K17001` | `dispatch-alias-bare`                        | guarding `this@Same.p` narrows bare `p` on the same dispatch receiver                                                                                                                      |
+| `K17001` | `dispatch-alias-this`                        | guarding `this@Same.p` narrows `this.p` on the same dispatch receiver                                                                                                                      |
+| `K17001` | `mutable-lambda-receiver-property`           | guarding a mutable `var` property on a lambda receiver and reading it by bare name                                                                                                         |
+| `K17001` | `write-to-other-lambda-receiver-keeps-outer` | a loop write to a bare `var` property on an inner lambda receiver preserves an outer lambda receiver's narrowing                                                                           |
+| `K17001` | `nullable-use`                               | near miss: a guarded nullable `var` property used in nullable/untyped initializers, assignments, returns, comparisons, `is`, templates, or nullable params                                 |
+| `K17001` | `declared-type-suffices`                     | near miss: a non-null `var` property under `is` whose declared type satisfies the call receiver, call argument, or initializer                                                             |
+| `K17001` | `rejected-invoke-extension-wins`             | near miss: an inapplicable `var` property invoke candidate that yields cleanly to an applicable extension function                                                                         |
+| `K17001` | `named-nullable-argument`                    | near miss: a guarded nullable property passed by name to a nullable parameter of a function or constructor                                                                                 |
+| `K17002` | `nullable-when-subject`                      | near miss: a guarded custom-getter property used as the nullable subject of `when`                                                                                                         |
+| `K17002` | `implicit-invoke`                            | a custom-getter nullable function property invoked directly after a null check                                                                                                             |
+| `K17003` | `implicit-invoke`                            | a delegated nullable function property invoked directly after a null check                                                                                                                 |
+| `K17004` | `interface-property`                         | an implicitly open interface property read through `this` or a qualified receiver under `is`                                                                                               |
+| `K17004` | `override-property`                          | an `override val` property in an open class read under `is` for field access and method call                                                                                               |
+| `K17004` | `implicit-invoke`                            | an open nullable function property invoked directly after a null check                                                                                                                     |
+| `K17004` | `final-override`                             | near miss: an `override val` in a final class or a `final override val` in an open class                                                                                                   |
+| `K17007` | `non-null-type-test`                         | a non-null classpath Kotlin property (`Pair.first`) demanded under `is`                                                                                                                    |
+| `K17007` | `implicit-invoke`                            | a nullable function-typed classpath Kotlin property (`Pair.first`) invoked directly after a null check                                                                                     |
+| `K17007` | `declared-type-suffices`                     | near miss: a non-null classpath Kotlin property under `is` whose declared type satisfies the return                                                                                        |
+| `K17005` | `lambda-write`                               | a lambda that reassigns the local                                                                                                                                                          |
+| `K17005` | `nested-lambda-write`                        | a lambda nested in another lambda that reassigns the local                                                                                                                                 |
+| `K17005` | `local-function-write`                       | a local function that reassigns the local                                                                                                                                                  |
+| `K17005` | `anonymous-object-method-write`              | a method of an anonymous object, created after the guard, that reassigns the local; an edit that drops the write clears it                                                                 |
+| `K17005` | `nested-anonymous-object-write`              | a method of an anonymous object nested in another object's method or `init` block                                                                                                          |
+| `K17005` | `closure-in-anonymous-object-write`          | a lambda or local function inside an anonymous object's `init` block, property initializer or getter                                                                                       |
+| `K17005` | `anonymous-object-in-closure-write`          | the `init` block of an anonymous object that a lambda creates                                                                                                                              |
+| `K17005` | `local-class-member-write`                   | a method, `init` block, constructor, property initializer or getter of a local class                                                                                                       |
+| `K17005` | `same-named-member-write`                    | an unqualified write in an object method when the object declares or inherits a member of the same name                                                                                    |
+| `K17005` | `read-in-earlier-closure`                    | a narrowed read in a lambda, a `noinline` lambda argument or a local function written before the lambda or anonymous object that reassigns the local                                       |
+| `K17005` | `anonymous-object-in-place-write`            | near miss: a write directly in an anonymous object's `init` block, property initializer, getter or setter                                                                                  |
+| `K17005` | `shadowed-in-member-body`                    | near miss: an object method writes its own local, a local of an enclosing object method, or `this.x`                                                                                       |
+| `K17005` | `read-before-closure`                        | near miss: a narrowed read before the lambda, local function, anonymous object or local class that reassigns the local                                                                     |
+| `K17005` | `read-in-in-place-closure`                   | near miss: a read in `run { }`, `forEach { }`, or the lambda of a source `inline` function or method, before the reassigning lambda                                                        |
+| `K17005` | `read-in-later-argument`                     | near miss: a read in a call argument after a lambda argument that reassigns the local                                                                                                      |
+| `K17005` | `written-in-in-place-closure`                | near miss: a write in an inlined lambda, `run { }` or `forEach { }`, before the read                                                                                                       |
+| `K17005` | `value-stored-in-member-body`                | near miss: a member body that stores a value of the narrowed type, by assignment, `+=` or `++`                                                                                             |
+| `K17005` | `read-only-capture`                          | near miss: a lambda that only reads the local                                                                                                                                              |
+| `K17005` | `local-of-the-closure`                       | near miss: a `var` declared and reassigned inside the same lambda                                                                                                                          |
+| `K17005` | `nullable-use`                               | near miss: a guarded captured nullable `var` used in string interpolation, `!!` after a null check or type test, `?:`, `?.`, comparisons, `is`, `as`, `when` subject, or nullable contexts |
+| `K17006` | `lambda-write`                               | a lambda that reassigns the callee local, with and without an `&&` guard                                                                                                                   |
+| `K17006` | `local-function-write`                       | a local function that reassigns the callee local                                                                                                                                           |
+| `K17006` | `anonymous-object-method-write`              | a method of an anonymous object that reassigns the callee local                                                                                                                            |
+| `K17006` | `read-in-earlier-closure`                    | an implicit invoke in a lambda or local function written before the closure that reassigns the callee local                                                                                |
+| `K17006` | `read-before-closure`                        | near miss: an implicit invoke before the lambda that reassigns the callee local                                                                                                            |
+| `K17006` | `read-in-in-place-closure`                   | near miss: an implicit invoke in `run { }` before the lambda that reassigns the callee local                                                                                               |
+| `K17006` | `explicit-null-assertion`                    | near miss: an explicit non-null assertion on a captured nullable function followed by invocation                                                                                           |
 
 ## Failure paths
 

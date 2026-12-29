@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2250,
@@ -921,7 +921,12 @@ pub(crate) enum Narrowing<'db> {
   operands, the equal path establishes it on the other operand when
   exactly one type lacks a nullable marker. After a successful `x!!`,
   both the expression and subsequent reads of the target are non-null
-  (`REQ-2251`). `NotNull` strips nullable and platform nullability.
+  (`REQ-2251`). `NotNull` strips nullable and platform nullability. For
+  a potentially unstable captured local, `!!` accepts the declared
+  operand type and computes its non-null result. A stable narrowing
+  contributes its type to the result. When stability is undecided, a
+  consumer that needs the narrower result demands a stability check,
+  settled when closure classification is complete (`SPC-1680`).
 - Simple and compound assignments and prefix and postfix increments and
   decrements clear every fact for the resolved target after operand
   evaluation (`REQ-2252`). In Kotlin the written value then smart casts
@@ -944,10 +949,14 @@ pub(crate) enum Narrowing<'db> {
   lambdas that its callee doesn't run in place (`in_place_closures`,
   `walk/contracts.rs`) is entered, and a write all of whose lambdas run
   in place, as in `run { x = "a" }` or an inlined lambda, is a write of
-  the code around it. Receiverless in-place calls are preclassified
-  before the walk (`contracts::preclassify_in_place_closures`), and
-  `K17005`/`K17006` stability checks settle at `InferenceContext::fixup`
-  once `in_place_closures` covers every call in the body (`SPC-1680`).
+  the code around it. Receiverless calls and calls with a known receiver
+  and contract candidates are preclassified before the walk
+  (`contracts::preclassify_in_place_closures`). On visiting a call, its
+  lambda arguments complete classification even when no contract
+  candidate exists; without an in-place classification they count as
+  escaping. Demanded `K17005`/`K17006` stability checks settle at
+  `InferenceContext::fixup` once every call in the body is classified
+  (`SPC-1680`).
 
 - `InferenceResult::smart_casts` lists the Kotlin reads whose type a
   narrowing changes: a local, a captured local, a property, the implicit

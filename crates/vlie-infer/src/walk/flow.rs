@@ -2082,6 +2082,99 @@ pub(super) fn settle_unstable_comparison_operand<'db>(
     }
 }
 
+/// Type a non-null assertion operand from the declared type when capture
+/// instability is possible. Only a consumer that needs a narrower result
+/// demands a deferred stability check.
+pub(super) fn assertion_operand<'db>(
+    ctx: &mut InferenceContext<'db>,
+    operand: ExprId<'db>,
+    assertion: ExprId<'db>,
+) -> InferTy<'db> {
+    let mut operands = vec![operand];
+    let mut read = operand;
+    while let Expr::Annotated { expr: inner, .. } | Expr::Opaque { expr: inner, .. } =
+        &ctx.bwsm.body.exprs[read]
+    {
+        read = *inner;
+        operands.push(read);
+    }
+    let Some(mut pending) = ctx.in_progress.pending_local_smartcasts.remove(&read) else {
+        settle_unstable_in_nullable_value(ctx, operand);
+        return ctx.expr_ty(operand);
+    };
+    if pending.kind != vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible {
+        ctx.in_progress
+            .pending_local_smartcasts
+            .insert(read, pending);
+        return ctx.expr_ty(operand);
+    }
+    let potentially_unstable = ctx.captured_mutable_locals.is_unstable(
+        pending.binding,
+        &ctx.bwsm.scopes,
+        &pending.read,
+        |lambda| ctx.in_place_closures.contains(&lambda),
+    );
+    if !potentially_unstable {
+        ctx.in_progress
+            .pending_local_smartcasts
+            .insert(read, pending);
+        settle_unstable_in_nullable_value(ctx, operand);
+        return ctx.expr_ty(operand);
+    }
+    let definitely_unstable = ctx.captured_mutable_locals.is_unstable(
+        pending.binding,
+        &ctx.bwsm.scopes,
+        &pending.read,
+        |lambda| {
+            ctx.in_place_closures.contains(&lambda) || ctx.unclassified_closures.contains(&lambda)
+        },
+    );
+    let declared = pending.declared;
+    pending.declared = crate::kotlin_view::non_null(ctx.db, ctx.view, pending.declared);
+    pending.narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, pending.narrowed);
+    if !definitely_unstable && pending.declared != pending.narrowed {
+        let expected = ctx
+            .current_expected()
+            .cloned()
+            .map(|expected| ctx.table.shallow_resolve(expected));
+        if let Some(InferTy::Resolved(expected)) = expected
+            && !expected.has_error(ctx.db)
+            && !smartcast_expected_type(ctx, pending.declared, expected)
+            && smartcast_expected_type(ctx, pending.narrowed, expected)
+        {
+            ctx.in_progress
+                .pending_local_smartcasts
+                .insert(assertion, pending);
+            return ctx.expr_ty(operand);
+        }
+        ctx.in_progress.unstable_type_tests.insert(
+            assertion,
+            crate::context::UnstableTypeTest {
+                narrowed: pending.narrowed,
+                demand: crate::context::SmartcastDemand::Local(pending),
+            },
+        );
+    }
+    ctx.smart_casts.remove(&read);
+    let ty = InferTy::Resolved(declared);
+    for expr in operands {
+        ctx.in_progress.record_expr(expr, ty.clone());
+    }
+    ty
+}
+
+fn smartcast_expected_type<'db>(
+    ctx: &InferenceContext<'db>,
+    actual: Type<'db>,
+    expected: Type<'db>,
+) -> bool {
+    !expected.has_error(ctx.db)
+        && !actual.has_error(ctx.db)
+        && SubtypeChecker::new(ctx.db, ctx.view)
+            .with_sam_rule(ctx.sam_rule())
+            .is_assignable(actual, expected)
+}
+
 /// What a Kotlin consumer demands of a narrowed expression when settling
 /// pending unstable smart-cast diagnostics (`K17001`–`K17005`, `K17007`),
 /// following Kotlin's rule that an unstable smart cast is only reported when
@@ -2094,7 +2187,7 @@ enum SmartcastDemand<'a, 'db> {
     /// Accepts any type (`Any?`): string templates, `==`/`!=`/`===`/`!==`,
     /// `is`, `as`/`as?`, or a `when` subject.
     Any,
-    /// Relaxes nullability only (`!!`, `?:`, safe-call receiver, or a nullable
+    /// Relaxes nullability only (`?:`, safe-call receiver, or a nullable
     /// `if` branch), preserving type-test narrowings (`Any? -> String`).
     NullabilityOnly,
     /// Requires the declared type to be a subtype of every candidate target
@@ -2104,8 +2197,8 @@ enum SmartcastDemand<'a, 'db> {
 }
 
 /// Settle pending unstable smart-cast reports on the value-producing tail
-/// expressions of `root` when the consumer relaxes nullability only (`!!`,
-/// `?:`, safe-call receiver, or a nullable `if` branch).
+/// expressions of `root` when the consumer relaxes nullability only (`?:`,
+/// safe-call receiver, or a nullable `if` branch).
 pub(super) fn settle_unstable_in_nullable_value<'db>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
@@ -2217,7 +2310,14 @@ fn settle_unstable_smartcasts<'db>(
                             == crate::context::nullable_type(ctx.db, pending.declared)
                     }
                     SmartcastDemand::Expected(expected_types) => {
-                        declared_satisfies_expected(ctx, pending.declared, expected_types)
+                        if pending.read_expr != expr {
+                            expected_types.iter().all(|&expected| {
+                                expected.has_error(ctx.db)
+                                    || smartcast_expected_type(ctx, pending.declared, expected)
+                            })
+                        } else {
+                            declared_satisfies_expected(ctx, pending.declared, expected_types)
+                        }
                     }
                 };
                 if !satisfied {
@@ -2542,7 +2642,7 @@ pub(super) fn let_binding_type<'db>(
                             .with_sam_rule(ctx.sam_rule())
                             .is_assignable(test.narrowed, expected)
                         {
-                            ctx.in_progress.diagnostics.push(test.report);
+                            ctx.in_progress.require_type_test(init_expr, test);
                             return d;
                         }
                         ctx.in_progress.unstable_type_tests.insert(init_expr, test);
@@ -2870,6 +2970,7 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
         ctx.in_progress.pending_local_smartcasts.insert(
             call_expr,
             crate::context::PendingLocalSmartcast {
+                read_expr: call_expr,
                 binding,
                 read,
                 kind: vlie_common::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,

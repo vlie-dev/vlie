@@ -231,6 +231,7 @@ pub(super) fn register_kotlin_lambda_args<'db>(
 ) {
     super::loops::register_lambda_args(ctx, args);
     super::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty);
+    super::contracts::complete_lambda_classification(ctx, args);
 }
 
 /// Whether the argument `arg` is a callback, a lambda or a method reference,
@@ -3097,7 +3098,7 @@ fn infer_call<'db>(
         if let Some(result) = kotlin_call_on_classes(ctx, &call, classes)
             .or_else(|| super::invoke::member_property_call(ctx, &call, test.narrowed))
         {
-            ctx.in_progress.diagnostics.push(test.report);
+            ctx.in_progress.require_type_test(recv, test);
             return result;
         }
         let ext = super::extension::call_names(
@@ -3107,8 +3108,9 @@ fn infer_call<'db>(
             super::kotlin_call::ArityFallback::Refused,
         );
         if !ext.is_empty() {
-            ctx.in_progress.diagnostics.push(test.report);
-            (ext, Some(InferTy::Resolved(test.narrowed)))
+            let narrowed = test.narrowed;
+            ctx.in_progress.require_type_test(recv, test);
+            (ext, Some(InferTy::Resolved(narrowed)))
         } else {
             ctx.in_progress.unstable_type_tests.insert(recv, test);
             (candidates, receiver_ty)
