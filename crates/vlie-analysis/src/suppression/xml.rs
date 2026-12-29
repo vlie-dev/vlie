@@ -19,8 +19,8 @@ pub(super) fn tools_ignore(text: &str) -> Vec<Suppression> {
     let mut out: Vec<Suppression> = Vec::new();
     // The entry of `out` each open element has, innermost last.
     let mut open: FxHashMap<&str, Vec<Option<usize>>> = FxHashMap::default();
-    let mut tags = Tags { text, at: 0 };
-    while let Some(tag) = tags.next() {
+    let tags = Tags { text, at: 0 };
+    for tag in tags {
         match tag.form {
             TagForm::Closing => {
                 if let Some(Some(entry)) = open.get_mut(tag.name).and_then(Vec::pop) {
