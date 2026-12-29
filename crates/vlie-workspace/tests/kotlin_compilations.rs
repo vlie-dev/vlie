@@ -296,7 +296,7 @@ class JavaFiles {
                 .find(|&id| vfs.file_path(id) == target)
                 .expect("indexed source file");
             vlie_analysis::all_diagnostics(&db, db.lookup_file(file_id).unwrap())
-                .into_iter()
+                .iter()
                 .filter(|d| d.kind.default_severity() == Severity::Error)
                 .map(|d| (d.kind, d.args.first().map(ToString::to_string)))
                 .collect::<Vec<_>>()
@@ -433,7 +433,7 @@ class JavaFiles {
             .find(|&id| vfs.file_path(id) == target)
             .expect("indexed source file");
         vlie_analysis::all_diagnostics(&db, db.lookup_file(file_id).unwrap())
-            .into_iter()
+            .iter()
             .filter(|d| d.kind.default_severity() == Severity::Error)
             .map(|d| (d.kind, d.args.first().map(ToString::to_string)))
             .collect::<Vec<_>>()
@@ -533,7 +533,7 @@ fun broken(r: Runnable) = Thread.ofVirtual().missing(r)
         .find(|&id| vfs.file_path(id) == kt_path)
         .expect("indexed Kotlin file");
     let errors: Vec<_> = vlie_analysis::all_diagnostics(&db, db.lookup_file(file_id).unwrap())
-        .into_iter()
+        .iter()
         .filter(|d| d.kind.default_severity() == Severity::Error)
         .map(|d| (d.kind, d.args.first().map(ToString::to_string)))
         .collect();
@@ -618,7 +618,7 @@ class Files(val base: Path) {
         .find(|&id| vfs.file_path(id) == kt_path)
         .expect("indexed Kotlin file");
     let errors: Vec<_> = vlie_analysis::all_diagnostics(&db, db.lookup_file(file_id).unwrap())
-        .into_iter()
+        .iter()
         .filter(|d| d.kind.default_severity() == Severity::Error)
         .map(|d| (d.kind, d.args.first().map(ToString::to_string)))
         .collect();
@@ -756,7 +756,7 @@ class Files(val base: Path) {
         .find(|&id| vfs.file_path(id) == kt_path)
         .expect("indexed Kotlin file");
     let errors: Vec<_> = vlie_analysis::all_diagnostics(&db, db.lookup_file(file_id).unwrap())
-        .into_iter()
+        .iter()
         .filter(|d| d.kind.default_severity() == Severity::Error)
         .map(|d| (d.kind, d.args.first().map(ToString::to_string)))
         .collect();
