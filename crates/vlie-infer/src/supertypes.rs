@@ -1059,6 +1059,24 @@ pub(crate) fn body_class_signature_name<'db>(
     })
 }
 
+/// Resolve a type in a member signature of a local or anonymous class,
+/// including the class's lexical type declarations and type parameters.
+pub fn resolve_body_class_member_type<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    fim: &vlie_resolve::FileImportMap<'db>,
+    class: TypeId<'db>,
+    type_ref: &vlie_def::TypeRef,
+) -> Type<'db> {
+    let scope = |name: &str| {
+        body_class_signature_name(db, view, fim, class, SignatureScope::Members, name)
+            .map(SignatureTypeName::body_type_name)
+    };
+    crate::context::resolve_type_ref_with_type_params_scoped(
+        db, fim, type_ref, &[], class, None, Some(&scope),
+    )
+}
+
 /// [`body_class_signature_name`] in the header of `class`: its own name and
 /// type variables, then the scope the class is declared in, where its own
 /// members aren't (JLS 6.3, 8.1.4). A class a body declares sees the local
@@ -1878,7 +1896,7 @@ pub(crate) fn own_type_param_count<'db>(
 /// local or anonymous class that class, and for a local or anonymous class
 /// in a method body the class declaring that method, which may be local or
 /// anonymous itself.
-pub(crate) fn lexically_enclosing_class<'db>(
+pub fn lexically_enclosing_class<'db>(
     db: &'db dyn Db,
     class: TypeId<'db>,
 ) -> Option<TypeId<'db>> {

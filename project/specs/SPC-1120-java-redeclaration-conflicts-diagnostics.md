@@ -2,7 +2,7 @@
 id: SPC-1120
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-6865,
@@ -303,21 +303,26 @@ declared in an instance member's body) receives a synthetic field
 enclosing instances its enclosing class has, with `$` appended while the
 class itself declares a member of that name (`Lower.outerThisName`).
 Below release 18, javac always keeps the field; from release 18 onward,
-it keeps the field when a body of the class outside its constructors
-reads the enclosing instance (through `Outer.this` or a bare name or
-unqualified call resolving to an instance member of a class the inner
-class does not inherit) or when the class is serializable
-(`Lower.shouldEmitOuterThis`), while a constructor reads its own
-parameter instead. A kept field whose name matches a field of a
-superclass (from source or from a class file, where the stub reader
-drops synthetic fields so only user-declared fields remain) with a type
-erasing to the enclosing class fires at the inner class's `class`
-keyword, or at the `{` of an anonymous class's body, with the field's
-name and the superclass (REQ-6833). `SyntheticNameConflictCheck` reads
-inferred bodies and treats an enclosing-instance use it cannot see (such
-as one made only by a class nested inside the inner class) as
-unobserved, so it never reports a field javac drops; javac reports the
-conflict while lowering (`Lower.checkConflicts`). javac ref:
+it keeps the field when the class is serializable or an enclosing-instance
+access traverses the field (`Lower.shouldEmitOuterThis`).
+`SyntheticNameConflictCheck` follows the enclosing-instance links from
+the class of each inferred body to the class named by a qualified `this`,
+or to the nearest class declaring or inheriting the resolved instance
+member of a bare name or unqualified call. The traversed links retain
+their fields, including links in classes enclosing a nested member,
+local or anonymous class. A constructor uses its own enclosing-instance
+parameter for the first link and fields for the remaining links. Static
+boundaries end the chain, and an unresolved receiver retains no fields.
+The depth and name of each field come from this same chain, with local
+and anonymous classes using their immediate enclosing class. A kept
+field whose name matches a field of a superclass (from source or from a
+class file, where the stub reader drops synthetic fields so only
+user-declared fields remain) with a type erasing to the enclosing class
+fires at the inner class's `class` keyword, or at the `{` of an anonymous
+class's body, with the field's name and the superclass (REQ-6833).
+Local and anonymous superclass members are read in their declaration
+scopes. javac reports the conflict while lowering
+(`Lower.checkConflicts`). javac ref:
 `compiler.err.cannot.generate.class`. Message:
 `"This inner class keeps its enclosing instance in a field named '{0}', and '{1}', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field."`
 
@@ -395,9 +400,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05015` | `package-infos-of-other-packages`                   | near miss: `package-info.java` files of `p`, `p.q` and `q`                                                                                                                                     |
 | `J05015` | `package-infos-in-two-modules`                      | near miss: modules `a` and `b` each with a `package-info.java` of `p`                                                                                                                          |
 | `J05015` | `mixed-compilation-scope`                           | near miss: one `package-info.java` belongs to a build module and another has workspace scope, which do not share a compilation                                                                 |
-| `J05016` | `enclosing-instance-read`                           | inner classes extending a class with a field `Outer this$0` read `Outer.this` in an initializer, a field in a method, a method in a lambda and a field in a field initializer                  |
+| `J05016` | `enclosing-instance-read`                           | inner classes extending a class with a field `Outer this$0` read `Outer.this` in an initializer, a field in a method, a method in a lambda, a field in a field initializer, and a qualified `this` in a nested member class; near miss: the nested class reads nothing |
 | `J05016` | `serializable-inner-class`                          | a serializable inner class extending that class, reading nothing                                                                                                                               |
 | `J05016` | `local-and-anonymous-class`                         | a local and an anonymous class in an instance method, each reading a field; near miss: a local class in a static method                                                                        |
+| `J05016` | `nested-body-class-capture` | a local class's member class and an anonymous class in its method, and an anonymous class's member class, read the outer instance; a nested constructor reads its ancestor's field; near miss: accesses stop at the immediate enclosing class |
 | `J05016` | `class-file-superclass`                             | an inner class reading a field extends a class-path class declaring `Outer this$0`; near miss: one reading nothing, and one extending a class-path class whose `this$0` is a `String`          |
 | `J05016` | `field-kept-below-release-18`                       | at release 17, an inner class reading nothing and one reading the enclosing instance only in its constructor                                                                                   |
 | `J05016` | `field-dropped-or-distinct`                         | near miss: at release 25 the same two classes, a field `String this$0`, a static nested class, and a class two levels in, whose field is `this$1`                                              |

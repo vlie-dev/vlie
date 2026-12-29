@@ -287,21 +287,24 @@ the package keeps the first file's annotations and comment.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_class_file_superclass.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_local_and_anonymous.java]
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_local_and_anonymous.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_nested_body_classes.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_nested_capture.java]
 
 An inner class whose enclosing-instance field javac keeps MUST fire
 J05016 SyntheticNameConflict at the class when a field of a superclass
 has the field's name, `this$N` as `Lower.outerThisName` builds it, and a
 type erasing to the enclosing class; the field is kept below release 18,
-and from release 18 when a body of the class other than a constructor
-reads the enclosing instance or the class is serializable, and a field
-javac drops fires nothing, because javac 25's
+and from release 18 when a body of the class or a nested class traverses
+the field of the enclosing-instance chain or the class is serializable.
+A constructor uses its own enclosing-instance parameter for its first
+link. A field javac drops fires nothing, because javac 25's
 `Lower.shouldEmitOuterThis` drops an unread field from release 18 on and
 `Lower.checkConflicts` reports `compiler.err.cannot.generate.class` with
 `compiler.misc.synthetic.name.conflict` only for a field it generates.
