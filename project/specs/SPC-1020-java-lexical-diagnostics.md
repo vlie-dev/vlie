@@ -215,10 +215,12 @@ sequence, and any other invalid byte (including each byte of an overlong
 form or a code point above U+10FFFF) forms a single-byte sequence
 (`REQ-4075`). Under US-ASCII each byte above `0x7F` is one sequence
 (`REQ-4077`), under windows-1252 each of `0x81`, `0x8D`, `0x8F`, `0x90`,
-and `0x9D` is one sequence (`REQ-4078`), and under ISO-8859-1 every byte
-decodes (`REQ-4079`). Encodings handled only by `encoding_rs`, encodings
-without a Vlie decoder, and unknown encoding names (reported by
-`J33001`) emit no `J00033` sequence.
+and `0x9D` is one sequence (`REQ-4078`), under ISO-8859-1 every byte
+decodes (`REQ-4079`), and under UTF-16 and the supported `encoding_rs`
+charsets (including Shift_JIS) each malformed byte sequence reported by
+the streaming decoder is one sequence (`REQ-1091`). Encodings without a
+Vlie decoder and unknown encoding names (reported by `J33001`) emit no
+`J00033` sequence.
 
 An editor's in-memory text buffer carries no raw bytes, so an open
 document's undecodable record is empty and `J00033` applies only to
@@ -509,6 +511,13 @@ that target under both kinds when it covers both properties.
 | `J00033` | `us-ascii-byte-above-7f`                     | `fires`      | with `-encoding US-ASCII`, each of the two UTF-8 bytes of `é` is a sequence                                                                                                                                 |
 | `J00033` | `windows-1252-undefined-byte`                | `fires`      | with `-encoding Cp1252`, the undefined byte `81` is a sequence and `80`, the euro sign, is not                                                                                                              |
 | `J00033` | `iso-8859-1-maps-every-byte`                 | `near-miss`  | near miss: with `-encoding ISO-8859-1`, the bytes `FF` and `E9` read as characters                                                                                                                          |
+| `J00033` | `iso-8859-3-unmapped-byte`                   | `fires`      | with `-encoding ISO-8859-3`, the unmapped byte `A5` is a sequence                                                                                                                                           |
+| `J00033` | `shift-jis-invalid-lead-trail`               | `fires`      | with `-encoding Shift_JIS`, an invalid lead/trail pair (`81 30`) reports the lead byte `81`                                                                                                                 |
+| `J00033` | `shift-jis-unmapped-byte`                    | `fires`      | with `-encoding Shift_JIS`, the standalone unmapped byte `80` is a sequence                                                                                                                                 |
+| `J00033` | `utf16-unpaired-surrogate`                   | `fires`      | with `-encoding UTF-16`, an unpaired low surrogate (`00DC`) and a high surrogate before a non-low code unit (`00D86100`) are each one sequence                                                              |
+| `J00033` | `utf16-odd-trailing-byte`                    | `fires`      | with `-encoding UTF-16`, an odd trailing byte (`42`) at the end of the file is one sequence                                                                                                                 |
+| `J00033` | `utf16-bom-clean`                            | `near-miss`  | near miss: with `-encoding UTF-16` and a leading BOM, valid BMP and supplementary characters report nothing                                                                                                 |
+| `J00033` | `utf16-no-bom-clean`                         | `near-miss`  | near miss: with `-encoding UTF-16` and no BOM, valid big-endian BMP and supplementary characters report nothing                                                                                             |
 | `J00033` | `valid-utf8-text`                            | `near-miss`  | near miss: well-formed UTF-8 text of two, three and four bytes per character                                                                                                                                |
 | `J00033` | -                                            | `unknown`    | The rule reads source characters or literal values, with no symbol or type resolution.                                                                                                                      |
 | `J00033` | -                                            | `binary`     | The rule reads source text, with no declaration lookup.                                                                                                                                                     |

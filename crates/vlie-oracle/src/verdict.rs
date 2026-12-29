@@ -23,16 +23,14 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use rayon::prelude::*;
 use vlie_common::{
-    FixtureFile, Language, Verdict, VerdictDiagnostic, build_modules, carries_javac_verdict,
-    declared_module, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option,
-    split_multi_file_fixture,
+    FixtureFile, FixtureHeaderEncoding, FixtureHeaderSplit, Language, Verdict, VerdictDiagnostic,
+    build_modules, carries_javac_verdict, declared_module, fixture_header_line,
+    fixture_source_hash, is_kotlin_fixture_option, split_multi_file_fixture,
 };
 use walkdir::WalkDir;
 
 use crate::oracle::{KeyMap, workspace_root};
 
-/// The prefix of every header line.
-const HEADER: &str = "//!";
 /// The header key this command owns.
 const VERDICT_KEY: &str = "verdict";
 /// The line that opens a stated edit, which the verdict leaves out, as the
@@ -280,23 +278,22 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     };
     let raw = fs::read(fixture).with_context(|| format!("reading {}", fixture.display()))?;
     // ADR-0546: a fixture's body may hold bytes no UTF-8 decoder reads, which
-    // javac compiles as they stand. The header is text; the body's bytes are
-    // kept, and the text below reads them lossily only to find markers.
-    let header_bytes: usize = raw
-        .split_inclusive(|&b| b == b'\n')
-        .take_while(|line| line.starts_with(HEADER.as_bytes()))
-        .map(<[u8]>::len)
-        .sum();
-    let raw_body: Option<&[u8]> = std::str::from_utf8(&raw)
-        .is_err()
-        .then(|| &raw[header_bytes..]);
-    if std::str::from_utf8(&raw[..header_bytes]).is_err() {
-        bail!("the fixture's `//!` header is no UTF-8");
+    // javac compiles as they stand. The header is text (ASCII-compatible or
+    // UTF-16); the body's bytes are kept, and the text below reads them
+    // lossily only to find markers.
+    let split = FixtureHeaderSplit::parse(&raw);
+    let mut header_lines = Vec::with_capacity(split.lines.len());
+    for (text, _) in &split.lines {
+        let Some(text) = text.as_deref() else {
+            bail!("the fixture's `//!` header is not valid text");
+        };
+        header_lines.push(text);
     }
-    let text = String::from_utf8_lossy(&raw).into_owned();
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let header_len = lines.iter().take_while(|l| l.starts_with(HEADER)).count();
-    let kept: Vec<&str> = lines[..header_len]
+    let raw_body: Option<&[u8]> = (split.encoding != FixtureHeaderEncoding::Ascii
+        || std::str::from_utf8(&raw).is_err())
+    .then_some(split.body);
+    let header_len = header_lines.len();
+    let kept: Vec<&str> = header_lines
         .iter()
         .copied()
         .filter(|l| fixture_header_line(l).is_none_or(|(key, _)| key != VERDICT_KEY))
@@ -320,7 +317,21 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     } = CompilerInputs::read(&header)?;
     let placeholder_index = header.len();
     header.push(format!("//! {VERDICT_KEY}: pending\n"));
-    let body: String = lines[header_len..].concat();
+    let body: String = match split.encoding {
+        FixtureHeaderEncoding::Ascii => String::from_utf8_lossy(split.body).into_owned(),
+        FixtureHeaderEncoding::Utf16 { big_endian, .. } => {
+            let units = split.body.as_chunks::<2>().0.iter().map(|&pair| {
+                if big_endian {
+                    u16::from_be_bytes(pair)
+                } else {
+                    u16::from_le_bytes(pair)
+                }
+            });
+            char::decode_utf16(units)
+                .map(|r| r.unwrap_or('\u{FFFD}'))
+                .collect()
+        }
+    };
     let draft = format!("{}{body}", header.concat());
 
     let analyzed = match draft
@@ -366,6 +377,12 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         options.push("-processorpath".to_string());
         options.push(joined.to_string_lossy().into_owned());
     }
+    let encode_raw_fixture = |header: &[String], body: &[u8]| -> Vec<u8> {
+        let mut out = split.encoding.bom().to_vec();
+        out.extend(split.encoding.encode_header(&header.concat()));
+        out.extend_from_slice(body);
+        out
+    };
     // The draft's bytes: its header and the fixture's own body bytes.
     let draft_bytes: Vec<u8> = match raw_body {
         Some(body) => {
@@ -375,7 +392,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
                      because its markers are text"
                 );
             }
-            [header.concat().as_bytes(), body].concat()
+            encode_raw_fixture(&header, body)
         }
         None => draft.clone().into_bytes(),
     };
@@ -607,7 +624,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     };
     header[placeholder_index] = format!("//! {VERDICT_KEY}: {}\n", verdict.render());
     let new_text: Vec<u8> = match raw_body {
-        Some(body) => [header.concat().as_bytes(), body].concat(),
+        Some(body) => encode_raw_fixture(&header, body),
         None => format!("{}{body}", header.concat()).into_bytes(),
     };
     if new_text == raw {

@@ -311,8 +311,13 @@ last file alphabetically as primary, and compares against `project.gold`
 
 A fixture may begin with a contiguous block of `//! <key>: <value>`
 lines parsed by `vlie_gold::FixtureHeader`
-(`crates/vlie-gold/src/header.rs`). The header parser, verdict capture,
-the verdict hash and encoding detection split each line with
+(`crates/vlie-gold/src/header.rs`). `vlie_common::FixtureHeaderSplit`
+detects both ASCII-compatible headers (UTF-8, US-ASCII, ISO-8859-_,
+windows-125_, Shift_JIS, etc.) and UTF-16 headers (with a UTF-16LE BOM,
+a UTF-16BE BOM, or big-endian/little-endian UTF-16 without a BOM),
+decoding the header lines to UTF-8 while keeping the trailing body bytes
+untouched. The header parser, verdict capture, the verdict hash and
+encoding detection split each line with
 `vlie_common::fixture_header_line`, which trims the key and value, so
 spacing around them does not change what a line means. Unknown keys,
 malformed values, duplicate single-valued keys, or combining `release:`
@@ -396,9 +401,10 @@ javac verdicts locally:
   order, patching a module whose `module-info.java` declares the same
   module name as a dependency with `--patch-module`.
 - Rewrites only the `//! verdict:` line (adjusting `//! at:` line
-  numbers if inserting a new verdict line shifts the body), reports
-  changed fixtures, and prints any recorded javac key not mapped by a
-  descriptor.
+  numbers if inserting a new verdict line shifts the body), preserving
+  any UTF-16 header encoding, byte order mark, and non-UTF-8 raw body
+  bytes verbatim, reports changed fixtures, and prints any recorded
+  javac key not mapped by a descriptor.
 
 The gold loader uses the compiler feature version in a recorded `javac`
 verdict as the implicit Java source and compiler level. A `kotlinc`
@@ -410,13 +416,14 @@ In `diagnostics.rs`, for every fixture where `carries_javac_verdict`
 holds, the harness verifies without invoking a compiler that
 `//! verdict:` is present, matches `reference.toml`'s javac version for
 the fixture’s target, and matches `vlie_common::fixture_source_hash`
-(first 8 bytes of xxh3-128 over the `release:`, `source:`, `preview:`,
-`xlint:`, `options:`, `module-options:`, `kotlin-module-name:`,
-`module-source-path:` and `processors:` header lines and
+(first 8 bytes of xxh3-128 over any leading UTF-16 byte order mark, the
+`release:`, `source:`, `preview:`, `xlint:`, `options:`,
+`module-options:`, `kotlin-module-name:`, `module-source-path:` and
+`processors:` header lines in their raw on-disk encoding, plus
 `language-version:` when a Kotlin module name is stated, in order,
-followed by the fixture bytes after the `//!` header; a change to any
-other header line keeps the hash), naming `cargo xtask verdict <path>`
-on failure (`REQ-9423`, `REQ-9425`).
+followed by the raw fixture bytes after the `//!` header; a change to
+any other header line keeps the hash), naming
+`cargo xtask verdict <path>` on failure (`REQ-9423`, `REQ-9425`).
 
 Kotlin version-gate fixtures may also record a direct kotlinc run in the
 same header grammar. They name the compiler version, outcome, fixture

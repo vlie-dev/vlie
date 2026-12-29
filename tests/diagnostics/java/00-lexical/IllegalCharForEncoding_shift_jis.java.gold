@@ -1,0 +1,14 @@
+## Source
+//! options: -encoding Shift_JIS
+//! verdict: javac 25.0.5 reject h=3fa59bb0ef35b3ea compiler.err.illegal.char.for.encoding@4:18 compiler.err.illegal.char.for.encoding@6:17
+class IllegalCharForEncodingShiftJis {
+    String s = "あ�0い";
+//               ^ J00033 shift-jis-invalid-lead-trail
+    String t = "�÷";
+//              ^ J00033 shift-jis-unmapped-byte
+}
+
+## Diagnostics
+  (count: 2)
+J00033    IllegalCharForEncoding               The bytes 81 don't encode a character in Shift_JIS, so the file reads U+FFFD here. Save the file as Shift_JIS, or compile it with the encoding it is written in.  4:18..4:19    "�"
+J00033    IllegalCharForEncoding               The bytes 80 don't encode a character in Shift_JIS, so the file reads U+FFFD here. Save the file as Shift_JIS, or compile it with the encoding it is written in.  6:17..6:18    "�"

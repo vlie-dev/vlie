@@ -103,10 +103,11 @@ pub fn read_fixture(path: &std::path::Path) -> std::io::Result<String> {
 
 /// The value of the last `-encoding` the header's `options:` lines pass.
 fn fixture_encoding(bytes: &[u8]) -> Option<String> {
-    let words: Vec<&str> = bytes
-        .split(|&b| b == b'\n')
-        .take_while(|line| line.starts_with(b"//!"))
-        .filter_map(|line| std::str::from_utf8(line).ok())
+    let split = vlie_common::FixtureHeaderSplit::parse(bytes);
+    let words: Vec<&str> = split
+        .lines
+        .iter()
+        .filter_map(|(text, _)| text.as_deref())
         .filter_map(vlie_common::fixture_header_line)
         .filter(|(key, _)| *key == "options")
         .flat_map(|(_, value)| value.split_whitespace())

@@ -1,0 +1,11 @@
+## Source
+//! tests: J00033 utf16-bom-clean
+//! options: -encoding UTF-16
+//! expect: none
+//! verdict: javac 25.0.5 accept h=7053d87605a17ef6
+class IllegalCharForEncodingUtf16Bom {
+    String s = "café あ 🌍";
+}
+
+## Diagnostics
+  (count: 0)

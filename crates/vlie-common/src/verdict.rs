@@ -172,6 +172,144 @@ pub fn fixture_header_line(line: &str) -> Option<(&str, &str)> {
     Some((key.trim(), value.trim()))
 }
 
+const UTF16_LE_BOM: &[u8] = &[0xFF, 0xFE];
+const UTF16_BE_BOM: &[u8] = &[0xFE, 0xFF];
+const UTF16_LE_HEADER: &[u8] = &[b'/', 0, b'/', 0, b'!', 0];
+const UTF16_BE_HEADER: &[u8] = &[0, b'/', 0, b'/', 0, b'!'];
+
+/// How a fixture's leading `//!` header lines are encoded on disk.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum FixtureHeaderEncoding {
+    /// One byte per ASCII character, no BOM (UTF-8, US-ASCII, ISO-8859-*,
+    /// windows-125*, Shift_JIS, etc.).
+    Ascii,
+    /// UTF-16 with an optional byte order mark.
+    Utf16 {
+        bom: &'static [u8],
+        big_endian: bool,
+    },
+}
+
+impl FixtureHeaderEncoding {
+    /// The leading byte order mark, if any.
+    pub fn bom(self) -> &'static [u8] {
+        match self {
+            Self::Ascii => &[],
+            Self::Utf16 { bom, .. } => bom,
+        }
+    }
+
+    /// Encode header `text` in this encoding, without the byte order mark.
+    pub fn encode_header(self, text: &str) -> Vec<u8> {
+        match self {
+            Self::Ascii => text.as_bytes().to_vec(),
+            Self::Utf16 {
+                big_endian: true, ..
+            } => text.encode_utf16().flat_map(u16::to_be_bytes).collect(),
+            Self::Utf16 {
+                big_endian: false, ..
+            } => text.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+        }
+    }
+}
+
+/// A fixture's leading `//!` header lines split from its raw body bytes,
+/// supporting both ASCII-compatible and UTF-16 fixtures.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FixtureHeaderSplit<'a> {
+    /// How the header lines are encoded on disk.
+    pub encoding: FixtureHeaderEncoding,
+    /// Each leading `//!` header line as decoded UTF-8 (or `None` if the line
+    /// contains invalid encoding units) paired with its raw slice in `source`.
+    pub lines: Vec<(Option<String>, &'a [u8])>,
+    /// The raw bytes of the fixture after the leading `//!` header run.
+    pub body: &'a [u8],
+}
+
+impl<'a> FixtureHeaderSplit<'a> {
+    /// Split `source` into its leading `//!` header lines and its raw body
+    /// bytes.
+    pub fn parse(source: &'a [u8]) -> Self {
+        let encoding = if source.starts_with(UTF16_LE_BOM)
+            && source[UTF16_LE_BOM.len()..].starts_with(UTF16_LE_HEADER)
+        {
+            FixtureHeaderEncoding::Utf16 {
+                bom: UTF16_LE_BOM,
+                big_endian: false,
+            }
+        } else if source.starts_with(UTF16_BE_BOM)
+            && source[UTF16_BE_BOM.len()..].starts_with(UTF16_BE_HEADER)
+        {
+            FixtureHeaderEncoding::Utf16 {
+                bom: UTF16_BE_BOM,
+                big_endian: true,
+            }
+        } else if source.starts_with(UTF16_BE_HEADER) {
+            FixtureHeaderEncoding::Utf16 {
+                bom: &[],
+                big_endian: true,
+            }
+        } else if source.starts_with(UTF16_LE_HEADER) {
+            FixtureHeaderEncoding::Utf16 {
+                bom: &[],
+                big_endian: false,
+            }
+        } else {
+            FixtureHeaderEncoding::Ascii
+        };
+
+        let mut lines = Vec::new();
+        let mut body_start = encoding.bom().len();
+        match encoding {
+            FixtureHeaderEncoding::Ascii => {
+                for line in source
+                    .split_inclusive(|&b| b == b'\n')
+                    .take_while(|line| line.starts_with(b"//!"))
+                {
+                    body_start += line.len();
+                    let text = std::str::from_utf8(line).ok().map(str::to_string);
+                    lines.push((text, line));
+                }
+            }
+            FixtureHeaderEncoding::Utf16 { big_endian, .. } => {
+                let prefix = if big_endian {
+                    UTF16_BE_HEADER
+                } else {
+                    UTF16_LE_HEADER
+                };
+                let read_unit = |pair: [u8; 2]| {
+                    if big_endian {
+                        u16::from_be_bytes(pair)
+                    } else {
+                        u16::from_le_bytes(pair)
+                    }
+                };
+                while source[body_start..].starts_with(prefix) {
+                    let line_start = body_start;
+                    let mut units = Vec::new();
+                    while body_start + 2 <= source.len() {
+                        let unit = read_unit([source[body_start], source[body_start + 1]]);
+                        body_start += 2;
+                        units.push(unit);
+                        if unit == u16::from(b'\n') {
+                            break;
+                        }
+                    }
+                    let text: Option<String> =
+                        char::decode_utf16(units).collect::<Result<_, _>>().ok();
+                    lines.push((text, &source[line_start..body_start]));
+                }
+            }
+        }
+
+        Self {
+            encoding,
+            lines,
+            body: &source[body_start..],
+        }
+    }
+}
+
 /// The hash a verdict records of the fixture it was captured on: the first 8
 /// bytes, in hex, of the xxh3-128 hash of the header lines that change how
 /// the compiler runs (`release:`, `source:`, `preview:`, `xlint:`,
@@ -186,29 +324,26 @@ pub fn fixture_header_line(line: &str) -> Option<(&str, &str)> {
 /// as one holding a byte its encoding can't map, gets a hash of its own for
 /// each byte (ADR-0546); for UTF-8 the bytes are the text's.
 pub fn fixture_source_hash(source: &[u8]) -> String {
+    let split = FixtureHeaderSplit::parse(source);
     let mut hashed: Vec<u8> = Vec::new();
-    let mut body_start = 0;
-    let mixed = source
-        .split_inclusive(|&b| b == b'\n')
-        .take_while(|line| line.starts_with(b"//!"))
-        .filter_map(|line| std::str::from_utf8(line).ok().and_then(fixture_header_line))
+    hashed.extend_from_slice(split.encoding.bom());
+    let mixed = split
+        .lines
+        .iter()
+        .filter_map(|(text, _)| text.as_deref().and_then(fixture_header_line))
         .any(|(key, _)| key == "kotlin-module-name");
-    for line in source
-        .split_inclusive(|&b| b == b'\n')
-        .take_while(|line| line.starts_with(b"//!"))
-    {
-        body_start += line.len();
-        let is_input = std::str::from_utf8(line)
-            .ok()
+    for (text, raw) in &split.lines {
+        let is_input = text
+            .as_deref()
             .and_then(fixture_header_line)
             .is_some_and(|(key, _)| {
                 VERDICT_INPUT_KEYS.contains(&key) || mixed && key == "language-version"
             });
         if is_input {
-            hashed.extend_from_slice(line);
+            hashed.extend_from_slice(raw);
         }
     }
-    hashed.extend_from_slice(&source[body_start..]);
+    hashed.extend_from_slice(split.body);
     ContentHash::of_bytes(&hashed).as_bytes()[..8]
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -403,5 +538,48 @@ mod tests {
                 "{line:?}"
             );
         }
+    }
+
+    #[test]
+    fn utf16_fixture_headers_split_and_hash_across_bom_and_verdict_updates() {
+        let u16be = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+        let u16le = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+
+        let with_le_bom = [
+            UTF16_LE_BOM,
+            &u16le("//! options: -encoding UTF-16\n//! verdict: javac 25.0.5 accept h=00\nclass A {}\n"),
+        ]
+        .concat();
+        let with_le_bom_no_verdict = [
+            UTF16_LE_BOM,
+            &u16le("//! options: -encoding UTF-16\nclass A {}\n"),
+        ]
+        .concat();
+        assert_eq!(
+            fixture_source_hash(&with_le_bom),
+            fixture_source_hash(&with_le_bom_no_verdict)
+        );
+
+        let with_be_bom = [
+            UTF16_BE_BOM,
+            &u16be("//! options: -encoding UTF-16\nclass A {}\n"),
+        ]
+        .concat();
+        let without_bom = u16be("//! options: -encoding UTF-16\nclass A {}\n");
+        assert_ne!(
+            fixture_source_hash(&with_le_bom),
+            fixture_source_hash(&with_be_bom)
+        );
+        assert_ne!(
+            fixture_source_hash(&with_be_bom),
+            fixture_source_hash(&without_bom)
+        );
+
+        let odd_body_1 = [without_bom.as_slice(), b"\x42"].concat();
+        let odd_body_2 = [without_bom.as_slice(), b"\x43"].concat();
+        assert_ne!(
+            fixture_source_hash(&odd_body_1),
+            fixture_source_hash(&odd_body_2)
+        );
     }
 }
