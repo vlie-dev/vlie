@@ -1711,7 +1711,12 @@ fn reaches(graph: &ModuleGraph, from: &str, name: &str) -> bool {
 /// (REQ-6964). mockito-core's `exports .. to org.mockito.junit.jupiter`
 /// names a module of a build module that depends on mockito-core. A build
 /// module whose edges the model doesn't state sees every workspace module.
-pub(crate) fn module_exists(db: &dyn Db, graph: &ModuleGraph, file: SourceFile, name: &str) -> bool {
+pub(crate) fn module_exists(
+    db: &dyn Db,
+    graph: &ModuleGraph,
+    file: SourceFile,
+    name: &str,
+) -> bool {
     if graph.jdk_module(name).is_some()
         || PLATFORM_MODULES.contains(&name)
         || compilation_module_names(db, file).contains(name)

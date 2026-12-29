@@ -536,10 +536,11 @@ impl Scanner<'_> {
         if depth > 0 {
             return Err((DiagnosticKind::DocUnterminatedSignature, None));
         }
-        let at: Vec<usize> = (pos..=self.bp).collect();
-        let signature: Vec<char> = self.chars[pos..self.bp].to_vec();
+        let end = self.bp;
+        let signature: Vec<char> = self.chars[pos..end].to_vec();
         let parsed = parse_reference(&signature, mode)
             .map_err(|(kind, at)| (kind, Some((pos as isize + at).max(0) as usize)))?;
+        let at: Vec<usize> = (pos..=end).collect();
         Ok(Some(self.doc_reference(&signature, &at, parsed)))
     }
 

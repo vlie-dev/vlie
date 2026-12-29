@@ -912,7 +912,10 @@ pub fn type_variable_parameters<'db>(
                 qualifier, name, ..
             } => {
                 qualifier.is_empty()
-                    && (signature.type_params.iter().any(|(p, _)| p == name.as_str())
+                    && (signature
+                        .type_params
+                        .iter()
+                        .any(|(p, _)| p == name.as_str())
                         || class_params.iter().any(|p| p.name == *name))
             }
             _ => false,

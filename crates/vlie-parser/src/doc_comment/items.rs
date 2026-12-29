@@ -153,9 +153,7 @@ fn inline_item(tag: &InlineTag) -> Option<DocItem<'_>> {
         "return" => return Some(DocItem::Return { tag_at }),
         "value" => {
             let format = tag.content.first().and_then(|node| match node {
-                DocNode::Text { text, range } => {
-                    Some((*range, text.matches('%').count() == 1))
-                }
+                DocNode::Text { text, range } => Some((*range, text.matches('%').count() == 1)),
                 _ => None,
             });
             return Some(DocItem::Value {

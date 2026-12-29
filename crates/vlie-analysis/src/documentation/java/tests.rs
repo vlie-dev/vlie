@@ -85,7 +85,11 @@ fn an_incomplete_classpath_hides_only_what_it_could_hold() {
 #[test]
 fn targets_follow_edits_of_declarations_imports_and_other_files() {
     let mut db = TestDb::new();
-    let (other, _) = db.add_file_at("p/B.java", "package p; public interface B { void f(int a); }", Language::Java);
+    let (other, _) = db.add_file_at(
+        "p/B.java",
+        "package p; public interface B { void f(int a); }",
+        Language::Java,
+    );
     let use_site = "import p.B;\ninterface A {\n  /** {@link B#f(int)} {@link #own} */\n  int X = 1;\n  void own();\n}";
     let (file, _) = db.add_file_at("A.java", use_site, Language::Java);
     db.seal_workspace();
@@ -94,7 +98,10 @@ fn targets_follow_edits_of_declarations_imports_and_other_files() {
     };
     assert_eq!(spelled(&db), ["member", "member"]);
 
-    db.set_file_text(other, "package p; public interface B { void f(long a, long b); }");
+    db.set_file_text(
+        other,
+        "package p; public interface B { void f(long a, long b); }",
+    );
     assert_eq!(spelled(&db), ["unresolved", "member"]);
 
     db.set_file_text(file, &use_site.replace("void own();", "void mine();"));

@@ -14,11 +14,11 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_parser::SyntaxNode;
 use vlie_hir::CstPtr;
+use vlie_parser::SyntaxNode;
 use vlie_parser::doc_comment::{
-    AttachedComment, DocComment, DocItem, ReferenceTag, attached_comment,
-    documented_declarations, is_anonymous_class_body,
+    AttachedComment, DocComment, DocItem, ReferenceTag, attached_comment, documented_declarations,
+    is_anonymous_class_body,
 };
 use vlie_salsa::TypeId;
 
@@ -158,7 +158,8 @@ fn documentable(decl: &SyntaxNode, type_parameter: bool) -> Vec<SmolStr> {
         SyntaxKind::CONSTRUCTOR_DECL
             if !decl.children().any(|c| c.kind() == SyntaxKind::PARAM_LIST) =>
         {
-            decl.ancestors().find(|a| a.kind() == SyntaxKind::RECORD_DECL)
+            decl.ancestors()
+                .find(|a| a.kind() == SyntaxKind::RECORD_DECL)
         }
         SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::RECORD_DECL => {
             Some(decl.clone())
@@ -430,7 +431,11 @@ impl<'db> Reader<'_, 'db> {
                 .collect();
             SmolStr::new(parts.join("."))
         });
-        self.report_with(DiagnosticKind::ThrowsTagForUndeclaredException, range, shown);
+        self.report_with(
+            DiagnosticKind::ThrowsTagForUndeclaredException,
+            range,
+            shown,
+        );
     }
 
     /// Whether `thrown` is assignable to a type the `throws` clause of

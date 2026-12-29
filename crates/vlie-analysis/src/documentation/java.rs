@@ -9,15 +9,15 @@
 
 mod targets;
 
-pub(crate) use targets::{reference_of, set_memo_capacity};
 pub use targets::{DocReferenceTargets, ReferenceTarget, doc_reference_targets};
+pub(crate) use targets::{reference_of, set_memo_capacity};
 
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_def::{DeclKind, MemberDecl, MemberDeclKind, MemberItem, Name, PrimitiveType, TypeRef};
-use vlie_parser::doc_comment::DocReference;
 use vlie_parser::SyntaxNode;
+use vlie_parser::doc_comment::DocReference;
 use vlie_parser::parser::parse_java_type;
 use vlie_salsa::TypeId;
 use vlie_types::{Nullability, Type, TypeKind};
@@ -119,7 +119,9 @@ fn params_of(reference: &DocReference) -> Option<Vec<SmolStr>> {
 fn type_ref_of(written: &str) -> Option<TypeRef> {
     let parse = parse_java_type(written);
     let root = SyntaxNode::new_root(parse.green().clone());
-    root.children().next().map(|ty| vlie_def::java_type_ref(&ty))
+    root.children()
+        .next()
+        .map(|ty| vlie_def::java_type_ref(&ty))
 }
 
 /// `long` accepts an `int` argument and so on (JLS 4.10.1).
@@ -449,7 +451,14 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
                 self.constructor(owner, written.as_deref(), strict)
             } else {
                 search.seen.clear();
-                self.method(&mut search, owner, name, written.as_deref(), strict, explicit)
+                self.method(
+                    &mut search,
+                    owner,
+                    name,
+                    written.as_deref(),
+                    strict,
+                    explicit,
+                )
             }
         });
         let field = if written.is_none() {
@@ -540,9 +549,7 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
             return Some((owner, index));
         }
         for supertype in self.direct_supertypes(search, owner) {
-            if let Some(found) =
-                self.method(search, supertype, name, written, strict, explicit)
-            {
+            if let Some(found) = self.method(search, supertype, name, written, strict, explicit) {
                 return Some(found);
             }
         }
@@ -650,18 +657,13 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
             return false;
         }
         let view = self.cx.view();
-        let Some(erased) = vlie_infer::erased_parameter_names_given(
-            db,
-            view,
-            owner,
-            member.member_index,
-            None,
-        ) else {
+        let Some(erased) =
+            vlie_infer::erased_parameter_names_given(db, view, owner, member.member_index, None)
+        else {
             return true;
         };
         let erased: Vec<Option<String>> = erased.into_vec().into_iter().map(Some).collect();
-        let variables =
-            vlie_infer::type_variable_parameters(db, view, owner, member.member_index);
+        let variables = vlie_infer::type_variable_parameters(db, view, owner, member.member_index);
         self.takes(written, &erased, &variables, strict)
     }
 
@@ -740,10 +742,7 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
     }
 
     fn object(&self) -> Written<'db> {
-        let object = TypeRef::named(
-            [Name::new("java"), Name::new("lang")],
-            Name::new("Object"),
-        );
+        let object = TypeRef::named([Name::new("java"), Name::new("lang")], Name::new("Object"));
         self.cx
             .resolve_type_ref_at(&self.context, &object)
             .map_or(Written::Unresolved, Written::Class)
@@ -770,8 +769,10 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
                 ..
             } => {
                 let unknown_argument = type_args.iter().any(|a| {
-                    matches!(a.unannotated(), TypeRef::Named { .. } | TypeRef::Array { .. })
-                        && matches!(self.written_at(at, a), Written::Unresolved)
+                    matches!(
+                        a.unannotated(),
+                        TypeRef::Named { .. } | TypeRef::Array { .. }
+                    ) && matches!(self.written_at(at, a), Written::Unresolved)
                 });
                 if unknown_argument {
                     return Written::Unresolved;
@@ -824,10 +825,13 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
         let scope = context_of(&declaration);
         let mut out = Vec::new();
         // `A & B` is one bound holding both.
-        let bounds = param.bounds.iter().flat_map(|bound| match bound.unannotated() {
-            TypeRef::Intersection(parts) => parts.iter().collect(),
-            _ => vec![bound],
-        });
+        let bounds = param
+            .bounds
+            .iter()
+            .flat_map(|bound| match bound.unannotated() {
+                TypeRef::Intersection(parts) => parts.iter().collect(),
+                _ => vec![bound],
+            });
         for bound in bounds {
             match bound.unannotated() {
                 TypeRef::Named {
