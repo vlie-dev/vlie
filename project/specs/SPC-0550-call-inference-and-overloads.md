@@ -930,10 +930,15 @@ compiled declarations.
   one of its box are two methods where Java declares both, and so are
   Kotlin's `Int` and `Int?`. Extensions in scope supply successive
   levels; `extensions_in_scope_matching` filters by actual receiver and
-  argument applicability before accepting a level. When no extension
-  applies but the applicability search encountered a receiver-compatible
-  declaration, `extension::call_names` can recover from the nearest
-  receiver-compatible scope. A search with no receiver-compatible
+  argument applicability before accepting a level. Receiver applicability
+  solves the declared receiver's generic constraints against the actual
+  receiver, including invariant arguments of both the inner class and its
+  enclosing class, even if the inner class has no own type parameters.
+  A concrete overload with incompatible receiver arguments is excluded
+  before specificity comparison. When no extension applies but the
+  applicability search encountered a receiver-compatible declaration,
+  `extension::call_names` can recover from the nearest receiver-compatible
+  scope. A search with no receiver-compatible
   declaration does not repeat the visible extension lookup for recovery.
   Member recovery and unresolved-call diagnostics consume the empty
   candidate set.
@@ -977,8 +982,11 @@ The scope-order and specificity contracts are exercised by
 `NullableJavaGenericCallChainFinally.kt`, and
 `ExplicitJavaGenericOverloadKeepsReceiver.kt` in the same theme exercise
 explicit type-argument applicability and the resulting extension
-receiver (REQ-7341, REQ-9716). `ExplicitJavaGenericCallback.kt` and
-`ExplicitGenericCallbackTower.kt` exercise callback attribution across
+receiver (REQ-7341, REQ-9716). `InvariantInnerExtensionCallChain.kt` and
+`InvariantInnerExtensionReceivers.kt` exercise bounded overload selection,
+inner and enclosing type arguments, and genuine receiver mismatches.
+`ExplicitJavaGenericCallback.kt` and `ExplicitGenericCallbackTower.kt`
+exercise callback attribution across
 Java overloads, receiver and bare-call scope levels, and constructors.
 `tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt`
 records the result types of explicit and implicit property calls and

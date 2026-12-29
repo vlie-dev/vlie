@@ -515,6 +515,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/ClassNameCompanionCallbacksAndJavaGettersClean.kt,
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionCallChain.kt,
+  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
   tests/diagnostics/kotlin/06-resolution/JavaInterfaceStaticPathOf.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDoesNotAnswerNullableCallFires.kt,

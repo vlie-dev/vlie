@@ -1927,7 +1927,8 @@ pub(super) fn takes_receiver<'db>(
 
 /// Whether the extension `candidate`, whose receiver has the class of the
 /// type `actual`, takes its type arguments too: `Iterable<Int>.sum()` has no
-/// receiver in a `List<Double>`. A type argument that isn't known yet fits.
+/// receiver in a `List<Double>`. An inner class also takes the arguments of
+/// its enclosing instance. A type argument that isn't known yet fits.
 fn takes_receiver_arguments<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
@@ -1942,8 +1943,10 @@ fn takes_receiver_arguments<'db>(
     let Some(formal) = extension.params.first() else {
         return true;
     };
-    if !matches!(formal.kind(ctx.db), TypeKind::Applied { args, .. } if !args.is_empty())
-        || formal.has_error(ctx.db)
+    if !matches!(
+        formal.kind(ctx.db),
+        TypeKind::Applied { args, outer, .. } if !args.is_empty() || outer.is_some()
+    ) || formal.has_error(ctx.db)
     {
         return true;
     }
