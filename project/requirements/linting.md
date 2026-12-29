@@ -166,8 +166,8 @@ produce mandatory warnings.
 
 Where `.vlie.toml` names neither a doclint diagnostic's code nor turns
 it or its category off, the analysis MUST report a doclint diagnostic of
-the `syntax` group (J28001 to J28018) or the `missing` group (J28019 to
-J28022) in a file exactly where the javac arguments of the file's
+the `syntax` group (J28001 to J28018), the `missing` group (J28019 to
+J28022) or the `reference` group (J28023 to J28033) in a file exactly where the javac arguments of the file's
 compilation enable that group for declarations of every access level,
 and none elsewhere, because javac 25 runs doclint only under `-Xdoclint`
 or an `-Xdoclint:` other than `none` alone (`Arguments.getDocLintOpts`),

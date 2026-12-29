@@ -155,6 +155,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(redundant::PotentialLambdaCheck),
             Box::new(unused_imports::UnusedImportCheck),
             Box::new(doc_comment::MissingDocumentationCheck),
+            Box::new(doc_comment::references::DocReferenceCheck),
             Box::new(declared_types::DeclaredTypeAdviceCheck),
         ]
     })

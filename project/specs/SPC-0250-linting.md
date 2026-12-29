@@ -348,7 +348,7 @@ purity and collection roles stay in the domain tables that own them.
 | Import map / resolution                  | `vlie_resolve::file_import_map`                                    | `K03006 KOperatorRenamedOnImport`                                                                                                                                     |
 | Types and expressions                    | `vlie_infer::infer_body`                                           | `J09011`–`J09017` (`unchecked`/`rawtypes`), `J29002 RedundantCast`, `J29003`–`J29006`, `K12012`, `K46001 KPlatformTypeCoercion`                                       |
 | Control and dataflow                     | `vlie_cfg::flow_diagnostics`                                       | `J19007 CaseFallThrough`, `J20008 FinallyCannotComplete`, `K11010 KTailRecursionInTry`, `K20003 KUnreachableCode`, `J50002`, `J50003`, `K29001`–`K29004`              |
-| Cross-declaration / whole-file semantics | `vlie_analysis::semantic_diagnostics`                              | `J50001 UnusedImport`, `J24002`–`J24011` (`serial`, `this-escape`, `exports`), `J30001`–`J30006` (`deprecation`/`removal`/`preview`), `J33058`–`J33060`               |
+| Cross-declaration / whole-file semantics | `vlie_analysis::semantic_diagnostics`                              | `J50001 UnusedImport`, `J24002`–`J24011` (`serial`, `this-escape`, `exports`), `J30001`–`J30006` (`deprecation`/`removal`/`preview`), `J33058`–`J33060`, `J28023`–`J28033` |
 | Resolved initialization references       | `vlie_analysis::hir_diagnostics`                                   | `J24001 IllegalFieldReference`                                                                                                                                        |
 | Compilation options / class files        | `vlie_analysis::compilation_diagnostics`, `class_file_diagnostics` | `J33002` (`-Werror`), `J33006`–`J33040` (`options`/`path`/`processing`), `J33041`–`J33046` (`classfile`), `J33061`–`J33062` (configuration advisories, on by default) |
 
@@ -517,7 +517,8 @@ them preserves `.vlie.toml` override precedence:
    (`SPC-1833`), leaving individual warnings at `Warning` severity to
    match `javac` rather than promoting every warning to `Error`.
 6. **`-Xdoclint` (`REQ-1293`)**: Enables the doclint `syntax` group
-   (`J28001`–`J28018`) and `missing` group (`J28019`–`J28022`) only
+   (`J28001`–`J28018`), `missing` group (`J28019`–`J28022`) and
+   `reference` group (`J28023`–`J28033`) only
    where the compilation's `-Xdoclint` options enable that group for all
    access levels (`SPC-1828`). In `DoclintOptions::enables_everywhere`
    (`crates/vlie-salsa/src/javac_options.rs`), entries are evaluated in
@@ -545,8 +546,8 @@ them preserves `.vlie.toml` override precedence:
 
 | Build `-Xdoclint` options          | Doclint groups on with no `.vlie.toml` override |
 | ---------------------------------- | ----------------------------------------------- |
-| `-Xdoclint` or `-Xdoclint:all`     | `syntax` and `missing`                          |
-| `-Xdoclint:all -Xdoclint:-missing` | `syntax`                                        |
+| `-Xdoclint` or `-Xdoclint:all`     | `syntax`, `missing` and `reference`             |
+| `-Xdoclint:all -Xdoclint:-missing` | `syntax` and `reference`                        |
 | `-Xdoclint:syntax`                 | `syntax`                                        |
 | `-Xdoclint:all/protected`          | None (partial access levels stay off)           |
 | `-Xdoclint:none` or absent         | None                                            |
@@ -561,8 +562,8 @@ them preserves `.vlie.toml` override precedence:
   `module`, `opens`, `options`, `path`, `preview`, `processing`,
   `requires-automatic`, `requires-transitive-automatic`, `restricted`,
   `text-blocks`, `identity`, `classfile`, `auxiliaryclass`,
-  `missing-explicit-ctor`, `always`), `-Xdoclint` (`syntax` and
-  `missing`), and `-XD*` options.
+  `missing-explicit-ctor`, `always`), `-Xdoclint` (`syntax`,
+  `missing` and `reference`), and `-XD*` options.
 - **Kotlin compiler warnings**: Twenty-one configurable
   `Counterpart::Kotlinc` warnings are implemented:
   `K03006 KOperatorRenamedOnImport`, `K09018 KRedundantProjection`,
@@ -635,22 +636,23 @@ them preserves `.vlie.toml` override precedence:
 - **Suppression** uses the file's base level before overrides
   (`SPC-0240`). Java `@SuppressWarnings` accepts Vlie codes, javac lint
   categories (subject to the category exceptions), `"all"` for
-  configurable `vlie_only` diagnostics, and any declared `suppress` name
-  or tool form. Java `@Deprecated` and Javadoc `@deprecated` suppress
-  `deprecation` warnings within the declaration. Kotlin `@Suppress`
-  matches Vlie codes exactly, kotlinc counterpart names ignoring ASCII
-  case, `"all"` for configurable `vlie_only` diagnostics, and declared
-  `suppress` names case-sensitively. `@SuppressLint` accepts Vlie codes
-  and declared `AndroidLint` issue IDs. `// noinspection` accepts Vlie
-  codes and declared `Vlie` or `AndroidLint` names. Same-line markers
-  (`// vlie:ignore`, `// NOPMD`, `// NOSONAR`, `// nosemgrep`,
-  `// skipcq`) and Checkstyle ranges (`// CHECKSTYLE:OFF` /
-  `// CHECKSTYLE:ON`) suppress configurable Vlie-only diagnostics, with
-  foreign markers restricted to the declared names of their respective
-  tools (`SPC-0240`). `DiagnosticKind::vlie_suppression_name` exposes
-  the preferred neutral or Vlie synonym for documentation and
-  suppression quick fixes while never writing foreign vendor-prefixed
-  names.
+  configurable `vlie_only` diagnostics, `doclint` and `doclint:...` for
+  the warnings of the groups they name (`SPC-1828`), and any declared
+  `suppress` name or tool form. Java `@Deprecated` and Javadoc
+  `@deprecated` suppress `deprecation` warnings within the declaration.
+  Kotlin `@Suppress` matches Vlie codes exactly, kotlinc counterpart
+  names ignoring ASCII case, `"all"` for configurable `vlie_only`
+  diagnostics, and declared `suppress` names case-sensitively.
+  `@SuppressLint` accepts Vlie codes and declared `AndroidLint` issue
+  IDs. `// noinspection` accepts Vlie codes and declared `Vlie` or
+  `AndroidLint` names. Same-line markers (`// vlie:ignore`, `// NOPMD`,
+  `// NOSONAR`, `// nosemgrep`, `// skipcq`) and Checkstyle ranges
+  (`// CHECKSTYLE:OFF` / `// CHECKSTYLE:ON`) suppress configurable Vlie-only
+  diagnostics, with foreign markers restricted to the declared names of
+  their respective tools (`SPC-0240`).
+  `DiagnosticKind::vlie_suppression_name` exposes the preferred neutral
+  or Vlie synonym for documentation and suppression quick fixes while
+  never writing foreign vendor-prefixed names.
 - Detection stages emit only diagnostics. The service registry in
   `vlie_service::fixes` offers import or qualification actions and
   unused-import removal by diagnostic kind, plus organize imports and

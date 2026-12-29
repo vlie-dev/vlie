@@ -184,10 +184,11 @@ Each table entry specifies, in this order:
   (`K32002`, `-Xuse-fir-experimental-checkers`), the liveness advice
   `J50002` and `J50003`, the declared-type advice `J43001`–`J43006`, and
   the library-call advice `J54001`–`J54006`.
-- Optional `doclint = "syntax" | "missing"` (`doclint_group`, default
-  `None`) for a diagnostic `javac` reports only under `-Xdoclint`:
-  `syntax` for the 18 comment-parser errors `J28001`–`J28018` and
-  `missing` for the warnings `J28019`–`J28022`.
+- Optional `doclint = "syntax" | "missing" | "reference"`
+  (`doclint_group`, default `None`) for a diagnostic `javac` reports
+  only under `-Xdoclint`: `syntax` for the 18 comment-parser errors
+  `J28001`–`J28018`, `missing` for the warnings `J28019`–`J28022` and
+  `reference` for `J28023`–`J28033`.
 - Optional
   `stage = Lexer | Parser | Syntax | Attribution | Flow | Modules`
   (`javac_stage`, default `None`), overriding the default `javac` stage

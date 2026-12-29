@@ -1,0 +1,23 @@
+## Source
+//! tests: J28023 name-not-visible-in-module
+//! options: -Xdoclint:reference
+//! verdict: javac 25.0.5 reject h=629ada41c228071d compiler.err.dc.ref.not.found@6:12 compiler.err.dc.ref.not.found@7:11 compiler.err.dc.ref.not.found@8:11 compiler.err.dc.ref.not.found@9:11
+
+// ===== file: n/module-info.java =====
+/** {@link java.base/java.util.logging.Logger}
+ * {@link java.logging/Logger}
+ * {@link java.base/String}
+ * {@link java.base/java.util.logging}
+ */
+//~^^^^^ J28023 name-not-visible-in-module
+//~^^^^^ J28023 name-not-visible-in-module
+//~^^^^^ J28023 name-not-visible-in-module
+//~^^^^^ J28023 name-not-visible-in-module
+module n { requires java.logging; }
+
+## Diagnostics
+  (count: 4)
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  6:12..6:46    "java.base/java.util.logging.Logger"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  7:11..7:30    "java.logging/Logger"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  8:11..8:27    "java.base/String"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  9:11..9:38    "java.base/java.util.logging"

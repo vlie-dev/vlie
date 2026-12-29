@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: diagnostics
-revised: 2026-12-23
+revised: 2026-12-29
 ---
 
 # Diagnostics requirements
@@ -251,9 +251,11 @@ availability level that phase needs is reached.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  crates/vlie-analysis/src/lib.rs]
 
 Vlie MUST report at most one Error-severity diagnostic per Java source
 position javac reports at, keeping the one of the earliest stage, the
@@ -262,6 +264,10 @@ lexer's and the parser's before every later stage's.
 javac's `Log` reports one error per file and offset
 (`Log.shouldReport`), and a syntax error at a position hides the
 follow-on errors there.
+
+A diagnostic javac's doclint reports, one of `-Xdoclint`, is outside
+this rule: it neither hides another error nor is hidden, because javac
+reports `dc.invalid.uses` and `dc.service.not.found` at one position.
 
 ## REQ-1273
 

@@ -145,6 +145,17 @@ impl DiagnosticKind {
         if name == "all" && self.counterpart() == Counterpart::VlieOnly {
             return true;
         }
+        // javac's doclint reads `doclint` and `doclint:group,...`, which
+        // silence its warnings alone.
+        if base == Severity::Warning
+            && let Some(group) = self.doclint_group()
+            && (name == "doclint"
+                || name
+                    .strip_prefix("doclint:")
+                    .is_some_and(|groups| groups.split(',').any(|g| g == group)))
+        {
+            return true;
+        }
         SuppressionIndex::global().matches_annotation(self, name)
     }
 

@@ -1424,6 +1424,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn hover_links_the_parsed_reference_a_javadoc_writes() {
+        let text = "class A<T> {\n  void put(T item) {}\n  /** {@link A<T>#put} and {@link item}. */\n  void run(int item) {}\n  void use() { run(1); }\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let uri = |destination: &crate::navigation::Destination| match destination {
+            crate::navigation::Destination::Workspace(target) => {
+                Some(format!("vlie:{}", &text[target.focus_range]))
+            }
+            crate::navigation::Destination::Library(_) => None,
+        };
+        let linked = hover_linked(db.db(), file, at(text, "run(1)", 0), Some(&uri))
+            .unwrap()
+            .markdown;
+        assert!(linked.contains("](vlie:put)"), "{linked}");
+        assert!(!linked.contains("](vlie:item)"), "{linked}");
+    }
+
     /// REQ-9843: a hover links the references of a doc comment that
     /// resolve, Javadoc `{@link}`, `{@linkplain}` and `@see` and KDoc
     /// `[name]`, and shows the rest as code.

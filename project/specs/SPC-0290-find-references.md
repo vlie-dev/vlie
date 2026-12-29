@@ -231,9 +231,10 @@ current archive or a fresh semantic query.
   file's diagnostic stages. Kotlin type references and imports that name
   type aliases use `DefKind::TypeAlias` and the alias usage key.
 - **Documentation references**: The same index records resolved Kotlin
-  KDoc links by their declared-view symbol and link range. Resolution
-  uses the scope of the documented declaration, the same resolver used
-  by document-link navigation (`SPC-0282`). The index exposes code uses
+  KDoc links and Javadoc references by their declared-view symbol and
+  range. Resolution uses the scope of the documented declaration, as
+  document-link navigation does (`SPC-0282`); Javadoc references come
+  from the file's `doc_reference_targets` table (`SPC-1828`). The index exposes code uses
   through `of` and `iter`, documentation uses through `documentation_of`
   and `documentation`, and both kinds of symbol through `mentions` and
   `symbols`. Editor reference search and the persisted usage projection

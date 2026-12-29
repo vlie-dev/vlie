@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1209,
@@ -226,7 +226,9 @@ and source-path-only requests before measuring a full parse.
 - **Java one-Error-per-position deduplication (REQ-1272)**: Retains at
   most one `Error`-severity diagnostic per `d.reported_at` offset,
   keeping the earliest stage's error (syntax first). Warnings are not
-  collapsed.
+  collapsed, and doclint errors (`doclint_group`) are neither collapsed
+  nor hide another error, as `javac` reports them outside its `Log`
+  check.
 - **No per-file count cap (REQ-1273)**: Composition imposes no
   diagnostic count limit; the parser's own error budget (`REQ-1745`) is
   the sole bound. `javac`'s `-Xmaxerrs` and `-Xmaxwarns` count across a

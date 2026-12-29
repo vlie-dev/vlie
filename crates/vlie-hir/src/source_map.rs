@@ -37,7 +37,7 @@ pub enum ConventionSiteKind {
     Unnamed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub struct CstPtr {
     pub range: TextRange,
     pub kind: SyntaxKind,

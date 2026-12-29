@@ -1,0 +1,10 @@
+## Source
+//! tests: J28023 off-by-default
+//! expect: none
+//! verdict: javac 25.0.5 accept h=3af59d3303a4ce46
+
+/** Holds {@link Missing}. */
+class UnresolvedDocReferenceOff {}
+
+## Diagnostics
+  (count: 0)

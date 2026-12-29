@@ -9,7 +9,8 @@
 //! javac reads the declarations [`documented_declarations`] lists. A method
 //! that overrides another inherits its documentation, so none of the four is
 //! reported for it. A `///` Markdown comment counts as a comment, and its
-//! content isn't read yet.
+//! content isn't read yet. The `reference` group, J28023 to J28033, is
+//! `references::DocReferenceCheck`'s.
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
@@ -21,6 +22,8 @@ use vlie_parser::doc_comment::{
 };
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
+
+pub(crate) mod references;
 
 use crate::semantic::common::{class_item_of, qualified_class_ref};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};

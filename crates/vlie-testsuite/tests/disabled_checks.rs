@@ -977,6 +977,22 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Java,
             "package test;\n\n/** Fish & chips.\n * @param x */\nclass Doc {\n    void run(int y) {}\n}\n",
         )],
+        // One comment per check of the `reference` group.
+        DiagnosticKind::UnresolvedDocReference
+        | DiagnosticKind::DocParamNamesNoParameter
+        | DiagnosticKind::ThrowsTagForUndeclaredException
+        | DiagnosticKind::DocValueTagInvalid
+        | DiagnosticKind::DocParamInvalid
+        | DiagnosticKind::DocReturnInvalid
+        | DiagnosticKind::DocThrowsInvalid
+        | DiagnosticKind::DocProvidesInvalid
+        | DiagnosticKind::DocUsesInvalid
+        | DiagnosticKind::DocServiceNotFound
+        | DiagnosticKind::DocRefInMissingModule => &[(
+            "test/Doc.java",
+            Language::Java,
+            "package test;\n\n/** {@link Missing} {@link no.mod/Other}\n * @uses Missing */\nclass Doc {\n    /** {@value} @param z @throws java.io.IOException */\n    void run() {}\n\n    /** @return r @throws String @provides Missing */\n    int f;\n}\n",
+        )],
         // The class files a compilation reads are checked once per
         // compilation, whatever file it compiles (ADR-0581).
         DiagnosticKind::ClassFileBigMajorVersion

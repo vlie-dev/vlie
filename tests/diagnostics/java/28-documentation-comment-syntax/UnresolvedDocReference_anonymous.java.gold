@@ -1,0 +1,29 @@
+## Source
+//! tests: J28023 member-of-anonymous-class
+//! options: -Xdoclint:reference
+//! verdict: javac 25.0.5 reject h=12b3c93252031010 compiler.err.dc.ref.not.found@14:20 compiler.err.dc.ref.not.found@14:40 compiler.err.dc.ref.not.found@14:55 compiler.err.dc.ref.not.found@14:68
+
+/** Holds. */
+class UnresolvedDocReferenceAnonymous {
+    Object o = new Object() {
+        void take(int a) {}
+
+        void m() {
+            int inner = 0;
+        }
+
+        /** {@link #take(long)} {@link #inner} {@link #q()} {@link #a} */
+        //~^ J28023 member-of-anonymous-class
+        //~^^ J28023 member-of-anonymous-class
+        //~^^^ J28023 member-of-anonymous-class
+        //~^^^^ J28023 member-of-anonymous-class
+        int q;
+    };
+}
+
+## Diagnostics
+  (count: 4)
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  14:20..14:31  "#take(long)"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  14:40..14:46  "#inner"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  14:55..14:59  "#q()"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  14:68..14:70  "#a"

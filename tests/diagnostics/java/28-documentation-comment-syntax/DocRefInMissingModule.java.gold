@@ -1,0 +1,12 @@
+## Source
+//! tests: J28033 module-not-found
+//! options: -Xdoclint:reference
+//! verdict: javac 25.0.5 accept h=4c6bf507b217803b compiler.warn.dc.ref.in.missing.module@5:18
+
+/** Holds {@link no.mod/java.lang.Object}. */
+//~^ J28033 module-not-found
+class DocRefInMissingModule {}
+
+## Diagnostics
+  (count: 1)
+J28033    DocRefInMissingModule                The module 'no.mod' of this reference can't be found. Fix the module name, or add the module to the build.  5:18..5:41    "no.mod/java.lang.Object"

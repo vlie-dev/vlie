@@ -1,0 +1,29 @@
+## Source
+//! tests: J28025 checked-exception-not-declared
+//! options: -Xdoclint:reference
+//! verdict: javac 25.0.5 reject h=548a2e8da1614d41 compiler.err.dc.exception.not.thrown@9:16 compiler.err.dc.exception.not.thrown@14:16 compiler.err.dc.exception.not.thrown@19:19
+import java.io.IOException;
+
+/** Holds. */
+class ThrowsTagForUndeclaredException {
+    /** Runs.
+     * @throws IOException never */
+    //~^ J28025 checked-exception-not-declared
+    void run() {}
+
+    /** Walks.
+     * @throws Throwable wider than the clause */
+    //~^ J28025 checked-exception-not-declared
+    void walk() throws IOException {}
+
+    /** Builds.
+     * @exception Exception never */
+    //~^ J28025 checked-exception-not-declared
+    ThrowsTagForUndeclaredException() {}
+}
+
+## Diagnostics
+  (count: 3)
+J28025    ThrowsTagForUndeclaredException      The declaration doesn't throw 'java.io.IOException'. Add it to the 'throws' clause, or remove the tag.  9:16..9:27    "IOException"
+J28025    ThrowsTagForUndeclaredException      The declaration doesn't throw 'java.lang.Throwable'. Add it to the 'throws' clause, or remove the tag.  14:16..14:25  "Throwable"
+J28025    ThrowsTagForUndeclaredException      The declaration doesn't throw 'java.lang.Exception'. Add it to the 'throws' clause, or remove the tag.  19:19..19:28  "Exception"

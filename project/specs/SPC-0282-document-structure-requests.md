@@ -131,19 +131,23 @@ extend past the matched scheme. Whitespace, quotes and markup delimiters
 terminate it, and trailing punctuation is stripped. Web links carry
 their URI immediately.
 
-In workspace documentation, Javadoc `{@link}`, `{@linkplain}` and `@see`
-references and KDoc bracket references produce a range with versioned
+In workspace documentation, the references of a Javadoc comment, `/** */`
+or `///`, and KDoc bracket references produce a range with versioned
 `ResolveData` containing the source URI and content hash (`REQ-9843`).
 Resolve checks the hash and verifies that the range still denotes a
-documentation reference. It uses the shared documentation resolver in
-`vlie-analysis` (`SPC-0290`) to resolve the reference in the scope of
-the declaration the comment documents: a type through the file's imports
-and enclosing classes; a member, or a constructor named by its class, of
-the named type, of each enclosing type from the innermost out, and of
-their supertypes; a Kotlin top-level function or property of the file's
-package, its imports, or a named package, only those the file's
-compilation sees where it sees any; and, for a bare KDoc name, a
-parameter of the documented declaration first. It then converts the
+documentation reference. The resolver is in `vlie-analysis`
+(`SPC-0290`). The references of a Java comment are the ones its parser
+reads, so code and literal text hold none, and each names what the shared
+target table says javac 25 names with it (`SPC-1828`): a type, or a
+field, method or constructor matched by its parameter types, or a member
+of an anonymous class; a parameter's name alone names nothing. A
+KDoc name is a parameter of the documented declaration first, then a type
+through the file's imports and enclosing classes; a member, or a
+constructor named by its class, of the named type, of each enclosing type
+from the innermost out, and of their supertypes; or a Kotlin top-level
+function or property of the file's package, its imports, or a named
+package, only those the file's compilation sees where it sees any. It
+then converts the
 navigation destination to a URI with a one-based line and column
 fragment. Unresolved, stale and malformed links retain their original
 target.

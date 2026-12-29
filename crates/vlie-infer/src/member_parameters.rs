@@ -890,6 +890,36 @@ pub fn erased_parameter_names_given<'db>(
         .collect()
 }
 
+/// For each declared parameter of member `member_index` of `owner`, whether
+/// its type is a type variable, which only that variable is a subtype of.
+/// Empty for a member with no signature.
+pub fn type_variable_parameters<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Vec<bool> {
+    let Some(signature) = declared_signature(db, view, owner, member_index) else {
+        return Vec::new();
+    };
+    let class_params = vlie_hir::class_type_params(db, view, owner);
+    signature
+        .params
+        .iter()
+        .map(|param| match param.unannotated() {
+            TypeRef::TypeVariable { .. } => true,
+            TypeRef::Named {
+                qualifier, name, ..
+            } => {
+                qualifier.is_empty()
+                    && (signature.type_params.iter().any(|(p, _)| p == name.as_str())
+                        || class_params.iter().any(|p| p.name == *name))
+            }
+            _ => false,
+        })
+        .collect()
+}
+
 /// How `class` reaches `owner` through its supertype chain: `None` when it
 /// doesn't, `Some(None)` when it reaches `owner` raw, and otherwise the type
 /// arguments it gives `owner`'s type variables. A supertype of a raw type

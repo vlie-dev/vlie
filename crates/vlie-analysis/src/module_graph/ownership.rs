@@ -340,3 +340,35 @@ pub(super) fn unnamed_module_holds(
         .filter(|entry| !entry.jdk_platform)
         .any(|entry| archive_holds(db, entry, package))
 }
+
+/// Whether `package` is visible in the module `from`: one of its own, or
+/// one that a module it reads exports to it (JLS 7.4.3). A module whose
+/// descriptor isn't read, `from` or the JDK's, is a missing fact, which
+/// answers "visible" (REQ-9784).
+pub(super) fn package_visible_to(
+    db: &dyn Db,
+    file: SourceFile,
+    modules: &FileModules<'_>,
+    from: &str,
+    package: &str,
+) -> bool {
+    let (graph, path) = (modules.graph, &*modules.path);
+    let requires = graph
+        .requires_of(from)
+        .or_else(|| path.named(from).map(|m| m.requires.as_slice()));
+    let Some(requires) = requires.filter(|_| !graph.jdk_modules.is_empty()) else {
+        return true;
+    };
+    package_owners(db, file, modules, package, WorkspaceOwners::All)
+        .iter()
+        .any(|owner| {
+            owner.name == from
+                || graph.reads_through_with_path(
+                    from,
+                    requires,
+                    owner.name,
+                    Some(&modules.options),
+                    path,
+                ) && owner.exports_to(package, from, &modules.options)
+        })
+}

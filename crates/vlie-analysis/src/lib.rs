@@ -662,13 +662,15 @@ fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
 
     // As javac's per-position check does, a Java file keeps one Error per
     // position javac reports at, the earlier stage winning, so syntax comes
-    // first (ADR-0530, REQ-1272). Nothing is dropped for its count: javac's
+    // first (ADR-0530, REQ-1272). Doclint reports outside javac's `Log`
+    // check, so its errors neither hide nor are hidden. Nothing is dropped for its count: javac's
     // `-Xmaxerrs` and `-Xmaxwarns` count a whole compilation's output
     // (ADR-0579, REQ-1273).
     if file.language(db) == vlie_common::Language::Java {
         let mut error_starts = rustc_hash::FxHashSet::default();
         out.retain(|d| {
             d.kind.default_severity() != vlie_common::Severity::Error
+                || d.kind.doclint_group().is_some()
                 || error_starts.insert(d.reported_at())
         });
     }
@@ -1971,6 +1973,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(128, 8) {
         suppression::set_memo_capacity(db, cap);
         references::set_memo_capacity(db, cap);
+        documentation::java::set_memo_capacity(db, cap);
         argument_labels::set_memo_capacity(db, cap);
         class_files::set_memo_capacity(db, cap);
         module_graph::set_memo_capacity(db, cap);

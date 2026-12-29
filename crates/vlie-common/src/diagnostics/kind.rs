@@ -27,7 +27,7 @@
 //!   warning, which `-nowarn` leaves in place (the default is none);
 //! - `, default = off` for a diagnostic reported only once a build option or
 //!   the configuration turns it on (the default is on);
-//! - `, doclint = "syntax"` or `, doclint = "missing"`, the doclint group of a
+//! - `, doclint = "syntax"`, `"missing"` or `"reference"`, the doclint group of a
 //!   diagnostic javac reports only under `-Xdoclint` (the default is none);
 //! - `, stage = Lexer`, `, stage = Parser`, `, stage = Syntax`,
 //!   `, stage = Attribution`, `, stage = Flow` or `, stage = Modules`, the
@@ -2131,6 +2131,17 @@ diagnostics! {
     DocDefaultConstructor = "J28020" => javac["dc.default.constructor"], "This class's default constructor has no documentation comment. Declare the constructor and document it.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
     DocEmptyMainDescription = "J28021" => javac["dc.empty.main.description"], "This documentation comment has tags but no main description. Describe the declaration before the first tag.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
     DocMissingParam = "J28022" => javac["dc.missing.param"], "No '@param' documents '{0}'. Add one.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
+    UnresolvedDocReference = "J28023" => javac["dc.ref.not.found"], "This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocParamNamesNoParameter = "J28024" => javac["dc.param.name.not.found"], "This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    ThrowsTagForUndeclaredException = "J28025" => javac["dc.exception.not.thrown"], "The declaration doesn't throw '{0}'. Add it to the 'throws' clause, or remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocValueTagInvalid = "J28026" => javac["dc.value.not.a.constant", "dc.value.bad.format", "dc.value.not.allowed.here"], "This '{@value}' can't show a value. Name a constant field, and give a format with one '%' conversion.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocParamInvalid = "J28027" => javac["dc.invalid.param"], "This declaration takes no such '@param'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocReturnInvalid = "J28028" => javac["dc.invalid.return"], "This declaration returns no value, so it takes no '@return'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocThrowsInvalid = "J28029" => javac["dc.invalid.throws"], "'@throws' documents an exception that a method or constructor throws. Name a 'Throwable' type there, or remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocProvidesInvalid = "J28030" => javac["dc.invalid.provides"], "Only a module's comment takes '@provides'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocUsesInvalid = "J28031" => javac["dc.invalid.uses"], "Only a module's comment takes '@uses'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocServiceNotFound = "J28032" => javac["dc.service.not.found"], "This tag names no service type in scope here. Fix the name, or import or qualify the type.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocRefInMissingModule = "J28033" => javac["dc.ref.in.missing.module"], "The module '{0}' of this reference can't be found. Fix the module name, or add the module to the build.", level = Warning, lint = "-Xdoclint", default = off, doclint = "reference";
     StaticAccessThroughInstance = "J07007" => javac["static.not.qualified.by.type"], "This static member is reached through an expression. Qualify it by its type instead.", level = Warning, lint = "static", default = off, suppress = [Eclipse: "static-access"];
     CompoundAssignmentNarrowing = "J08012" => javac["possible.loss.of.precision"], "This compound assignment converts '{0}' to '{1}', which can lose precision. Cast explicitly, or widen the variable.", level = Warning, lint = "lossy-conversions", default = off;
     RedundantCast = "J29002" => javac["redundant.cast"], "This cast to '{0}' is redundant: the expression already has that type. Remove it.", level = Warning, tag = Unnecessary, lint = "cast", default = off;

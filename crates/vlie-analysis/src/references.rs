@@ -206,9 +206,7 @@ fn index_file<'db>(
     body_references(db, file, &root, &mut found, &mut index, contexts);
     qualified_references(db, file, &root, &mut found);
     annotation_references(db, file, &root, &mut found);
-    if file.language(db).is_kotlin() {
-        documentation_references(db, file, &root, &mut index);
-    }
+    documentation_references(db, file, &root, &mut index);
     for (symbol, range, kind) in found {
         index.refs.entry(symbol).or_default().push((range, kind));
     }
@@ -623,44 +621,60 @@ fn annotation_references<'db>(
     }
 }
 
-/// Records resolved KDoc links using the same scope as document-link navigation.
+/// Records resolved KDoc links and Javadoc references, by what
+/// document-link navigation reads them with.
 fn documentation_references<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     root: &SyntaxNode,
     index: &mut FileReferences<'db>,
 ) {
-    use crate::documentation::{DocTarget, references, resolve_reference};
-    for doc in root
-        .descendants_with_tokens()
-        .filter_map(rowan::NodeOrToken::into_token)
-        .filter(|token| token.kind() == SyntaxKind::DOC_COMMENT)
-    {
-        db.unwind_if_revision_cancelled();
-        for range in references(&doc, file.language(db)) {
-            let Some(name) = file.content(db).get(std::ops::Range::<usize>::from(range)) else {
-                continue;
-            };
-            let target = resolve_reference(db, file, &doc, name, |_, _, _, args| args.is_none());
-            let symbol = match target {
-                Some(DocTarget::Symbol(symbol)) => symbol,
-                Some(DocTarget::Parameter(target)) => {
-                    let Some(token) =
-                        vlie_parser::positioning::token_at_offset(root, target.focus_range.start())
-                            .right_biased()
-                    else {
-                        continue;
-                    };
-                    let Some(symbol) = crate::navigation::declaration_symbol(db, file, &token)
-                    else {
-                        continue;
-                    };
-                    symbol
-                }
-                None => continue,
-            };
-            index.documentation.entry(symbol).or_default().push(range);
+    use crate::documentation::{DocTarget, java, java_target, references, resolve_reference};
+    let mut found: Vec<(TextRange, Option<DocTarget<'db>>)> = Vec::new();
+    if file.language(db).is_kotlin() {
+        for doc in root
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(|token| token.kind() == SyntaxKind::DOC_COMMENT)
+        {
+            db.unwind_if_revision_cancelled();
+            for range in references(&doc, file.language(db)) {
+                let Some(name) = file.content(db).get(std::ops::Range::<usize>::from(range)) else {
+                    continue;
+                };
+                let target =
+                    resolve_reference(db, file, &doc, name, |_, _, _, args| args.is_none());
+                found.push((range, target));
+            }
         }
+    } else {
+        let targets = java::doc_reference_targets(db, file);
+        found.extend(
+            targets
+                .iter()
+                .map(|r| (r.range, java_target(db, file, &r.target))),
+        );
+        // The table has no order.
+        found.sort_by_key(|(range, _)| range.start());
+    }
+    for (range, target) in found {
+        let symbol = match target {
+            Some(DocTarget::Symbol(symbol)) => symbol,
+            Some(DocTarget::Local(target)) => {
+                let Some(token) =
+                    vlie_parser::positioning::token_at_offset(root, target.focus_range.start())
+                        .right_biased()
+                else {
+                    continue;
+                };
+                let Some(symbol) = crate::navigation::declaration_symbol(db, file, &token) else {
+                    continue;
+                };
+                symbol
+            }
+            None => continue,
+        };
+        index.documentation.entry(symbol).or_default().push(range);
     }
 }
 

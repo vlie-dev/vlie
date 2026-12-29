@@ -2,7 +2,7 @@
 id: SPC-0200
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1200,
@@ -264,7 +264,8 @@ rules apply to the stages that remain available.
    warnings and drops `Error` diagnostics (`REQ-9760`).
 6. In `finish`: filters by `vlie_salsa::check_enabled`, applies
    file-local source suppressions via `suppression::suppressions`, and
-   enforces Java's one-`Error`-per-`reported_at` rule (`REQ-1272`).
+   enforces Java's one-`Error`-per-`reported_at` rule (`REQ-1272`),
+   which leaves doclint errors out.
 7. `StageFailures::finish` appends internal errors for recovered panics
    and stably sorts the combined findings by `(range.start, range.end)`
    (`REQ-9893`). There is no per-file count cap (`REQ-1273`).

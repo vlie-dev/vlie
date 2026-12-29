@@ -161,3 +161,22 @@ class Holder {
         4
     );
 }
+
+#[test]
+fn shared_index_resolves_javadoc_references_to_declarations() {
+    let text = "interface Holder {\n    void member(int a);\n    /** {@link Holder#member(int)} {@link Missing} */\n    void documented();\n    /// [#member]\n    void markdown();\n}";
+    let (mut db, file) = TestDb::single_java(text);
+    db.seal_workspace();
+    let db = db.db();
+    let index = file_references(db, file);
+    let member = symbol(db, file, text, "member(int a)");
+    assert!(index.of(&member).is_empty());
+    assert_eq!(
+        index
+            .documentation_of(&member)
+            .iter()
+            .map(|range| &text[*range])
+            .collect::<Vec<_>>(),
+        ["Holder#member(int)", "#member"]
+    );
+}

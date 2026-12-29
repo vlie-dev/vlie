@@ -1,0 +1,28 @@
+## Source
+//! tests: J28023 markdown-label-defined-only-as-code
+//! options: -Xdoclint:reference
+//! verdict: javac 25.0.5 reject h=a389925499b4562e compiler.err.dc.ref.not.found@11:6 compiler.err.dc.ref.not.found@11:19 compiler.err.dc.ref.not.found@15:6
+
+/// ```
+/// [Fenced]: http://x
+/// ```
+///
+///     [Indented]: http://x
+///
+/// [Fenced] and [Indented] and [Real] and [Quoted]
+///
+/// [Real]: http://x
+/// text
+/// [Late]: http://x
+///
+/// > [Quoted]: http://x
+class UnresolvedDocReferenceMarkdownDefinitions {}
+//~^^^^^^^^ J28023 markdown-label-defined-only-as-code
+//~^^^^^^^^^ J28023 markdown-label-defined-only-as-code
+//~^^^^^^ J28023 markdown-label-defined-only-as-code
+
+## Diagnostics
+  (count: 3)
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  11:6..11:12   "Fenced"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  11:19..11:27  "Indented"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  15:6..15:10   "Late"

@@ -948,6 +948,21 @@ fn rename_updates_whole_words_in_doc_comments_and_strings() {
     assert_eq!(starts(&tx, id), [0, 1, 2].map(|i| at(text, "Box", i)));
 }
 
+#[test]
+fn a_method_rename_updates_javadoc_references_in_both_comment_styles() {
+    let text = "class A {\n  void old(int a) {}\n  /** {@link #old(int)} {@link A<String>#old} */\n  int x;\n  /// [#old] and [text][A#old(int)]\n  int y;\n}";
+    let mut db = TestDb::new();
+    db.db_mut()
+        .set_rename_options(vlie_common::config_defaults::RenameOptions {
+            rename_in_strings_and_comments: true,
+            ..Default::default()
+        });
+    let (file, id) = db.add_java(text);
+    db.seal_workspace();
+    let tx = rename(db.db(), file, at(text, "old", 0), "fresh").unwrap();
+    assert_eq!(starts(&tx, id), [0, 1, 2, 3, 4].map(|i| at(text, "old", i)));
+}
+
 /// REQ-9929, REQ-9861, REQ-6047: an operator finds its function by its name,
 /// so a rename of one an operator calls is refused, for an extension and an
 /// override of the function too, and changes nothing. An editor learns so

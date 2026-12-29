@@ -1180,8 +1180,9 @@ fn mandatory_warnings_follow_javacs_handlers() {
 }
 
 /// Exactly the diagnostics javac reports only under `-Xdoclint` name a doclint
-/// group, `syntax` for an error its comment parser reports and `missing` for a
-/// warning about a missing comment or tag.
+/// group, `syntax` for an error its comment parser reports, `missing` for a
+/// warning about a missing comment or tag and `reference` for a tag or a
+/// reference that doesn't fit the code.
 #[test]
 fn doclint_groups_belong_to_doclint_diagnostics() {
     for kind in DiagnosticKind::ALL.iter().copied() {
@@ -1190,6 +1191,7 @@ fn doclint_groups_belong_to_doclint_diagnostics() {
         match kind.doclint_group() {
             Some("syntax") => assert_eq!(kind.default_severity(), Severity::Error),
             Some("missing") => assert_eq!(kind.default_severity(), Severity::Warning),
+            Some("reference") => {}
             Some(other) => panic!("{} names the unknown doclint group {other}", kind.code()),
             None => {}
         }

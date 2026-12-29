@@ -1,0 +1,37 @@
+## Source
+//! tests: J28024 param-names-no-parameter
+//! options: -Xdoclint:reference
+//! verdict: javac 25.0.5 reject h=e97018d91cd651b9 compiler.err.dc.param.name.not.found@6:12 compiler.err.dc.param.name.not.found@10:15 compiler.err.dc.param.name.not.found@15:16 compiler.err.dc.param.name.not.found@20:15 compiler.err.dc.param.name.not.found@24:19
+
+/** Holds.
+ * @param <Z> no such type parameter */
+//~^ J28024 param-names-no-parameter
+class DocParamNamesNoParameter<T> {
+    /** Runs.
+     * @param y no such parameter */
+    //~^ J28024 param-names-no-parameter
+    void run(int x) {}
+
+    /** Runs.
+     * @param <x> a value parameter named as a type parameter */
+    //~^ J28024 param-names-no-parameter
+    void walk(int x) {}
+
+    /** R.
+     * @param y no such component */
+    //~^ J28024 param-names-no-parameter
+    record R(int x) {
+        /** Checks.
+         * @param z no such component */
+        //~^ J28024 param-names-no-parameter
+        R {}
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J28024    DocParamNamesNoParameter             This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag.  6:12..6:13    "Z"
+J28024    DocParamNamesNoParameter             This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag.  10:15..10:16  "y"
+J28024    DocParamNamesNoParameter             This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag.  15:16..15:17  "x"
+J28024    DocParamNamesNoParameter             This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag.  20:15..20:16  "y"
+J28024    DocParamNamesNoParameter             This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag.  24:19..24:20  "z"

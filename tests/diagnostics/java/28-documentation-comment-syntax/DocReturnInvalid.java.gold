@@ -1,0 +1,24 @@
+## Source
+//! tests: J28028 return-on-no-value
+//! options: -Xdoclint:reference
+//! verdict: javac 25.0.5 reject h=984648f47e58897b compiler.err.dc.invalid.return@6:4 compiler.err.dc.invalid.return@10:8 compiler.err.dc.invalid.return@14:17
+
+/** Holds.
+ * @return a class returns nothing */
+//~^ J28028 return-on-no-value
+class DocReturnInvalid {
+    /** Runs.
+     * @return nothing */
+    //~^ J28028 return-on-no-value
+    void run() {}
+
+    /** Builds: {@return nothing} */
+    //~^ J28028 return-on-no-value
+    DocReturnInvalid() {}
+}
+
+## Diagnostics
+  (count: 3)
+J28028    DocReturnInvalid                     This declaration returns no value, so it takes no '@return'. Remove the tag.  6:4..6:5      "@"
+J28028    DocReturnInvalid                     This declaration returns no value, so it takes no '@return'. Remove the tag.  10:8..10:9    "@"
+J28028    DocReturnInvalid                     This declaration returns no value, so it takes no '@return'. Remove the tag.  14:17..14:18  "{"

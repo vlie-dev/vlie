@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-documentation-comment-syntax
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Java Diagnostics Documentation Comment Syntax requirements
@@ -343,3 +343,211 @@ checks a `/** */` comment, because javac 25's `JavaTokenizer` joins
 consecutive `///` lines into one `JAVADOC_LINE` comment and its
 `DocCommentParser` reads that comment's `MARKDOWN` text with its
 `Markdown` block scanner before `DocLint` checks it.
+
+## REQ-9650
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_import.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_off_by_default_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_supertype.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_type_variable.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_anonymous.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_anonymous_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_module.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_module_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown_definitions.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_all_but_reference_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_narrower_access_negative.java]
+
+When a `{@link}`, `{@linkplain}`, `@see`, `{@inheritDoc}`,
+`@serialField`, `@throws`, `@provides`, `@uses`, `{@value}` reference or
+Markdown reference link of a documentation comment javac reads names
+nothing from the documented declaration's scope, the semantic check MUST
+report J28023 UnresolvedDocReference, staying silent where a failed
+import, an unresolved supertype or an incomplete classpath could hide
+the target, in javac's lint category `-Xdoclint`, off by default,
+because javac 25's doclint reports it in its `reference` group.
+
+## REQ-9651
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocParamNamesNoParameter.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocParamNamesNoParameter_negative.java]
+
+When an `@param` of a method, constructor or record, or an `@param <T>`
+of a class or interface, names no parameter, type parameter or record
+component of it, the semantic check MUST report J28024
+DocParamNamesNoParameter at the name, in javac's lint category
+`-Xdoclint`, off by default, because javac 25's doclint reports it in
+its `reference` group.
+
+## REQ-9652
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException_type_variable.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException_type_variable_negative.java]
+
+When an `@throws` of a method or constructor names a checked exception
+that is assignable to no type of its `throws` clause, the semantic check
+MUST report J28025 ThrowsTagForUndeclaredException at the reference, in
+javac's lint category `-Xdoclint`, off by default, because javac 25's
+doclint reports it in its `reference` group.
+
+## REQ-9653
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocValueTagInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocValueTagInvalid_negative.java]
+
+When a `{@value}` names no constant field, stands without a reference on
+a declaration that is no constant field, or has a format without exactly
+one `%`, the semantic check MUST report J28026 DocValueTagInvalid, in
+javac's lint category `-Xdoclint`, off by default, because javac 25's
+doclint reports it in its `reference` group.
+
+## REQ-9654
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocParamInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocParamInvalid_negative.java]
+
+When an `@param` stands on a declaration that takes none, or a class or
+interface comment's `@param` names a value that is no parameter, the
+semantic check MUST report J28027 DocParamInvalid, in javac's lint
+category `-Xdoclint`, off by default, because javac 25's doclint reports
+it in its `reference` group.
+
+## REQ-9655
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocReturnInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocReturnInvalid_negative.java]
+
+When `@return` or `{@return}` documents anything but a method that
+returns a value, the semantic check MUST report J28028 DocReturnInvalid,
+in javac's lint category `-Xdoclint`, off by default, because javac 25's
+doclint reports it in its `reference` group.
+
+## REQ-9656
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocThrowsInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocThrowsInvalid_negative.java]
+
+When `@throws` names a type that is no `Throwable`, or stands on a
+declaration that is no method or constructor, the semantic check MUST
+report J28029 DocThrowsInvalid, in javac's lint category `-Xdoclint`,
+off by default, because javac 25's doclint reports it in its `reference`
+group.
+
+## REQ-9657
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid_negative.java]
+
+When `@provides` stands outside a module's comment, the semantic check
+MUST report J28030 DocProvidesInvalid, in javac's lint category
+`-Xdoclint`, off by default, because javac 25's doclint reports it in
+its `reference` group.
+
+## REQ-9658
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid_negative.java]
+
+When `@uses` stands outside a module's comment, the semantic check MUST
+report J28031 DocUsesInvalid, in javac's lint category `-Xdoclint`, off
+by default, because javac 25's doclint reports it in its `reference`
+group.
+
+## REQ-9659
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid_negative.java]
+
+When the service type of `@provides` or `@uses` names nothing, the
+semantic check MUST report J28032 DocServiceNotFound, in javac's lint
+category `-Xdoclint`, off by default, because javac 25's doclint reports
+it in its `reference` group.
+
+## REQ-9660
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_nowarn_negative.java]
+
+When the module written in a documentation reference doesn't exist, the
+semantic check MUST report the warning J28033 DocRefInMissingModule in
+place of J28023, in javac's lint category `-Xdoclint`, off by default,
+because javac 25's doclint reports it in its `reference` group. The
+check MUST NOT report it, or another doclint warning, on a declaration
+that is, or is enclosed by, one annotated `@SuppressWarnings` with
+`doclint` or with a `doclint:` list naming the warning's group, as javac
+25's `Env.getSuppressedGroups` reads them.

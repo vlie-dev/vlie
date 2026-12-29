@@ -98,7 +98,7 @@ pub use member_parameters::{
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
     member_field_type, member_parameters, member_throws, method_type_param_names,
     parameter_erasure, parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
-    same_parameter_erasures,
+    same_parameter_erasures, type_variable_parameters,
 };
 pub use override_return::ReturnSubstitution;
 pub use override_table::{
