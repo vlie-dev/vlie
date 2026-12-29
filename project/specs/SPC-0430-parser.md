@@ -438,8 +438,12 @@ Entry point `java::declarations::parse_compilation_unit(p)` under
   child being the declaration's `MODIFIER_LIST` (its annotations, as on
   every declaration, and any modifier written there, which `J02010`
   reports at the `module` word) and the `open` word a child of the node,
-  with the module name as dotted `NAME_REF`s; a missing `module` word is
-  one `J01006` and the name after it is read as the module's. A file
+  with the module name as dotted `NAME_REF`s; a missing or malformed
+  `module` word after `open` is recovered separately from body
+  directives, reporting `J01027` at the unexpected token (or `J01053`
+  at EOF), keeping a qualified name before `{` as the module's name or
+  wrapping a malformed header keyword in an `ERROR` node before
+  continuing with the name and body. A file
   with no module declaration past the prologue is an ordinary
   compilation unit from there on (javac's single-module mode accepts it,
   and `J25044` reports it only where a module source path wants a

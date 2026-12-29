@@ -1,0 +1,10 @@
+## Source
+//! module-source-path: none
+//! verdict: javac 25.0.5 reject h=9654aa8c1c762054 compiler.err.expected.module.or.open@4:1
+// ===== file: module-info.java =====
+modul com.example { }
+//~^ J01027 malformed-module-header
+
+## Diagnostics
+  (count: 1)
+J01027    JUnexpectedInDeclaration             This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax.  4:1..4:6      "modul"

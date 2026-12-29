@@ -66,21 +66,29 @@ pub(crate) fn parse_module_file(p: &mut Parser) {
 /// The modifier list holds the annotations, and any modifier written there,
 /// which a check reports; as on every declaration it is the node's first child
 /// even when empty. The `open` word belongs to the declaration's node. A `module`
-/// word that is missing is reported once, and the name after it is read as the
-/// module's. The one production reads a descriptor's declaration and recovers
-/// a misplaced one in an ordinary compilation unit, so both yield the same tree.
+/// word that is missing or malformed after `open` is recovered separately from
+/// module-body directives before reading the module's name and body. The one
+/// production reads a descriptor's declaration and recovers a misplaced one in
+/// an ordinary compilation unit, so both yield the same tree.
 pub(crate) fn parse_module_decl(p: &mut Parser) {
     let m = p.start();
     super::declarations::parse_modifiers(p);
     if p.at_ident("open") {
         p.bump(); // open
     }
-    if p.at_ident("module") {
+    let recovery = if p.at_ident("module") {
         p.bump(); // module keyword (lexed as IDENT)
+        HeaderRecovery::ParseNameAndBody
     } else {
-        p.error_diagnostic(DiagnosticKind::JExpectedIdent);
+        recover_missing_module_keyword(p)
+    };
+    if matches!(recovery, HeaderRecovery::Stop) {
+        m.complete(p, SyntaxKind::MODULE_DECL);
+        return;
     }
-    parse_qualified_name(p, &[]);
+    if matches!(recovery, HeaderRecovery::ParseNameAndBody) {
+        parse_qualified_name(p, &[]);
+    }
 
     // Module body: { directives } — wrapped in MODULE_BODY, as the
     // CLASS_BODY/ENUM_BODY/SWITCH_BODY nodes are.
@@ -93,6 +101,74 @@ pub(crate) fn parse_module_decl(p: &mut Parser) {
     bm.complete(p, SyntaxKind::MODULE_BODY);
 
     m.complete(p, SyntaxKind::MODULE_DECL);
+}
+
+/// How [`parse_module_decl`] continues when `open` is not followed by `module`.
+enum HeaderRecovery {
+    /// Continue with the module's qualified name and `{ ... }` body.
+    ParseNameAndBody,
+    /// Skip the absent qualified name and parse the `{ ... }` body directly.
+    ParseBodyOnly,
+    /// End the declaration without expecting a `{ ... }` body (e.g. EOF or `;`).
+    Stop,
+}
+
+/// Whether a dot-separated qualified name (`a` or `a.b.c`) stands at the
+/// current token and is followed directly by `{`.
+fn qualified_name_before_lbrace(p: &Parser) -> bool {
+    if p.nth(0) != SyntaxKind::IDENT {
+        return false;
+    }
+    let mut idx = 1;
+    while p.nth(idx) == SyntaxKind::DOT && p.nth(idx + 1) == SyntaxKind::IDENT {
+        idx += 2;
+    }
+    p.nth(idx) == SyntaxKind::L_BRACE
+}
+
+/// Recover from a missing or malformed `module` keyword after `open`.
+///
+/// Matches javac 25 (`compiler.err.expected.module` at the token after `open`,
+/// or `compiler.err.premature.eof` at EOF; pinned by
+/// `UnexpectedInDeclaration_malformed_open_module_header`,
+/// `UnexpectedInDeclaration_open_without_module`, and
+/// `UnexpectedInDeclaration_open_before_brace`).
+fn recover_missing_module_keyword(p: &mut Parser) -> HeaderRecovery {
+    if p.at_end() {
+        p.expect_diagnostic(SyntaxKind::IDENT, DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::Stop;
+    }
+    if p.at(SyntaxKind::L_BRACE) {
+        p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::ParseBodyOnly;
+    }
+    if p.at(SyntaxKind::SEMICOLON) {
+        p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::Stop;
+    }
+    if qualified_name_before_lbrace(p) {
+        // `open m { }` — the `module` keyword was omitted before the module's
+        // name; report at the name and still read it as the module's.
+        p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::ParseNameAndBody;
+    }
+    // Malformed header keyword (e.g. `open modul com.example { }` or
+    // `open int com.example { }`): wrap the offending token in an ERROR node
+    // and skip any stray header tokens until the module name, `{`, or `;`.
+    p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+    p.skip_to_recovery_point(|p| {
+        matches!(
+            p.current(),
+            SyntaxKind::IDENT | SyntaxKind::L_BRACE | SyntaxKind::SEMICOLON
+        )
+    });
+    if p.at(SyntaxKind::IDENT) {
+        HeaderRecovery::ParseNameAndBody
+    } else if p.at(SyntaxKind::L_BRACE) {
+        HeaderRecovery::ParseBodyOnly
+    } else {
+        HeaderRecovery::Stop
+    }
 }
 
 /// Whether a module declaration starts at token `idx` of a descriptor: any

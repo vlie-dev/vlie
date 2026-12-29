@@ -866,7 +866,8 @@ stale inline and file snapshot.
 - tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/java/01-syntax/UnexpectedInModule_after_the_module.java,
   tests/diagnostics/java/01-syntax/ExtraneousSemicolon_before_module.java,
-  tests/diagnostics/java/01-syntax/ExpectedIdent_open_without_module.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
   tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
 
 One parse error MUST NOT cascade into diagnostics on unrelated code.

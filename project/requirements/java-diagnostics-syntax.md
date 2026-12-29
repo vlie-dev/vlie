@@ -325,6 +325,10 @@ parser MUST report J01026 ExpectedGt.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedGt_003.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_before_brace.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_module_header.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_002.java]
 
 When a declaration position holds a token that starts no declaration
