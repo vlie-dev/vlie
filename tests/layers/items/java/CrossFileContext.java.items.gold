@@ -52,7 +52,7 @@ ItemTree {
                             ),
                             visibility: Public,
                             modifiers: Modifiers(
-                                0,
+                                1099511627776,
                             ),
                             type_params: [],
                             params: [
