@@ -228,6 +228,32 @@ mod tests {
     use std::io::ErrorKind;
     use vlie_common::ContentHash;
 
+    /// REQ-6222: an editor may name its folder by another path than the
+    /// canonical one, such as a symbolic link, or a Windows path without the
+    /// verbatim prefix. The inputs are the same files, so nothing changed.
+    #[test]
+    fn a_fingerprint_taken_through_another_path_of_the_root_is_current() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("root");
+        std::fs::create_dir(&root).unwrap();
+        let config = root.join(".vlie.toml");
+        std::fs::write(&config, "[analysis]\njobs = 2\n").unwrap();
+        #[cfg(unix)]
+        let named = {
+            let link = directory.path().join("link");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let named = root.clone();
+        assert_ne!(named, root.canonicalize().unwrap());
+
+        let fingerprint = BootstrapFingerprint::before(&named);
+        assert!(fingerprint.is_current(), "no input changed");
+        std::fs::write(&config, "[analysis]\njobs = 3\n").unwrap();
+        assert!(!fingerprint.is_current(), "the configuration changed");
+    }
+
     /// Bootstrap fingerprints retain raw metadata bytes and missing inputs.
     #[test]
     fn bootstrap_metadata_preserves_raw_content_identities() {
