@@ -13,6 +13,7 @@ revised: 2026-12-28
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitResultOverloadedFunctionReceivers.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_values-are-called-through-their-invoke.kt,
@@ -129,6 +130,7 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_null-against-nullable-type-parameter-bounds-nothing.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/GenericFactoryNestedLambdaTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
@@ -168,6 +170,7 @@ completion.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_consistent-invariant-arguments.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-contradiction.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-consistent.kt,
+  tests/diagnostics/kotlin/10-type-inference/ConsistentBoundsAcrossMappedCalls.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
 When the bounds on a Kotlin inference variable for a call with only
@@ -186,6 +189,7 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_expected-result-outside-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_inference-cause-violates-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nested-bounded-callback-vararg.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nested-partial-call-satisfies-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_numeric-comparable-bounds-are.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_self-bounded-supertype-arguments-are.kt,
@@ -218,6 +222,7 @@ parameter.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-member-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_kotlin-callback-competing-any.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-competing-object-overloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/GenericFactoryNestedLambdaTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda

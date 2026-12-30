@@ -570,3 +570,44 @@ exit 1"#,
     assert!(report.stdout.contains("1  A.java"));
     assert_eq!(report.artifact.top_files, [("A.java".to_owned(), 1)]);
 }
+
+#[test]
+#[cfg(unix)]
+fn added_artifact_preserves_diagnostic_details_and_baseline_multiplicity() {
+    let project = tempfile::TempDir::new().unwrap();
+    let files = tempfile::TempDir::new().unwrap();
+    let path = baseline_file(files.path(), &[("A.kt", 3, "K06004")], None);
+    let script = concat!(
+        "printf '%s\\n' ",
+        r#"'{"file":"A.kt","code":"K06004","severity":"error","message":"third","#,
+        r#""range":{"start":{"line":2,"character":8}}}' "#,
+        r#"'{"file":"A.kt","code":"K06004","severity":"error","message":"first","#,
+        r#""range":{"start":{"line":2,"character":1}}}' "#,
+        r#"'{"file":"A.kt","code":"K06004","severity":"error","message":"second","#,
+        r#""range":{"start":{"line":2,"character":4}}}'; exit 1"#,
+    );
+    let report = check_with(project.path(), script, false, false, None, None, &path).unwrap();
+    let artifact = serde_json::to_value(&report.artifact).unwrap();
+    assert_eq!(artifact["added"], 2);
+    assert_eq!(
+        artifact["added_entries"][0],
+        serde_json::json!({"file": "A.kt", "line": 3, "code": "K06004"}),
+    );
+    assert_eq!(artifact["added_entries"][0], artifact["added_entries"][1]);
+    assert_eq!(artifact["added_diagnostics"][0]["message"], "second");
+    assert_eq!(artifact["added_diagnostics"][0]["column"], 5);
+    assert_eq!(artifact["added_diagnostics"][1]["message"], "third");
+    assert_eq!(artifact["added_diagnostics"][1]["column"], 9);
+    let round_trip: artifact::ProjectArtifact = serde_json::from_value(artifact.clone()).unwrap();
+    assert_eq!(round_trip.added_diagnostics.len(), 2);
+    assert_eq!(
+        round_trip.added_diagnostics[0].message.as_deref(),
+        Some("second")
+    );
+    // Artifacts written without the extra details remain readable.
+    let mut old = artifact;
+    old.as_object_mut().unwrap().remove("added_diagnostics");
+    let old: artifact::ProjectArtifact = serde_json::from_value(old).unwrap();
+    assert_eq!(old.added_entries.len(), 2);
+    assert!(old.added_diagnostics.is_empty());
+}

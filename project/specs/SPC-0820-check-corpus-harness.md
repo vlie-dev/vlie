@@ -438,8 +438,8 @@ same-code errors on one line (pinned commits producing drifting entries
 across runs of the same commit indicate unstable identity and require
 revisiting the key).
 
-Each entry records the observed location and diagnostic code. It carries
-no diagnostic message, compiler verdict, source construct, or
+Each baseline entry records the observed location and diagnostic code.
+It carries no diagnostic message, compiler verdict, source construct, or
 attribution to the analyzer mechanism that caused it. The report derives
 per-code counts by counting every entry, including repeated identities.
 
@@ -606,21 +606,29 @@ load fails the update without being overwritten.
   `tests/.cache/check-corpus/.artifacts/<short-commit>.json` for that
   run's projects, using the workspace repository's HEAD, and merges into
   `latest.json` so partial runs retain every other project's last
-  measurement (`REQ-7055`). Console output leads with each project's
-  delta against its last comparable run, regressions first, including
-  added and fixed entries, per-code movement and health signals.
-  Unchanged projects occupy one line in the default report. Changed
-  projects retain their full blocks in declaration order. Baseline
-  updates, determinism checks, and phase measurements retain all detail
-  blocks. Collapsed lines retain model completeness, distinct counts,
-  health signals, exclusion drop counts, and baseline conditions.
-  Crashes report the process ending; determinism checks report their
-  outcome. Neither supplies counted diagnostics for comparison in this
-  or a later run. A stale baseline withholds fixed entries, while
-  comparable run-to-run per-code movement remains available. Timing is
-  written to stderr. Affected files are shown even for one diagnostic.
-  Coverage lists sorted implemented, observed, and never-observed codes,
-  and the artifact records `observed_codes`.
+  measurement (`REQ-7055`). The artifact's `added_entries` retains the
+  baseline identity and multiplicity. `added_diagnostics` records the
+  unmatched diagnostic occurrences in the same order, with the original
+  message and 1-based start column when supplied by the CLI
+  (`REQ-7035`). Repeated identities consume baseline occurrences in
+  column and message order; remaining occurrences retain their own
+  messages. Earlier artifacts without this field load with no added
+  diagnostic details. The result cache retains these fields and is
+  versioned with the artifact data contract. Console output leads with
+  each project's delta against its last comparable run, regressions
+  first, including added and fixed entries, per-code movement and health
+  signals. Unchanged projects occupy one line in the default report.
+  Changed projects retain their full blocks in declaration order.
+  Baseline updates, determinism checks, and phase measurements retain
+  all detail blocks. Collapsed lines retain model completeness, distinct
+  counts, health signals, exclusion drop counts, and baseline
+  conditions. Crashes report the process ending; determinism checks
+  report their outcome. Neither supplies counted diagnostics for
+  comparison in this or a later run. A stale baseline withholds fixed
+  entries, while comparable run-to-run per-code movement remains
+  available. Timing is written to stderr. Affected files are shown even
+  for one diagnostic. Coverage lists sorted implemented, observed, and
+  never-observed codes, and the artifact records `observed_codes`.
 - **Detached mode (`mod.rs`).** `--detach` re-spawns the current
   executable without `--detach`, redirecting stdout and stderr to
   `tests/.cache/check-corpus/.artifacts/check-corpus.log` and printing

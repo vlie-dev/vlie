@@ -24,10 +24,11 @@ use super::DiagnosticRecord;
 use super::environment::Environment;
 
 /// Bump when the harness changes what a run *means* — a different severity
-/// floor, a different set of counted diagnostics, a different relativization.
+/// floor, a different set of counted diagnostics, a different relativization,
+/// or additional diagnostic details.
 /// Without this, a semantics change would silently serve results computed under
 /// the old rules.
-const SALT: &str = "v4";
+const SALT: &str = "v5";
 
 const CACHE_DIR: &str = "tests/.cache/check-corpus/.results";
 

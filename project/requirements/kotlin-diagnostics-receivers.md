@@ -50,6 +50,7 @@ semantic analysis MUST report K07002 SuperNotAvailable.
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_sole-delegated-implementation.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_single-concrete-over-abstract.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_redeclared-abstract-candidate.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_shared-generic-declaration.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_property-ignores-function.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_property-candidates.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_more-specific-interface.kt,

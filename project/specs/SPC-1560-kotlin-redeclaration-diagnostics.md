@@ -219,6 +219,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K05003` | `bounds-alone-differ`                        | `fires`      | two functions whose type-parameter bounds alone differ conflict                                                          |
 | `K05003` | `deeply-nested-generic-params`               | `fires`      | two functions with deeply nested resolved generic parameter types (>8 levels) still conflict                             |
 | `K05003` | `distinct-overloads`                         | `near-miss`  | functions with distinct parameter types, arity, nullability, or expanded function alias signatures do not conflict       |
+| `K05003` | `function-receiver-signature-overloads`      | `near-miss`  | Distinct function alias receiver signatures remain distinct declarations and callable overloads.                         |
 | `K05003` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
 | `K05003` | `binary-generic-signature`                   | `binary`     | Matching generic signatures read `List` from the Kotlin standard library.                                                |
 | `K05003` | `binary-distinct-signatures`                 | `binary`     | Standard-library `Int` and `String` parameter types distinguish overloads.                                               |

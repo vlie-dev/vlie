@@ -22,7 +22,7 @@ pub(super) enum ReceiverBounds<'db> {
     /// Concrete class or interface types that upper-bound the receiver (empty
     /// for an unbounded type parameter, whose implicit upper bound is `Any?`).
     Classes(SmallVec<[Type<'db>; 1]>),
-    /// The receiver is bottom (`Nothing`), a function type, or an unsolved
+    /// The receiver is bottom (`Nothing`), an unmapped type, or an unsolved
     /// inference/literal type that cannot rule out extension receivers by class.
     /// Retains any class bounds for checking the completeness of member lookup.
     Open(SmallVec<[Type<'db>; 1]>),
@@ -102,10 +102,15 @@ pub(super) fn receiver_bound_classes<'db>(
                 }
             }
             TypeKind::Error => return ReceiverBounds::Unresolved,
-            TypeKind::Never
-            | TypeKind::InferVar { .. }
-            | TypeKind::Function { .. }
-            | TypeKind::IntegerLiteral(_) => saw_open = true,
+            TypeKind::Function { .. } => {
+                match crate::subtype_checker::function_class(ctx.db, ctx.view, ty) {
+                    Some(class) => classes.push(class),
+                    None => saw_open = true,
+                }
+            }
+            TypeKind::Never | TypeKind::InferVar { .. } | TypeKind::IntegerLiteral(_) => {
+                saw_open = true;
+            }
         }
     }
     if saw_open {

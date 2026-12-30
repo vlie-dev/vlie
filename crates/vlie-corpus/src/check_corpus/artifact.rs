@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use super::DiagnosticRecord;
 use super::baseline::BaselineEntry;
 use super::environment::Environment;
 
@@ -131,6 +132,10 @@ pub(crate) struct ProjectArtifact {
     /// regression arrives with the places to look at, not only a count.
     #[serde(default)]
     pub(crate) added_entries: Vec<BaselineEntry>,
+    /// Unmatched occurrences in the same order as `added_entries`, including
+    /// their messages and columns when supplied. Older artifacts omit details.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) added_diagnostics: Vec<DiagnosticRecord>,
     /// Baseline errors this run no longer reports.
     #[serde(default)]
     pub(crate) fixed: usize,
@@ -409,6 +414,7 @@ pub(crate) mod tests {
                     has_baseline: true,
                     baseline: 0,
                     added_entries: Vec::new(),
+                    added_diagnostics: Vec::new(),
                     fixed: 0,
                     fixed_entries: Vec::new(),
                     environment: Some(super::super::environment::tests::env("test", "jdk")),

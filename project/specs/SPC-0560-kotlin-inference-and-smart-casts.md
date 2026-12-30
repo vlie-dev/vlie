@@ -575,11 +575,12 @@ return the property's type with receiver arguments substituted.
   `Box<String>`, including when the receiver type is a type alias or a
   type variable with a function bound. Bound collection
   (`declared_bounds.rs`) takes the parameterized class view of each
-  Kotlin function bound, including a suspend function bound. The
-  function type's written signature also supplies the result of an
-  explicit `this.invoke()`. `this` outside a class, an extension and a
-  function literal with a receiver names nothing and is of an unknown
-  type.
+  Kotlin function bound, including a suspend function bound. Extension
+  overload applicability uses the same parameterized class view and
+  excludes incompatible function signatures (`SPC-0550`). The function
+  type's written signature also supplies the result of an explicit
+  `this.invoke()`. `this` outside a class, an extension and a function
+  literal with a receiver names nothing and is of an unknown type.
 - **Index read (`walk/resolve.rs`)**: `Expr::Index` dispatches to
   `infer_index`, which types array indexing (`arr[0]`) from the array's
   element type and otherwise as the call of the receiver's `get`

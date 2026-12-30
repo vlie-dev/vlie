@@ -89,6 +89,7 @@ DelegatedPropertySmartcastImpossible.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenNullablePropertyToStringIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_abstract_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_interface_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_open_property.kt,

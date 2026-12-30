@@ -90,7 +90,8 @@ ClassifierRedeclaration at every colliding site.
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasParameterOverloads.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasShadowedByTypeParameter.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasTargetShadowedInClass.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ImportedGenericFunctionAliasOverloads.kt]
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ImportedGenericFunctionAliasOverloads.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionReceiverExtensionOverloads.kt]
 
 When two Kotlin functions in one scope share a name, the number of their
 type parameters, and a fully resolved parameter-type and receiver

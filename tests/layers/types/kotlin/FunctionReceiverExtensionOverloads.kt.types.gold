@@ -1,0 +1,50 @@
+## Source
+class Input
+class First
+class Second
+typealias FirstHandler = (Input) -> First
+typealias SecondHandler = (Input) -> Second
+@JvmName("firstExtension")
+fun FirstHandler.convert(): Int = 1
+@JvmName("secondExtension")
+fun SecondHandler.convert(): String = ""
+fun first() = { _: Input -> First() }.convert()
+fun second(handler: SecondHandler) = handler.convert()
+fun <T : FirstHandler> bounded(handler: T) = handler.convert()
+fun local(handler: FirstHandler): Int {
+    fun FirstHandler.pick(): Int = 1
+    fun SecondHandler.pick(): String = ""
+    return handler.pick()
+}
+
+## Inference: convert
+  183..185    " 1"                  Literal             Int
+
+## Inference: convert
+  <no range>  <?>                   Literal             String
+  251..254    " \"\""               StringConcat        String
+
+## Inference: first
+  282..290    " First()"            Call                First
+  282..290    " First()"            Block               First
+  268..292    " { _: Input -> First() }"  Lambda              (Input) -> First
+  268..302    " { _: Input -> First() }.convert()"  Call                Int
+
+## Inference: second
+  339..347    " handler"            Path                (Input) -> Second
+  339..357    " handler.convert()"  Call                String
+
+## Inference: bounded
+  402..410    " handler"            Path                T0
+  402..420    " handler.convert()"  Call                Int
+
+## Inference: local
+  495..497    " 1"                  Literal             Int
+  460..497    ""                    Lambda              () -> Int
+  <no range>  <?>                   Literal             String
+  536..539    " \"\""               StringConcat        String
+  497..539    ""                    Lambda              () -> String
+  550..558    " handler"            Path                (Input) -> First
+  550..565    " handler.pick()"     Call                Int
+  539..565    ""                    Return              Nothing
+  458..567    " {"                  Block               Nothing

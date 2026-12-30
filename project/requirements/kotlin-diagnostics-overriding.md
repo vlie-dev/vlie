@@ -130,6 +130,7 @@ OverridingFinalMember.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_jdk_supertypes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConcreteDelegatingClassMissingOtherAbstractIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedDelegatedMapAndGenericForwarding.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_jar_supertypes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_other_signature.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_package_private_member.kt,
@@ -154,7 +155,8 @@ AbstractMemberNotImplemented.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_class_and_interface.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_defaults.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_implementations.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_interfaces.kt]
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_interfaces.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/JavaSharedDefaultThroughAbstractSuperclass.kt]
 
 When a Kotlin class or object declares no member of a signature and
 inherits for it a superclass implementation and an interface
