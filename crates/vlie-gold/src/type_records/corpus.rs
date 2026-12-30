@@ -11,9 +11,9 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use vlie_common::inferred_types::compare_types;
 use vlie_common::{FixtureHeaderSplit, fixture_header_line};
@@ -290,7 +290,7 @@ fn type_records_full_comparison() {
                             .display()
                             .to_string()
                     );
-                    let mut output = output.lock().expect("comparison report output lock");
+                    let mut output = output.lock();
                     serde_json::to_writer(&mut *output, &row).expect("write comparison result");
                     output.write_all(b"\n").expect("finish comparison result");
                     output.flush().expect("flush comparison result");
