@@ -880,6 +880,11 @@ each component access. The entry's name supplies the binding and its
 source range, and an optional type or `var` applies to that binding. An
 explicit selected property supplies the field name. A positional access
 uses the entry's original index, including skipped underscore entries.
+For lambda parameters, local declarations, and loop variables, an
+untyped underscore suppresses its component access. A typed underscore
+retains a synthetic component access and an annotated `Stmt::Let` with
+`Pat::Wild`, so inference receives the component's written type
+constraint without introducing a binding (SPC-0580).
 
 - **Bodies and ordering**: `lower_kotlin::lower_function_body` checks
   `KT_FUNCTION_BODY`, `EXPRESSION_BODY_STUB`, direct `= expr`,

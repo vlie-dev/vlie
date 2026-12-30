@@ -228,19 +228,26 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `maven` runs it before the tests. When the local Maven repository
   lacks a plugin, those tests skip, and fail on CI. Those jobs restore
   the repository from a cache, and a run on `main` saves it after the
-  fill succeeds. Bazel sync tests share a content-addressed repository
-  cache, and the Android fixture's dependencies are prepared before the
-  test deadline in `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk
-  cache (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and
-  `mise.toml` so unchanged runs reuse compiled `rules_android` tool
-  outputs without recompiling them. The runner's Bazel downloader tries
-  Central's Google-hosted mirror and retains the official repositories
-  as fallback URLs for the same verified artifacts. The `prepare` job
-  restores the reference `kotlin-stdlib` jar and the pinned kotlinx jars
-  from a cache saved on `main`, or downloads them from Maven Central
-  with its Google-hosted mirror as fallback, verifies each SHA-256
-  checksum, and packs them for every test job, which exports
-  `KOTLIN_STDLIB` (`REQ-7908`).
+  fill succeeds. The Maven private-network fixtures pin the same plugins
+  and read the warmed repository as a local tail. Their Central mirror
+  names an empty local repository with the original Central repository
+  id, so neither plugin lookup nor a refused private parent dependency
+  depends on an external repository. The fixture proxy accepts tunnels
+  only to its own private HTTPS repository, whose real authentication
+  and certificate are exercised by both clients. Bazel sync tests share
+  a content-addressed repository cache, and the Android fixture's
+  dependencies are prepared before the test deadline in
+  `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk cache
+  (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and `mise.toml` so
+  unchanged runs reuse compiled `rules_android` tool outputs without
+  recompiling them. The runner's Bazel downloader tries Central's
+  Google-hosted mirror and retains the official repositories as fallback
+  URLs for the same verified artifacts. The `prepare` job restores the
+  reference `kotlin-stdlib` jar and the pinned kotlinx jars from a cache
+  saved on `main`, or downloads them from Maven Central with its
+  Google-hosted mirror as fallback, verifies each SHA-256 checksum, and
+  packs them for every test job, which exports `KOTLIN_STDLIB`
+  (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time

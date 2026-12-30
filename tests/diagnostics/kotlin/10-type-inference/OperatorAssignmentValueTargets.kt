@@ -1,4 +1,5 @@
-//! tests: K10003 K10006 operator-assignment-value-targets
+//! tests: K10003 operator-assignment-value-targets
+//! tests: K10006 operator-assignment-value-targets
 //! expect: none
 //! verdict: kotlinc 2.5.0 accept h=c380dce39b7e6b0b
 class Box<T>

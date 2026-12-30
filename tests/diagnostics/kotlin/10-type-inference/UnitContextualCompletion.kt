@@ -1,6 +1,7 @@
-//! tests: K10003 K10005 unit-contextual-completion
+//! tests: K10003 unit-contextual-completion
+//! tests: K10005 unit-contextual-completion
 //! expect: none
-//! verdict: kotlinc 2.5.0 accept h=b91cc69887b4372f FINAL_UPPER_BOUND@5:10 UNUSED_EXPRESSION@6:24
+//! verdict: kotlinc 2.5.0 accept h=b91cc69887b4372f FINAL_UPPER_BOUND@6:10 UNUSED_EXPRESSION@7:24
 fun <T> materialize(): T = TODO()
 fun <U : Unit> fork(task: () -> U) {}
 fun bounded() { fork { 42 }; fork { materialize() } }

@@ -241,10 +241,11 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/src/walk/tests.rs,
   tests/diagnostics/kotlin/10-type-inference/ActualOverrideGenericBoundsInPlatformView.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnitContextualCompletion.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_argument-outside-class-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt,
@@ -290,6 +291,8 @@ parameter.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-competing-object-overloads.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_generic-factory-nested-lambda-targets.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ExtensionLambdaReceiverParameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda
