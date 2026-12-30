@@ -817,15 +817,15 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
             written: &written,
             out: &out,
         };
-        let (accepts, diagnostics, rows, notes) = compilation.run(tool)?;
-        type_rows.extend(rows);
-        capture_notes.extend(notes);
+        let result = compilation.run(tool)?;
+        type_rows.extend(result.types);
+        capture_notes.extend(result.capture_notes);
         Verdict {
             compiler: "kotlinc".to_string(),
             version: kotlinc_version.to_string(),
-            accepts,
+            accepts: result.accepts,
             source_hash: fixture_source_hash(&draft_bytes),
-            diagnostics,
+            diagnostics: result.diagnostics,
         }
     };
     if capture_notes.contains_key("kotlinc") && write_verdict {
@@ -1751,6 +1751,84 @@ mod tests {
         );
         assert_ne!(snapshots[0].source_hash, snapshots[1].source_hash);
         assert_ne!(snapshots[0].records, snapshots[1].records);
+        for (input, snapshot) in inputs.iter().zip(&snapshots) {
+            let source = fs::read_to_string(input).unwrap();
+            let verdict = Verdict::parse(
+                source
+                    .lines()
+                    .find_map(|line| line.strip_prefix("//! verdict: "))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert!(verdict.accepts);
+            assert!(verdict.diagnostics.is_empty());
+            assert!(snapshot.capture_notes.is_empty());
+        }
+    }
+
+    #[test]
+    fn rejected_kotlin_module_retains_java_and_kotlin_attribution() {
+        let root = workspace_root().unwrap();
+        let pins = crate::jdk::pins(&root).unwrap();
+        let java = find_java(None).unwrap();
+        let version = java_version(&java).unwrap_or_default();
+        if !pins.javac.pins(&version) {
+            assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("Types.kt");
+        fs::write(
+            &input,
+            "// ===== file: lib/Support.java =====\n\
+             // MODULE: lib ->\n\
+             package shared;\n\
+             public class Support { public static int value() { return 1; } }\n\
+             // ===== file: app/Rejected.kt =====\n\
+             // MODULE: app -> lib\n\
+             fun broken(): String = shared.Support.value()\n",
+        )
+        .unwrap();
+        run(&VerdictArgs {
+            paths: vec![input.clone()],
+            java: Some(java),
+            dry_run: false,
+            completed: None,
+            compact_types: false,
+            type_notes: None,
+        })
+        .unwrap();
+
+        let source = fs::read_to_string(input).unwrap();
+        let verdict = Verdict::parse(
+            source
+                .lines()
+                .find_map(|line| line.strip_prefix("//! verdict: "))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verdict.compiler, "kotlinc");
+        assert!(!verdict.accepts);
+        assert!(verdict.diagnostics.iter().any(|diagnostic| {
+            diagnostic.key == "RETURN_TYPE_MISMATCH"
+                && source
+                    .lines()
+                    .nth(diagnostic.line - 1)
+                    .is_some_and(|line| line.contains("fun broken"))
+        }));
+        let sidecar = dir.path().join(format!("Types.kt{TYPE_SIDECAR_SUFFIX}"));
+        let snapshot = TypeSnapshot::from_compact_json(&fs::read(sidecar).unwrap()).unwrap();
+        assert!(snapshot.capture_notes.is_empty());
+        assert_eq!(snapshot.compilers["javac"], version);
+        assert_eq!(snapshot.compilers["kotlinc"], verdict.version);
+        for file in ["lib/Support.java", "app/Rejected.kt"] {
+            assert!(
+                snapshot
+                    .records
+                    .iter()
+                    .any(|record| record.range.file == file)
+            );
+        }
     }
 
     #[test]

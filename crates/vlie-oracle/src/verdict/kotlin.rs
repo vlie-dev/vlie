@@ -397,18 +397,23 @@ pub(super) struct Compilation<'a> {
     pub(super) out: &'a Path,
 }
 
+/// A fixture's compiler acceptance, source-positioned diagnostics, and
+/// attributed types, including notes about partial attribution.
+pub(super) struct CompilationResult {
+    /// Whether all compilation units succeeded.
+    pub(super) accepts: bool,
+    /// Diagnostics at positions in the whole fixture.
+    pub(super) diagnostics: Vec<VerdictDiagnostic>,
+    /// Attributed types from the Kotlin and Java sources.
+    pub(super) types: Vec<CompilerTypeRow>,
+    /// Partial attribution failures grouped by compiler.
+    pub(super) capture_notes: BTreeMap<String, Vec<String>>,
+}
+
 impl Compilation<'_> {
     /// Whether kotlinc accepts the fixture, and what it reports, at positions
     /// in the whole fixture.
-    pub(super) fn run(
-        &self,
-        tool: &Tool<'_>,
-    ) -> Result<(
-        bool,
-        Vec<VerdictDiagnostic>,
-        Vec<CompilerTypeRow>,
-        BTreeMap<String, Vec<String>>,
-    )> {
+    pub(super) fn run(&self, tool: &Tool<'_>) -> Result<CompilationResult> {
         let mut diagnostics = Vec::new();
         let mut types = Vec::new();
         let mut notes = BTreeMap::new();
@@ -435,7 +440,12 @@ impl Compilation<'_> {
             }
         }
         diagnostics.sort();
-        Ok((accepts, diagnostics, types, notes))
+        Ok(CompilationResult {
+            accepts,
+            diagnostics,
+            types,
+            capture_notes: notes,
+        })
     }
 
     /// Compiles one unit, adds what kotlinc reports, and returns whether it
