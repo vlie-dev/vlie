@@ -2,7 +2,7 @@
 id: SPC-0570
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2401,
@@ -109,8 +109,9 @@ large solver dependency into the hottest analysis path.
   (`throws` type parameters and callback checked exceptions). PCLA
   `lower` entries are reduced bounds: an actual type `S` against a
   nullable Kotlin postponed occurrence `α?` contributes `S & Any` to the
-  variable `α`, while a bare occurrence contributes `S`. Callback result
-  and builder receiver argument collection both use
+  variable `α`, while a bare occurrence contributes `S`. The non-null
+  projection preserves nullability within the actual type's arguments.
+  Callback result and builder receiver argument collection both use
   `walk/call.rs::extract_postponed_bindings` for this reduction
   (REQ-2412).
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
