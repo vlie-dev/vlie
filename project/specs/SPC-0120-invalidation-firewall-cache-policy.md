@@ -180,22 +180,26 @@ whitespace-only or comment-only edit inside a Java method or Kotlin
 function body, re-extracts `unversioned_item_tree`, which backdates, so
 `item_tree` and the declaration readers stay memoized, while `full_cst`
 and body extraction queries (`function_body`, `body_sites`) can run
-again. A later unchanged body's relative HIR and sites backdate, keeping
-inference and hints memoized. File-facing consumers, including flow
-diagnostics and body uses, receive the shifted positions.
-`declaration_starts` projects the file positions separately from the
-item tree, and the per-body offset query behind `body_base_offset`
-backdates when its own declaration start is unchanged. Adding a Java
-`@deprecated` tag runs `item_tree` and its readers again. `file_package`
-projects the package out of `item_tree`, so an edit to any other
-declaration or an import re-runs it, finds the package equal, and leaves
-`module_graph`, its only reader, memoized (`REQ-2821`). The graph also
-reads `source_modules`, which merges the owned `descriptor_nodes`
-projections of compiled Java descriptors. Descriptor comments and
-whitespace backdate the projection; package-only edits leave the
-descriptor catalog and compilation option checks memoized. Documentation
-text comes from the separate `doc_comment` query (`SPC-0310`), never
-from `ItemTree`.
+again. A later unchanged body's relative HIR and sites backdate after
+whitespace, comment, and length-changing expression edits in an earlier
+body, keeping the acyclic, cyclic, and completing inference memos and
+hints memoized. File-facing diagnostics, hints and navigation receive
+the shifted positions.
+`shifted_cyclic_and_completing_inference_stays_memoized` exercises the
+tracked cyclic and completing passes. Flow diagnostics and body uses can
+re-execute. `declaration_starts` projects the file positions separately
+from the item tree, and the per-body offset query behind
+`body_base_offset` backdates when its own declaration start is
+unchanged. Adding a Java `@deprecated` tag runs `item_tree` and its
+readers again. `file_package` projects the package out of `item_tree`,
+so an edit to any other declaration or an import re-runs it, finds the
+package equal, and leaves `module_graph`, its only reader, memoized
+(`REQ-2821`). The graph also reads `source_modules`, which merges the
+owned `descriptor_nodes` projections of compiled Java descriptors.
+Descriptor comments and whitespace backdate the projection; package-only
+edits leave the descriptor catalog and compilation option checks
+memoized. Documentation text comes from the separate `doc_comment` query
+(`SPC-0310`), never from `ItemTree`.
 
 On a warm start, `item_tree` reads the matching shared declaration
 artifact or `SourceFile::persisted` (`vlie-store` LMDB), keyed by

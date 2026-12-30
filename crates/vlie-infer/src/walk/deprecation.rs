@@ -300,8 +300,8 @@ fn use_range<'db>(
         Used::Member(..) if matches!(ctx.bwsm.body.exprs[id], Expr::Path(_)) => {
             Some(ctx.expr_diagnostic_range(id))
         }
-        Used::Member(..) => Some(ctx.bwsm.source_map.member_name(&id).copied()?),
-        Used::Type(_) => ctx.bwsm.source_map.member_name(&id).copied(),
+        Used::Member(..) => Some(ctx.bwsm.source_map.member_name_in_body(&id).copied()?),
+        Used::Type(_) => ctx.bwsm.source_map.member_name_in_body(&id).copied(),
         Used::Constructor(..) => None,
     };
     let at = match selected {

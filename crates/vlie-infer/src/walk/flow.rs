@@ -1928,7 +1928,9 @@ fn no_type_to_infer<'db>(ctx: &InferenceContext<'db>, pat: PatId<'db>) -> vlie_c
         ctx.local_header_range(pat),
     );
     let name = match &ctx.bwsm.body.pats[pat] {
-        vlie_hir::Pat::Bind { binding, .. } => ctx.bwsm.source_map.binding_name_range(*binding),
+        vlie_hir::Pat::Bind { binding, .. } => {
+            ctx.bwsm.source_map.binding_name_range_in_body(*binding)
+        }
         _ => None,
     };
     match name {
@@ -4218,7 +4220,7 @@ pub(super) fn narrow_to_assigned<'db>(
         body: ctx.func,
         expr: write,
         scope: ctx.bwsm.scopes.scope_of(write),
-        at: ctx.bwsm.source_map.expr_range(write).end(),
+        at: ctx.bwsm.source_map.expr_range_in_body(write).end(),
         narrowed: Some(narrowed),
     };
     if ctx.local_read_unstable(owner, binding, &read, |lambda| {

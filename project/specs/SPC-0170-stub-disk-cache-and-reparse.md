@@ -290,11 +290,15 @@ place (REQ-9883).
    other workspace files stay memoized (`REQ-1158`). Body-level queries
    that directly read the current tree (`function_body`, `body_sites`)
    can re-execute, but their declaration-relative results backdate for
-   unchanged bodies whose absolute offsets shifted. Their inference and
-   `body_hints` remain memoized, storing body-relative diagnostic and
-   hint ranges. `type_diagnostics` and `inlay_hints` add the current
-   body base at the file boundary; flow diagnostics and body uses can
-   re-execute as those still carry file positions.
+   unchanged bodies whose absolute offsets shifted. This also applies to
+   a length-changing code edit confined to an earlier body when the
+   declarations remain equal. The acyclic, cyclic, and completing
+   inference queries and `body_hints` remain memoized for the unchanged
+   bodies. `type_diagnostics` and `inlay_hints` add the current body
+   base to relative diagnostic ranges and hint offsets. Navigation
+   projects the source map against the same current base. Related
+   diagnostic locations retain their own file anchors. Flow diagnostics
+   and body uses can re-execute as those still carry file positions.
 
 ### Asynchronous stub cache writer
 

@@ -95,7 +95,7 @@ pub(crate) fn collect<'db>(
         }
     };
     for unread in &result.unread_locals {
-        let name_range = source_map.binding_name_range(unread.binding);
+        let name_range = source_map.binding_name_range_in_body(unread.binding);
         if !is_kotlin {
             report(
                 DiagnosticKind::UnusedLocalVariable,

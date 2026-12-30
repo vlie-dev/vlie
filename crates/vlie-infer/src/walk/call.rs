@@ -321,7 +321,7 @@ pub(super) fn is_written_receiver_call<'db>(
     // A safe call's own `Call` has no syntax of its own, the `SafeCall`
     // around it has, and both name the member they select.
     let source_map = &ctx.bwsm.source_map;
-    source_map.member_name(&expr_id).is_some()
+    source_map.member_name_in_body(&expr_id).is_some()
         || source_map
             .expr_source(expr_id)
             .and_then(|opt| opt.as_ref())

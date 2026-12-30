@@ -132,8 +132,8 @@ fn parenthesized_yield_is_a_call_below_java_14() {
         if release < 14 {
             let call = call.expect("yield(1) must lower to an unqualified call");
             assert!(result.body.statement_exprs.contains(&call));
-            assert!(result.source_map.member_name(&call).is_some());
-            assert!(result.source_map.invocation_site(&call).is_some());
+            assert!(result.source_map.member_name_in_body(&call).is_some());
+            assert!(result.source_map.invocation_site_in_body(&call).is_some());
         } else {
             assert!(call.is_none());
             assert!(

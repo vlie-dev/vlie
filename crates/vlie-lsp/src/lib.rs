@@ -48,6 +48,8 @@
 //! | A refresh-capable client's edit waits for the collection window to compare declaration hashes. | incremental recomputation | REQ-9883, REQ-9927 | `refresh::tests::declaration_refresh_checks_wait_for_the_window` |
 //! | Saving and closing an edited declaration before its refresh window ends preserves the dependent refresh. | incremental recomputation | REQ-9927 | `refresh::tests::closing_a_saved_declaration_preserves_its_refresh` |
 //! | Warm completion recovers its cursor without lexing unrelated method bodies. | incremental recomputation | REQ-1345 | `tests/it/invalidation.rs::warm_completion_does_not_relex_the_whole_document` |
+//! | Earlier body edits preserve later HIR, sites, inference, and hints while shifting diagnostics and navigation positions. | incremental recomputation | REQ-1158 | `tests/it/invalidation.rs::trivia_only_body_edits_leave_declaration_readers_memoized` |
+//! | Shifted Java and Kotlin bodies retain their cyclic and completing inference memos. | incremental recomputation | REQ-1158 | `tests/it/invalidation.rs::shifted_cyclic_and_completing_inference_stays_memoized` |
 //! | The end of a session cancels the queries it left running. | concurrency or cancellation | REQ-9959 | `server::tests::the_end_of_a_session_cancels_its_queries` |
 //! | An event reaches only the session whose thread raised it. | concurrency or cancellation | REQ-9956 | `logging::tests::an_event_reaches_only_the_session_of_its_thread` |
 //! | A warning of an analysis worker reaches the session its pool works for. | concurrency or cancellation | REQ-9956 | `logging::tests::a_warning_of_an_analysis_worker_is_its_sessions` |

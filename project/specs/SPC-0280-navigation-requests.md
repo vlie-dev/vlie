@@ -94,7 +94,10 @@ or item-tree AST ID.
 
 `symbols_at` returns no symbol below `FullyParsed`. At `FullyParsed` it
 handles declarations, imports and headers. Body expression lookup
-through inference requires `FullSemantic`.
+through inference requires `FullSemantic`. Body expression and local
+binding lookups project their source maps against the owning body's
+current declaration base, so navigation ranges follow a declaration that
+moves after an edit to an earlier body.
 
 Go to definition, declaration, implementation, document highlight, find
 references, rename and the call hierarchy share one

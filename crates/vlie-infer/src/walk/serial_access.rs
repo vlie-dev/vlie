@@ -103,8 +103,8 @@ pub(crate) fn check_serializable_access(ctx: &mut InferenceContext<'_>) {
         // javac reports a selection at its `.`, the position of its tree.
         let sites = &ctx.bwsm.source_map;
         let selected = match expr {
-            Expr::FieldAccess { .. } => sites.selection_site(&id),
-            Expr::Call { .. } => sites.method_selection_site(&id),
+            Expr::FieldAccess { .. } => sites.selection_site_in_body(&id),
+            Expr::Call { .. } => sites.method_selection_site_in_body(&id),
             _ => None,
         };
         let diagnostic = Diagnostic::with_args(kind, at, [name]);

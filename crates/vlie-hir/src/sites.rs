@@ -618,7 +618,11 @@ impl<'db> JavaSites<'db> {
     }
 
     /// The reported offset of an invocation in the current file.
-    pub fn invocation_position_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextSize> {
+    pub fn invocation_position_at(
+        &self,
+        id: &ExprId<'db>,
+        body_base: TextSize,
+    ) -> Option<TextSize> {
         self.invocation_position_in_body(id)
             .map(|at| to_file_offset(*at, body_base))
     }

@@ -47,10 +47,17 @@ MUST fall back to a full reparse.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/invalidation.rs]
+- tests: [crates/vlie-lsp/tests/it/invalidation.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_thrown_value_on_the_next_line_shifted_body.java,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_incompatible-initializer_shifted-body.kt]
 
 An edit that changes only trivia, whitespace or comments, MUST NOT
-invalidate the reparsed tree's downstream queries.
+invalidate the reparsed tree's downstream queries. Whitespace, comment,
+and code edits confined to an earlier body MUST preserve the inference
+and hint memos of a later unchanged body when the declaration model is
+unchanged and the edit only moves that body's source positions. Its
+relative HIR and sites MUST backdate, and its file diagnostics, hints,
+and navigation ranges MUST reflect its current position.
 
 ## REQ-1160
 

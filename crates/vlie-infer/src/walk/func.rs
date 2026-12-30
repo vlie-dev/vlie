@@ -4041,7 +4041,8 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                         .with_before_attribution();
                         // javac reports it at the value, before it attributes
                         // that (`Attr.visitReturn`).
-                        let diagnostic = match ctx.java_sites().return_value_position_in_body(&ret) {
+                        let diagnostic = match ctx.java_sites().return_value_position_in_body(&ret)
+                        {
                             Some(&at) => diagnostic.with_reported_at(at),
                             None => diagnostic,
                         };

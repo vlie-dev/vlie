@@ -815,6 +815,7 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
         db.add_file_lang(library, language);
         db.seal_workspace();
 
+        *logs.lock() = Some(Vec::new());
         let functions = vlie_hir::file_functions(db.db(), file);
         let tree = vlie_def::queries::item_tree(db.db(), file);
         let find_fn = |name: &str| {
@@ -846,14 +847,11 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
             let _ = body_layout_probe(db.db(), second);
             results
         };
-        *logs.lock() = Some(Vec::new());
         for (request, found) in run_all(&db, &before) {
             assert!(found, "{language:?}: warm {request} found nothing");
         }
-        let warmed = executed(&logs.lock().take().unwrap_or_default())
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let warm_events = logs.lock().take().unwrap_or_default();
+        let warmed = logged_queries(&warm_events, None);
         let memoized_readers: &[&str] = match language {
             Language::Java => &[
                 "file_import_map",
@@ -880,10 +878,17 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
             );
         }
 
-        for memo in ["body_layout_probe", "inference_acyclic", "body_hints"] {
+        let second_warmed = logged_queries(&warm_events, Some(&second_key));
+        for memo in [
+            "function_body",
+            "body_sites",
+            "body_layout_probe",
+            "inference_acyclic",
+            "body_hints",
+        ] {
             assert!(
-                warmed.iter().any(|name| name == memo),
-                "{language:?}: warm run never executed {memo}"
+                second_warmed.iter().any(|name| name == memo),
+                "{language:?}: warm second never executed {memo}: {second_warmed:?}"
             );
         }
 
@@ -905,6 +910,17 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
                 "{language:?}: missing later-body diagnostic"
             );
             assert!(!hints.is_empty(), "{language:?}: missing later-body hint");
+            let use_at = warm_at(text) + TextSize::of("first(");
+            let definitions = vlie_service::definition(db.db(), file, use_at);
+            let name_at = TextSize::of(&text[..text.find("y = q").expect("local declaration")]);
+            assert_eq!(definitions.len(), 1, "{language:?}: local definition");
+            let vlie_service::Destination::Workspace(target) = &definitions[0] else {
+                panic!("{language:?}: expected workspace local definition");
+            };
+            assert_eq!(
+                target.focus_range,
+                TextRange::at(name_at, TextSize::of("y"))
+            );
             (diagnostics, hints)
         };
         let (before_diagnostics, before_hints) = positions(&db, &before);
@@ -953,8 +969,8 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
             for memo in [
                 "body_layout_probe",
                 "inference_acyclic",
-                "inference_cyclic",
-                "inference_complete",
+                "inference_cyclic_inner",
+                "inference_complete_inner",
                 "body_hints",
             ] {
                 assert!(
@@ -983,6 +999,79 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
                     })
                     .collect::<Vec<_>>()
             );
+        }
+    }
+}
+
+/// Exercise the tracked cyclic and completing passes, which the ordinary
+/// explicit-return `second` body does not need.
+#[test]
+fn shifted_cyclic_and_completing_inference_stays_memoized() {
+    for (language, source, expected) in [
+        (
+            Language::Java,
+            "class A { int first() { return 1; } int second() { class Local {} int bad = true; return 3; } }",
+            "inference_cyclic_inner",
+        ),
+        (
+            Language::Kotlin,
+            "fun first(): Int { return 1 }\nfun second() = 3",
+            "inference_cyclic_inner",
+        ),
+        (
+            Language::Kotlin,
+            "fun first(): Int { return 1 }\nfun runNow(block: () -> Unit) { block() }\nfun second() { var count = 0; runNow { count = 1 } }",
+            "inference_complete_inner",
+        ),
+    ] {
+        let logs: Logs = Arc::new(Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        db.db_mut()
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let file = db.add_file_lang(source, language).0;
+        db.seal_workspace();
+        let tree = vlie_def::queries::item_tree(db.db(), file);
+        let second = vlie_hir::file_functions(db.db(), file)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db.db(), tree)
+                    .is_some_and(|item| item.name.as_str() == "second")
+            })
+            .expect("second body");
+        let key = format!("({:?})", second.as_id());
+        let read = |db: &TestDb, text: &str| {
+            let _ = vlie_analysis::all_diagnostics(db.db(), file);
+            let _ = vlie_service::inlay_hints::inlay_hints(
+                db.db(),
+                file,
+                TextRange::up_to(TextSize::of(text)),
+                Default::default(),
+            );
+        };
+        *logs.lock() = Some(Vec::new());
+        read(&db, source);
+        let warmed = logged_queries(&logs.lock().take().unwrap_or_default(), Some(&key));
+        assert!(
+            warmed.iter().any(|name| name == expected),
+            "{language:?}: warm second never executed {expected}: {warmed:?}"
+        );
+        for replacement in ["1    ", "1 /* longer comment */", "1000"] {
+            let edited = source.replacen('1', replacement, 1);
+            db.set_file_text(file, &edited);
+            *logs.lock() = Some(Vec::new());
+            read(&db, &edited);
+            let ran = logged_queries(&logs.lock().take().unwrap_or_default(), Some(&key));
+            for memo in [
+                "inference_acyclic",
+                "inference_cyclic_inner",
+                "inference_complete_inner",
+                "body_hints",
+            ] {
+                assert!(
+                    !ran.iter().any(|name| name == memo),
+                    "{language:?}/{replacement}: shifted second re-executed {memo}: {ran:?}"
+                );
+            }
         }
     }
 }

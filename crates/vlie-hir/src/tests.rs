@@ -22,6 +22,55 @@ fn expr_set_finds_members_lowered_in_any_order() {
     assert!(!ExprSet::default().contains(&id(0)));
 }
 
+/// REQ-2602: all primary diagnostic positions move with the body's
+/// declaration, while a related location retains its own file anchor.
+#[test]
+fn body_diagnostic_projection_preserves_related_location() {
+    use rowan::{TextRange, TextSize};
+    use vlie_common::{Diagnostic, DiagnosticKind, TextReplacement};
+
+    let base = TextSize::from(100);
+    let range = TextRange::new(103.into(), 108.into());
+    let related_range = TextRange::new(12.into(), 16.into());
+    let original = Diagnostic::new(DiagnosticKind::TypeMismatch, range)
+        .with_reported_at(105.into())
+        .with_suppression_at(101.into())
+        .with_checked_at(109.into())
+        .with_replacement(TextReplacement {
+            range,
+            text: "42".into(),
+            title: "Replace initializer".into(),
+            names: Box::new([]),
+        })
+        .with_related(FileId::new(2), related_range, "Related declaration");
+    let mut map = BodySourceMap::default();
+    map.diagnostics.push(original.clone());
+    map.make_relative(base);
+    let relative = &map.diagnostics()[0];
+    assert_eq!(relative.range, range - base);
+    assert_eq!(relative.reported_at(), TextSize::from(5));
+    assert_eq!(relative.suppression_offset(), TextSize::from(1));
+    assert_eq!(relative.checked_at(), Some(TextSize::from(9)));
+    assert_eq!(relative.replacement().unwrap().range, range - base);
+    assert_eq!(relative.related(), original.related());
+    assert_eq!(map.diagnostics_at(base).next(), Some(original.clone()));
+
+    let shift = TextSize::from(20);
+    let moved = map.diagnostics_at(base + shift).next().unwrap();
+    assert_eq!(moved.range, range + shift);
+    assert_eq!(moved.reported_at(), original.reported_at() + shift);
+    assert_eq!(
+        moved.suppression_offset(),
+        original.suppression_offset() + shift
+    );
+    assert_eq!(
+        moved.checked_at(),
+        original.checked_at().map(|at| at + shift)
+    );
+    assert_eq!(moved.replacement().unwrap().range, range + shift);
+    assert_eq!(moved.related(), original.related());
+}
+
 #[test]
 fn body_empty() {
     let body: Body<'static> = Body::default();
@@ -975,7 +1024,7 @@ fn class_init_body_keeps_each_init_block_a_block() {
             assert!(matches!(result.body.exprs[*block], Expr::Block { .. }));
             (*result
                 .source_map
-                .block_brace(block)
+                .block_brace_in_body(block)
                 .expect("the block brace")
                 + body_base_offset(db.db(), func))
             .into()
@@ -1194,7 +1243,9 @@ fn java_sites_record_selections_creations_and_catch_alternatives() {
         .find(|(_, e)| matches!(e, Expr::Call { method_name, .. } if method_name == "toString"))
         .expect("the call of toString");
     let base = body_base_offset(db.db(), func);
-    let selection = sites.member_selection_at(&call, base).expect("the member selection");
+    let selection = sites
+        .member_selection_at(&call, base)
+        .expect("the member selection");
     assert_eq!(text_at(source, selection), ". toString");
 
     let (creation, _) = bwsm
@@ -1383,7 +1434,7 @@ fn kotlin_sites_link_each_it_to_its_innermost_parameterless_lambda() {
             _ => false,
         })
         .map(|(id, _)| {
-            let start = bwsm.source_map.expr_range(id).start();
+            let start = bwsm.source_map.expr_range_in_body(id).start();
             (start, sites.implicit_it(&id).copied())
         })
         .collect();

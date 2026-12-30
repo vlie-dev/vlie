@@ -231,14 +231,14 @@ Suppressed inside lambda bodies (checked by `J08043`).
 
 The range covers the statement, and `Diagnostic::reported_at` holds the
 position of the value's own tree, read from
-`JavaSites::return_value_position_in_body`:
-the `+` of `x + 1`, the `(` of a call, and for an operand the parser
-can't read, the token it stopped at. So an error elsewhere inside the
-value stays beside `J20005`, and a syntax error at that position
-replaces it (REQ-1272). javac makes the check before it attributes the
-value, which `Diagnostic::with_before_attribution` records: an error
-attribution finds at the same position, such as `J08006` for
-`return int;`, yields to `J20005`.
+`JavaSites::return_value_position_in_body`: the `+` of `x + 1`, the `(`
+of a call, and for an operand the parser can't read, the token it
+stopped at. So an error elsewhere inside the value stays beside
+`J20005`, and a syntax error at that position replaces it (REQ-1272).
+javac makes the check before it attributes the value, which
+`Diagnostic::with_before_attribution` records: an error attribution
+finds at the same position, such as `J08006` for `return int;`, yields
+to `J20005`.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
 - javac ref: `compiler.err.prob.found.req` (with

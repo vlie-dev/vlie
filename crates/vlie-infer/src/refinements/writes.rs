@@ -296,7 +296,7 @@ impl<'db> CapturedLocals<'db> {
         members.sort_by_key(|&member| {
             let body = vlie_hir::function_body(db, member);
             let at = body.body.body_expr.map_or(TextSize::from(0), |expr| {
-                body.source_map.expr_range(expr).start()
+                body.source_map.expr_range_in_body(expr).start()
             });
             let at = at
                 + self
@@ -560,7 +560,7 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
                 Capture {
                     closure,
                     site: (func, id),
-                    available_at: bwsm.source_map.expr_range(id).end(),
+                    available_at: bwsm.source_map.expr_range_in_body(id).end(),
                 },
                 Stored::Unknown,
             );
@@ -620,7 +620,7 @@ impl<'db> Closures<'db> {
             .iter()
             .filter_map(|(id, expr)| match expr {
                 Expr::Lambda { body, .. } => {
-                    let start = bwsm.source_map.expr_range(id).start();
+                    let start = bwsm.source_map.expr_range_in_body(id).start();
                     let entered_at = start;
                     Some((
                         lambda_boundary_scope(*body, &bwsm.scopes)?,
@@ -702,7 +702,7 @@ fn delayed_arguments(bwsm: &BodyWithSourceMap<'_>) -> Vec<DelayedArgument> {
     arguments_end_by_lambda(bwsm)
         .into_iter()
         .map(|(lambda, after)| DelayedArgument {
-            range: bwsm.source_map.expr_range(lambda),
+            range: bwsm.source_map.expr_range_in_body(lambda),
             after,
         })
         .collect()
@@ -727,7 +727,7 @@ fn arguments_end_by_lambda<'db>(bwsm: &BodyWithSourceMap<'db>) -> FxHashMap<Expr
         let others_end = args
             .iter()
             .filter(|&&arg| lambda_of(arg).is_none())
-            .map(|&arg| bwsm.source_map.expr_range(arg).end())
+            .map(|&arg| bwsm.source_map.expr_range_in_body(arg).end())
             .max();
         let Some(others_end) = others_end else {
             continue;
@@ -787,7 +787,7 @@ fn record_member_writes<'db>(
                         class_start: placement.class_start,
                     },
                     site: (member, id),
-                    available_at: member_body.source_map.expr_range(id).end() + offset,
+                    available_at: member_body.source_map.expr_range_in_body(id).end() + offset,
                 },
                 Stored::Deferred,
             );
@@ -800,7 +800,7 @@ fn record_member_writes<'db>(
                 Capture {
                     closure: CapturingClosure::Lambdas(lambdas),
                     site: (member, id),
-                    available_at: member_body.source_map.expr_range(id).end() + offset,
+                    available_at: member_body.source_map.expr_range_in_body(id).end() + offset,
                 },
                 Stored::Deferred,
             );
