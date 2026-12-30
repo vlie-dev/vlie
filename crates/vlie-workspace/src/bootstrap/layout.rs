@@ -95,6 +95,7 @@ struct Placement {
 pub(super) struct ScanContext<'a> {
     pub(super) workspace_root: &'a Path,
     pub(super) default_versions: TargetVersions,
+    pub(super) synced: bool,
     pub(super) synced_root_count: usize,
 }
 
@@ -149,7 +150,7 @@ impl SourceLayout {
         candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
     ) -> Self {
         let catch_all_index = modules.len().saturating_sub(1);
-        let synced_scan = scan.synced_root_count > 0;
+        let synced_scan = scan.synced;
         let mut claims = Vec::new();
         for (idx, module) in modules.iter().enumerate() {
             if idx == catch_all_index {
@@ -763,6 +764,82 @@ mod tests {
                 .module_of(&db, file)
                 .is_some()
         );
+    }
+
+    /// REQ-9760: an aggregator-only reactor compiles no source. Javac
+    /// 27.0.1.1 at release 8 reports cant.apply.symbols, and kotlinc 2.4.20
+    /// at language level 2.0 reports CLASSIFIER_REDECLARATION at both
+    /// classifiers when compiled explicitly. The files remain indexed,
+    /// including those created after bootstrap.
+    #[test]
+    fn a_synced_aggregator_without_source_roots_has_no_default_build_sources() {
+        for synced in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().canonicalize().unwrap();
+            std::fs::write(
+                root.join("pom.xml"),
+                "<project><packaging>pom</packaging><profiles>\
+                 <profile><id>all</id><activation><activeByDefault>true</activeByDefault>\
+                 </activation><modules><module>child</module></modules></profile>\
+                 <profile><id>modern</id><activation><jdk>[11,)</jdk></activation></profile>\
+                 </profiles></project>",
+            )
+            .unwrap();
+            let java = root.join("child/src/main/java");
+            let kotlin = root.join("child/src/main/kotlin");
+            std::fs::create_dir_all(&java).unwrap();
+            std::fs::create_dir_all(&kotlin).unwrap();
+            std::fs::write(root.join("child/pom.xml"), "<project/>").unwrap();
+            std::fs::write(
+                java.join("Calls.java"),
+                "class Calls { static void pick(int v) {} static void pick(long v) {} \
+                 void run() { pick(true); } }",
+            )
+            .unwrap();
+            std::fs::write(kotlin.join("First.kt"), "class Collision").unwrap();
+            if synced {
+                std::fs::create_dir_all(root.join(".vlie")).unwrap();
+                std::fs::write(
+                    root.join(".vlie/project.json"),
+                    r#"{"version": 4, "build_system": "maven", "modules": [
+                        {"id": ":", "path": ".", "source_roots": []}]}"#,
+                )
+                .unwrap();
+            }
+
+            let mut db = VlieDatabase::new();
+            let mut vfs = Vfs::new();
+            let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+            assert!(report.model_warning.is_none(), "{:?}", report.model_warning);
+            db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+            let calls = vfs.lookup(&java.join("Calls.java")).unwrap();
+            let first = vfs.lookup(&kotlin.join("First.kt")).unwrap();
+            let fresh = created(
+                &mut vfs,
+                &kotlin.join("Second.kt"),
+                "class Collision(val n: Int)",
+            );
+            let second = fresh.file;
+            apply_validated_changes(&mut db, &mut vfs, &report.layout, vec![fresh]);
+
+            let build = db.default_build().unwrap();
+            for (file, code) in [(calls, "J11002"), (first, "K05002"), (second, "K05002")] {
+                assert_eq!(
+                    build.builds(&db, file),
+                    !synced,
+                    "{}",
+                    vfs.file_path(file).display()
+                );
+                let source = db.lookup_file(file).unwrap();
+                let diagnostics = vlie_analysis::all_diagnostics(&db, source);
+                assert_eq!(
+                    diagnostics.iter().any(|d| d.kind.code() == code),
+                    !synced,
+                    "{}: {diagnostics:?}",
+                    vfs.file_path(file).display()
+                );
+            }
+        }
     }
 
     /// REQ-9906: a file created after the scan in a root two compilations

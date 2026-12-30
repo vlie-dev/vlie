@@ -89,9 +89,7 @@ pub(super) fn try_fast_rebase_attach(
         return None;
     }
     let resolved = resolve_modules(target_root);
-    if resolved.model_fingerprint != base.model_fingerprint
-        || (resolved.synced_root_count > 0) != template.synced
-    {
+    if resolved.model_fingerprint != base.model_fingerprint || resolved.synced != template.synced {
         return None;
     }
     let (source_roots, encodings, trusted_roots) = extract_root_tables(&resolved);
