@@ -27,6 +27,20 @@ pub(super) struct LspStream {
     paths: Arc<SessionPaths>,
     direction: Direction,
     buffer: Vec<u8>,
+    frame: LspFrame,
+    #[cfg(test)]
+    header_candidates: usize,
+    #[cfg(test)]
+    header_parses: usize,
+    #[cfg(test)]
+    compacted_bytes: usize,
+}
+
+/// Offsets are relative to the beginning of the unread frame.
+#[derive(Clone, Copy)]
+enum LspFrame {
+    Header { scanned: usize },
+    Body { start: usize, end: usize },
 }
 
 impl LspStream {
@@ -35,55 +49,94 @@ impl LspStream {
             paths,
             direction,
             buffer: Vec::new(),
+            frame: LspFrame::Header { scanned: 0 },
+            #[cfg(test)]
+            header_candidates: 0,
+            #[cfg(test)]
+            header_parses: 0,
+            #[cfg(test)]
+            compacted_bytes: 0,
         }
     }
 
     pub(super) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Vec<u8>>> {
         self.buffer.extend_from_slice(bytes);
         let mut frames = Vec::new();
+        let mut consumed = 0;
         loop {
-            let Some(header_end) = self
-                .buffer
-                .windows(4)
-                .position(|bytes| bytes == b"\r\n\r\n")
-            else {
-                // Up to three trailing bytes can be the beginning of the
-                // header delimiter, which may arrive in the next chunk.
-                if self.buffer.len() > MAX_HEADER + 3 {
-                    return Err(invalid("LSP header is too large"));
+            let unread = &self.buffer[consumed..];
+            let (start, end) = match self.frame {
+                LspFrame::Body { start, end } => (start, end),
+                LspFrame::Header { scanned } => {
+                    let Some(header_end) = unread[scanned..]
+                        .windows(4)
+                        .position(|bytes| {
+                            #[cfg(test)]
+                            {
+                                self.header_candidates += 1;
+                            }
+                            bytes == b"\r\n\r\n"
+                        })
+                        .map(|offset| scanned + offset)
+                    else {
+                        // Up to three trailing bytes can be the beginning of
+                        // the delimiter; earlier candidates have been checked.
+                        if unread.len() > MAX_HEADER + 3 {
+                            return Err(invalid("LSP header is too large"));
+                        }
+                        self.frame = LspFrame::Header {
+                            scanned: unread.len().saturating_sub(3),
+                        };
+                        break;
+                    };
+                    if header_end > MAX_HEADER {
+                        return Err(invalid("LSP header is too large"));
+                    }
+                    #[cfg(test)]
+                    {
+                        self.header_parses += 1;
+                    }
+                    let header =
+                        std::str::from_utf8(&unread[..header_end]).map_err(io::Error::other)?;
+                    let mut lengths = header.lines().filter_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("Content-Length")
+                            .then_some(value.trim())
+                    });
+                    let length = lengths
+                        .next()
+                        .and_then(|length| length.parse::<usize>().ok())
+                        .ok_or_else(|| invalid("invalid LSP Content-Length"))?;
+                    if lengths.next().is_some() || length > MAX_MESSAGE {
+                        return Err(invalid("invalid LSP Content-Length"));
+                    }
+                    let start = header_end + 4;
+                    let end = start + length;
+                    self.frame = LspFrame::Body { start, end };
+                    (start, end)
                 }
-                break;
             };
-            if header_end > MAX_HEADER {
-                return Err(invalid("LSP header is too large"));
-            }
-            let header =
-                std::str::from_utf8(&self.buffer[..header_end]).map_err(io::Error::other)?;
-            let mut lengths = header.lines().filter_map(|line| {
-                let (name, value) = line.split_once(':')?;
-                name.eq_ignore_ascii_case("Content-Length")
-                    .then_some(value.trim())
-            });
-            let length = lengths
-                .next()
-                .and_then(|length| length.parse::<usize>().ok())
-                .ok_or_else(|| invalid("invalid LSP Content-Length"))?;
-            if lengths.next().is_some() || length > MAX_MESSAGE {
-                return Err(invalid("invalid LSP Content-Length"));
-            }
-            let start = header_end + 4;
-            let end = start + length;
-            if self.buffer.len() < end {
+            if unread.len() < end {
                 break;
             }
             let mut message: Value =
-                serde_json::from_slice(&self.buffer[start..end]).map_err(io::Error::other)?;
+                serde_json::from_slice(&unread[start..end]).map_err(io::Error::other)?;
             translate_message(&mut message, &self.paths, self.direction)?;
             let body = serde_json::to_vec(&message).map_err(io::Error::other)?;
             let mut frame = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
             frame.extend(body);
             frames.push(frame);
-            self.buffer.drain(..end);
+            consumed += end;
+            self.frame = LspFrame::Header { scanned: 0 };
+        }
+        if consumed > 0 {
+            #[cfg(test)]
+            {
+                self.compacted_bytes += self.buffer.len() - consumed;
+            }
+            // Move the unread suffix once, even when this chunk held many
+            // frames. Its framing offsets remain relative to its start.
+            self.buffer.drain(..consumed);
         }
         Ok(frames)
     }
@@ -382,6 +435,61 @@ mod tests {
     }
 
     #[test]
+    fn lsp_framing_work_is_linear_across_chunk_boundaries() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        let body = serde_json::to_vec(&serde_json::json!({"text": "x".repeat(4096)})).unwrap();
+        let mut frame = format!(
+            "Content-Length: {}\r\nX-Padding: {}",
+            body.len(),
+            "p".repeat(512)
+        )
+        .into_bytes();
+        let header_len = frame.len();
+        frame.extend_from_slice(b"\r\n\r\n");
+        frame.extend_from_slice(&body);
+        let mut expected = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+        expected.extend(body);
+
+        for direction in [Direction::Incoming, Direction::Outgoing] {
+            for size in [1, 7, 64] {
+                let mut stream = LspStream::new(paths.clone(), direction);
+                let mut frames = Vec::new();
+                for chunk in frame.chunks(size) {
+                    frames.extend(stream.push(chunk).unwrap());
+                }
+                stream.finish().unwrap();
+                assert_eq!(frames.as_slice(), std::slice::from_ref(&expected));
+                assert_eq!(stream.header_parses, 1, "chunk size {size}");
+                assert_eq!(
+                    stream.header_candidates,
+                    header_len + 1,
+                    "chunk size {size}"
+                );
+                assert_eq!(stream.compacted_bytes, 0);
+            }
+
+            for (split, parsed) in [(header_len / 2, 4), (header_len + 5, 5)] {
+                let mut stream = LspStream::new(paths.clone(), direction);
+                let mut coalesced = frame.repeat(4);
+                coalesced.extend(&frame[..split]);
+                let frames = stream.push(&coalesced).unwrap();
+                assert_eq!(frames.len(), 4);
+                assert!(frames.iter().all(|frame| frame == &expected));
+                assert_eq!(stream.header_parses, parsed);
+                assert_eq!(stream.compacted_bytes, split);
+                assert_eq!(
+                    stream.push(&frame[split..]).unwrap().as_slice(),
+                    std::slice::from_ref(&expected)
+                );
+                stream.finish().unwrap();
+                assert_eq!(stream.header_parses, 5);
+                assert_eq!(stream.header_candidates, 5 * (header_len + 1));
+            }
+        }
+    }
+
+    #[test]
     fn lsp_frame_parser_rejects_malformed_and_truncated_frames() {
         let directory = tempfile::tempdir().unwrap();
         let paths = unmapped_paths(directory.path());
@@ -403,6 +511,11 @@ mod tests {
         ] {
             let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
             assert!(stream.push(frame).unwrap().is_empty());
+            let parsed = stream.header_parses;
+            let candidates = stream.header_candidates;
+            assert!(stream.push(b"").unwrap().is_empty());
+            assert_eq!(stream.header_parses, parsed);
+            assert_eq!(stream.header_candidates, candidates);
             assert_eq!(
                 stream.finish().unwrap_err().kind(),
                 io::ErrorKind::InvalidData
@@ -528,6 +641,8 @@ mod tests {
             frames.extend(stream.push(&frame[split..]).unwrap());
             assert_eq!(frames, [b"Content-Length: 2\r\n\r\n{}".to_vec()]);
             stream.finish().unwrap();
+            assert_eq!(stream.header_candidates, MAX_HEADER + 1);
+            assert_eq!(stream.header_parses, 1);
         }
         frame.insert(MAX_HEADER, b'x');
         let mut stream = LspStream::new(paths, Direction::Incoming);

@@ -58,6 +58,8 @@
 //! | Only compatible launch environments share a daemon process. | configuration, project-model or command-line parsing | REQ-0768 | `daemon::host::tests::only_a_call_like_this_process_is_served` |
 //! | Removing a worktree tears down its session and frees unique interner entries. | incremental recomputation | REQ-6223 | `daemon::host::tests::removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entries` |
 //! | Inspection and reclamation skip a locked session for a removed root. | concurrency or cancellation | REQ-6223 | `daemon::host::tests::inspection_and_reclaim_do_not_block_on_active_session_for_removed_root` |
+//! | Root existence checks leave the registry available and teardown preserves replacement slots. | concurrency or cancellation | REQ-6223 | `daemon::host::tests::root_reclamation_checks_filesystem_outside_the_registry_lock` |
+//! | Attachment resolves each missing repository group outside the registry lock, including roots retired during resolution. | concurrency or cancellation | REQ-6223 | `daemon::host::tests::attachment_resolves_newly_missing_roots_without_holding_the_registry` |
 //! | Waiting for a workspace leaves background permits available. | concurrency or cancellation | REQ-0760 | `daemon::host::tests::maintenance_waiting_for_a_root_leaves_background_admission_free` |
 //! | Parent watch registration and removal do not deadlock with events. | concurrency or cancellation | REQ-6223 | `daemon::root_watch::tests::concurrent_parent_events_do_not_deadlock_watch_and_teardown_unwatches` |
 //! | Over-budget sessions hibernate least recently used first and reload cold. | incremental recomputation | — | `daemon::reclaim::tests::past_the_budget_the_least_recently_used_session_is_hibernated_first` |
@@ -89,6 +91,7 @@
 //! | Build reports finish when the worker leaves even if its stream stays open. | concurrency or cancellation | REQ-0760 | `daemon::mcp::sync::tests::a_report_ends_while_its_stream_is_held_open` |
 //! | A build report can finish after its stream has already ended. | concurrency or cancellation | REQ-0760 | `daemon::mcp::sync::tests::a_report_outlives_its_stream` |
 //! | An editor that does not answer an overlay query remains registered. | concurrency or cancellation | REQ-0767 | `daemon::editors::tests::a_worker_that_does_not_answer_refuses_and_stays_registered` |
+//! | Live endpoints select each distinct writer once, in registration order. | a pure data structure or algorithm | REQ-0650, REQ-0767 | `daemon::editors::tests::shared_editor_writers_are_selected_once_in_registration_order` |
 //! | A malformed overlay answer is refused without removing the editor. | an error path that no source file can reach | REQ-0767 | `daemon::editors::tests::an_unreadable_answer_refuses_and_stays_registered` |
 //! | An oversized overlay query is refused without removing the editor. | an error path that no source file can reach | REQ-0767 | `daemon::editors::tests::a_query_too_large_to_send_refuses_and_stays_registered` |
 //! | An editor that disconnects holds no overlays. | concurrency or cancellation | REQ-0767 | `daemon::editors::tests::a_worker_that_leaves_holds_nothing` |
@@ -173,6 +176,7 @@
 //! | Confined transforms keep diff and apply targets within the root. | configuration, project-model or command-line parsing | REQ-6222 | `../../tests/it/daemon/address/mapped.rs::mapped_transform_confines_diff_and_apply` |
 //! | Semantic and exploration-only scripts trace admission, work and reply; analysis stages carry the request ID. | concurrency or cancellation | REQ-0775 | `../../tests/it/daemon/trace.rs::in_process_scripts_trace_admission_work_and_reply` |
 //! | Generated LSP frames are independent of their chunk splits and retain escaped Unicode data. | property over generated input | REQ-6222 | `daemon::path_stream::tests::lsp_frame_parser_round_trips_generated_messages_at_all_splits` |
+//! | Fragmented and coalesced LSP frames scan and decode each header once and compact the unread suffix once per push. | property over generated input | REQ-6222 | `daemon::path_stream::tests::lsp_framing_work_is_linear_across_chunk_boundaries` |
 //! | Invalid lengths, malformed JSON, truncated frames and unterminated oversized headers fail. | configuration, project-model or command-line parsing | REQ-6222 | `daemon::path_stream::tests::lsp_frame_parser_rejects_malformed_and_truncated_frames` |
 //! | LSP object keys that translate to the same URI are refused. | a pure data structure or algorithm | REQ-6222 | `daemon::path_stream::tests::lsp_translation_rejects_duplicate_translated_uri_keys` |
 //! | Mapped text framing delivers ordinary bracketed lines and rejects invalid encoding. | an error path that no source file can reach | REQ-6222 | `daemon::path_stream::tests::display_stream_delivers_plain_bracketed_lines_and_rejects_invalid_utf8` |

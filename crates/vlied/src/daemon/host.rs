@@ -51,6 +51,8 @@ const PATH_VARIABLES: &[&str] = &[
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct CanonicalRoot(PathBuf);
 
+type WorkspaceRegistry = FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>;
+
 impl CanonicalRoot {
     /// Resolve a root, including symlink aliases, before indexing it.
     pub(super) fn new(path: &Path) -> std::io::Result<Self> {
@@ -98,6 +100,59 @@ fn writer_of(
     }
 }
 
+/// Get the slots of an attachment and hold the registry until its writer
+/// and editor associations are published together.
+fn lock_attachment_slots<'a>(
+    workspaces: &'a Arc<Mutex<WorkspaceRegistry>>,
+    interner: &Arc<ContentInterner>,
+    added: &[PathBuf],
+    group_for: impl Fn(&Path) -> RepoGroupId,
+) -> (
+    parking_lot::MutexGuard<'a, WorkspaceRegistry>,
+    Vec<Arc<WorkspaceSlot>>,
+) {
+    let mut groups = FxHashMap::default();
+    let mut map = workspaces.lock();
+    loop {
+        // A root present on the previous pass may have been retired while
+        // the missing groups were read. Prepare every absent root before
+        // publishing any slot. Each group is read at most once.
+        let missing: Vec<_> = added
+            .iter()
+            .filter(|root| {
+                !map.contains_key(&CanonicalRoot((*root).clone())) && !groups.contains_key(*root)
+            })
+            .collect();
+        if missing.is_empty() {
+            break;
+        }
+        drop(map);
+        for root in missing {
+            groups
+                .entry(root.clone())
+                .or_insert_with(|| group_for(root));
+        }
+        map = workspaces.lock();
+    }
+    let slots = added
+        .iter()
+        .map(|root| {
+            let key = CanonicalRoot(root.clone());
+            if let Some(existing) = map.get(&key) {
+                Arc::clone(existing)
+            } else {
+                // The preceding loop checked every absent key while holding
+                // this same map lock, so each has a resolved group.
+                let repo_group = *groups.get(root).expect("every absent root has a group");
+                let slot = WorkspaceSlot::new(root.clone(), repo_group, workspaces, interner);
+                map.insert(key, Arc::clone(&slot));
+                slot
+            }
+        })
+        .collect();
+    (map, slots)
+}
+
 /// What the daemon's process was started as.
 pub(super) struct DaemonHost {
     /// The `--listen` address, as it prints.
@@ -111,7 +166,7 @@ pub(super) struct DaemonHost {
     /// Number of editor reconnect calls admitted during this daemon lifetime.
     reconnects: AtomicUsize,
     started: Instant,
-    workspaces: Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
+    workspaces: Arc<Mutex<WorkspaceRegistry>>,
     interner: Arc<ContentInterner>,
     root_watcher: Arc<RootWatcher>,
     lsp: Arc<Mutex<Vec<Weak<HostLink>>>>,
@@ -141,7 +196,7 @@ impl DaemonHost {
             umask: vlie::daemon::umask(),
         };
         let scheduler = vlie_lsp::priority::scheduler(vlie_analysis::Jobs::auto())?;
-        let workspaces: Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>> = Arc::default();
+        let workspaces: Arc<Mutex<WorkspaceRegistry>> = Arc::default();
         let interner = Arc::new(ContentInterner::new());
         let watch_workspaces = Arc::clone(&workspaces);
         let watch_interner = Arc::clone(&interner);
@@ -229,16 +284,16 @@ impl DaemonHost {
     /// on disk (for example after `git worktree remove`) and prune its
     /// zero-reference interner entries without waiting on any active session lock.
     pub(super) fn prune_missing_roots(&self) {
-        let missing: Vec<PathBuf> = self
-            .workspaces
-            .lock()
-            .keys()
-            .filter(|root| !root.path().exists())
-            .map(|root| root.path().to_path_buf())
-            .collect();
-        for root in missing {
-            if teardown_removed_root(&self.workspaces, &self.interner, &root) {
-                self.root_watcher.unwatch(&root);
+        self.prune_missing_roots_with(Path::exists);
+    }
+
+    fn prune_missing_roots_with(&self, exists: impl Fn(&Path) -> bool) {
+        // Keep the registry available during filesystem access. The retained
+        // slot identifies the session observed before the check.
+        for slot in self.slots() {
+            if !exists(&slot.root) && teardown_removed_slot(&self.workspaces, &self.interner, &slot)
+            {
+                self.root_watcher.unwatch(&slot.root);
             }
         }
     }
@@ -292,49 +347,15 @@ impl DaemonHost {
         let tracked = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let tracked_cb = Arc::clone(&tracked);
         let endpoint = vlie_lsp::session::SessionEndpoint::new(move |editor, added, removed| {
-            // Resolve `repo_group_id` for any new roots off the `workspaces`
-            // lock so disk I/O never runs while the map is locked.
-            let missing_groups: Vec<(PathBuf, RepoGroupId)> = {
-                let map = workspaces.lock();
-                added
-                    .iter()
-                    .filter(|root| !map.contains_key(&CanonicalRoot((*root).clone())))
-                    .cloned()
-                    .collect::<Vec<_>>()
-            }
-            .into_iter()
-            .map(|root| {
-                let group = vlie_workspace::repo_group_id(&root);
-                (root, group)
-            })
-            .collect();
             let (slots, actor, pruned_groups) = {
                 // Held until every slot lists the editor and the editor has
                 // its writer, so no other attachment sees half of one.
-                let mut map = workspaces.lock();
-                let slots: Vec<_> = added
-                    .iter()
-                    .map(|root| {
-                        let key = CanonicalRoot(root.clone());
-                        if let Some(existing) = map.get(&key) {
-                            Arc::clone(existing)
-                        } else {
-                            let repo_group = missing_groups
-                                .iter()
-                                .find(|(path, _)| path == root)
-                                .map(|(_, group)| *group)
-                                .unwrap_or_else(|| vlie_workspace::repo_group_id(root));
-                            let slot = WorkspaceSlot::new(
-                                root.clone(),
-                                repo_group,
-                                &workspaces,
-                                &interner,
-                            );
-                            map.insert(key, Arc::clone(&slot));
-                            slot
-                        }
-                    })
-                    .collect();
+                let (map, slots) = lock_attachment_slots(
+                    &workspaces,
+                    &interner,
+                    added,
+                    vlie_workspace::repo_group_id,
+                );
                 let actor = writer_of(editor, &slots).map_err(|()| FoldersRefused {
                     folders: added.to_vec(),
                 })?;
@@ -725,7 +746,7 @@ impl Drop for Connected<'_> {
 /// the slot was already gone) and `false` when a running call still holds the
 /// session lock so a later pass should retry.
 fn teardown_removed_root(
-    workspaces: &Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
+    workspaces: &Arc<Mutex<WorkspaceRegistry>>,
     interner: &Arc<ContentInterner>,
     removed_root: &Path,
 ) -> bool {
@@ -734,16 +755,26 @@ fn teardown_removed_root(
     let Some(slot) = slot else {
         return true;
     };
+    teardown_removed_slot(workspaces, interner, &slot)
+}
+
+/// Retire the observed slot only while it is still the registry's slot.
+fn teardown_removed_slot(
+    workspaces: &Arc<Mutex<WorkspaceRegistry>>,
+    interner: &Arc<ContentInterner>,
+    slot: &Arc<WorkspaceSlot>,
+) -> bool {
+    let key = CanonicalRoot(slot.root.clone());
     let Some(mut session) = slot.session.try_lock() else {
         return false;
     };
-    *slot.command_base.lock() = None;
     let mut map = workspaces.lock();
-    let removed = if slot.editor().is_none()
-        && map
-            .get(&key)
-            .is_some_and(|current| Arc::ptr_eq(current, &slot))
-    {
+    match map.get(&key) {
+        None => return true,
+        Some(current) if !Arc::ptr_eq(current, slot) => return false,
+        Some(_) => {}
+    }
+    let removed = if slot.editor().is_none() {
         *slot.editor_base.lock() = None;
         *slot.editor_metrics.lock() = EditorMetrics::default();
         map.remove(&key);
@@ -752,6 +783,7 @@ fn teardown_removed_root(
         false
     };
     drop(map);
+    *slot.command_base.lock() = None;
     // Dropping the old session prunes its interner entries. Unpublish the
     // removed slot first so inspection cannot report teardown as a busy call
     // after its entries have been reclaimed.
@@ -766,7 +798,7 @@ fn teardown_removed_root(
 /// Find a warm sibling base snapshot in `partition` whose root differs from
 /// `target_root`, preferring the sibling with the most indexed files.
 fn find_warm_sibling(
-    workspaces: &Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>,
+    workspaces: &Mutex<WorkspaceRegistry>,
     partition: InternerPartition,
     target_root: &Path,
 ) -> Option<Arc<SiblingBase>> {
@@ -849,7 +881,7 @@ impl WorkspaceSlot {
     fn new(
         root: PathBuf,
         repo_group: RepoGroupId,
-        workspaces: &Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
+        workspaces: &Arc<Mutex<WorkspaceRegistry>>,
         interner: &Arc<ContentInterner>,
     ) -> Arc<Self> {
         let slot = Arc::new(Self {
@@ -1532,6 +1564,69 @@ mod tests {
         let remaining = host.sessions();
         assert_eq!(remaining.len(), 1);
         assert_ne!(remaining[0].root, sibling_canonical);
+    }
+
+    #[test]
+    fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
+        let host = DaemonHost::of_this_process(None).unwrap();
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let previous = host.workspace(CanonicalRoot::new(first.path()).unwrap());
+        let roots = [previous.root.clone(), second.path().canonicalize().unwrap()];
+        let lookups = std::cell::RefCell::new(Vec::new());
+        let (map, slots) =
+            lock_attachment_slots(&host.workspaces, &host.interner, &roots, |root| {
+                let mut registry = host.workspaces.try_lock().expect("the registry is free");
+                if root == roots[1] {
+                    registry.remove(&CanonicalRoot(roots[0].clone()));
+                }
+                drop(registry);
+                lookups.borrow_mut().push(root.to_path_buf());
+                vlie_workspace::repo_group_id(root)
+            });
+        assert_eq!(*lookups.borrow(), [roots[1].clone(), roots[0].clone()]);
+        assert_eq!(map.len(), 2);
+        for (root, slot) in roots.iter().zip(&slots) {
+            assert!(Arc::ptr_eq(&map[&CanonicalRoot(root.clone())], slot));
+        }
+        assert!(!Arc::ptr_eq(&slots[0], &previous));
+        drop(map);
+        let (_map, reused) =
+            lock_attachment_slots(&host.workspaces, &host.interner, &roots, |_| {
+                panic!("a warm attachment already has its groups")
+            });
+        assert!(reused.iter().zip(&slots).all(|(a, b)| Arc::ptr_eq(a, b)));
+    }
+
+    #[test]
+    fn root_reclamation_checks_filesystem_outside_the_registry_lock() {
+        let host = DaemonHost::of_this_process(None).unwrap();
+        let retained = tempfile::tempdir().unwrap();
+        let removed = tempfile::tempdir().unwrap();
+        let recreated = tempfile::tempdir().unwrap();
+        let retained_slot = host.workspace(CanonicalRoot::new(retained.path()).unwrap());
+        let removed_slot = host.workspace(CanonicalRoot::new(removed.path()).unwrap());
+        let stale_slot = host.workspace(CanonicalRoot::new(recreated.path()).unwrap());
+        let replacement = WorkspaceSlot::new(
+            stale_slot.root.clone(),
+            stale_slot.repo_group,
+            &host.workspaces,
+            &host.interner,
+        );
+        host.prune_missing_roots_with(|path| {
+            let mut registry = host.workspaces.try_lock().expect("the registry is free");
+            if path == stale_slot.root {
+                // The path has acquired a new slot since the snapshot. An
+                // earlier observation must not remove its new session.
+                registry.insert(CanonicalRoot(path.to_path_buf()), replacement.clone());
+                return false;
+            }
+            path != removed_slot.root
+        });
+        let slots = host.slots();
+        assert_eq!(slots.len(), 2);
+        assert!(slots.iter().any(|slot| Arc::ptr_eq(slot, &retained_slot)));
+        assert!(slots.iter().any(|slot| Arc::ptr_eq(slot, &replacement)));
     }
 
     #[test]
