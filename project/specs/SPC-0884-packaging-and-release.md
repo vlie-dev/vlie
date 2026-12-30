@@ -2,7 +2,7 @@
 id: SPC-0884
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-30
 states:
   [
     REQ-2043,
@@ -38,10 +38,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, `.deb` and `.rpm` packaging for x64 and arm64, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/package-linux.sh`, `tools/verify-linux-packages.sh`, `tools/check-linux-package.sh`, `tools/linux-package.env`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, `.deb` and `.rpm` packaging for x64 and arm64, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/package-linux.sh`, `tools/verify-linux-packages.sh`, `tools/check-linux-package.sh`, `tools/linux-package.env`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `install.sh`, `install.ps1`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/actions/setup-release-toolchain/action.yml`, `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
 
 ## Scope
 
@@ -49,8 +49,11 @@ This specification defines how the Visual Studio Code extension in
 `editors/vscode/` is packaged into platform-specific and fallback
 `.vsix` archives, built locally for unpublished testing, and checked for
 forbidden artifacts. Runtime editor behavior belongs to `SPC-0882`, and
-the server LSP contract belongs to `SPC-0880`. Building, signing, and
-packaging the eight Rust `vlie` and `vlied` archives is owned by
+the server LSP contract belongs to `SPC-0880`. Pre-tag release
+preparation is owned by `.github/workflows/release-prepare.yml`, shared
+packaging of server archives, Linux packages, and `.vsix` files is owned
+by `.github/workflows/release-package.yml`, and tagged optimized builds,
+signing, attestations, final verification, and publication are owned by
 `.github/workflows/release.yml`. It also defines how the user guide in
 `guide/` is built, checked and published.
 
@@ -68,12 +71,89 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 | Surface                       | Implementation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Server release archives       | `.github/workflows/release-build.yml` builds and signs (when secrets exist) both executables natively, packages all 8 `vlie-<version>-<platform>` archives on Linux, and writes `SHA256SUMS` on `v*` tags and `workflow_dispatch` dry runs                                                                                                                                                                                                                                                                                     |
+| Server release archives       | `.github/workflows/release-build.yml` builds and signs (when secrets exist) both executables natively, and `.github/workflows/release-package.yml` packages all 8 `vlie-<version>-<platform>` archives on Linux and writes `SHA256SUMS` for both release preparation and releases                                                                                                                                                                                                                                              |
 | Linux packages                | `tools/package-linux.sh` repackages the glibc archives as `.deb` and `.rpm` for x64 and arm64 (`REQ-0967`)                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Multi-platform VSIX packaging | `editors/vscode/scripts/package.ts` and `scripts/release-assets.ts` verify `SHA256SUMS`, extract each executable pair, and build 8 platform `.vsix` packages (`REQ-0902`, `REQ-0950`, `REQ-0951`, `REQ-0960`)                                                                                                                                                                                                                                                                                                                  |
 | Local unpublished VSIX build  | `editors/vscode/scripts/package-local.ts` (`npm run package:local`, `mise run //vscode:package:local`) builds a host-platform or fallback `-local.vsix` (`REQ-0962`, `REQ-0963`)                                                                                                                                                                                                                                                                                                                                               |
 | Source installation           | `cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied` builds and installs both executables from a release tag using the workspace's declared `rust-version`; no workspace crate is published to crates.io (`REQ-0966`)                                                                                                                                                                                                                                                                   |
 | Package content check         | `editors/vscode/scripts/check-package.ts` rejects `.jar` files, bundled JDK/JRE binaries, `extensionDependencies`, and `extensionPack` (`REQ-0926`); a missing, SVG, non-PNG, or smaller-than-128-by-128 `icon` (dimensions read from the PNG IHDR chunk, `REQ-0958`); and any image or inline SVG element in the rendered `README.md` or `CHANGELOG.md` that `vsce` refuses: a non-HTTPS image, or an SVG image whose host (port included) is not in `vsce`'s trusted SVG source list or a GitHub workflow badge (`REQ-0959`) |
+
+### Two-stage release pipeline
+
+A release runs in two stages with the signed tag between them:
+
+1. **Preparation (`.github/workflows/release-prepare.yml`):** started
+   manually (`workflow_dispatch`) on a commit of `main` (or any ref at
+   an ancestor commit of `origin/main`) before the tag exists. It
+   compiles debug binaries only
+   (`cargo build --locked -p vlie -p vlied -p vlie-xtask`) using the
+   shared `.github/actions/setup-release-toolchain` action, with no
+   optimization, no profile training, and no signing. It checks version
+   agreement, rejects already-tagged versions, verifies changelog notes,
+   a closed milestone with zero open issues, and CI status on that exact
+   commit, runs source-only VS Code checks (`check-package`,
+   `settings -- --check`, `assets -- --check`), calls
+   `.github/workflows/release-package.yml`, and runs the local installer
+   checks, Linux package lifecycle checks, and acceptance tests on the
+   assembled debug distribution. It publishes nothing.
+2. **Tag:** signed and pushed as `v<version>` on that exact `main`
+   commit only after preparation passes.
+3. **Release (`.github/workflows/release.yml`):** triggered by the `v*`
+   tag push. Its `meta` job checks the signed tag, verifies the commit
+   is an ancestor of `origin/main`, and requires a successful
+   `release-prepare.yml` run for that exact commit (without filtering by
+   branch name) before any build starts, failing with an error naming
+   `.github/workflows/release-prepare.yml` when none exists and
+   propagating any GitHub API error directly. It then calls
+   `release-build.yml` (optimized `--profile dist` builds with PGO and
+   BOLT using `.github/actions/setup-release-toolchain`, signing, and
+   native smoke tests), the same shared `release-package.yml` workflow,
+   build provenance and SBOM attestations, `release-verify.yml`
+   (final-file checks), and `release-publish.yml` (draft, draft
+   installer check, publication, and optional site and npm publishing).
+   A manual `workflow_dispatch` run of `release.yml` remains available
+   for testing changes to the optimized build itself and never
+   publishes.
+
+Each check belongs to exactly one stage, and packaging has a single
+definition in `.github/workflows/release-package.yml` used by both
+stages. Every matrix job uses `fail-fast: false` and every artifact
+upload sets `overwrite: true`, so a failed job in either stage can be
+re-run without repeating jobs that passed.
+
+| Check                                                                                              | Stage              | Owning job                                                     |
+| -------------------------------------------------------------------------------------------------- | ------------------ | -------------------------------------------------------------- |
+| Workspace SemVer validation (`release-version numeric`) and unused tag check (`check-tags`)        | Preparation        | `release-prepare.yml` (`meta`)                                 |
+| Shared version agreement across all editor and grammar manifests                                   | Preparation        | `release-prepare.yml` (`meta`)                                 |
+| Changelog section and release notes presence (`release-notes notes`)                               | Preparation        | `release-prepare.yml` (`meta`)                                 |
+| Milestone `v<version>` uniqueness, closed state, and zero open issues (`check-milestone`)          | Preparation        | `release-prepare.yml` (`meta`)                                 |
+| Commit is an ancestor of `origin/main` and manual `ci.yml` passed on that exact commit             | Preparation        | `release-prepare.yml` (`meta`)                                 |
+| VS Code package content, settings, and asset source checks                                         | Preparation        | `release-prepare.yml` (`check-vscode`)                         |
+| Local installer selection, version/build-ID check, reinstall, corruption, and rollback             | Preparation        | `release-prepare.yml` (`verify-local-installers`)              |
+| Linux `.deb` and `.rpm` install, upgrade from `0.0.0`, removal, and older-glibc refusal            | Preparation        | `release-prepare.yml` (`verify-linux-packages`)                |
+| Linux acceptance scenario (CLI trust/sync/check, MCP callers, VS Code VSIX, Neovim E2E)            | Preparation        | `release-prepare.yml` (`acceptance`)                           |
+| Server third-party notices, SBOMs, and executable bits inside archives                             | Packaging (shared) | `release-package.yml` (`package`)                              |
+| Eight-archive completeness and `.sha256` / `SHA256SUMS` generation                                 | Packaging (shared) | `release-package.yml` (`checksums`)                            |
+| Packaged VSIX notices, executable modes (`-rwx*` / `.exe`), and VSIX SBOMs                         | Packaging (shared) | `release-package.yml` (`vscode`)                               |
+| Linux package glibc floor (`<= 2.35`) and shared library allowlist (`package-linux.sh`)            | Packaging (shared) | `release-package.yml` (`linux-packages`)                       |
+| Bundle counts (8 archives, 8 VSIX, 8 signing records, 4 Linux packages, 16 SBOMs) and `SHA256SUMS` | Packaging (shared) | `release-package.yml` (`bundle`)                               |
+| Tag matches `v<version>`, on `origin/main`, annotated verified signature                           | Release            | `release.yml` (`meta`)                                         |
+| Successful `release-prepare.yml` run for the exact tagged commit                                   | Release            | `release.yml` (`meta`)                                         |
+| Optimized `--profile dist` builds, PGO training, BOLT layout, and optional `measure`               | Release            | `release-build.yml` (`build`)                                  |
+| Musl static linkage (`readelf`) and Alpine `--network none` smoke test                             | Release            | `release-build.yml` (`build`)                                  |
+| macOS Developer ID signing and notarization; Windows Authenticode signing and check                | Release            | `release-build.yml` (`build`, `sign-windows`, `check-windows`) |
+| Native CLI/LSP release smoke test and pair version/build-ID check on final binaries                | Release            | `release-build.yml` (`build`, `check-windows`)                 |
+| Build provenance and CycloneDX SBOM attestations                                                   | Release            | `release.yml` (`provenance`, `sbom`)                           |
+| Assembled bundle checksum, asset count, provenance, and SBOM attestation verification              | Release            | `release-verify.yml` (`verify`)                                |
+| Downloaded macOS archive checksum, quarantine, Gatekeeper/notarization, pair, and smoke            | Release            | `release-verify.yml` (`verify-macos`)                          |
+| Downloaded Windows archive checksum, Authenticode signature, pair, and smoke                       | Release            | `release-verify.yml` (`verify-windows`)                        |
+| Optimized first-use timing benchmark (60-second cached budget and syntax-before-sync)              | Release            | `release-verify.yml` (`first-use`)                             |
+| Source installation (`cargo install --locked --git ... vlie vlied`) on three systems               | Release            | `release-verify.yml` (`verify-cargo-install`)                  |
+| Draft release upload and `tools/verify-release.sh` verification                                    | Release            | `release-publish.yml` (`draft`)                                |
+| Native draft installer download, signed attestation verification, and final pair check             | Release            | `release-publish.yml` (`verify-installers`)                    |
+| Public release `tools/verify-release.sh` verification                                              | Release            | `release-publish.yml` (`release`)                              |
+| User guide link check, deployment, and live availability check                                     | Release            | `release-publish.yml` (`site`)                                 |
+| `coc-vlie` bundle build, headless Vim E2E, npm trusted publish, and registry check                 | Release            | `release-publish.yml` (`npm-coc-vlie`)                         |
 
 ### Server release inputs
 
@@ -83,25 +163,36 @@ through artifacts of the same run.
 
 - **Version convention:** `cargo xtask release-version` validates the
   release version, derives its numeric part and stage, and classifies
-  suffixed versions as pre-releases. The release workflow checks that
-  the tag and workspace version match and that other version tags use
-  distinct numeric parts. The VS Code package manifest uses the numeric
-  part in `version` and the full version in `vlieVersion`. The
-  description, output log, and **Vlie: Show Version** command show the
-  full version. VSIX packaging passes `--pre-release` for suffixed
-  builds and uses the full version in archive lookups and asset names.
-  The command accepts a version followed by `numeric`, `prerelease`,
-  `stage`, `npm_tag`, `package`, or `check-tags`. The latter reads
-  version tags from standard input and permits an exact tag rerun while
-  rejecting another tag with the same numeric version.
+  suffixed versions as pre-releases. `release-prepare.yml` checks that
+  all editor and grammar manifests agree with the workspace version,
+  that no existing version tag uses the same numeric version (including
+  an already-tagged identical version), that the changelog section
+  exists, that the `v<version>` milestone is closed with zero open
+  issues, and that full CI passed on that exact `main` commit.
+  `release.yml` checks that the pushed tag is signed and matches
+  `v<version>` and that `release-prepare.yml` passed on that exact
+  commit. The VS Code package manifest uses the numeric part in
+  `version` and the full version in `vlieVersion`. The description,
+  output log, and **Vlie: Show Version** command show the full version.
+  VSIX packaging passes `--pre-release` for suffixed builds and uses the
+  full version in archive lookups and asset names. The command accepts a
+  version followed by `numeric`, `prerelease`, `stage`, `npm_tag`,
+  `package`, `check-tags`, or `check-milestone`. `check-tags` reads
+  version tags from standard input and rejects any tag that uses the
+  same numeric version, including the exact same version.
+  `check-milestone` reads paginated GitHub milestones JSON from standard
+  input and requires a unique `v<version>` milestone in the `closed`
+  state with zero open issues.
 
-- **Archive matrix:** The release workflow compiles a `vlie` and `vlied`
-  pair on each of eight native hosts and produces eight server archives
-  and `SHA256SUMS` (`REQ-9967`). VSIX targets `linux-x64` and
-  `linux-arm64` consume the matching glibc archives. The Alpine targets
-  consume the matching musl archives. Windows archives are `.zip` and
-  the others `.tar.gz`. The client version lines and both build
-  identities are checked after platform signing and again after
+- **Archive matrix:** Both `release-prepare.yml` (debug builds) and
+  `release-build.yml` (optimized `dist` builds) compile a `vlie` and
+  `vlied` pair on each of eight native hosts, and the shared
+  `release-package.yml` workflow produces eight server archives and
+  `SHA256SUMS` (`REQ-9967`). VSIX targets `linux-x64` and `linux-arm64`
+  consume the matching glibc archives. The Alpine targets consume the
+  matching musl archives. Windows archives are `.zip` and the others
+  `.tar.gz`. In the release stage, the client version lines and both
+  build identities are checked after platform signing and again after
   extraction on macOS and Windows (`SPC-0750`).
 
 ### Linux packages
@@ -133,8 +224,8 @@ no package signature: `SHA256SUMS` and the attestations verify them. No
 apt or dnf repository is hosted, so a user upgrades by installing the
 newer release's package.
 
-On every run the `verify-linux-packages` jobs, one on each architecture,
-run `tools/verify-linux-packages.sh`. In `debian:stable`,
+In `release-prepare.yml`, the `verify-linux-packages` jobs, one on each
+architecture, run `tools/verify-linux-packages.sh`. In `debian:stable`,
 `ubuntu:latest` and `fedora:latest` containers it installs a 0.0.0
 package built from the same archive and upgrades to the release's
 package. The package database must then record exactly the version that
@@ -146,16 +237,16 @@ link, nor a package record in any state. A package database that cannot
 be read fails the check. In `debian:11` and `almalinux:9`, whose glibc
 is older than the floor, the install must fail, name the floor as the
 unmet `libc6` or `glibc` dependency, and leave none of those files or
-records. A failure blocks publication.
+records. A failure blocks release preparation and therefore tagging.
 
 ### Native artifact smoke test
 
-Every `build` leg runs the smoke test on its native architecture after
-PGO and BOLT where applicable, after macOS signing where configured, and
-before it uploads the pair. The Windows build legs exercise their
-unsigned pairs. The musl legs verify both executables' static linkage
-and run the smoke test in a native Alpine container with networking
-disabled.
+Every `build` leg of `release-build.yml` runs the smoke test on its
+native architecture after PGO and BOLT where applicable, after macOS
+signing where configured, and before it uploads the pair. The Windows
+build legs exercise their unsigned pairs. The musl legs verify both
+executables' static linkage and run the smoke test in a native Alpine
+container with networking disabled.
 
 `cargo xtask release-smoke <binary>` (invoked directly, or through
 `tools/release-smoke.sh <binary>` and
@@ -185,16 +276,15 @@ failed smoke test blocks publication (`REQ-9960`). The startup check
 after a real registry installation remains the release evaluation in
 `REQ-0961`.
 
-### Release acceptance
+### Release acceptance and first-use timing
 
-The Linux `acceptance` job downloads the assembled distribution and the
-`xtask-linux-x64-glibc` binary after `verify` validates the bundle's
-checksums and attestations. It runs the scenario in
-`tools/acceptance/scenario.md` using `xtask release-acceptance`. The
-installer from the assembled distribution accepts
+In `release-prepare.yml`, the Linux `acceptance` job downloads the
+assembled debug distribution and the `xtask-linux-x64-glibc` binary from
+the preparation build. It runs the scenario in
+`tools/acceptance/scenario.md` using `xtask release-acceptance`. Both
+`install.sh` and `install.ps1` accept
 `--assets <directory> --version <version>` to install a local candidate
-into an empty home with checksum verification. The job uses the
-separately verified bundle for provenance. Both Maven and Gradle
+into an empty home with checksum verification. Both Maven and Gradle
 fixtures contain Java, Kotlin, a pinned library dependency and one type
 error. The scenario prepares the Maven model dependencies in an isolated
 local repository, retries with the editor harness mirror if Central
@@ -208,19 +298,31 @@ shared editor harness. The MCP tool list and a read-only `vlie_eval`
 caller query must identify the Java caller of the Kotlin function in
 each project.
 
-The acceptance job also runs the first-use timing benchmark for Maven,
-Gradle and mixed Android projects with cold and cached build-tool
-dependencies, using the assembled installer assets. It uploads the phase
-timings and enforces the 60-second cached diagnostic budget and the
-syntax-before-sync invariant (`REQ-2043`).
+Also in `release-prepare.yml`, the `verify-local-installers` matrix runs
+`xtask installer-smoke --assets dist <version>` on all six native
+runners (plus offline `alpine:3.22` on both Linux architectures) to
+verify local platform selection, checksum verification, installation,
+version and engine startup, reinstallation, corrupted-archive rejection,
+and pair preservation before any tag is created.
 
-For a tag, the job requires a unique GitHub milestone whose title equals
-the tag and whose open-issue count is zero. Manual builds exercise the
-artifact scenario. The `draft` job requires successful acceptance, the
-native archive verification jobs, and the source-install verification
-job (`verify-cargo-install`). The `release` job requires the verified
-draft and the native installer smoke tests. Release notes link the
-acceptance run (`REQ-9960`, `REQ-0961`, `REQ-0966`).
+In `release-verify.yml`, the `first-use` job downloads the assembled
+optimized distribution after `verify` validates its checksums and
+attestations, and runs `xtask release-first-use` for Maven, Gradle, and
+mixed Android projects with cold and cached build-tool dependencies. It
+uploads the phase timings and enforces the 60-second cached diagnostic
+budget and the syntax-before-sync invariant on the final optimized
+binary (`REQ-2043`).
+
+In `release-prepare.yml`, `meta` requires a unique GitHub milestone
+whose title equals `v<version>`, whose state is `closed`, and whose
+open-issue count is zero. `release.yml` requires that passing
+preparation run before any optimized build starts, and passes its run ID
+to `release-publish.yml` so the published release notes link the
+acceptance run (`REQ-9960`, `REQ-0961`, `REQ-0966`). The `draft` job
+requires `verify` (attestations, native archive verification,
+`first-use`, and `verify-cargo-install`). The `release` job requires the
+verified draft and the native draft installer checks
+(`verify-installers`).
 
 ### Release preparation
 
@@ -255,17 +357,24 @@ analysis crate.
 
 Each step runs on the host it requires; a step that needs no particular
 host runs on `ubuntu-24.04`. Every server binary compiles on a runner of
-its own operating system, and none is cross-compiled. Each binary is
-built with the Rust channel that `rust-toolchain.toml` pins, installed
-by `rustup toolchain install` with `rustup target add <target>`, using
-`cargo build --locked --profile dist -p vlie --target <target>` twice:
-once instrumented to collect a profile on the training projects, and
-once with that profile applied. The Linux binaries, except
-`linux-x64-musl`, then pass through BOLT. `SPC-0830` defines the passes.
-The training needs the toolchain's `llvm-tools` component
-(`rustup component add llvm-tools`), `mise` with the Java, Maven, and
-Gradle versions `mise.toml` pins to prepare the training projects, and,
-on the BOLT legs, `bolt-20` and `libbolt-20-dev` from `apt.llvm.org`.
+its own operating system, and none is cross-compiled. Both
+`release-prepare.yml` and `release-build.yml` share the same
+eight-platform matrix and install the pinned Rust channel from
+`rust-toolchain.toml` and the target linker settings through
+`.github/actions/setup-release-toolchain`. `release-prepare.yml` builds
+debug binaries only
+(`cargo build --locked -p vlie -p vlied -p vlie-xtask --target <target>`)
+with no optimization and no profile training. `release-build.yml` builds
+the client with
+`cargo build --locked --profile dist -p vlie --target <target>` and
+builds `vlied` with `--profile dist` twice: once instrumented to collect
+a profile on the training projects, and once with that profile applied.
+The Linux engines in `release-build.yml`, except `linux-x64-musl`, then
+pass through BOLT. `SPC-0830` defines the passes. The training needs the
+toolchain's `llvm-tools` component (`rustup component add llvm-tools`),
+`mise` with the Java, Maven, and Gradle versions `mise.toml` pins to
+prepare the training projects, and, on the BOLT legs, `bolt-20` and
+`libbolt-20-dev` from `apt.llvm.org`.
 
 | Platform            | Rust target                  | Build runner       | C and link toolchain                                                                         |
 | ------------------- | ---------------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
@@ -284,39 +393,46 @@ default MSVC tools target ARM64, rather than cross-building from
 matches the target, and the Apple SDK comes from the runner's Xcode,
 which also provides `codesign` and `notarytool`.
 
-| Job                                                                                 | Host                                                                                               | Requirement that fixes the host                                                                                                                       |
-| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `meta`                                                                              | `ubuntu-24.04`                                                                                     | None                                                                                                                                                  |
-| `build` (Linux legs)                                                                | The runners in the table above                                                                     | The target's C library and linker; the musl legs also run the pair in Alpine, and all four legs run the native smoke and version checks               |
-| `build` (macOS legs)                                                                | `macos-15-intel`, `macos-15`                                                                       | The Apple SDK, `codesign`, and `notarytool`, and running the native smoke and version checks                                                          |
-| `build` (Windows legs)                                                              | `windows-2025`, `windows-11-arm`                                                                   | A Windows host for the MSVC linker, Windows SDK, and unsigned pair smoke test                                                                         |
-| `sign-windows`                                                                      | `windows-2025`                                                                                     | The Azure Artifact Signing action runs on x64 Windows                                                                                                 |
-| `check-windows`                                                                     | `windows-2025`, `windows-11-arm`                                                                   | Checks version lines and the build identity of the signed pair on its own architecture                                                                |
-| `package`                                                                           | `ubuntu-24.04`                                                                                     | None: builds the archive with `tools/package-server-archive.sh` and the server SBOM from the locked dependency graph                                  |
-| `linux-packages`                                                                    | `ubuntu-24.04`                                                                                     | None: repackages the glibc archives of both architectures with `tools/package-linux.sh`                                                               |
-| `verify-linux-packages`                                                             | `ubuntu-24.04`, `ubuntu-24.04-arm`                                                                 | Installs each architecture's packages in containers that run natively (`REQ-0967`)                                                                    |
-| `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `draft`, `release` | `ubuntu-24.04`                                                                                     | None                                                                                                                                                  |
-| `acceptance`                                                                        | `ubuntu-24.04`                                                                                     | Installs the Linux x64 glibc archive and runs the Linux x64 VSIX, Neovim, CLI, MCP, and first-use timing scenarios                                    |
-| `verify-macos`                                                                      | `macos-15-intel`, `macos-15`                                                                       | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                  |
-| `verify-installers`                                                                 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises installation from the draft on each native architecture, including Alpine on Linux                                                          |
-| `verify-windows`                                                                    | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed |
-| `verify-cargo-install`                                                              | `ubuntu-24.04`, `macos-15`, `windows-2025`                                                         | Exercises `cargo install --locked --git ... vlie vlied` into an empty root on each operating system and verifies the installed pair (`REQ-0966`)      |
+| Job                                                                                      | Host                                                                                               | Requirement that fixes the host                                                                                                                       |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `meta` (`release-prepare.yml` and `release.yml`), `check-vscode` (`release-prepare.yml`) | `ubuntu-24.04`                                                                                     | None                                                                                                                                                  |
+| `build` (`release-prepare.yml`, debug legs)                                              | The runners in the table above                                                                     | Each target's C library, SDK, and linker for debug builds                                                                                             |
+| `build` (`release-build.yml`, optimized Linux legs)                                      | The runners in the table above                                                                     | The target's C library and linker; the musl legs also run the pair in Alpine, and all four legs run the native smoke and version checks               |
+| `build` (`release-build.yml`, optimized macOS legs)                                      | `macos-15-intel`, `macos-15`                                                                       | The Apple SDK, `codesign`, and `notarytool`, and running the native smoke and version checks                                                          |
+| `build` (`release-build.yml`, optimized Windows legs)                                    | `windows-2025`, `windows-11-arm`                                                                   | A Windows host for the MSVC linker, Windows SDK, and unsigned pair smoke test                                                                         |
+| `sign-windows`                                                                           | `windows-2025`                                                                                     | The Azure Artifact Signing action runs on x64 Windows                                                                                                 |
+| `check-windows`                                                                          | `windows-2025`, `windows-11-arm`                                                                   | Checks version lines and the build identity of the signed pair on its own architecture and uploads `binary-<platform>`                                |
+| `package` (`release-package.yml`)                                                        | `ubuntu-24.04`                                                                                     | None: builds the archive with `tools/package-server-archive.sh` and the server SBOM from the locked dependency graph                                  |
+| `linux-packages` (`release-package.yml`)                                                 | `ubuntu-24.04`                                                                                     | None: repackages the glibc archives of both architectures with `tools/package-linux.sh`                                                               |
+| `verify-local-installers` (`release-prepare.yml`)                                        | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises local `--assets` installation, reinstall, and corruption rejection on each native architecture, including offline Alpine on Linux           |
+| `verify-linux-packages` (`release-prepare.yml`)                                          | `ubuntu-24.04`, `ubuntu-24.04-arm`                                                                 | Installs each architecture's packages in containers that run natively (`REQ-0967`)                                                                    |
+| `acceptance` (`release-prepare.yml`)                                                     | `ubuntu-24.04`                                                                                     | Installs the Linux x64 glibc debug archive and runs the Linux x64 VSIX, Neovim, CLI, and MCP scenarios                                                |
+| `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `draft`, `release`      | `ubuntu-24.04`                                                                                     | None                                                                                                                                                  |
+| `first-use` (`release-verify.yml`)                                                       | `ubuntu-24.04`                                                                                     | Installs the optimized Linux x64 glibc archive and runs the Maven, Gradle, and Android first-use timing benchmark                                     |
+| `verify-macos` (`release-verify.yml`)                                                    | `macos-15-intel`, `macos-15`                                                                       | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                  |
+| `verify-installers` (`release-publish.yml`)                                              | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises draft-release download, signed attestation verification, and final binary start on each native architecture, including Alpine on Linux      |
+| `verify-windows` (`release-verify.yml`)                                                  | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed |
+| `verify-cargo-install` (`release-verify.yml`)                                            | `ubuntu-24.04`, `macos-15`, `windows-2025`                                                         | Exercises `cargo install --locked --git ... vlie vlied` into an empty root on each operating system and verifies the installed pair (`REQ-0966`)      |
 
 A native `build` leg never creates an archive. Each build leg also
 compiles `vlie-xtask` for its target and uploads it as
 `xtask-<platform>` so downstream verification, acceptance, and
-installer-smoke jobs run `release-smoke`, `release-acceptance`, and
-`installer-smoke` without installing a Rust toolchain. A Linux or macOS
-build leg uploads its final pair and signing status as
-`binary-<platform>`. Each Windows build leg uploads the unsigned pair.
-`sign-windows` signs both pairs when configured and includes a
-`signing-status` file. Each `check-windows` leg verifies the pair for
-its own architecture. A native job does not rebuild another target, so a
-failed native step is retried by re-running that job alone.
+installer-smoke jobs run `release-smoke`, `release-acceptance`,
+`release-first-use`, and `installer-smoke` without installing a Rust
+toolchain. In `release-prepare.yml`, every leg uploads its debug pair
+and `unsigned` status as `binary-<platform>`. In `release-build.yml`, a
+Linux or macOS build leg uploads its final pair and signing status as
+`binary-<platform>`, each Windows build leg uploads the unsigned pair,
+`sign-windows` signs both pairs when configured and writes
+`signing-status`, and each `check-windows` leg verifies the signed pair
+for its own architecture and uploads `binary-<platform>`. A native job
+does not rebuild another target, so a failed native step is retried by
+re-running that job alone.
 
-`package` waits for the build, signing and Windows check jobs. It runs
-`tools/package-server-archive.sh <platform> <version> <binary-dir> <status-file> <dir> <rust-target>`
-on the exact bytes the native jobs checked. A `.tar.gz` holds `vlie` and
+`release-package.yml` runs after the build jobs finish. Its `package`
+job runs
+`tools/package-server-archive.sh <platform> <version> handoff handoff/signing dist <rust-target>`
+on each `binary-<platform>` artifact. A `.tar.gz` holds `vlie` and
 `vlied` with mode `0755`, restored after artifact download. A Windows
 `.zip` holds `vlie.exe` and `vlied.exe`, written by
 `cargo xtask release-zip`, which stores deflated entries at the archive
@@ -446,7 +562,8 @@ directory `editors/neovim/` of the release's source archive, and `vlie`
 and `vlied` from the release archive of the platform. The release
 workflow publishes the plugin to no registry or repository of its own.
 `editors/neovim/lua/vlie/version.lua` carries the workspace version
-(`REQ-9965`), and the `meta` job of `release.yml` fails when it differs.
+(`REQ-9965`), and the `meta` job of `release-prepare.yml` fails when it
+differs.
 
 ### Source installation (`cargo install`)
 
@@ -524,9 +641,9 @@ inventory. These jobs hold `id-token: write` and `attestations: write`.
 The `verify` job then downloads the assembled assets and runs
 `tools/verify-release.sh "$GITHUB_REF" dist <owner/repo>`, so a manual
 run verifies attestations pinned to its own ref without publishing. Only
-a signed tag run continues to `draft`, which needs `verify`,
-`acceptance`, native archive verification, and source-install
-verification (`verify-cargo-install`).
+a signed tag run with a passing `release-prepare.yml` run continues to
+`draft`, which needs `verify`, `first-use`, native archive verification,
+and source-install verification (`verify-cargo-install`).
 
 `tools/verify-release.sh <tag-or-ref> <dir> [<owner/repo>]` checks
 `SHA256SUMS`, requires for each asset the exact record
@@ -540,18 +657,23 @@ the published `.cdx.json` file. The `draft` job downloads the draft
 assets and runs the script on them with `refs/tags/<tag>`. The
 `verify-installers` job downloads `xtask-<platform>` (and
 `xtask-<musl-platform>` on Linux) and runs `xtask installer-smoke` to
-exercise the installer assets on native Linux, macOS and Windows
-runners, including Alpine on both Linux architectures. It checks
-installation, reinstallation, and rejection of a corrupted archive. The
-offline installer tests exercise both POSIX sh and PowerShell 7,
-including default release selection, downgrade refusal, attestation
-availability and failure, and preservation of the installed pair when
-staging or replacing the engine fails. The `release` job requires the
-draft and installer checks to pass before publication. After publication
-it runs the script on a fresh download of the public release. The
-release notes end with a section from
-`cargo xtask release-notes verification` that links the workflow run and
-the repository's attestations and shows the verification commands.
+exercise downloading the installer and archive from the draft, verifying
+the signed attestation, and confirming the final installed pair starts
+on native Linux, macOS and Windows runners, including Alpine on both
+Linux architectures. Local installer behavior (reinstallation, rejection
+of a corrupted archive, and preservation of the installed pair) runs in
+`release-prepare.yml` (`verify-local-installers`) using
+`xtask installer-smoke --assets`. The offline installer tests exercise
+both POSIX sh and PowerShell 7, including `--assets`, default release
+selection, downgrade refusal, attestation availability and failure, and
+preservation of the installed pair when staging or replacing the engine
+fails. The `release` job requires the draft and installer checks to pass
+before publication. After publication it runs the script on a fresh
+download of the public release. The release notes end with a section
+from `cargo xtask release-notes verification` that links the workflow
+run and the repository's attestations and shows the verification
+commands, and link the passing `release-prepare.yml` run as the
+acceptance run.
 
 A recipient verifies one download with
 `gh attestation verify <asset> --repo vlie-dev/vlie --source-ref refs/tags/v<version>`
@@ -673,22 +795,22 @@ configuration.
 
 ## Failure paths
 
-| Condition                                                                                                      | Behavior                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `--assets` lacks `SHA256SUMS` or any of the 8 archives                                                         | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)                            |
-| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                                                   | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)                                  |
-| Server notice generation fails                                                                                 | Archive packaging exits before writing the archive (`REQ-0965`)                                           |
-| Server archive has missing or empty notices                                                                    | `scripts/package.ts` refuses to package that target (`REQ-0965`)                                          |
-| Local bundled server has an empty adjacent notice file, or offline generation fails when the file is absent    | `scripts/package-local.ts` exits before packaging and clears the staged server (`REQ-0962`, `REQ-0965`)   |
-| Local `--server` binary has no `vlied` beside it                                                               | `scripts/package-local.ts` exits before packaging and names the missing path (`REQ-0962`)                 |
-| Local `--server` binary reports a different version or invalid output                                          | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                    |
-| Package contains `.jar`, JDK/JRE binary, or extension dependencies                                             | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                            |
-| Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                      | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                |
-| A packaged binary needs a newer glibc or an undeclared library, or a package fails its container check         | `linux-packages` or `verify-linux-packages` fails, blocking publication (`REQ-0967`)                      |
-| Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                        | `bundle`, `verify`, or the verification in `draft` fails before the release is public (`REQ-0964`)        |
-| Broken internal link, or a table of contents entry with no page, in the user guide                             | `guide-links` fails in CI and in the `site` job, before anything is deployed                              |
-| A source of the supported platforms page changes without the page                                              | `cargo xtask guide-test` fails, naming the section and both tables                                        |
-| A verified command's exit status or marked output changes                                                      | `cargo xtask guide-test` fails, naming the page, project and command                                      |
-| A directory under `editors/` lacks its guide page, `SUMMARY.md` entry or README link                           | `cargo xtask guide-test` fails, naming what is missing                                                    |
-| Tag differs from root `Cargo.toml` version                                                                     | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                        |
-| Source install via `cargo install` fails on Linux, macOS, or Windows, or installed pair fails version/ID check | `verify-cargo-install` fails in `.github/workflows/release-verify.yml`, blocking publication (`REQ-0966`) |
+| Condition                                                                                                      | Behavior                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `--assets` lacks `SHA256SUMS` or any of the 8 archives                                                         | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)                                                 |
+| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                                                   | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)                                                       |
+| Server notice generation fails                                                                                 | Archive packaging exits before writing the archive (`REQ-0965`)                                                                |
+| Server archive has missing or empty notices                                                                    | `scripts/package.ts` refuses to package that target (`REQ-0965`)                                                               |
+| Local bundled server has an empty adjacent notice file, or offline generation fails when the file is absent    | `scripts/package-local.ts` exits before packaging and clears the staged server (`REQ-0962`, `REQ-0965`)                        |
+| Local `--server` binary has no `vlied` beside it                                                               | `scripts/package-local.ts` exits before packaging and names the missing path (`REQ-0962`)                                      |
+| Local `--server` binary reports a different version or invalid output                                          | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                                         |
+| Package contains `.jar`, JDK/JRE binary, or extension dependencies                                             | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                                                 |
+| Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                      | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                                     |
+| A packaged binary needs a newer glibc or an undeclared library, or a package fails its container check         | `linux-packages` fails packaging or `verify-linux-packages` fails release preparation, blocking tagging (`REQ-0967`)           |
+| Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                        | `bundle`, `verify`, or the verification in `draft` fails before the release is public (`REQ-0964`)                             |
+| Broken internal link, or a table of contents entry with no page, in the user guide                             | `guide-links` fails in CI and in the `site` job, before anything is deployed                                                   |
+| A source of the supported platforms page changes without the page                                              | `cargo xtask guide-test` fails, naming the section and both tables                                                             |
+| A verified command's exit status or marked output changes                                                      | `cargo xtask guide-test` fails, naming the page, project and command                                                           |
+| A directory under `editors/` lacks its guide page, `SUMMARY.md` entry or README link                           | `cargo xtask guide-test` fails, naming what is missing                                                                         |
+| Tag differs from root `Cargo.toml` version or lacks a passing `release-prepare.yml` run on `main`              | `.github/workflows/release.yml` stops in `meta` before any build starts, naming `release-prepare.yml` (`REQ-0953`, `REQ-9960`) |
+| Source install via `cargo install` fails on Linux, macOS, or Windows, or installed pair fails version/ID check | `verify-cargo-install` fails in `.github/workflows/release-verify.yml`, blocking publication (`REQ-0966`)                      |

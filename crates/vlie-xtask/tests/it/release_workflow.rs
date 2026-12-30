@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use serde_json::json;
 
 use crate::support::{
-    prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow_jobs,
+    prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow, workflow_jobs,
     write_cargo_xtask, write_tar_gz,
 };
 use vlie_test_support::write_executable;
@@ -24,18 +24,27 @@ use vlie_test_support::write_executable;
 
 #[test]
 fn release_acceptance_assembled_artifacts_and_acceptance_gate_publication() -> Result<()> {
-    let workflow = release_workflows()?;
-    let jobs = workflow_jobs(&workflow)?;
-    let acceptance = jobs["acceptance"];
-    assert!(acceptance.contains("needs: [verify]"));
-    assert!(acceptance.contains("inputs.artifact"));
+    let prepare = workflow("release-prepare")?;
+    let prepare_jobs = workflow_jobs(&prepare)?;
+    let acceptance = prepare_jobs["acceptance"];
+    assert!(acceptance.contains("needs: [meta, packaging]"));
+    assert!(acceptance.contains("needs.packaging.outputs.artifact"));
     assert!(acceptance.contains("release-acceptance dist \"$VERSION\""));
     assert!(acceptance.contains("name: xtask-linux-x64-glibc"));
-    assert!(acceptance.contains("milestones?state=all"));
     assert!(!acceptance.contains("cargo build"));
-    assert!(jobs["publish"].contains("needs: [meta, build, verify]"));
+    assert!(prepare_jobs["meta"].contains("milestones?state=all"));
+    assert!(prepare_jobs["meta"].contains("check-milestone"));
+
+    let release = release_workflows()?;
+    let jobs = workflow_jobs(&release)?;
+    assert!(!jobs.contains_key("acceptance"));
+    assert!(jobs["first-use"].contains("needs: [verify]"));
+    assert!(jobs["first-use"].contains("release-first-use dist \"$VERSION\""));
+    assert!(jobs["publish"].contains("needs: [meta, packaging, verify]"));
+    assert!(jobs["publish"].contains("preparation_run: ${{ needs.meta.outputs.prep_run }}"));
     assert!(jobs["release"].contains("needs: [draft, verify-installers]"));
     assert!(jobs["draft"].contains("release acceptance run"));
+    assert!(jobs["draft"].contains("$PREP_RUN_ID"));
     Ok(())
 }
 
@@ -109,7 +118,7 @@ fn release_verification_checks_cargo_install_on_linux_macos_and_windows() -> Res
     assert!(job.contains("--rev \"$COMMIT\""));
     assert!(job.contains("--root \"$root_cargo\" vlie vlied"));
     assert!(job.contains("tools/verify-server-pair.sh"));
-    assert!(jobs["publish"].contains("needs: [meta, build, verify]"));
+    assert!(jobs["publish"].contains("needs: [meta, packaging, verify]"));
     Ok(())
 }
 
@@ -507,8 +516,8 @@ fn release_macos_checks_an_unsigned_binary_without_claiming_it_verified() -> Res
 
 #[test]
 fn linux_packages_are_built_checksummed_attested_and_verified_before_publication() -> Result<()> {
-    let workflow = release_workflows()?;
-    let jobs = workflow_jobs(&workflow)?;
+    let release = release_workflows()?;
+    let jobs = workflow_jobs(&release)?;
     let build = jobs["linux-packages"];
     assert!(build.contains("needs: [checksums]"));
     assert!(build.contains("name: server-archives"));
@@ -522,7 +531,11 @@ fn linux_packages_are_built_checksummed_attested_and_verified_before_publication
     for format in ["deb", "rpm"] {
         assert!(jobs["sbom"].contains(&format!("${{{{ matrix.target }}}}.{format}\n")));
     }
-    let verify = jobs["verify-linux-packages"];
+    assert!(!jobs.contains_key("verify-linux-packages"));
+    let prepare = workflow("release-prepare")?;
+    let prepare_jobs = workflow_jobs(&prepare)?;
+    let verify = prepare_jobs["verify-linux-packages"];
+    assert!(verify.contains("needs: [meta, packaging]"));
     assert!(verify.contains("runner: ubuntu-24.04-arm"));
     assert!(verify.contains("name: linux-packages-previous"));
     assert!(verify.contains("tools/verify-linux-packages.sh"));

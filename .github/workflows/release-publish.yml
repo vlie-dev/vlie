@@ -17,6 +17,10 @@ on:
         description: "The result of the verification, for the release notes"
         required: true
         type: string
+      preparation_run:
+        description: "Workflow run ID of the passing Release preparation run"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -53,6 +57,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ inputs.version }}
           VERIFY_RESULT: ${{ inputs.verification }}
+          PREP_RUN_ID: ${{ inputs.preparation_run }}
           SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
         run: |
           set -euo pipefail
@@ -61,7 +66,7 @@ jobs:
           cargo --locked xtask release-notes notes "$VERSION" > "$notes"
           {
             jq -r '"\nBuild: `\(.build_id)`\n\n### Native binary signing\n", (.signing | to_entries[] | "- \(.key): \(.value)")' dist/build-info.json
-            printf '\nAcceptance: [release acceptance run](%s/%s/actions/runs/%s).\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf '\nAcceptance: [release acceptance run](%s/%s/actions/runs/%s).\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PREP_RUN_ID"
             cargo --locked xtask release-notes verification "$TAG" "$GITHUB_REPOSITORY" \
               "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             printf '\n### macOS verification after download\n\n'

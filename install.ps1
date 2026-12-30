@@ -11,6 +11,7 @@ $windows = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
 $directory = if ($windows) { Join-Path $env:LOCALAPPDATA 'Programs/vlie' } else { Join-Path $HOME '.local/bin' }
 $version = $null
 $pinned = $false
+$assets = $null
 for ($index = 0; $index -lt $args.Count; $index++) {
     switch -Regex ($args[$index]) {
         '^--?version$' {
@@ -22,7 +23,11 @@ for ($index = 0; $index -lt $args.Count; $index++) {
             if (++$index -ge $args.Count -or !$args[$index]) { throw 'Missing directory' }
             $directory = $args[$index]
         }
-        '^--?help$' { Write-Output 'Usage: install.ps1 [--version VERSION] [--dir DIRECTORY]'; exit 0 }
+        '^--?assets$' {
+            if (++$index -ge $args.Count -or !(Test-Path -LiteralPath $args[$index] -PathType Container)) { throw 'Missing asset directory' }
+            $assets = $args[$index]
+        }
+        '^--?help$' { Write-Output 'Usage: install.ps1 [--version VERSION] [--dir DIRECTORY] [--assets DIRECTORY]'; exit 0 }
         default { throw "Unknown argument: $($args[$index])" }
     }
 }
@@ -51,6 +56,7 @@ if ($windows) {
         $platform = "linux-$architecture-$libc"
     } else { throw 'Unsupported operating system' }
 }
+if ($assets -and !$pinned) { throw '--assets requires --version' }
 if (!$pinned) {
     $releases = Invoke-RestMethod "https://api.github.com/repos/$repository/releases?per_page=1"
     $version = $releases[0].tag_name -replace '^v', ''
@@ -76,7 +82,9 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 $archive = "vlie-$version-$platform.$extension"
 try {
     foreach ($asset in @($archive, 'SHA256SUMS')) {
-        if (($env:GH_TOKEN -or $env:GITHUB_TOKEN) -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+        if ($assets) {
+            Copy-Item -LiteralPath (Join-Path $assets $asset) -Destination (Join-Path $stage $asset)
+        } elseif (($env:GH_TOKEN -or $env:GITHUB_TOKEN) -and (Get-Command gh -ErrorAction SilentlyContinue)) {
             & gh release download "v$version" --repo $repository --pattern $asset --dir $stage
             if ($LASTEXITCODE -ne 0) { throw "Download failed: $asset" }
         } else {
@@ -89,7 +97,9 @@ try {
     if ($checksums.Count -ne 1 -or (Get-FileHash $archivePath -Algorithm SHA256).Hash -ne ($checksums[0] -split ' ')[0]) {
         throw "$archive does not match SHA256SUMS"
     }
-    if (!(Get-Command gh -ErrorAction SilentlyContinue)) {
+    if ($assets) {
+        Write-Warning 'Local release assets: verified checksum; verify provenance separately.'
+    } elseif (!(Get-Command gh -ErrorAction SilentlyContinue)) {
         Write-Warning 'GitHub CLI unavailable; verified checksum only.'
     } else {
         $ghVersion = & gh --version

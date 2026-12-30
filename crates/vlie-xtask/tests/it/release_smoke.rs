@@ -254,13 +254,13 @@ fn release_smoke_build_and_download_verification_gate_publication() -> Result<()
     assert!(jobs["verify-macos"].contains("name: xtask-${{ matrix.platform }}"));
     assert!(jobs["verify-windows"].contains("./tools/release-smoke.ps1 -Binary"));
     assert!(jobs["verify-windows"].contains("name: xtask-${{ matrix.platform }}"));
-    assert!(jobs["package"].contains("needs: [build, sign-windows, check-windows]"));
+    assert!(jobs["packaging"].contains("needs: [meta, build]"));
+    assert!(jobs["packaging"].contains("uses: ./.github/workflows/release-package.yml"));
+    assert!(jobs["check-windows"].contains("name: binary-${{ matrix.platform }}"));
     assert!(jobs["publish"].contains("uses: ./.github/workflows/release-publish.yml"));
-    assert!(
-        jobs["publish"].contains(
-            "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n"
-        )
-    );
+    assert!(jobs["publish"].contains(
+        "needs: [meta, packaging, verify]\n    if: needs.meta.outputs.publish == 'true'\n"
+    ));
     assert!(jobs["release"].contains("needs: [draft, verify-installers]"));
     assert!(jobs["verify-installers"].contains("installer-smoke \"$VERSION\""));
     assert!(jobs["verify-installers"].contains("name: xtask-${{ matrix.platform }}"));

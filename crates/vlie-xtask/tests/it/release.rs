@@ -194,10 +194,10 @@ fn refuses_invalid_versions_and_channel_mismatches() {
 }
 
 #[test]
-fn release_workflow_tag_check_allows_reruns_but_rejects_reuse() {
+fn release_workflow_tag_check_rejects_already_tagged_and_reused_versions() {
     for (tags, status) in [
         ("v0.0.2\n", 1),
-        ("v0.0.2-pre-alpha\n", 0),
+        ("v0.0.2-pre-alpha\n", 1),
         ("v0.0.1\nunrelated\n", 0),
     ] {
         let mut child = Command::new(xtask())
@@ -213,9 +213,62 @@ fn release_workflow_tag_check_allows_reruns_but_rejects_reuse() {
             .write_all(tags.as_bytes())
             .unwrap();
         let result = child.wait_with_output().unwrap();
-        assert_eq!(result.status.code(), Some(status));
+        assert_eq!(result.status.code(), Some(status), "tags={tags:?}");
         if status != 0 {
             assert!(String::from_utf8_lossy(&result.stderr).contains("reuses numeric version"));
+        }
+    }
+}
+
+#[test]
+fn release_version_check_milestone_requires_unique_closed_milestone() {
+    for (payload, expected_status, expected_err) in [
+        (
+            r#"[[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":0}]]"#,
+            0,
+            None,
+        ),
+        (
+            r#"[[{"title":"v0.0.5-pre-alpha","state":"open","open_issues":0}]]"#,
+            1,
+            Some("is not closed"),
+        ),
+        (
+            r#"[[{"title":"v0.0.4-pre-alpha","state":"closed","open_issues":0}]]"#,
+            1,
+            Some("Expected one milestone named v0.0.5-pre-alpha"),
+        ),
+        (
+            r#"[[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":2}]]"#,
+            1,
+            Some("has open issues"),
+        ),
+        (
+            r#"[[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":0}],[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":0}]]"#,
+            1,
+            Some("found 2"),
+        ),
+    ] {
+        let mut child = Command::new(xtask())
+            .args(["release-version", "0.0.5-pre-alpha", "check-milestone"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert_eq!(result.status.code(), Some(expected_status), "{payload}");
+        if let Some(err) = expected_err {
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains(err),
+                "{payload}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
         }
     }
 }

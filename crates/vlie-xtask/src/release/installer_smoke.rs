@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Exercise the published installer in a temporary directory against a draft.
+//! Exercise the release installers against local candidate assets or a draft release.
 
-use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -11,62 +10,173 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use serde_json::Value;
+
+use super::canonical_path;
 
 #[derive(Args)]
 pub(crate) struct InstallerSmokeArgs {
     /// Release version without leading `v`, e.g. `0.0.4-pre-alpha`.
-    version: Option<String>,
-    /// Internal proxy mode: wrap the real `gh` binary and corrupt downloaded archives.
-    #[arg(long, hide = true)]
-    corrupt_gh: Option<PathBuf>,
-    /// Arguments forwarded to `gh` in `--corrupt-gh` mode.
-    #[arg(last = true, hide = true)]
-    gh_args: Vec<String>,
+    version: String,
+    /// Local distribution directory for offline preparation checks.
+    #[arg(long)]
+    assets: Option<PathBuf>,
 }
 
 pub(crate) fn run(args: InstallerSmokeArgs) -> Result<ExitCode> {
-    if let Some(real_gh) = args.corrupt_gh {
-        return run_corrupt_gh(&real_gh, &args.gh_args);
+    if let Some(assets) = args.assets {
+        let assets = canonical_path(&assets)?;
+        run_local_smoke(&args.version, &assets)?;
+    } else {
+        run_draft_smoke(&args.version)?;
     }
-    let version = args
-        .version
-        .context("missing required <VERSION> argument")?;
-    run_smoke(&version)?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_corrupt_gh(real_gh: &Path, args: &[String]) -> Result<ExitCode> {
-    let status = Command::new(real_gh)
-        .args(args)
-        .status()
-        .with_context(|| format!("running {}", real_gh.display()))?;
-    if status.success()
-        && args.first().map(String::as_str) == Some("release")
-        && args.get(1).map(String::as_str) == Some("download")
-        && let Some(asset) = flag_value(args, "--pattern")
-        && (asset.ends_with(".zip") || asset.ends_with(".tar.gz"))
-        && let Some(dir) = flag_value(args, "--dir")
+fn installer_command(script_path: &Path, version: &str, destination: &Path) -> Command {
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("pwsh");
+        c.args(["-NoProfile", "-File"]);
+        c
+    } else {
+        Command::new("sh")
+    };
+    cmd.arg(script_path)
+        .args(["--version", version, "--dir"])
+        .arg(destination);
+    cmd
+}
+
+fn verify_installed_pair(destination: &Path, version: &str) -> Result<(PathBuf, PathBuf)> {
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    let client = destination.join(format!("vlie{suffix}"));
+    let engine = destination.join(format!("vlied{suffix}"));
+
+    let version_output = Command::new(&client)
+        .arg("version")
+        .output()
+        .context("running installed vlie version")?;
+    ensure!(
+        version_output.status.success(),
+        "installed vlie version failed"
+    );
+    let actual_version = String::from_utf8(version_output.stdout)?;
+    ensure!(
+        actual_version.trim() == format!("vlie {version}"),
+        "expected `vlie {version}`, got `{}`",
+        actual_version.trim()
+    );
+    let json_output = Command::new(&client)
+        .args(["version", "--json"])
+        .output()
+        .context("running installed vlie version --json")?;
+    ensure!(
+        json_output.status.success(),
+        "installed vlie version --json failed"
+    );
+    let json_text = String::from_utf8(json_output.stdout)?;
+    let payload: Value =
+        serde_json::from_str(json_text.trim()).context("parsing vlie version --json output")?;
+    let client_id = payload
+        .get("build_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .context("vlie version --json reported no build_id")?;
+
+    ensure!(
+        engine.is_file(),
+        "installed engine missing at {}",
+        engine.display()
+    );
+    let engine_output = Command::new(&engine)
+        .arg("--build-id")
+        .output()
+        .context("running installed vlied --build-id")?;
+    ensure!(
+        engine_output.status.success(),
+        "installed vlied --build-id failed"
+    );
+    let engine_id = String::from_utf8(engine_output.stdout)?;
+    let engine_id = engine_id.trim();
+    ensure!(
+        engine_id == client_id,
+        "installed build IDs differ: vlie reported `{client_id}`, vlied reported `{engine_id}`"
+    );
+    Ok((client, engine))
+}
+
+fn run_local_smoke(version: &str, assets: &Path) -> Result<()> {
+    let script = if cfg!(windows) {
+        "install.ps1"
+    } else {
+        "install.sh"
+    };
+    let temp = tempfile::tempdir().context("creating temporary directory")?;
+    let root = temp.path();
+    let local_assets = root.join("assets");
+    fs::create_dir(&local_assets)?;
+
+    for entry in fs::read_dir(assets)
+        .with_context(|| format!("reading local assets in {}", assets.display()))?
     {
-        let mut archive = OpenOptions::new()
-            .append(true)
-            .open(Path::new(dir).join(asset))?;
-        archive.write_all(b"corrupted")?;
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            fs::copy(entry.path(), local_assets.join(entry.file_name()))?;
+        }
     }
-    Ok(match status.code() {
-        Some(0) => ExitCode::SUCCESS,
-        Some(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
-        None => ExitCode::FAILURE,
-    })
+
+    let script_path = local_assets.join(script);
+    ensure!(
+        script_path.is_file(),
+        "missing installer script at {}",
+        script_path.display()
+    );
+    let destination = root.join("installed pair");
+
+    let run_local = || {
+        let mut cmd = installer_command(&script_path, version, &destination);
+        cmd.arg("--assets").arg(&local_assets);
+        cmd
+    };
+
+    ensure!(run_local().status()?.success(), "initial install failed");
+    let (client, engine) = verify_installed_pair(&destination, version)?;
+    let before = (fs::read(&client)?, fs::read(&engine)?);
+
+    ensure!(run_local().status()?.success(), "reinstall failed");
+
+    let mut corrupted = 0usize;
+    for entry in fs::read_dir(&local_assets)? {
+        let path = entry?.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(".tar.gz") || name.ends_with(".zip") {
+            let mut archive = OpenOptions::new().append(true).open(&path)?;
+            archive.write_all(b"corrupted")?;
+            corrupted += 1;
+        }
+    }
+    ensure!(corrupted > 0, "no release archive found to corrupt");
+
+    let result = run_local()
+        .output()
+        .context("running installer with corrupted local archive")?;
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    ensure!(!result.status.success(), "Corrupted archive was accepted");
+    ensure!(
+        stderr.contains("does not match SHA256SUMS"),
+        "expected SHA256SUMS mismatch in stderr:\n{stderr}"
+    );
+    let after = (fs::read(&client)?, fs::read(&engine)?);
+    ensure!(after == before, "Failed install changed the pair");
+    Ok(())
 }
 
-fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    let index = args.iter().position(|arg| arg == flag)?;
-    args.get(index + 1).map(String::as_str)
-}
-
-fn run_smoke(version: &str) -> Result<()> {
-    let windows = cfg!(windows);
-    let script = if windows { "install.ps1" } else { "install.sh" };
+fn run_draft_smoke(version: &str) -> Result<()> {
+    let script = if cfg!(windows) {
+        "install.ps1"
+    } else {
+        "install.sh"
+    };
     let github = which::which("gh").context("locating `gh` on PATH")?;
     let temp = tempfile::tempdir().context("creating temporary directory")?;
     let root = temp.path();
@@ -89,116 +199,12 @@ fn run_smoke(version: &str) -> Result<()> {
 
     let destination = root.join("installed pair");
     let script_path = root.join(script);
-    let run_installer = |path_env: Option<&std::ffi::OsStr>| -> Command {
-        let mut cmd = if windows {
-            let mut c = Command::new("pwsh");
-            c.args(["-NoProfile", "-File"]);
-            c
-        } else {
-            Command::new("sh")
-        };
-        cmd.arg(&script_path)
-            .args(["--version", version, "--dir"])
-            .arg(&destination);
-        if let Some(path) = path_env {
-            cmd.env("PATH", path);
-        }
-        cmd
-    };
-
     ensure!(
-        run_installer(None).status()?.success(),
-        "initial install failed"
+        installer_command(&script_path, version, &destination)
+            .status()?
+            .success(),
+        "draft release install failed"
     );
-
-    let suffix = if windows { ".exe" } else { "" };
-    let client = destination.join(format!("vlie{suffix}"));
-    let engine = destination.join(format!("vlied{suffix}"));
-
-    let version_output = Command::new(&client)
-        .arg("version")
-        .output()
-        .context("running installed vlie version")?;
-    ensure!(
-        version_output.status.success(),
-        "installed vlie version failed"
-    );
-    let actual_version = String::from_utf8(version_output.stdout)?;
-    ensure!(
-        actual_version.trim() == format!("vlie {version}"),
-        "expected `vlie {version}`, got `{}`",
-        actual_version.trim()
-    );
-    ensure!(
-        engine.is_file(),
-        "installed engine missing at {}",
-        engine.display()
-    );
-
-    let before = (fs::read(&client)?, fs::read(&engine)?);
-    ensure!(run_installer(None).status()?.success(), "reinstall failed");
-
-    // Interpose only the download utility; corrupt the real downloaded archive.
-    let proxy = root.join("proxy");
-    fs::create_dir(&proxy)?;
-    write_gh_proxy(&proxy, &github)?;
-
-    let mut path_entries = vec![proxy];
-    if let Some(existing) = env::var_os("PATH") {
-        path_entries.extend(env::split_paths(&existing));
-    }
-    let joined_path = env::join_paths(path_entries)?;
-
-    let result = run_installer(Some(&joined_path))
-        .output()
-        .context("running installer with corrupted archive proxy")?;
-    let stderr = String::from_utf8_lossy(&result.stderr);
-    ensure!(!result.status.success(), "Corrupted archive was accepted");
-    ensure!(
-        stderr.contains("does not match SHA256SUMS"),
-        "expected SHA256SUMS mismatch in stderr:\n{stderr}"
-    );
-    let after = (fs::read(&client)?, fs::read(&engine)?);
-    ensure!(after == before, "Failed install changed the pair");
+    let _ = verify_installed_pair(&destination, version)?;
     Ok(())
-}
-
-#[cfg(windows)]
-fn write_gh_proxy(proxy_dir: &Path, real_gh: &Path) -> Result<()> {
-    let self_exe = env::current_exe().context("locating current xtask executable")?;
-    let shim = proxy_dir.join("gh.cmd");
-    fs::write(
-        &shim,
-        format!(
-            "@\"{}\" installer-smoke --corrupt-gh \"{}\" -- %*\r\n",
-            self_exe.display(),
-            real_gh.display()
-        ),
-    )?;
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn write_gh_proxy(proxy_dir: &Path, real_gh: &Path) -> Result<()> {
-    #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
-
-    let self_exe = env::current_exe().context("locating current xtask executable")?;
-    let shim = proxy_dir.join("gh");
-    fs::write(
-        &shim,
-        format!(
-            "#!/bin/sh\nexec '{}' installer-smoke --corrupt-gh '{}' -- \"$@\"\n",
-            shell_escape(&self_exe),
-            shell_escape(real_gh)
-        ),
-    )?;
-    #[cfg(unix)]
-    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))?;
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn shell_escape(path: &Path) -> String {
-    path.to_string_lossy().replace('\'', "'\\''")
 }

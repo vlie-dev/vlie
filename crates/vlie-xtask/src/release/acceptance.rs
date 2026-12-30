@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::workspace::workspace_root;
@@ -36,45 +35,11 @@ pub(crate) struct AcceptanceArgs {
     assets: PathBuf,
     /// Release version without leading `v`.
     version: String,
-    /// Optional path to paginated GitHub milestones JSON.
-    #[arg(long)]
-    milestones: Option<PathBuf>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Milestone {
-    title: String,
-    open_issues: u64,
 }
 
 pub(crate) fn run(args: &AcceptanceArgs) -> Result<()> {
-    if let Some(path) = &args.milestones {
-        let text = fs::read_to_string(path)
-            .with_context(|| format!("reading milestones from {}", path.display()))?;
-        let pages: Vec<Vec<Milestone>> =
-            serde_json::from_str(&text).context("parsing milestones JSON")?;
-        check_milestone(&format!("v{}", args.version), &pages)?;
-    }
     let assets = canonical_path(&args.assets)?;
     run_scenario(&assets, &args.version)
-}
-
-pub(crate) fn check_milestone(tag: &str, pages: &[Vec<Milestone>]) -> Result<()> {
-    let matches: Vec<&Milestone> = pages
-        .iter()
-        .flatten()
-        .filter(|item| item.title == tag)
-        .collect();
-    ensure!(
-        matches.len() == 1,
-        "Expected one milestone named {tag}, found {}",
-        matches.len()
-    );
-    ensure!(
-        matches[0].open_issues == 0,
-        "Milestone {tag} has open issues"
-    );
-    Ok(())
 }
 
 pub(crate) fn check_project(

@@ -112,10 +112,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/check.rs`, `src/diagnostics.rs`, `src/load.rs`, `src/load/config.rs`, `src/waves.rs`, `src/watch.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/fix_cli.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`, `write.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/check.rs`, `src/diagnostics.rs`, `src/load.rs`, `src/load/config.rs`, `src/waves.rs`, `src/watch.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/fix_cli.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`, `write.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -2190,17 +2190,24 @@ updates, uninstallation, and status inspection through
 
 ### Release archives
 
-Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which
-calls `release-build.yml`, `release-verify.yml` and
-`release-publish.yml` in turn and publishes signed archives and
-checksums as a GitHub release. Before building, the workflow checks the
-shared manifest version, the signed tag, the reviewed changelog section,
-and a successful full CI run on the tagged `main` commit. A
-`workflow_dispatch` trigger executes the same build, signing, and
-checksum steps and uploads workflow artifacts without creating a GitHub
-release. Its `measure` input also builds the plain `dist` binary for
-`linux-x64-glibc` and reports the wall-time ratio of the two on the
-training projects in the job summary.
+A release runs in two stages with the signed tag between them
+(`SPC-0884`). First, a manual run of
+`.github/workflows/release-prepare.yml` on a commit of `main` checks the
+shared manifest versions, changelog section, closed milestone, and full
+CI verdict, builds debug binaries for all eight targets, calls the
+shared `.github/workflows/release-package.yml` workflow, and runs the
+local installers, Linux package lifecycle checks, and acceptance tests
+without publishing. After preparation passes, pushing a signed tag
+`v<version>` runs `.github/workflows/release.yml`, which requires that
+passing preparation run on the exact tagged `main` commit before any
+build starts, then calls `release-build.yml`, `release-package.yml`,
+`release-verify.yml`, and `release-publish.yml` in turn and publishes
+signed, attested archives and checksums as a GitHub release. A
+`workflow_dispatch` trigger of `release.yml` exercises the optimized
+build, signing, packaging, attestation, and verification steps without
+creating a GitHub release. Its `measure` input also builds the plain
+`dist` binary for `linux-x64-glibc` and reports the wall-time ratio of
+the two on the training projects in the job summary.
 
 All eight targets build both executables on runners of their own
 operating system. Each target builds `vlie` with the locked `dist`
@@ -2218,14 +2225,15 @@ to editor targets.
 The release workflow runs a Java and Kotlin CLI and LSP smoke test on
 all eight native pairs before packaging and again on both macOS and
 Windows architectures after extraction from the assembled archives.
-Publication requires those checks, the Linux acceptance scenario, and
-the source-install check (`verify-cargo-install`) on Linux, macOS, and
-Windows to pass. The acceptance job installs the assembled pair into an
+Publication requires the passing preparation run (including the Linux
+acceptance scenario, which installs the assembled debug pair into an
 empty home, checks trusted Maven and Gradle projects, exercises the
-packaged editor clients and queries cross-language callers through MCP
-(`SPC-0884`, `REQ-9960`, `REQ-0966`). It also measures first-use
-diagnostic latency for Maven, Gradle and mixed Android projects with
-cold and cached build-tool dependencies (`REQ-2043`).
+packaged editor clients, and queries cross-language callers through MCP)
+as well as the release verification checks: attestations, native archive
+checks, the `first-use` timing benchmark for Maven, Gradle, and mixed
+Android projects with cold and cached build-tool dependencies
+(`REQ-2043`), and the source-install check (`verify-cargo-install`) on
+Linux, macOS, and Windows (`SPC-0884`, `REQ-9960`, `REQ-0966`).
 
 | Platform            | Rust target                  | Runner             | Archive format | Runtime requirements                        |
 | ------------------- | ---------------------------- | ------------------ | -------------- | ------------------------------------------- |

@@ -89,7 +89,7 @@ enum Command {
     ReleaseSbom(release::sbom::SbomArgs),
     /// Exercise a release binary's CLI analysis and LSP stdio transport.
     ReleaseSmoke(release::smoke::SmokeArgs),
-    /// Exercise the published installer in a temporary directory against a draft.
+    /// Exercise the release installers against local assets or a draft release.
     InstallerSmoke(release::installer_smoke::InstallerSmokeArgs),
     /// Run the release acceptance scenario on the assembled Linux assets.
     ReleaseAcceptance(release::acceptance::AcceptanceArgs),

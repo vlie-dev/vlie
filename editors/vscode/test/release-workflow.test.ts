@@ -21,9 +21,15 @@ const packageArchive = readFileSync(
   join(import.meta.dirname, "../../../tools/package-server-archive.sh"),
   "utf8",
 );
+const toolchainAction = readFileSync(
+  join(import.meta.dirname, "../../../.github/actions/setup-release-toolchain/action.yml"),
+  "utf8",
+);
 const top = read("release");
+const prepare = read("release-prepare");
+const pkg = read("release-package");
 /** The workflows that `release.yml` calls, then `release.yml` itself. */
-const files = [read("release-build"), read("release-verify"), read("release-publish"), top];
+const files = [read("release-build"), pkg, read("release-verify"), read("release-publish"), top];
 const workflow = files.join("\n");
 
 /** The text of one job, up to the next job's key. */
@@ -49,10 +55,23 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
 
   it("attaches the assembled packages to the GitHub release", () => {
     expect(job("publish", [top])).toContain(
-      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
+      "needs: [meta, packaging, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
     );
     expect(job("draft")).toContain("name: ${{ inputs.artifact }}");
     expect(job("draft")).toContain('gh release create "$TAG" dist/*');
+  });
+
+  it("requires a successful preparation run on the exact tagged commit before any build", () => {
+    expect(job("meta", [top])).toContain("actions/workflows/release-prepare.yml/runs");
+    expect(job("meta", [top])).not.toContain("branch=main");
+    expect(job("build", [top])).toContain("needs: meta");
+    expect(prepare).toContain("uses: ./.github/workflows/release-package.yml");
+    expect(top).toContain("uses: ./.github/workflows/release-package.yml");
+    expect(job("check-vscode", [prepare])).toContain("npm run check-package");
+    expect(job("vscode", [pkg])).not.toContain("npm run check-package");
+    expect(prepare).not.toContain("--profile dist");
+    expect(prepare).not.toContain("--release");
+    expect(prepare).not.toContain("tools/pgo.sh");
   });
 
   it("publishes only after each macOS architecture verifies the download (REQ-9961)", () => {
@@ -69,10 +88,9 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
 
 describe("archives are built on Linux from the natively checked binaries (REQ-0952, REQ-9962)", () => {
   it("builds every archive and inventory on Linux", () => {
-    const pack = job("package");
+    const pack = job("package", [pkg]);
     expect(pack).toContain("runs-on: ubuntu-24.04");
     expect(pack).toContain("tools/package-server-archive.sh");
-    expect(pack).toContain("windows/signing-status dist");
     expect(pack).toContain("handoff handoff/signing dist");
     expect(packageArchive).toContain("cargo --locked xtask release-sbom server");
     for (const platform of PLATFORMS.map(archivePlatform)) {
@@ -103,7 +121,9 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
     expect(job("build")).not.toContain("EXE=");
     expect(job("build")).toContain("Check the version and build identity");
     expect(job("build")).toContain('MACOSX_DEPLOYMENT_TARGET: "11.0"');
-    expect(job("build")).toContain("-C target-feature=+crt-static");
+    expect(job("build")).toContain("uses: ./.github/actions/setup-release-toolchain");
+    expect(job("build", [prepare])).toContain("uses: ./.github/actions/setup-release-toolchain");
+    expect(toolchainAction).toContain("-C target-feature=+crt-static");
   });
 });
 
@@ -128,9 +148,10 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
       check.indexOf("actions/download-artifact@"),
     );
     expect(check).toContain("windows/unsigned-$PLATFORM/vlie.exe");
+    expect(check).toContain("name: binary-${{ matrix.platform }}");
     expect(check).not.toContain("zip");
-    expect(job("package")).toContain("needs: [build, sign-windows, check-windows]");
-    expect(job("checksums")).toContain("needs: [package]");
+    expect(job("packaging", [top])).toContain("needs: [meta, build]");
+    expect(job("checksums", [pkg])).toContain("needs: [package]");
   });
 
   it("builds unsigned with a warning when no signing setting exists", () => {
@@ -149,7 +170,7 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     expect(verify).toContain("tools/verify-server-pair.sh");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
     expect(job("publish", [top])).toContain(
-      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
+      "needs: [meta, packaging, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
     );
   });
 
@@ -262,10 +283,10 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
     }
     expect(job("provenance")).toContain("subject-checksums: dist/SHA256SUMS");
     expect(job("sbom")).toContain("actions/attest@");
-    expect(job("verify", [top])).toContain("needs: [meta, build, provenance, sbom]");
+    expect(job("verify", [top])).toContain("needs: [meta, packaging, provenance, sbom]");
     expect(job("verify")).toContain('tools/verify-release.sh "$GITHUB_REF" dist');
     expect(job("publish", [top])).toContain(
-      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
+      "needs: [meta, packaging, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
     );
   });
 
@@ -298,7 +319,7 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
     const release = job("release");
     const draft = job("draft");
     expect(job("publish", [top])).toContain(
-      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
+      "needs: [meta, packaging, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
     );
     expect(job("verify-installers")).toContain("needs: [draft]");
     expect(release).toContain("needs: [draft, verify-installers]");

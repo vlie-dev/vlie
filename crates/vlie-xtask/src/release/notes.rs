@@ -260,7 +260,7 @@ fn insert_section(
 fn prepare(root: &Path, args: &Prepare) -> Result<()> {
     let releases: Vec<_> = version::tags(&output(root, "git", &["tag", "--list", "v*"])?).collect();
     if let Some(v) = &args.version {
-        version::check_reuse(&version::parse(v)?, &releases, false)?;
+        version::check_reuse(&version::parse(v)?, &releases)?;
     }
     let latest = releases.iter().max();
     let v = select(latest.unwrap_or(&Version::new(0, 0, 0)), args)?;

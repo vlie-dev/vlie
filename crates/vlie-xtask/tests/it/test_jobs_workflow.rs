@@ -365,7 +365,17 @@ fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
         uncached.remove(&shared);
     }
     assert!(uncached.contains("corpus"), "{uncached:?}");
-    uncached.extend(["release-build", "release-publish", "release-verify"].map(str::to_owned));
+    uncached.extend(
+        [
+            "release",
+            "release-prepare",
+            "release-build",
+            "release-package",
+            "release-publish",
+            "release-verify",
+        ]
+        .map(str::to_owned),
+    );
     for name in uncached {
         let workflow = jobs(&format!(".github/workflows/{name}.yml"))?;
         for (job, value) in workflow.as_object().context("workflow jobs")? {
@@ -559,5 +569,60 @@ esac
     let output = fs::read_to_string(output)?;
     assert!(output.contains("artifact=11\nrun=21\n"), "{output}");
     assert!(!output.contains("artifact=10"));
+    Ok(())
+}
+
+#[test]
+fn pull_request_and_merge_queue_never_run_release_build_or_training() -> Result<()> {
+    let ci = jobs(".github/workflows/ci.yml")?;
+    let ci_obj = ci.as_object().context("ci jobs")?;
+    for (name, job) in ci_obj {
+        let uses = text(job, "uses");
+        assert!(
+            !uses.contains("release-")
+                && !uses.contains("first-use")
+                && !uses.contains("lsp-budgets")
+                && !uses.contains("kotlin-probes")
+                && !uses.contains("corpus")
+                && !uses.contains("oracle"),
+            "ci/{name} calls release or benchmark workflow {uses}"
+        );
+        if uses.ends_with("/binaries.yml") {
+            assert!(
+                job["with"].get("release").is_none(),
+                "ci/{name} must not request release binaries"
+            );
+        }
+        if uses.ends_with("/build-and-test.yml") {
+            assert!(
+                job["with"].get("memory").is_none() || job["with"]["memory"] == false,
+                "ci/{name} must not request release memory budgets"
+            );
+        }
+        if uses.ends_with("/editors.yml") {
+            let systems = job["with"].get("systems");
+            assert!(
+                systems.is_none() || systems == Some(&Value::from("Linux")),
+                "ci/{name} must only run Linux debug editor jobs"
+            );
+            let editors_doc: Value = oneyaml::from_str(&fs::read_to_string(
+                repo_root()?.join(".github/workflows/editors.yml"),
+            )?)?;
+            assert_eq!(
+                editors_doc["on"]["workflow_call"]["inputs"]["systems"]["default"], "Linux",
+                "editors.yml default systems must stay Linux"
+            );
+        }
+    }
+    for name in called_workflows("ci")? {
+        let workflow_text =
+            fs::read_to_string(repo_root()?.join(format!(".github/workflows/{name}.yml")))?;
+        assert!(
+            !workflow_text.contains("--profile dist")
+                && !workflow_text.contains("pgo.sh")
+                && !workflow_text.contains("pgo-train"),
+            "{name} must not run dist builds or PGO training"
+        );
+    }
     Ok(())
 }
