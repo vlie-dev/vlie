@@ -1216,22 +1216,25 @@ fn solve_with<'db>(
     // A proper common type chosen for an informed variable can constrain
     // several nested variables at once. Preserve the pre-completion bounds
     // in that case, so evidence can be propagated without default fixations.
-    let evidence_session = kotlin_evidence.as_ref().filter(|_| !joined.is_empty()).and_then(|informed| {
-        informed
-            .iter()
-            .any(|id| {
-                sess.var(*id).is_some_and(|var| {
-                    var.bounds.all().any(|bound| {
-                        sess.vars_in(db, bound.ty)
-                            .iter()
-                            .filter(|dependency| !informed.contains(dependency))
-                            .count()
-                            > 1
+    let evidence_session = kotlin_evidence
+        .as_ref()
+        .filter(|_| !joined.is_empty())
+        .and_then(|informed| {
+            informed
+                .iter()
+                .any(|id| {
+                    sess.var(*id).is_some_and(|var| {
+                        var.bounds.all().any(|bound| {
+                            sess.vars_in(db, bound.ty)
+                                .iter()
+                                .filter(|dependency| !informed.contains(dependency))
+                                .count()
+                                > 1
+                        })
                     })
                 })
-            })
-            .then(|| sess.clone())
-    });
+                .then(|| sess.clone())
+        });
     sess.solve(db, policy, effective_mode);
     if let (Some(evidence), Some(mut proof)) = (&mut kotlin_evidence, evidence_session) {
         extend_kotlin_joint_evidence(ctx, policy, &sess, &mut proof, &ids, &joined_vars, evidence);

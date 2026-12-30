@@ -24,8 +24,8 @@ use vlie_salsa::Db;
 use vlie_types::{Type, TypeKind};
 
 pub(crate) use self::conditions::{
-    equality_non_null_subject, extract_narrowings, is_non_null_equality_literal,
-    is_null_only_type, is_null_value, null_comparison_subject,
+    equality_non_null_subject, extract_narrowings, is_non_null_equality_literal, is_null_only_type,
+    is_null_value, null_comparison_subject,
 };
 pub(crate) use self::facts::{
     NarrowingVec, bool_literal, elvis_non_null_facts, excludes_null, is_non_null_bool,
