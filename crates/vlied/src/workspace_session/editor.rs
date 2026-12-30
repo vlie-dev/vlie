@@ -26,15 +26,16 @@ impl WorkspaceSession {
         let project_dir = Vfs::canonical_path(request.project_dir);
         let config_dir = request.project_dir.to_path_buf();
         let config_path = request.config_path.map(Path::to_path_buf);
-        let root = project_dir.clone();
         let source = self.text_source;
         let floor = request.min_severity;
         let format = request.reporting.format;
         let refresh = editor
-            .call(root.clone(), &stop, |state| state.prepare_command_refresh())?
+            .call(project_dir.clone(), &stop, |state| {
+                state.prepare_command_refresh()
+            })?
             .read();
         let (snapshot, config, extension_report) = editor.call(
-            root.clone(),
+            project_dir.clone(),
             &stop,
             move |state| -> Result<_, crate::CheckError> {
                 let config = match config_path {
