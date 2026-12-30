@@ -21,7 +21,7 @@ use vlie_lsp::session::FoldersRefused;
 use vlie_workspace::{ContentInterner, InternerPartition, RepoGroupId, SiblingBase, TenantId};
 use vlied::{SharingContext, WorkspaceSession};
 
-use super::root_watch::RootWatcher;
+use super::root_watch::{Registration, RootWatcher};
 
 use super::call::outcome_status;
 use super::trace::RequestTrace;
@@ -200,8 +200,8 @@ impl DaemonHost {
         let interner = Arc::new(ContentInterner::new());
         let watch_workspaces = Arc::clone(&workspaces);
         let watch_interner = Arc::clone(&interner);
-        let root_watcher = Arc::new(RootWatcher::new(move |removed| {
-            teardown_removed_root(&watch_workspaces, &watch_interner, removed)
+        let root_watcher = Arc::new(RootWatcher::new(move |removed, registration| {
+            teardown_removed_root(&watch_workspaces, &watch_interner, removed, registration)
         }));
         Ok(Self {
             scheduler,
@@ -276,7 +276,7 @@ impl DaemonHost {
                 slot
             }
         };
-        self.root_watcher.watch(&slot.root);
+        slot.watch(&self.root_watcher, &self.workspaces);
         slot
     }
 
@@ -293,7 +293,8 @@ impl DaemonHost {
         for slot in self.slots() {
             if !exists(&slot.root) && teardown_removed_slot(&self.workspaces, &self.interner, &slot)
             {
-                self.root_watcher.unwatch(&slot.root);
+                self.root_watcher
+                    .unwatch(&slot.root, &slot.watch_registration);
             }
         }
     }
@@ -427,7 +428,7 @@ impl DaemonHost {
             }
             if actor.is_some() {
                 for slot in slots {
-                    root_watcher.watch(&slot.root);
+                    slot.watch(&root_watcher, &workspaces);
                     // Attachment must never wait on a command that is itself
                     // waiting for an editor turn. Only release the idle command
                     // session and command metrics; the editor actor's own base
@@ -624,7 +625,8 @@ impl DaemonHost {
                             };
                             drop(session);
                             if removed {
-                                host.root_watcher.unwatch(&slot.root);
+                                host.root_watcher
+                                    .unwatch(&slot.root, &slot.watch_registration);
                             }
                             host.interner
                                 .prune(InternerPartition::new(TenantId::LOCAL, slot.repo_group));
@@ -749,12 +751,17 @@ fn teardown_removed_root(
     workspaces: &Arc<Mutex<WorkspaceRegistry>>,
     interner: &Arc<ContentInterner>,
     removed_root: &Path,
+    registration: &Arc<Registration>,
 ) -> bool {
     let key = CanonicalRoot(removed_root.to_path_buf());
     let slot = workspaces.lock().get(&key).cloned();
     let Some(slot) = slot else {
         return true;
     };
+    if !Arc::ptr_eq(&slot.watch_registration, registration) {
+        // The event belongs to a slot that has already retired.
+        return true;
+    }
     teardown_removed_slot(workspaces, interner, &slot)
 }
 
@@ -823,6 +830,7 @@ fn find_warm_sibling(
 /// A serialized workspace, including the recovery boundary for every call.
 pub(super) struct WorkspaceSlot {
     root: PathBuf,
+    watch_registration: Arc<Registration>,
     repo_group: RepoGroupId,
     /// Disk-only base snapshot published by the retained command session.
     command_base: Mutex<Option<Arc<SiblingBase>>>,
@@ -886,6 +894,7 @@ impl WorkspaceSlot {
     ) -> Arc<Self> {
         let slot = Arc::new(Self {
             root,
+            watch_registration: Arc::new(Registration),
             repo_group,
             command_base: Mutex::default(),
             editor_base: Mutex::default(),
@@ -913,6 +922,17 @@ impl WorkspaceSlot {
         *slot.sharing.lock() = Some(sharing.clone());
         *slot.session.lock() = WorkspaceSession::retained_with_sharing(sharing);
         slot
+    }
+
+    /// Register only while this slot still owns its root.
+    fn watch(self: &Arc<Self>, watcher: &RootWatcher, workspaces: &Mutex<WorkspaceRegistry>) {
+        let key = CanonicalRoot(self.root.clone());
+        watcher.watch(&self.root, &self.watch_registration, || {
+            workspaces
+                .lock()
+                .get(&key)
+                .is_some_and(|slot| Arc::ptr_eq(slot, self))
+        });
     }
 
     fn active_sibling_base(&self) -> Option<Arc<SiblingBase>> {
@@ -1596,6 +1616,45 @@ mod tests {
                 panic!("a warm attachment already has its groups")
             });
         assert!(reused.iter().zip(&slots).all(|(a, b)| Arc::ptr_eq(a, b)));
+    }
+
+    #[test]
+    fn delayed_root_retirement_keeps_the_replacement_registered() {
+        let host = DaemonHost::of_this_process(None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = CanonicalRoot::new(dir.path()).unwrap();
+        let old = host.workspace(CanonicalRoot(root.0.clone()));
+        let replacement = WorkspaceSlot::new(
+            old.root.clone(),
+            old.repo_group,
+            &host.workspaces,
+            &host.interner,
+        );
+        host.workspaces
+            .lock()
+            .insert(CanonicalRoot(root.0.clone()), replacement.clone());
+        replacement.watch(&host.root_watcher, &host.workspaces);
+        // A filesystem observation about the old slot completes only
+        // after another call has published and watched the new slot.
+        assert!(teardown_removed_root(
+            &host.workspaces,
+            &host.interner,
+            &old.root,
+            &old.watch_registration,
+        ));
+        host.root_watcher
+            .unwatch(&old.root, &old.watch_registration);
+        old.watch(&host.root_watcher, &host.workspaces);
+        assert!(
+            host.root_watcher
+                .watches(&replacement.root, &replacement.watch_registration)
+        );
+        assert!(
+            host.workspaces
+                .lock()
+                .get(&root)
+                .is_some_and(|slot| Arc::ptr_eq(slot, &replacement))
+        );
     }
 
     #[test]

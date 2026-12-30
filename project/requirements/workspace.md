@@ -168,11 +168,12 @@ class into an error.
   crates/vlie-common/src/path.rs,
   crates/vlie-project/src/cache_identity.rs,
   crates/vlie-project/tests/it/template.rs,
-  crates/vlie-workspace/src/attach.rs,
+  crates/vlie-vfs/src/watcher.rs, crates/vlie-workspace/src/attach.rs,
   crates/vlie-workspace/src/interner.rs,
   crates/vlie-workspace/src/ref_overlay/tests.rs,
-  crates/vlied/src/daemon/host.rs, crates/vlied/tests/it/worktrees.rs,
-  tests/it/daemon/worktrees.rs, ]
+  crates/vlied/src/daemon/host.rs,
+  crates/vlied/src/daemon/root_watch.rs,
+  crates/vlied/tests/it/worktrees.rs, tests/it/daemon/worktrees.rs, ]
 
 Vlie MUST share immutable stub, bytecode, and build-fingerprint caches
 across sibling Git worktrees via content-addressed storage keyed by

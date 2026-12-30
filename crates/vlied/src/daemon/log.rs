@@ -7,7 +7,6 @@
 //! through [`RotatingLog`], one at a time under the log's lock. The rolling
 //! appenders on crates.io rotate by time or serve one process.
 
-use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, PipeWriter, Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -75,24 +74,25 @@ impl RotatingLog {
         Ok(())
     }
 
-    /// `record`, cut to what one file holds.
-    fn bounded<'a>(&self, record: &'a [u8]) -> Cow<'a, [u8]> {
+    /// The borrowed record prefix and truncation marker that fit one file.
+    fn bounded<'a>(&self, record: &'a [u8]) -> (&'a [u8], &'static [u8]) {
         let limit = usize::try_from(self.limit).unwrap_or(usize::MAX);
         if record.len() <= limit {
-            return Cow::Borrowed(record);
+            return (record, &[]);
         }
-        let kept = record.iter().take(limit.saturating_sub(CUT.len()));
-        Cow::Owned(kept.chain(CUT).copied().collect())
+        let marker = &CUT[..limit.min(CUT.len())];
+        (&record[..limit - marker.len()], marker)
     }
 }
 
 impl io::Write for RotatingLog {
     fn write(&mut self, record: &[u8]) -> io::Result<usize> {
-        let bounded = self.bounded(record);
+        let (prefix, marker) = self.bounded(record);
+        let bounded_len = prefix.len() + marker.len();
         let _lock = lock_log(&self.path)?;
         let mut file = open(&self.path)?;
         let length = file.metadata()?.len();
-        if length > 0 && length.saturating_add(bounded.len() as u64) > self.limit {
+        if length > 0 && length.saturating_add(bounded_len as u64) > self.limit {
             if self.rotate().is_ok() {
                 file = open(&self.path)?;
             } else {
@@ -105,7 +105,8 @@ impl io::Write for RotatingLog {
                     .open(&self.path)?;
             }
         }
-        file.write_all(&bounded)?;
+        file.write_all(prefix)?;
+        file.write_all(marker)?;
         Ok(record.len())
     }
 
@@ -223,7 +224,49 @@ mod tests {
         let cut = fs::read(&path).unwrap();
         assert_eq!(cut.len(), limit);
         assert!(cut.ends_with(CUT));
+        assert!(cut[..limit - CUT.len()].iter().all(|byte| *byte == b'b'));
         assert_eq!(fs::metadata(log_generation(&path, 1)).unwrap().len(), LIMIT);
+    }
+
+    #[test]
+    fn truncation_borrows_the_record_prefix_and_respects_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = b"longer than the file\n";
+        for limit in 0..=record.len() + 2 {
+            let path = dir.path().join(format!("vlied-{limit}.log"));
+            let mut log = RotatingLog::with_limit(&path, limit as u64).unwrap();
+            let (prefix, marker) = log.bounded(record);
+            assert_eq!(prefix.as_ptr(), record.as_ptr());
+            let expected = if limit >= record.len() {
+                record.to_vec()
+            } else {
+                let mut expected = record[..limit.saturating_sub(CUT.len())].to_vec();
+                expected.extend(CUT.iter().take(limit));
+                expected
+            };
+            assert_eq!([prefix, marker].concat(), expected);
+            assert_eq!(log.write(record).unwrap(), record.len());
+            assert_eq!(fs::read(path).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn log_creation_lock_and_reopen_failures_are_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vlied.log");
+        fs::write(&path, "existing").unwrap();
+        assert!(RotatingLog::open(&path.join("nested.log")).is_err());
+        let mut log = RotatingLog::open(&path).unwrap();
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".writers");
+        fs::create_dir(&lock_path).unwrap();
+        assert!(log.write_all(b"record").is_err());
+        assert_eq!(read(&path), "existing");
+        fs::remove_dir(&lock_path).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(RotatingLog::open(&path).is_err());
+        assert!(copy(&b"relayed record"[..], &mut log).is_err());
     }
 
     /// A log that can't be renamed keeps its newest record alone.

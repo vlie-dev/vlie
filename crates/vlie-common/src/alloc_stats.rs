@@ -72,26 +72,28 @@ fn local_deallocations() -> Option<u64> {
     LOCAL_DEALLOCS.try_with(|c| c.get()).ok()
 }
 
-/// Record one allocation of `size` bytes.
+/// Record one allocation request of `size` bytes and whether it succeeded.
 ///
 /// Called from the global allocator. Relaxed ordering on the process-wide
 /// totals: these are statistics, and no other memory is published through them.
 /// The thread-local counter beside them is what spans read.
 #[cfg(feature = "alloc-stats")]
 #[inline]
-pub fn record_alloc(size: usize) {
+pub fn record_alloc(size: usize, succeeded: bool) {
     ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
     ALLOC_BYTES.fetch_add(size as u64, Ordering::Relaxed);
-    LIVE_BYTES.fetch_add(size as i64, Ordering::Relaxed);
-    let _ = LOCAL_ALLOCS.try_with(|c| c.set(c.get() + 1));
+    if succeeded {
+        LIVE_BYTES.fetch_add(size as i64, Ordering::Relaxed);
+        let _ = LOCAL_ALLOCS.try_with(|c| c.set(c.get() + 1));
+    }
 }
 
 /// No-op form: with the feature off the global allocator adds nothing.
 #[cfg(not(feature = "alloc-stats"))]
 #[inline(always)]
-pub fn record_alloc(_size: usize) {}
+pub fn record_alloc(_size: usize, _succeeded: bool) {}
 
-/// Allocations issued since process start.
+/// Allocation requests issued since process start, including failures.
 #[inline]
 pub fn allocations() -> u64 {
     ALLOC_COUNT.load(Ordering::Relaxed)
@@ -126,22 +128,24 @@ pub fn record_dealloc(_size: usize) {}
 
 /// Record a reallocation from `old_size` to `new_size` bytes.
 ///
-/// Counted as one allocation of `new_size`, as the totals always have, while
-/// the live figure moves by the difference alone, because the old block is
-/// released in the same call.
+/// Counted as one request for `new_size` bytes. On success, the live
+/// figure moves by the difference alone as the old block is released in
+/// the same call. On failure, the old block remains live.
 #[cfg(feature = "alloc-stats")]
 #[inline]
-pub fn record_realloc(old_size: usize, new_size: usize) {
+pub fn record_realloc(old_size: usize, new_size: usize, succeeded: bool) {
     ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
     ALLOC_BYTES.fetch_add(new_size as u64, Ordering::Relaxed);
-    LIVE_BYTES.fetch_add(new_size as i64 - old_size as i64, Ordering::Relaxed);
-    let _ = LOCAL_ALLOCS.try_with(|c| c.set(c.get() + 1));
+    if succeeded {
+        LIVE_BYTES.fetch_add(new_size as i64 - old_size as i64, Ordering::Relaxed);
+        let _ = LOCAL_ALLOCS.try_with(|c| c.set(c.get() + 1));
+    }
 }
 
 /// No-op form.
 #[cfg(not(feature = "alloc-stats"))]
 #[inline(always)]
-pub fn record_realloc(_old_size: usize, _new_size: usize) {}
+pub fn record_realloc(_old_size: usize, _new_size: usize, _succeeded: bool) {}
 
 /// Bytes allocated and not yet freed, or `None` when the counters are off.
 ///

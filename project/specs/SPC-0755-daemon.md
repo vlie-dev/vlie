@@ -193,8 +193,10 @@ directory and file are created for the user alone on Unix.
 No file grows past 10 MiB. A record that would take the current file
 past it first rotates it: the file becomes `.log.1`, `.log.1` becomes
 `.log.2`, and the earlier `.log.2` is dropped, so three files are kept.
-A record longer than 10 MiB is cut to it and ends in `~`. When a file
-can't be renamed, the current one is emptied instead.
+A record longer than 10 MiB is cut to it and ends in `~`. The writer
+borrows the retained prefix and writes the marker under the same lock,
+without allocating another record-sized buffer. When a file can't be
+renamed, the current one is emptied instead.
 
 Every writer adds a record under an exclusive lock on `<log>.writers`,
 opens the file that has the log's name then, and rotates it there. The
@@ -589,21 +591,29 @@ never revises a sibling. Each loaded session publishes a disk-only
 after disk updates.
 
 `RootWatcher` watches each active root's parent directory
-non-recursively via `NativeWatcher::watch_file` with parent reference
-counting and receiver-thread filtering (so the notify callback never
-takes locks held by registration), backed by existence checks during
-periodic reclaim and inspection. Those checks use a snapshot of the
-retained slots and release the registry lock before filesystem access.
-Teardown checks that the observed slot still owns its registry entry, so
-an observation about an earlier slot leaves a replacement intact. When a
-worktree's root directory disappears (for example after
-`git worktree remove`), the daemon acquires the session via `try_lock`
-(deferring teardown to a later pass while a call still holds the session
-lock), removes its slot when no editor is attached, releases the session
-and sibling snapshot, prunes zero-reference entries from the interner
-partition, purges free allocator pages, and unwatches the removed root.
-Slot removal precedes session reclamation so inspection cannot list a
-reclaimed worktree as busy.
+non-recursively via `NativeWatcher::watch_children`. The registry groups
+roots by parent, registering each parent once and unwatching it when its
+last root leaves. The receiver checks the event path if it is a root and
+any roots directly below that path. An unrelated parent requires no root
+scan. Backend errors report the affected parent directories while a
+dropped channel event triggers a scan of all retained roots. Receiver-
+thread filtering keeps the notify callback independent of registration
+locks. Periodic reclaim and inspection also check root existence. Those
+checks use a snapshot of the retained slots and release the registry
+lock before filesystem access. Watcher event snapshots carry the
+observed slot's registration identity. Teardown checks that the observed
+slot still owns its registry entry, and unregistration removes only that
+identity. Registration checks the current slot while holding the watcher
+backend lock, so delayed work about an earlier slot preserves its
+replacement and the replacement's watch. When a worktree's root
+directory disappears (for example after `git worktree remove`), the
+daemon acquires the session via `try_lock` (deferring teardown to a
+later pass while a call still holds the session lock), removes its slot
+when no editor is attached, releases the session and sibling snapshot,
+prunes zero-reference entries from the interner partition, purges free
+allocator pages, and unwatches the removed root. Slot removal precedes
+session reclamation so inspection cannot list a reclaimed worktree as
+busy.
 
 Attaching editor folders resolves each missing root's repository group
 once outside the registry lock, including roots retired during group

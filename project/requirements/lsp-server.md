@@ -1692,7 +1692,8 @@ there.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/check.rs]
+- tests: [crates/vlie-bench/src/bench/check.rs,
+  crates/vlied/src/allocator.rs]
 
 `vlie bench` MUST report the memory that each never-evicted query
 retains per workspace file, `diet_cst` and `item_tree` included.

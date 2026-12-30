@@ -62,6 +62,9 @@
 //! | Attachment resolves each missing repository group outside the registry lock, including roots retired during resolution. | concurrency or cancellation | REQ-6223 | `daemon::host::tests::attachment_resolves_newly_missing_roots_without_holding_the_registry` |
 //! | Waiting for a workspace leaves background permits available. | concurrency or cancellation | REQ-0760 | `daemon::host::tests::maintenance_waiting_for_a_root_leaves_background_admission_free` |
 //! | Parent watch registration and removal do not deadlock with events. | concurrency or cancellation | REQ-6223 | `daemon::root_watch::tests::concurrent_parent_events_do_not_deadlock_watch_and_teardown_unwatches` |
+//! | Parent events check only their own roots, including nested roots, and lost channel events check every registration. | a pure data structure or algorithm | REQ-6223 | `daemon::root_watch::tests::parent_events_select_only_their_roots_including_nested_roots` |
+//! | A native backend error for a parent watch reports the parent directory until unregistered. | an error path that no source file can reach | REQ-6223 | `../../crates/vlie-vfs/src/watcher.rs::a_children_watch_recovers_as_the_parent_directory` |
+//! | A delayed filesystem observation, watch removal, or stale registration leaves a replacement slot and its watch intact. | concurrency or cancellation | REQ-6223 | `daemon::host::tests::delayed_root_retirement_keeps_the_replacement_registered` |
 //! | Over-budget sessions hibernate least recently used first and reload cold. | incremental recomputation | — | `daemon::reclaim::tests::past_the_budget_the_least_recently_used_session_is_hibernated_first` |
 //! | Idle sessions sweep before hibernating. | incremental recomputation | — | `daemon::reclaim::tests::an_idle_session_is_swept_and_later_hibernated` |
 //! | A call holding admission or a session prevents degradation. | concurrency or cancellation | — | `daemon::reclaim::tests::a_session_a_call_holds_is_left_alone` |
@@ -76,6 +79,8 @@
 //! | A busy daemon finishes the call before retiring under pressure. | concurrency or cancellation | REQ-0765 | `../../tests/it/daemon/memory.rs::a_busy_daemon_finishes_its_call_before_it_exits` |
 //! | The log rotates before a record exceeds the limit and retains three generations. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::the_log_rotates_at_its_limit_and_keeps_three_files` |
 //! | An oversized log record is truncated and an exact-size record fits. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::no_record_takes_a_file_past_the_limit` |
+//! | Log truncation borrows the original prefix, and the marker and prefix fit every generated limit. | property over generated input | REQ-0764 | `daemon::log::tests::truncation_borrows_the_record_prefix_and_respects_the_limit` |
+//! | Log creation, writer-lock and reopen errors reach callers and the relay. | an error path that no source file can reach | REQ-0764 | `daemon::log::tests::log_creation_lock_and_reopen_failures_are_reported` |
 //! | Relayed stderr is subject to log rotation. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::relayed_output_rotates` |
 //! | Concurrent log writers share rotation and do not tear records. | concurrency or cancellation | REQ-0764 | `daemon::log::tests::concurrent_writers_share_the_rotation` |
 //! | The log relay outlives startup and ends with the daemon. | concurrency or cancellation | REQ-0764 | `../../tests/it/daemon/log.rs::the_log_relay_runs_as_long_as_the_daemon` |
@@ -106,7 +111,8 @@
 //! | Anonymous pipes preserve arbitrary bytes in both directions and deliver EOF. | concurrency or cancellation | REQ-0760 | `daemon::pipes::tests::pipes_transfer_binary_data_and_end_at_eof` |
 //! | Nested stdout scopes restore the outer redirection on drop. | a pure data structure or algorithm | REQ-0760 | `streams::tests::nested_stdout_scopes_restore_the_original_writer` |
 //! | A failed stdout write returns exit code 2. | an error path that no source file can reach | REQ-3227 | `streams::tests::a_closed_stdout_pipe_returns_the_failed_run_code` |
-//! | Allocation resizing keeps alignment and prior bytes, and zeroed allocation is zeroed. | a pure data structure or algorithm | — | `allocator::tests::allocation_resize_preserves_alignment_and_contents` |
+//! | Growing and shrinking allocations keep alignment and retained bytes, and zeroed allocation is zeroed. | a pure data structure or algorithm | — | `allocator::tests::allocation_resize_preserves_alignment_and_contents` |
+//! | Failed allocation and resize attempts count as requests but leave live bytes and attributed successful allocations intact. | an error path that no source file can reach | REQ-9885 | `allocator::tests::failed_allocations_do_not_change_live_bytes` |
 //! | Worker heap purging leaves live allocations intact. | concurrency or cancellation | — | `allocator::tests::purge_on_each_worker_preserves_live_allocations` |
 //! | Per-file timing JSON round trips control characters and Unicode paths. | property over generated input | — | `timings::tests::timing_json_lines_round_trip_file_names` |
 //! | An unreadable call output stream fails the command. | an error path that no source file can reach | REQ-3227 | `daemon::call::tests::unreadable_output_is_a_stream_failure` |
@@ -280,6 +286,8 @@
 //! - The counting allocator forwards layouts to mimalloc. Feature-enabled
 //!   allocation counters and span attribution are tested in `vlie-common`;
 //!   the engine's report test covers the opt-in boundary and finite output.
+//!   The feature-enabled failure test uses an impossible layout on 64-bit
+//!   targets to avoid relying on available physical memory.
 //! - `phase_spans` supplies the phase and counter totals. Their arithmetic
 //!   is tested at its owner, while the CLI phase reporting is covered by
 //!   the forcing-pass integration test above.
@@ -292,6 +300,12 @@
 //!   count is emitted by that writer after the queue is drained. Operating
 //!   system write failures propagate through the writer join. Trace tests
 //!   exercise actual output and the startup error paths.
+//! - Native watcher backend and receiver-thread creation failures leave
+//!   periodic reclaim and inspection as the root-removal fallback. True
+//!   OS resource exhaustion has no portable deterministic fixture.
+//! - Log write and rotation errors depend on the filesystem. The lock,
+//!   reopen, relay, and rotation fixtures cover failures with ordinary
+//!   filesystem objects; exhausting disk capacity is environment-dependent.
 //! - `streams::report` and logging fallbacks deliberately discard a failed
 //!   stderr write when there is nowhere else to report it. The stream and
 //!   worker-exit tests pin failure status and the absence of a panic.

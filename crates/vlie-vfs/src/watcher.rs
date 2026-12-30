@@ -113,6 +113,15 @@ impl NativeWatcher {
         self.register(path, RecursiveMode::Recursive, path)
     }
 
+    /// Watch immediate children of a directory. On lost events, report the
+    /// directory itself so a receiver can check all of its children.
+    ///
+    /// # Errors
+    /// Returns the backend error if registration fails.
+    pub fn watch_children(&mut self, path: &Path) -> notify::Result<()> {
+        self.register(path, RecursiveMode::NonRecursive, path)
+    }
+
     /// Watch a file's parent non-recursively, so replacement or recreation of
     /// the file stays observable. The forwarding predicate selects the events
     /// the caller accepts. On lost events, report the file for rereading.
@@ -208,6 +217,22 @@ mod tests {
             std::io::Error::from_raw_os_error(28)
         )));
         assert!(!out_of_watches(&notify::Error::path_not_found()));
+    }
+
+    #[test]
+    fn a_children_watch_recovers_as_the_parent_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().canonicalize().unwrap();
+        let (tx, rx) = crate::channel::disk_channel(64);
+        let mut watcher = NativeWatcher::forwarding(tx, |_| true).unwrap();
+        watcher.watch_children(&parent).unwrap();
+        (watcher.handler)(Err(notify::Error::generic("lost events")));
+        let event = rx.try_recv_event().unwrap();
+        assert_eq!(event.path, parent);
+        assert_eq!(event.kind, ChangeKind::Created);
+        watcher.unwatch(&parent).unwrap();
+        (watcher.handler)(Err(notify::Error::generic("lost events")));
+        assert!(rx.try_recv_event().is_err());
     }
 
     /// The polling fallback retains a deleted file's parent and reports the
