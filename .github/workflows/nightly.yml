@@ -124,6 +124,12 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/lsp-budgets.yml
 
+  kotlin-probes:
+    name: Kotlin probe benchmarks
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/kotlin-probes.yml
+
   first-use:
     name: First-use benchmark
     needs: [gate, binaries]
@@ -158,6 +164,7 @@ jobs:
       - guide
       - platforms
       - lsp-budgets
+      - kotlin-probes
       - first-use
       - corpora
       - oracle

@@ -214,6 +214,7 @@ fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
 fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
     let mut sources: Vec<(u64, std::path::PathBuf)> = walkdir::WalkDir::new(project)
         .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != "build")
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_file())
         .filter(|entry| {
@@ -555,6 +556,51 @@ mod tests {
             edit(&file, source, EditKind::Signature)
                 .unwrap()
                 .contains("`a nameVlieBench`()")
+        );
+    }
+
+    #[test]
+    fn kotlin_member_function_edit_and_expression_only_file() {
+        let member = "class Box {\n    fun value(): Int {\n        return 1\n    }\n}\n";
+        assert_eq!(
+            edit(Path::new("Box.kt"), member, EditKind::Body).unwrap(),
+            "class Box {\n    fun value(): Int { val vlieBenchEdit = 0;\n        return 1\n    }\n}\n"
+        );
+        assert!(
+            edit(Path::new("Box.kt"), member, EditKind::Signature)
+                .unwrap()
+                .contains("fun valueVlieBench(): Int")
+        );
+        assert_eq!(
+            edit(
+                Path::new("I.kt"),
+                "interface I { fun f(): Int }\nfun g() = 1\n",
+                EditKind::Body
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn representative_file_skips_nested_build_directories_and_bodiless_kotlin_files() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("build/project");
+        std::fs::create_dir_all(project.join("build")).unwrap();
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(
+            project.join("build/Generated.kt"),
+            "fun generated() { return }\n",
+        )
+        .unwrap();
+        std::fs::write(project.join("src/ExprOnly.kt"), "fun expr() = 42\n").unwrap();
+        let app = project.join("src/App.kt");
+        let source = "fun run() {\n    val x = 1\n}\n";
+        std::fs::write(&app, source).unwrap();
+
+        assert_eq!(representative_file(&project), Some(app.clone()));
+        assert_eq!(
+            edit(&app, source, EditKind::Body).unwrap(),
+            "fun run() { val vlieBenchEdit = 0;\n    val x = 1\n}\n"
         );
     }
 
