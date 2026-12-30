@@ -1064,14 +1064,17 @@ roots for which Gradle exposes neither a resolvable metadata
 configuration nor task libraries records a resolution failure and is
 marked `classpath_incomplete: true`, as is any compilation named in
 `vlieResolutionFailures` (including its annotation processor
-configuration or a module-wide `kotlin`/`android` failure). During
-`vlieGenerate`, the init script emits generator-to-source-set ownership
-markers (`vlie-generator-owner`) and skipped native codegen markers
-(`vlie-generator-skipped`); any compilation whose source generator
-failed, could not be created or planned, or skipped a missing native
-protoc plugin (even when the fallback retry succeeds or a later model
-retry runs) is marked `generated_sources_incomplete: true` and recorded
-in the root `failed_builds` entry. A Java or Kotlin compile task
+configuration or a module-wide `kotlin`/`android` failure). During `vlieGenerate`, the init script emits generator-to-source-set
+ownership markers (`vlie-generator-owner`) and skipped native codegen
+markers (`vlie-generator-skipped`); any compilation whose source
+generator failed, could not be created or planned, or skipped a missing
+native protoc plugin (even when the fallback retry succeeds or a later
+model retry runs) is marked `generated_sources_incomplete: true` and
+recorded in the root `failed_builds` entry. Both `vlieGenerate`
+(including Android compile-task prerequisites) and `vliePrepareClasspath`
+skip prerequisites and library producers that transitively depend on a
+Java or Kotlin compile task so broken project sources are not compiled
+during generation or classpath preparation. A Java or Kotlin compile task
 (`compileJava`, `compileKotlin`, and source-set, KMP, or Android
 variants) that fails solely on user source compilation errors (including
 `-Werror`) does not mark its compilation or the build incomplete.
