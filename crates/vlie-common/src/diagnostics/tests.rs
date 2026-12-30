@@ -1010,6 +1010,7 @@ fn kotlin_counterpart_names_suppress_configurable_and_invisible_access() {
                 | DiagnosticKind::KInvisibleSetter
                 | DiagnosticKind::KInaccessibleType
                 | DiagnosticKind::KAbstractMemberNotImplemented
+                | DiagnosticKind::KOptInUsageError
         );
         for &name in names {
             assert_eq!(
@@ -1042,6 +1043,7 @@ fn an_invisible_access_error_is_suppressed_by_its_kotlinc_name_alone() {
             DiagnosticKind::KAbstractMemberNotImplemented,
             "ABSTRACT_MEMBER_NOT_IMPLEMENTED",
         ),
+        (DiagnosticKind::KOptInUsageError, "OPT_IN_USAGE_ERROR"),
     ] {
         let base = kind.default_severity();
         assert!(kind.suppressed_by_kotlinc_or_code(name, base));

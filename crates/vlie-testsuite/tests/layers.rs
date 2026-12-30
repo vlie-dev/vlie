@@ -69,6 +69,89 @@ fn render_types(writer: &GoldWriter) -> String {
     sections.concat()
 }
 
+fn flow_point(point: vlie_hir::flow::FlowPoint<'_>) -> String {
+    use vlie_hir::{HirNode, flow::FlowPoint};
+    let (node, suffix) = match point {
+        FlowPoint::Enter(node) => (node, "in"),
+        FlowPoint::Exit(node) => (node, "out"),
+        FlowPoint::Class(class) => return format!("Class({class:?})"),
+        FlowPoint::Outcome { expr, value } => {
+            return format!("e{}.{}", expr.into_raw().into_u32(), value);
+        }
+        FlowPoint::Pattern(pat) => return format!("p{}.test", pat.into_raw().into_u32()),
+        FlowPoint::MatchMiss(expr) => return format!("e{}.miss", expr.into_raw().into_u32()),
+        FlowPoint::DefaultArgument(expr) => {
+            return format!("e{}.default", expr.into_raw().into_u32());
+        }
+        FlowPoint::BodyEntry => return "body-entry".into(),
+        FlowPoint::BodyExit => return "body-exit".into(),
+        FlowPoint::ReturnExit => return "return-exit".into(),
+        FlowPoint::InvokeLambda(expr) => return format!("e{}.invoke", expr.into_raw().into_u32()),
+        FlowPoint::LambdaReturn(expr) => return format!("e{}.return", expr.into_raw().into_u32()),
+        FlowPoint::LambdaAbruptExit(expr) => {
+            return format!("e{}.abrupt", expr.into_raw().into_u32());
+        }
+        FlowPoint::CatchDispatch(expr) => return format!("e{}.catch", expr.into_raw().into_u32()),
+        FlowPoint::FinallyEnter { clause, route } => {
+            return format!("e{}.finally-enter-{route}", clause.into_raw().into_u32());
+        }
+        FlowPoint::FinallyResume { clause, route } => {
+            return format!("e{}.finally-resume-{route}", clause.into_raw().into_u32());
+        }
+        FlowPoint::AbruptExit => return "abrupt-exit".into(),
+    };
+    match node {
+        HirNode::Expr(expr) => format!("e{}.{suffix}", expr.into_raw().into_u32()),
+        HirNode::Stmt(stmt) => format!("s{}.{suffix}", stmt.into_raw().into_u32()),
+    }
+}
+
+fn render_flow_stages<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: vlie_hir::FunctionLoc<'db>,
+    label: &str,
+) -> String {
+    use std::fmt::Write;
+    let skeleton = vlie_hir::flow::flow_skeleton(db, func);
+    let infer = vlie_infer::inference(db, func);
+    let mut points: Vec<_> = skeleton
+        .edges()
+        .map(|(from, _)| from)
+        .chain(
+            infer
+                .dead_normal_exits()
+                .iter()
+                .map(|&expr| vlie_hir::flow::FlowPoint::Exit(vlie_hir::HirNode::Expr(expr))),
+        )
+        .map(|from| (flow_point(from), from))
+        .collect();
+    points.sort_by(|left, right| left.0.cmp(&right.0));
+    points.dedup_by(|left, right| left.1 == right.1);
+    let mut output = format!("\n## Skeleton ({label})\n");
+    for (name, point) in &points {
+        for edge in skeleton.successors(*point) {
+            let _ = writeln!(
+                output,
+                "{name} --{:?}--> {}",
+                edge.kind,
+                flow_point(edge.target)
+            );
+        }
+    }
+    let _ = writeln!(output, "\n## Typed flow ({label})");
+    for (name, point) in points {
+        for edge in infer.typed_successors(&skeleton, point) {
+            let _ = writeln!(
+                output,
+                "{name} --{:?}--> {}",
+                edge.kind,
+                flow_point(edge.target)
+            );
+        }
+    }
+    output
+}
+
 fn render_flow(writer: &GoldWriter) -> String {
     let db = writer.test_db();
     let primary = writer.primary_file();
@@ -79,39 +162,26 @@ fn render_flow(writer: &GoldWriter) -> String {
     functions
         .iter()
         .map(|(label, function)| {
-            let graph = match writer.primary_language() {
-                Language::Java => {
+            // Print the same diagnostic graph for each language, including
+            // the cached structural plan and the scopes in force. A
+            // declaration without a body has only its entry and exit.
+            let graph = match vlie_cfg::body_flow_graph(db.db(), *function) {
+                Some(graph) => graph,
+                None => {
                     let body = vlie_hir::function_body(db.db(), *function);
-                    let infer = vlie_infer::inference(db.db(), *function);
-                    let switches =
-                        vlie_cfg::SwitchCoverage::of_body(db.db(), *function, &body, &infer);
-                    let is_enhanced = |switch| switches.expected_exhaustive.contains(&switch);
-                    let facts = vlie_resolve::SwitchFacts::new(*function, &is_enhanced);
-                    let constants = vlie_resolve::constant::body_constants_with(
-                        db.db(),
-                        *function,
-                        &body,
-                        &facts,
-                    );
-                    vlie_cfg::cfg(&body.body, &body.scopes, &constants, &switches)
+                    std::sync::Arc::new(vlie_cfg::cfg(
+                        &body.body,
+                        &body.scopes,
+                        &Default::default(),
+                        &Default::default(),
+                    ))
                 }
-                // The Kotlin builder the flow diagnostics run, with its dead
-                // edges; a declaration with no body has the `entry -> exit`
-                // graph.
-                _ => match vlie_cfg::FlowBody::prepare(db.db(), *function) {
-                    Some(flow) => flow.graph(),
-                    None => {
-                        let body = vlie_hir::function_body(db.db(), *function);
-                        vlie_cfg::cfg(
-                            &body.body,
-                            &body.scopes,
-                            &Default::default(),
-                            &Default::default(),
-                        )
-                    }
-                },
             };
-            format!("\n## CFG ({label})\n{}", graph.display())
+            format!(
+                "{}\n## CFG ({label})\n{}",
+                render_flow_stages(db.db(), *function, label),
+                graph.display()
+            )
         })
         .collect()
 }

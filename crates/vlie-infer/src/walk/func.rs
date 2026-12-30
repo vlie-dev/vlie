@@ -2888,13 +2888,15 @@ pub(super) fn begin_lambda_body<'db>(
     target: Expected<'db>,
 ) {
     if in_place == Some(vlie_def::InvocationKind::AtLeastOnce)
-        || (ctx.refinements.has_active_loop()
-            && ctx.in_place_closures.contains(&lambda)
-            && in_place.is_none())
+        || (ctx.in_place_closures.contains(&lambda) && in_place.is_none())
     {
         super::flow::clear_assigned_narrowings(ctx, body);
     }
-    ctx.refinements.save_top();
+    if ctx.in_place_closures.contains(&lambda) {
+        ctx.refinements.record_invocation(lambda);
+    }
+    ctx.refinements.defer_continuation();
+    ctx.refinements.enter_callable();
     let scope = if super::flow::is_java(ctx) {
         ReturnScope::JavaLambda
     } else {
@@ -2905,6 +2907,7 @@ pub(super) fn begin_lambda_body<'db>(
         lambda,
         scope,
         target,
+        invocation: in_place,
         return_exits: Vec::new(),
         returns: Vec::new(),
     });
@@ -2927,29 +2930,31 @@ pub(super) fn finish_lambda_body<'db>(
     let Some(frame) = popped else {
         return raw_body_ty;
     };
-    let raw_body_diverges = super::flow::is_never(ctx, &raw_body_ty);
-    let mut normal_exit = (!raw_body_diverges).then(|| ctx.refinements.snapshot_top());
-    for (_, exit) in &frame.return_exits {
-        normal_exit = Some(match normal_exit {
-            Some(prev) => crate::refinements::TypeRefinementMap::merge_layers(
-                ctx.db,
-                ctx.view,
-                &prev,
-                Some(exit),
-            ),
-            None => exit.clone(),
-        });
+    let raw_body_diverges = !ctx.refinements.has_normal_flow();
+    let mut normal_exit = (!raw_body_diverges).then(|| ctx.refinements.freeze_point());
+    for exit in &frame.return_exits {
+        if ctx.refinements.reaches(exit.node) {
+            normal_exit = Some(match normal_exit {
+                Some(prev) => ctx.refinements.join_nodes(prev, exit.node),
+                None => exit.node,
+            });
+        }
     }
-    if let Some(exit) = normal_exit {
-        ctx.refinements.replace_top(exit);
-    }
-    // A closure that can escape is typed at its creation site, not as a
-    // branch executed by the enclosing expression. Its captured writes
-    // are recorded separately and make subsequent smart casts unstable.
-    if !super::flow::is_java(ctx) && !ctx.in_place_closures.contains(&lambda) {
-        ctx.refinements.restore_saved();
+    ctx.refinements.record_lambda_exit(lambda, normal_exit);
+    let entry = ctx.refinements.take_continuation();
+    let runs_in_place = !super::flow::is_java(ctx) && ctx.in_place_closures.contains(&lambda);
+    if !runs_in_place {
+        ctx.refinements.follow_point(entry);
+    } else if let Some(exit) = normal_exit {
+        ctx.refinements.join_invocation_exit(entry, exit);
     } else {
-        ctx.refinements.join_saved();
+        ctx.refinements.follow_point(entry);
+        if matches!(
+            frame.invocation,
+            Some(vlie_def::InvocationKind::ExactlyOnce | vlie_def::InvocationKind::AtLeastOnce)
+        ) {
+            ctx.refinements.end_normal_flow();
+        }
     }
     if super::flow::is_java(ctx) {
         return raw_body_ty;
@@ -3122,7 +3127,10 @@ pub(super) fn record_local_lambda_return<'db>(
     value_ty: Option<InferTy<'db>>,
 ) -> Option<ExprId<'db>> {
     let matched_idx = return_frame(ctx, ret_expr)?;
-    let snapshot = ctx.refinements.snapshot_top();
+    let snapshot = ctx
+        .refinements
+        .has_normal_flow()
+        .then(|| ctx.refinements.freeze_point());
     let try_depth = ctx.refinements.try_depth();
     let ret_ty = value_ty.unwrap_or_else(|| InferTy::Resolved(ctx.unit_type()));
     let value = match ctx.bwsm.body.exprs[ret_expr] {
@@ -3131,7 +3139,13 @@ pub(super) fn record_local_lambda_return<'db>(
     };
     let frame = &mut ctx.lambda_return_frames[matched_idx];
     let owner = frame.lambda;
-    frame.return_exits.push((try_depth, snapshot));
+    if let Some(snapshot) = snapshot {
+        frame.return_exits.push(crate::context::LambdaReturnExit {
+            try_depth,
+            node: snapshot,
+            through_finally: false,
+        });
+    }
     frame.returns.push((value, ret_ty));
     Some(owner)
 }
@@ -3330,21 +3344,8 @@ pub(super) fn lambda_block_divergent_type<'db>(
     ctx: &InferenceContext<'db>,
     body: ExprId<'db>,
 ) -> Option<InferTy<'db>> {
-    if super::flow::is_java(ctx) {
-        return super::overload::block_cannot_complete_normally(ctx, body)
-            .then(|| InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)));
-    }
-    let Expr::Block { stmts, tail, .. } = &ctx.bwsm.body.exprs[body] else {
-        return None;
-    };
-    if tail.is_some() {
-        return None;
-    }
-    let vlie_hir::Stmt::Expr(last) = ctx.bwsm.body.stmts[*stmts.last()?] else {
-        return None;
-    };
-    let ty = ctx.expr_ty(last);
-    super::flow::is_never(ctx, &ty).then_some(ty)
+    super::overload::block_cannot_complete_normally(ctx, body)
+        .then(|| InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)))
 }
 
 /// Every `return`'s *value* expression reachable from `root` without
@@ -3739,7 +3740,7 @@ pub(super) fn schedule_lambda<'db>(
 
     // Case C: defer — fresh Var params, push to the deferred list, record a
     // fresh Var. The body is not scheduled here; Phase 2 re-infers it.
-    let refinements = ctx.refinements.snapshot_top();
+    let entry = ctx.refinements.reserve_lambda_entry(expr_id);
     super::flow::clear_assigned_narrowings(ctx, body);
     let param_vars: Vec<InferTy<'_>> = params.iter().map(|_| ctx.table.fresh_var()).collect();
     for (pat_id, var) in params.iter().zip(param_vars.iter()) {
@@ -3748,7 +3749,7 @@ pub(super) fn schedule_lambda<'db>(
     ctx.deferred_lambdas.push(crate::context::DeferredLambda {
         expr_id,
         visit_count: 0,
-        refinements,
+        entry,
     });
     let var = ctx.table.fresh_var();
     ctx.in_progress.record_expr(expr_id, var);

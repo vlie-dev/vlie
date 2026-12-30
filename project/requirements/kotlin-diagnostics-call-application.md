@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-call-application
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Call Application requirements
@@ -143,8 +143,15 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_string-replace-text-default.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_unknown-receiver-member-call.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NullOnlyEqualitySmartcasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_qualified_and_unstable_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableBranchValueNeedsSmartcast.kt,
   tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_carries_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alias_in_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_object_initializer_write.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/ObjectReferenceIsBound.kt,
   tests/diagnostics/kotlin/11-call-application/NullableLambdaResultOfNestedCall.kt,

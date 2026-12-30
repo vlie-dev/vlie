@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: diagnostics
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Diagnostics requirements
@@ -588,7 +588,7 @@ reference compiler doesn't report as an error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_not_a_kotlinc_name_of_the_error.kt,
@@ -602,6 +602,7 @@ reference compiler doesn't report as an error.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedClassSuppressedHasUnsuppressedSibling.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedNotSuppressedByCodeOrAll.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedSuppressedByKotlincName.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_contract_suppression.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_file_suppression.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_unsuppressed_sibling.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppressed.kt,
@@ -620,12 +621,13 @@ or type (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) or of an
 unimplemented abstract member (`ABSTRACT_MEMBER_NOT_IMPLEMENTED`,
 `ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED`,
 `ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY`,
-`INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) MUST also suppress Vlie's
-error for it, which its Vlie code and `"all"` MUST NOT suppress. Vlie
-diagnostic codes MUST match case-sensitively. A use-site annotation MUST
-apply only within the scope of its target, including the primary
-constructor parameter for `@param:Suppress` and the explicit setter
-parameter for `@setparam:Suppress`.
+`INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) or an opt-in usage error
+(`OPT_IN_USAGE_ERROR`) MUST also suppress Vlie's error for it, which its
+Vlie code and `"all"` MUST NOT suppress. Vlie diagnostic codes MUST
+match case-sensitively. A use-site annotation MUST apply only within the
+scope of its target, including the primary constructor parameter for
+`@param:Suppress` and the explicit setter parameter for
+`@setparam:Suppress`.
 
 ## REQ-3428
 

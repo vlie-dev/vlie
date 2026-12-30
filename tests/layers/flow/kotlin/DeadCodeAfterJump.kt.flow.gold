@@ -16,12 +16,58 @@ fun afterEveryArmJumps(flag: Boolean): Int {
     return x
 }
 
+## Skeleton (use)
+body-entry --Normal--> e0.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> body-exit
+
+## Typed flow (use)
+body-entry --Normal--> e0.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> body-exit
+
 ## CFG (use)
 entry=bb0 exit=bb1 locals=1
 bb0:
     goto bb1
 bb1:
     unreachable
+
+## Skeleton (afterReturn)
+body-entry --Normal--> e4.in
+e0.in --Normal--> e0.out
+e0.out --Return--> return-exit
+e0.out --Dead--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s1.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> s0.in
+e4.out --Normal--> body-exit
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e1.in
+s1.out --Normal--> e3.in
+
+## Typed flow (afterReturn)
+body-entry --Normal--> e4.in
+e0.in --Normal--> e0.out
+e0.out --Return--> return-exit
+e0.out --Dead--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s1.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e4.out
+e4.in --Normal--> s0.in
+e4.out --Normal--> body-exit
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e1.in
+s1.out --Normal--> e3.in
 
 ## CFG (afterReturn)
 entry=bb0 exit=bb1 locals=1
@@ -36,6 +82,74 @@ bb2:
     read v0
     expr e3
     goto bb1
+
+## Skeleton (afterEveryArmJumps)
+body-entry --Normal--> e9.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> p2.test
+e2.in --Normal--> e2.out
+e2.out --Return--> return-exit
+e2.out --Dead--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e6.out
+e4.in --Normal--> e4.out
+e4.out --Return--> return-exit
+e4.out --Dead--> e5.out
+e5.in --Normal--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e0.in
+e6.out --Normal--> s1.out
+e7.in --Normal--> e7.out
+e7.out --Return--> return-exit
+e7.out --Dead--> e8.out
+e8.in --Normal--> e7.in
+e8.out --Normal--> e9.out
+e9.in --Normal--> s0.in
+e9.out --Normal--> body-exit
+p2.test --True--> e3.in
+p2.test --False--> p3.test
+p3.test --True--> e5.in
+p3.test --Dead--> e6.miss
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e6.in
+s1.out --Normal--> e8.in
+
+## Typed flow (afterEveryArmJumps)
+body-entry --Normal--> e9.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.in
+e1.in --Normal--> e1.out
+e1.out --Normal--> p2.test
+e2.in --Normal--> e2.out
+e2.out --Return--> return-exit
+e2.out --Dead--> e3.out
+e3.in --Normal--> e2.in
+e3.out --Normal--> e6.out
+e4.in --Normal--> e4.out
+e4.out --Return--> return-exit
+e4.out --Dead--> e5.out
+e5.in --Normal--> e4.in
+e5.out --Normal--> e6.out
+e6.in --Normal--> e0.in
+e6.out --Normal--> s1.out
+e7.in --Normal--> e7.out
+e7.out --Return--> return-exit
+e7.out --Dead--> e8.out
+e8.in --Normal--> e7.in
+e8.out --Normal--> e9.out
+e9.in --Normal--> s0.in
+e9.out --Normal--> body-exit
+p2.test --True--> e3.in
+p2.test --False--> p3.test
+p3.test --True--> e5.in
+p3.test --Dead--> e6.miss
+s0.in --Normal--> s0.out
+s0.out --Normal--> s1.in
+s1.in --Normal--> e6.in
+s1.out --Normal--> e8.in
 
 ## CFG (afterEveryArmJumps)
 entry=bb0 exit=bb1 locals=2

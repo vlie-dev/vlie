@@ -101,9 +101,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             let fim = &inputs.fim;
             let scopes = &inputs.scopes;
             let expected_exhaustive = &inputs.switches.expected_exhaustive;
-            let cfg = {
+            let Some(cfg) = ({
                 let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
-                inputs.graph(&bwsm.body)
+                crate::body_flow_graph(db, func)
+            }) else {
+                return out.into();
             };
             let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
 
@@ -818,6 +820,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     };
     file_flow_diagnostics::set_lru_capacity(db, cap);
     flow_diagnostics::set_lru_capacity(db, cap);
+    crate::flow_body::set_lru_capacity(db, cap);
     crate::effective_finality::set_lru_capacity(db, cap);
     crate::single_write::set_lru_capacity(db, cap);
     crate::collection_mutation::set_lru_capacity(db, cap);

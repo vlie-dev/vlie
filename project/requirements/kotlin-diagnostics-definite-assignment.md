@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-definite-assignment
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Definite Assignment requirements
@@ -10,7 +10,7 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedPropertyBesideCapturedFunction.kt,
@@ -52,7 +52,9 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaEarlyReturnAssignsValIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnAssignsValIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnSkipsAssignment.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariableSelectedCallee.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariableSelectedCallee.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_in_place_lambda_paths.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_arm_after_else_completes.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every
 path, the flow analysis MUST report K21001 UninitializedVariable unless
@@ -84,6 +86,7 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_dead_code_after_jump_dead_code_after_return_of_value.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_diverging_initializer.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_inapplicable_assign.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_in_place_lambda_paths.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_without_setter.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_local_under_assignment_plugin.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_overloaded_assignment.kt,
@@ -94,13 +97,14 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceAssignment.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceBinarySam.kt]
 
-When Kotlin code writes to a val that is already definitely assigned, or
-writes to any parameter, the flow analysis MUST report K21002
-ValReassignment. A write after a jump retains the facts at the jump. The
-type inference MUST report K21002 for a write to the property of a Java
-getter that has no setter (REQ-9971). Where a compilation configures the
-assignment compiler plugin, an `=` that the plugin turns into a call of
-`assign` is no write.
+When Kotlin code writes to a val that may already be assigned, or writes
+to any parameter, the flow analysis MUST report K21002 ValReassignment.
+A write after a jump retains the facts at the jump. The possible
+assignments of a called-in-place lambda follow its normal, exceptional,
+and non-local exits. The type inference MUST report K21002 for a write
+to the property of a Java getter that has no setter (REQ-9971). Where a
+compilation configures the assignment compiler plugin, an `=` that the
+plugin turns into a call of `assign` is no write.
 
 ## REQ-6603
 

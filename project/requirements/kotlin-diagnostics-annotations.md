@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-annotations
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Kotlin Diagnostics Annotations requirements
@@ -10,7 +10,7 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
@@ -28,6 +28,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/15-annotations/OptInOnUseSiteIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_bare_property.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_classpath_marker.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_contract_suppression.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_constant_level_property.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_constructor_call.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_default_level_constant_message.kt,

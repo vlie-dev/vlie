@@ -593,8 +593,9 @@ pub(super) fn infer_path<'db>(
             let narrowed = ctx
                 .refinements
                 .narrowed_type_target(&target, declared, ctx.db);
-            record_local_smartcast(ctx, expr_id, owner, binding, declared, narrowed);
-            InferTy::Resolved(narrowed)
+            InferTy::Resolved(apply_local_smartcast(
+                ctx, expr_id, owner, binding, declared, narrowed,
+            ))
         }
         ResolvedName::Local(b) => {
             let base = ctx
@@ -2064,8 +2065,7 @@ pub(super) fn member_property_stability<'db>(
     member_index: u32,
     receiver: Type<'db>,
 ) -> Option<Result<(), vlie_common::DiagnosticKind>> {
-    use vlie_def::MemberDeclKind;
-    let decl = ctx.type_decl(owner);
+    use vlie_def::{MemberDeclKind, MemberItem};
     if inherited_by_class_delegation(ctx, receiver, owner)
         && vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
             .kotlin_feature_enabled("UnstableSmartcastOnDelegatedProperties")
@@ -2074,30 +2074,45 @@ pub(super) fn member_property_stability<'db>(
             vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
         ));
     }
-    let in_source = matches!(owner.origin(ctx.db), DeclOrigin::Source(_));
+    let in_source = matches!(
+        owner.origin(ctx.db),
+        DeclOrigin::Source(_) | DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    );
     // A class file's `val` may be recompiled with a different getter.
     let cross_module = vlie_common::DiagnosticKind::KCrossModulePropertySmartcastImpossible;
-    if !in_source {
-        if !decl.member_is_kotlin_property(ctx.db, member_index) {
-            return None;
-        }
-        // A backing field read by name states no property facts.
-        if !matches!(
-            decl.member(ctx.db, member_index)?.kind,
-            MemberDeclKind::Property { .. }
-        ) {
-            return Some(Err(cross_module));
-        }
-    }
-    let member = decl.member(ctx.db, member_index)?;
-    let MemberDeclKind::Property {
-        is_var,
-        has_custom_getter,
-        has_delegate,
-        ..
-    } = member.kind
-    else {
-        return None;
+    let (is_var, has_custom_getter, has_delegate, modifiers) =
+        if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+            let MemberItem::Property(property) = members.get(member_index as usize)? else {
+                return None;
+            };
+            (
+                property.is_var,
+                property.accessors.iter().any(|a| !a.setter && a.has_body),
+                property.has_delegate,
+                property.modifiers,
+            )
+        } else {
+            let decl = ctx.type_decl(owner);
+            if !in_source && !decl.member_is_kotlin_property(ctx.db, member_index) {
+                return None;
+            }
+            let member = decl.member(ctx.db, member_index)?;
+            let MemberDeclKind::Property {
+                is_var,
+                has_custom_getter,
+                has_delegate,
+                ..
+            } = member.kind
+            else {
+                // A backing field read by name states no property facts.
+                return (!in_source).then_some(Err(cross_module));
+            };
+            (is_var, has_custom_getter, has_delegate, member.modifiers)
+        };
+    let same_module = match owner.origin(ctx.db) {
+        DeclOrigin::Source(file) => vlie_salsa::can_read_internal(ctx.db, ctx.file, file),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => true,
+        _ => false,
     };
     // A default getter, even an explicitly written one, still reads the field.
     let kind = if is_var {
@@ -2109,12 +2124,9 @@ pub(super) fn member_property_stability<'db>(
     } else if has_delegate {
         // A class file says only that the getter isn't the default one.
         Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
-    } else if member_is_open(ctx, owner, member.modifiers) && !has_final_type(ctx, receiver) {
+    } else if member_is_open(ctx, owner, modifiers) && !has_final_type(ctx, receiver) {
         Some(vlie_common::DiagnosticKind::KOpenPropertySmartcastImpossible)
-    } else if !matches!(
-        owner.origin(ctx.db),
-        DeclOrigin::Source(file) if vlie_salsa::can_read_internal(ctx.db, ctx.file, file)
-    ) {
+    } else if !same_module {
         Some(cross_module)
     } else {
         None
@@ -2143,12 +2155,10 @@ fn member_is_open<'db>(
     if modifiers.contains(Modifiers::OPEN) || modifiers.contains(Modifiers::ABSTRACT) {
         return true;
     }
-    let decl = ctx.type_decl(owner);
-    let kind = decl.kind(ctx.db);
+    let (kind, class) = stability_class_shape(ctx, owner);
     if kind.is_interface_like() {
         return true;
     }
-    let class = decl.modifiers(ctx.db);
     modifiers.contains(Modifiers::OVERRIDE)
         && matches!(kind, DeclKind::Class)
         && (class.contains(Modifiers::OPEN)
@@ -2169,9 +2179,8 @@ fn has_final_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
 /// Whether no class can extend `class`.
 pub(super) fn is_final_class<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> bool {
     use vlie_def::{DeclKind, Modifiers};
-    let decl = ctx.type_decl(class);
-    let modifiers = decl.modifiers(ctx.db);
-    match decl.kind(ctx.db) {
+    let (kind, modifiers) = stability_class_shape(ctx, class);
+    match kind {
         DeclKind::Object | DeclKind::CompanionObject => true,
         DeclKind::Class | DeclKind::Enum | DeclKind::ValueClass => {
             // A Java class is open unless it says `final`.
@@ -2183,6 +2192,22 @@ pub(super) fn is_final_class<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db
         }
         _ => false,
     }
+}
+
+/// Local and anonymous class declarations reside in HIR, outside the
+/// ordinary source and class-file declaration provider.
+fn stability_class_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+) -> (vlie_def::DeclKind, vlie_def::Modifiers) {
+    if let Some(item) = vlie_hir::local_class_item(ctx.db, owner) {
+        return (item.kind.into(), item.modifiers);
+    }
+    if matches!(owner.origin(ctx.db), DeclOrigin::Anonymous { .. }) {
+        return (vlie_def::DeclKind::Object, vlie_def::Modifiers::FINAL);
+    }
+    let decl = ctx.type_decl(owner);
+    (decl.kind(ctx.db), decl.modifiers(ctx.db))
 }
 
 /// Whether Kotlin source declares the class `tid`, which is final unless it
@@ -2268,19 +2293,6 @@ fn resolve_field_on_narrowed<'db>(
         }
     }
     super::extension_property::infer_access(ctx, expr_id, receiver_expr, narrowed, field_name)
-}
-
-/// The name of `binding` when a `by` delegate gives its value.
-fn delegated_local_name<'db>(
-    ctx: &InferenceContext<'db>,
-    binding: vlie_hir::BindingId<'db>,
-) -> Option<SmolStr> {
-    let body = &ctx.bwsm.body;
-    let delegated = body.stmts.iter().any(|(_, stmt)| {
-        matches!(stmt, vlie_hir::Stmt::Let { pat, delegate: Some(_), .. }
-            if matches!(body.pats[*pat], vlie_hir::Pat::Bind { binding: bound, .. } if bound == binding))
-    });
-    delegated.then(|| body.bindings[binding].name.clone())
 }
 
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
@@ -2618,14 +2630,67 @@ pub(super) fn local_smartcast<'db>(
         ctx.smart_cast_reads.insert(expr_id);
     }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
+    apply_local_smartcast(ctx, expr_id, ctx.func, binding, base, narrowed)
+}
+
+/// Property stability of a binding presented as a local by lowering.
+/// The class initialization body binds constructor properties alongside
+/// ordinary parameters. In a class member initializer or `init` block a
+/// mutable property is read, while the constructor header sees a parameter.
+pub(super) fn local_property_instability<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+    expr: ExprId<'db>,
+) -> Option<vlie_common::DiagnosticKind> {
+    if super::narrow_places::delegated_local(ctx, owner, binding) {
+        return Some(vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible);
+    }
+    let body = &ctx.bwsm.body;
+    if owner != ctx.func
+        || !body.constructor_properties.contains(&binding)
+        || !body.bindings[binding].is_mutable
+    {
+        return None;
+    }
+    let Expr::Block { stmts, .. } = &body.exprs[body.body_expr?] else {
+        return None;
+    };
+    let member_start = stmts.iter().find_map(|&stmt| {
+        let ptr = ctx.bwsm.source_map.stmt_source(stmt)?.as_ref()?;
+        matches!(
+            ptr.kind(),
+            vlie_common::SyntaxKind::KT_INIT_BLOCK | vlie_common::SyntaxKind::KT_PROPERTY_DECL
+        )
+        .then(|| ptr.range_in_body().start())
+    })?;
+    (ctx.expr_diagnostic_range(expr).start() >= member_start)
+        .then_some(vlie_common::DiagnosticKind::KMutablePropertySmartcastImpossible)
+}
+
+/// The demand on a local read is the same when the local is captured by a
+/// class member. A binding representing a property gets property stability.
+fn apply_local_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    owner: FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+    base: Type<'db>,
+    narrowed: Type<'db>,
+) -> Type<'db> {
     if narrowed != base
         && !super::flow::is_java(ctx)
-        && let Some(name) = delegated_local_name(ctx, binding)
+        && let Some(kind) = local_property_instability(ctx, owner, binding, expr_id)
     {
-        // A delegated local runs `getValue` on each read, as a delegated
-        // member property does (K17003).
+        let name = if owner == ctx.func {
+            ctx.bwsm.body.bindings[binding].name.clone()
+        } else {
+            vlie_hir::function_body(ctx.db, owner).body.bindings[binding]
+                .name
+                .clone()
+        };
         let stability = super::narrow_places::ChainStability::Unstable {
-            kind: vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
+            kind,
             property_name: name,
         };
         return match apply_member_smartcast(ctx, expr_id, InferTy::Resolved(base), |_| stability) {
@@ -2633,7 +2698,7 @@ pub(super) fn local_smartcast<'db>(
             _ => base,
         };
     }
-    record_local_smartcast(ctx, expr_id, ctx.func, binding, base, narrowed);
+    record_local_smartcast(ctx, expr_id, owner, binding, base, narrowed);
     narrowed
 }
 
@@ -4874,8 +4939,8 @@ pub(super) fn select_field_for_use<'db>(
 
 /// Select a field or property across all member classes of `receiver_t` (a
 /// single class, a multi-bound type parameter, or a Kotlin intersection):
-/// returns the first accessible match across any site, falling back to the
-/// first inaccessible match only after every site has been checked.
+/// returns the accessible match with the most specific read type across
+/// the bounds, falling back to an inaccessible match only when necessary.
 pub(super) fn select_field_on_receiver<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
@@ -4901,17 +4966,31 @@ pub(super) fn select_field_on_receiver_for_use<'db>(
     use_site: vlie_def::KotlinApiUseSite,
 ) -> Option<SelectedField<'db>> {
     let mut hidden_fallback = None;
+    let mut selected: Option<SelectedField<'db>> = None;
     for site in super::receivers::member_classes(ctx, receiver_t) {
         let site_scope = super::receivers::narrow_field_scope(ctx, site, scope);
         let Some(field) = select_field_for_use(ctx, site, name, site_scope, use_site) else {
             continue;
         };
-        if !field.hidden {
+        if field.hidden {
+            hidden_fallback.get_or_insert(field);
+            continue;
+        }
+        if super::flow::is_java(ctx) {
             return Some(field);
         }
-        hidden_fallback.get_or_insert(field);
+        // A property shared by unrelated bounds has the more specific
+        // covariant read type, as if their signatures were intersected.
+        if selected.as_ref().is_none_or(|prior| {
+            let mut checker = crate::SubtypeChecker::new(ctx.db, ctx.view);
+            field.ty != prior.ty
+                && checker.is_subtype(field.ty, prior.ty)
+                && !checker.is_subtype(prior.ty, field.ty)
+        }) {
+            selected = Some(field);
+        }
     }
-    hidden_fallback
+    selected.or(hidden_fallback)
 }
 
 /// Record a selected field or property on `expr_id`, run visibility and
@@ -5761,13 +5840,19 @@ pub(super) fn infer_field_access<'db>(
     // fully-known supertype chain, and by an extension of that name in scope,
     // which resolves on the receiver without being a class member. A function
     // of the name is no property: Kotlin reads one only by calling it.
-    // A receiver typed `Any` goes unreported: its members come from a smart
-    // cast, and inference doesn't follow every one kotlinc does.
+    // A receiver typed Any can still be missing a smart cast. Report the
+    // absent member when the flow establishes an exclusion or refuses a
+    // guard because the receiver's value identity is unstable.
+    let receiver_is_any = receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny);
+    let flow_refuses_member = receiver_is_any
+        && super::resolve_narrow_target(ctx, receiver_expr).is_some_and(|target| {
+            !ctx.refinements.exclusions(&target).is_empty()
+                || super::narrow_places::unstable_alias(ctx, receiver_expr, &target)
+        });
     if matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) && !receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
-        && every_class_is_declared(ctx, receiver_t)
+    ) && (flow_refuses_member || (!receiver_is_any && every_class_is_declared(ctx, receiver_t)))
         && supertypes_fully_resolved(ctx, receiver_t)
         && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t, use_site)
     {

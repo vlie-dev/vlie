@@ -121,7 +121,7 @@ pub(super) fn of_entry<'db>(
         (None, Vec::new(), Writes::default())
     } else {
         (
-            super::resolve_narrow_target(ctx, place_read(&ctx.bwsm.body, subject)),
+            super::resolve_fact_target(ctx, place_read(&ctx.bwsm.body, subject)),
             non_null_facts(ctx, subject),
             ctx.condition_writes
                 .get(&when_expr)
@@ -215,8 +215,8 @@ fn of_condition<'db>(
                     _ => {}
                 }
             }
-            if let Some(NarrowTarget::Local(binding)) = target
-                && let Some(imp) = ctx.refinements.implications(*binding)
+            if let Some(target) = target
+                && let Some(imp) = ctx.refinements.implications_for(target)
             {
                 match &ctx.bwsm.body.exprs[*value] {
                     _ if tests_null => {
@@ -288,18 +288,6 @@ fn of_condition<'db>(
                 let (matched, failed) = if *negated { (is_not, is) } else { (is, is_not) };
                 facts.matched.push(matched);
                 facts.failed.push(failed);
-                if let NarrowTarget::Local(binding) = target
-                    && let Some(alias) = ctx
-                        .refinements
-                        .implications(*binding)
-                        .and_then(|imp| imp.alias_of.clone())
-                {
-                    let is = (alias.clone(), Narrowing::IsType(tested));
-                    let is_not = (alias, Narrowing::IsNotType(tested));
-                    let (matched, failed) = if *negated { (is_not, is) } else { (is, is_not) };
-                    facts.matched.push(matched);
-                    facts.failed.push(failed);
-                }
             }
         }
         _ => {}

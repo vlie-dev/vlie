@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-definite-assignment
-revised: 2026-12-20
+revised: 2026-12-30
 ---
 
 # Java Diagnostics Definite Assignment requirements
@@ -10,14 +10,15 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_after_a_switch_that_completes.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_read_in_unreachable_code.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_pattern_after_exhaustive_switch_negative.java,
-  crates/vlie-cfg/tests/cfg.rs]
+  crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java]
 
 When a local variable in a file without syntax errors is read at a point
 where it is not definitely assigned on every path, the flow analysis

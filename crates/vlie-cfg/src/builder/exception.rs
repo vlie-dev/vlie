@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir::{CatchClause, ExprId};
+use super::branch::{enter, entered_expression, exit};
+use vlie_hir::flow::{FlowControl, FlowEdgeKind as Edge, FlowPoint};
+use vlie_hir::{CatchClause, ExprId, HirNode};
 
 use super::{
     CfgBuilder, FinallyFrame, Jump, LabeledBlockFrame, LoopFrame, NormalFinally, SwitchBreakFrame,
-    Task,
+    SwitchJoinFrame, Task,
 };
 use crate::{BasicBlockId, Terminator};
 
@@ -26,7 +28,7 @@ struct SuspendedFrames<'db> {
     loops: Vec<LoopFrame<'db>>,
     switch_breaks: Vec<SwitchBreakFrame<'db>>,
     labeled_blocks: Vec<LabeledBlockFrame<'db>>,
-    switch_joins: Vec<(BasicBlockId<'db>, bool)>,
+    switch_joins: Vec<SwitchJoinFrame<'db>>,
 }
 
 impl<'db> SuspendedFrames<'db> {
@@ -84,7 +86,10 @@ struct FinallyCopies<'db> {
 }
 
 pub(super) struct TryState<'a, 'db> {
+    outer: ExprId<'db>,
+    body: ExprId<'db>,
     catches: &'a [CatchClause<'db>],
+    catch_points: Vec<ExprId<'db>>,
     catch_blocks: Vec<BasicBlockId<'db>>,
     next_catch: usize,
     finally: Option<FinallyCopies<'db>>,
@@ -94,18 +99,13 @@ pub(super) struct TryState<'a, 'db> {
     conts: Vec<Option<BasicBlockId<'db>>>,
 }
 
-/// Where a `break` or `continue` to `frame` goes, and the `finally` depth
-/// there. One with no frame, outside a loop or to a label nothing has, is an
-/// error of its own and goes nowhere: the body doesn't complete through it.
-fn jump_to<'db>(frame: Option<(BasicBlockId<'db>, usize)>) -> (Terminator<'db>, usize) {
-    match frame {
-        Some((target, depth)) => (Terminator::Goto(target), depth),
-        None => (Terminator::Unreachable, 0),
-    }
+/// A malformed jump has no materialized destination.
+fn jump_to<'db>(target: Option<BasicBlockId<'db>>) -> Terminator<'db> {
+    target.map_or(Terminator::Unreachable, Terminator::Goto)
 }
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
-    pub(super) fn lower_jump(&mut self, jump: Jump<'db>) {
+    pub(super) fn lower_jump(&mut self, jump: Jump<'db>, source: ExprId<'db>) {
         let Some(block) = self.current else {
             return;
         };
@@ -113,21 +113,41 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Jump::External(source) => Some(source),
             _ => None,
         };
-        let (target, target_depth) = match jump {
-            Jump::Return => (Terminator::Return { exit: self.exit }, 0),
-            Jump::External(_) => (Terminator::Goto(self.exit), 0),
+        let target = match jump {
+            Jump::Return => Terminator::Return { exit: self.exit },
+            Jump::External(_) => Terminator::Goto(self.exit),
             Jump::Throw => {
                 self.throw_to_handler(block);
                 self.current = self.after_jump(block);
                 return;
             }
             Jump::Nowhere => jump_to(None),
-            Jump::Break(label) => jump_to(self.break_frame(label)),
-            Jump::Continue(label) => jump_to(
-                self.loop_frame(label)
-                    .map(|f| (f.continue_target, f.finally_depth)),
-            ),
+            Jump::Break(owner) => jump_to(self.break_frame(owner)),
+            Jump::Continue(owner) => jump_to(self.loop_frame(owner).map(|f| f.continue_target)),
         };
+        self.lower_transfer(block, target, source, external);
+    }
+
+    /// Materialize the finally route selected by the structural stage. A
+    /// non-local exit can cross several callable graphs; each materializes the
+    /// part of its route whose frames are active in that graph.
+    pub(super) fn lower_transfer(
+        &mut self,
+        block: BasicBlockId<'db>,
+        target: Terminator<'db>,
+        source: ExprId<'db>,
+        external: Option<ExprId<'db>>,
+    ) {
+        let mut target_depth = self.finally_stack.len();
+        if let Some(FlowControl::Jump { transfer, .. }) =
+            self.skeleton.control(HirNode::Expr(source))
+        {
+            for &clause in transfer.finally_clauses() {
+                if target_depth > 0 && self.finally_stack[target_depth - 1].finally_expr == clause {
+                    target_depth -= 1;
+                }
+            }
+        }
         if self.finally_stack.len() > target_depth {
             self.route_through_finally(Box::new(FinallyRoute {
                 jump: block,
@@ -199,40 +219,84 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     pub(super) fn lower_try(
         &mut self,
-        body: ExprId<'db>,
+        outer: ExprId<'db>,
         catches: &'a [CatchClause<'db>],
-        finally: Option<ExprId<'db>>,
         closes_resource: bool,
         current: BasicBlockId<'db>,
     ) {
-        let finally = finally.map(|expr| FinallyCopies {
-            expr,
-            normal: self.new_block(),
-            exceptional: self.new_block(),
+        let Some(body) = self.entered_successor(enter(outer)) else {
+            return;
+        };
+        let finally = self
+            .edge_by_kind(exit(body), Edge::Normal)
+            .and_then(|edge| match edge.target {
+                FlowPoint::FinallyEnter { clause, .. } => Some(clause),
+                _ => None,
+            })
+            .map(|expr| FinallyCopies {
+                expr,
+                normal: self.new_block(),
+                exceptional: self.new_block(),
+            });
+        // Catch entries come from the graph; only binding declarations
+        // need HIR payloads. Runtime exception subtypes are outside DA.
+        let dispatch_point = self
+            .edge_by_kind(enter(body), Edge::Catch)
+            .map(|edge| edge.target);
+        let catch_points: Vec<_> = dispatch_point
+            .into_iter()
+            .flat_map(|point| {
+                self.successors(point)
+                    .into_iter()
+                    .filter(|edge| edge.kind == Edge::Catch)
+                    .filter_map(|edge| entered_expression(edge.target))
+            })
+            .collect();
+        let catch_blocks: Vec<_> = catch_points.iter().map(|_| self.new_block()).collect();
+        let outer_handler = self.handler_stack.last().copied().unwrap_or(self.exit);
+        let exception_target = |point| match point {
+            FlowPoint::FinallyEnter { clause, .. } => finally
+                .filter(|copies| copies.expr == clause)
+                .map_or(outer_handler, |copies| copies.exceptional),
+            _ => outer_handler,
+        };
+        let unhandled = dispatch_point.and_then(|point| {
+            self.edge_by_kind(point, Edge::Throw)
+                .map(|edge| exception_target(edge.target))
         });
-
-        // A dispatch block reaches every catch. Matching an exception's type
-        // to an individual clause is outside this graph's model.
-        let catch_blocks: Vec<_> = catches.iter().map(|_| self.new_block()).collect();
-        let catch_dispatch = (!catch_blocks.is_empty()).then(|| {
+        let catch_dispatch = dispatch_point.map(|point| {
             let dispatch = self.new_block();
+            // Catch order is the predecessor's outgoing edge order.
+            let arms = self
+                .successors(point)
+                .into_iter()
+                .filter(|edge| edge.kind == Edge::Catch)
+                .filter_map(|edge| {
+                    let target = entered_expression(edge.target)?;
+                    let index = catch_points.iter().position(|&body| body == target)?;
+                    Some((None, catch_blocks[index]))
+                })
+                .collect();
             self.set_terminator(
                 dispatch,
                 Terminator::Switch {
                     scrutinee: body,
-                    arms: catch_blocks.iter().map(|&block| (None, block)).collect(),
+                    arms,
                     default: None,
                 },
             );
+            // An unhandled exception follows the graph's exceptional route,
+            // which may run this region's finally before propagating.
+            self.blocks[dispatch].exception = unhandled;
             dispatch
         });
-        let outer_handler = self.handler_stack.last().copied().unwrap_or(self.exit);
-        let handler = catch_dispatch
-            .or(finally.map(|copies| copies.exceptional))
-            .unwrap_or(outer_handler);
-
+        let handler = match self.skeleton.exception_exit(body) {
+            FlowPoint::CatchDispatch(owner) if owner == outer => {
+                catch_dispatch.unwrap_or(outer_handler)
+            }
+            point => exception_target(point),
+        };
         if let Some(copies) = finally {
-            // Exits from both the body and its catches leave this finally.
             self.finally_stack.push(FinallyFrame {
                 finally_expr: copies.expr,
                 handler_depth: self.handler_stack.len(),
@@ -242,7 +306,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 switch_join_depth: self.switch_join_stack.len(),
             });
         }
-
         // The empty entry block's exception edge carries the state before
         // the try, even when the body has no operations (JLS 16.2.15).
         self.handler_stack.push(handler);
@@ -251,7 +314,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.set_goto(current, try_entry);
         self.set_goto(try_entry, body_start);
         self.tasks.push(Task::TryBodyDone(Box::new(TryState {
+            outer,
+            body,
             catches,
+            catch_points,
             catch_blocks,
             next_catch: 0,
             finally,
@@ -265,7 +331,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     pub(super) fn finish_try_body(&mut self, mut state: Box<TryState<'a, 'db>>) {
         self.handler_stack.pop();
-        self.connect_protected_end(&mut state);
+        let body = state.body;
+        self.connect_protected_end(&mut state, body);
         // An exception from a catch reaches the exceptional finally copy or
         // propagates to the enclosing handler (JLS 14.20.2).
         self.handler_stack
@@ -273,19 +340,29 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.lower_next_catch(state);
     }
 
-    fn connect_protected_end(&mut self, state: &mut TryState<'_, 'db>) {
-        if let Some(end) = self.current {
-            if let Some(copies) = state.finally {
+    fn connect_protected_end(&mut self, state: &mut TryState<'_, 'db>, source: ExprId<'db>) {
+        let Some(end) = self.current else { return };
+        let Some(edge) = self.edge_by_kind(exit(source), Edge::Normal) else {
+            unreachable!("protected region has no structural completion port");
+        };
+        match edge.target {
+            FlowPoint::FinallyEnter { clause, .. } => {
+                let Some(copies) = state.finally.filter(|copies| copies.expr == clause) else {
+                    unreachable!("normal protected exit names another region's finally");
+                };
                 self.set_goto(end, copies.normal);
-            } else {
-                state.conts.push(Some(end));
             }
+            target if target == exit(state.outer) => state.conts.push(Some(end)),
+            target => unreachable!("protected region exits to an unbound port: {target:?}"),
         }
     }
 
     fn lower_next_catch(&mut self, mut state: Box<TryState<'a, 'db>>) {
-        if let Some(clause) = state.catches.get(state.next_catch) {
+        if let Some(&body) = state.catch_points.get(state.next_catch) {
             let block = state.catch_blocks[state.next_catch];
+            let Some(clause) = state.catches.iter().find(|clause| clause.body == body) else {
+                unreachable!("catch edge has no binding declaration");
+            };
             self.declare(block, clause.binding, Some(clause.body));
             let start = if state.finally.is_some() {
                 let start = self.new_block();
@@ -296,7 +373,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             };
             state.next_catch += 1;
             self.tasks.push(Task::CatchDone(state));
-            self.tasks.push(Task::ExprAt(Some(clause.body), start));
+            self.tasks.push(Task::ExprAt(Some(body), start));
         } else if let Some(copies) = state.finally {
             // Both normal and exceptional copies run outside their own try.
             self.handler_stack.pop();
@@ -310,7 +387,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     }
 
     pub(super) fn finish_catch(&mut self, mut state: Box<TryState<'a, 'db>>) {
-        self.connect_protected_end(&mut state);
+        let body = state.catch_points[state.next_catch - 1];
+        self.connect_protected_end(&mut state, body);
         self.lower_next_catch(state);
     }
 

@@ -19,7 +19,7 @@
 //! [`Step::PushExpected`]/[`Step::PopExpected`] steps so bidirectional
 //! inference is preserved exactly, without call recursion.
 
-use vlie_hir::{BinaryOp, ExprId, StmtId};
+use vlie_hir::{BinaryOp, Expr, ExprId, HirNode, StmtId, flow::FlowPoint};
 use vlie_types::InferTy;
 
 use crate::context::{Expected, InferenceContext};
@@ -41,7 +41,7 @@ pub(super) enum PostStep<'db> {
     /// Join normal body completion and continues before a Kotlin loop step.
     LoopAfterBody(ExprId<'db>),
     /// Join the resumed Kotlin call's exit facts with the saved facts.
-    JoinRefinements,
+    JoinRefinements(ExprId<'db>),
     /// Record a `try` body's completion and switch to exceptional catch entry.
     TryAfterBody(ExprId<'db>),
     /// Fold a `catch` handler's completion and restore sibling catch entry.
@@ -144,11 +144,13 @@ pub(super) enum Step<'db> {
     /// Evaluate an expression: record its inferred type, scheduling its children
     /// and a [`Step::Post`] for its post-child logic.
     Eval(ExprId<'db>),
-    /// A Nothing-typed expression cannot reach the next expression in a loop.
-    CheckLoopReachability(ExprId<'db>),
+    /// A Nothing-typed expression has no normal continuation.
+    CheckFlowReachability(ExprId<'db>),
     /// Evaluate a statement: bind its pattern / drive its initializer, scheduling
     /// its child expressions.
     EvalStmt(StmtId<'db>),
+    /// Associate the statement exit with its resulting flow.
+    FinishStmt(StmtId<'db>),
     /// Record the facts in force where a local class is declared.
     DeclareClass(vlie_hir::InnerClass),
     /// Snapshot facts immediately before a conditional child starts.
@@ -159,9 +161,8 @@ pub(super) enum Step<'db> {
     /// Fold the paths that skip the next link of a safe-call chain into the
     /// saved ones.
     SkipSafeCallLink,
-    /// Prove the place an expression names null and apply any `returns(null)`
-    /// contract facts, as an Elvis fallback `x ?: y` runs only when `x` is null.
-    AssumeNull(ExprId<'db>),
+    /// Fork an Elvis operand into its non-null result and null fallback.
+    ForkElvis(ExprId<'db>),
     /// Push an expected-type frame for the duration of the next scheduled child.
     PushExpected(Expected<'db>),
     /// Pop the expected-type frame pushed by a matching [`Step::PushExpected`].
@@ -198,10 +199,16 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             Step::PushYieldTarget(t) => ctx.push_yield_target(t),
             Step::PopYieldTarget => ctx.pop_yield_target(),
             Step::DeclareClass(class) => super::class_facts::record(ctx, class),
-            Step::SaveRefinements => ctx.refinements.save_top(),
+            Step::SaveRefinements => ctx.refinements.defer_continuation(),
             Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
             Step::SkipSafeCallLink => ctx.refinements.skip_safe_call_link(),
-            Step::AssumeNull(expr) => assume_expr_null(ctx, expr),
+            Step::ForkElvis(expr) => {
+                let entry = ctx.refinements.freeze_point();
+                assume_expr_non_null(ctx, expr);
+                ctx.refinements.defer_continuation();
+                ctx.refinements.follow_point(entry);
+                assume_expr_null(ctx, expr);
+            }
             Step::Post(post) => run_post(ctx, post, &mut stack),
             // A synthesized desugar can reuse one `ExprId` as the child of two
             // different parents (a loop's iterator temporary is the receiver
@@ -215,21 +222,45 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             // its type recorded" already holds from the first visit.
             Step::Eval(id) if ctx.in_progress.expr_tys.get(id).is_some() => {}
             Step::Eval(id) => {
-                if ctx.refinements.has_active_loop() {
-                    stack.push(Step::CheckLoopReachability(id));
-                }
+                ctx.refinements
+                    .record_point(FlowPoint::Enter(HirNode::Expr(id)));
+                stack.push(Step::CheckFlowReachability(id));
                 super::expr::eval_one(ctx, id, &mut stack);
                 super::integer_literal::record_contextual_type(ctx, id);
             }
             // The enclosing candidate checks this call after resuming its atoms.
-            Step::CheckLoopReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
-            Step::CheckLoopReachability(id) => {
-                super::loops::resolve_lambda_args(ctx, id);
-                if super::flow::is_never(ctx, &ctx.expr_ty(id)) {
-                    ctx.refinements.mark_unreachable();
+            Step::CheckFlowReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
+            Step::CheckFlowReachability(id) => {
+                if ctx.refinements.has_active_loop() {
+                    super::loops::resolve_lambda_args(ctx, id);
                 }
+                let expr = &ctx.bwsm.body.exprs[id];
+                let abrupt = matches!(
+                    expr,
+                    Expr::Return { .. }
+                        | Expr::Throw(_)
+                        | Expr::Break { .. }
+                        | Expr::Continue { .. }
+                        | Expr::Yield { .. }
+                );
+                let nonreturning_value = !super::flow::is_java(ctx)
+                    && expr.produces_own_value()
+                    && super::flow::is_never(ctx, &ctx.expr_ty(id));
+                if abrupt || nonreturning_value {
+                    ctx.refinements.end_normal_flow();
+                }
+                ctx.refinements
+                    .record_point(FlowPoint::Exit(HirNode::Expr(id)));
             }
-            Step::EvalStmt(id) => super::flow::eval_stmt_one(ctx, id, &mut stack),
+            Step::EvalStmt(id) => {
+                ctx.refinements
+                    .record_point(FlowPoint::Enter(HirNode::Stmt(id)));
+                stack.push(Step::FinishStmt(id));
+                super::flow::eval_stmt_one(ctx, id, &mut stack);
+            }
+            Step::FinishStmt(id) => ctx
+                .refinements
+                .record_point(FlowPoint::Exit(HirNode::Stmt(id))),
         }
     }
 }
@@ -241,32 +272,71 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
         PostStep::LoopAfterBody(id) => ctx
             .refinements
             .finish_loop_body(id, &ctx.inline_loop_lambdas),
-        PostStep::JoinRefinements => ctx.refinements.join_saved(),
+        PostStep::JoinRefinements(call) => {
+            // A resumed argument that cannot complete has no edge into its
+            // enclosing call, even when its callback was typed later.
+            if ctx.refinements.dead_exit(call) {
+                ctx.refinements.follow_continuation();
+                ctx.refinements.end_normal_flow();
+            } else {
+                ctx.refinements.join_continuation();
+            }
+        }
         PostStep::TryAfterBody(body) => {
-            let diverges = super::flow::is_never(ctx, &ctx.expr_ty(body));
             let writes = crate::refinements::collect_assigned_targets(ctx, body);
-            ctx.refinements.finish_try_body(diverges, &writes);
+            ctx.refinements.finish_try_body(&writes);
         }
         PostStep::TryAfterCatch(catch_body) => {
-            let diverges = super::flow::is_never(ctx, &ctx.expr_ty(catch_body));
             let writes = crate::refinements::collect_assigned_targets(ctx, catch_body);
-            ctx.refinements.finish_try_catch(diverges, &writes);
+            ctx.refinements.finish_try_catch(&writes);
         }
-        PostStep::TryBeforeFinally => ctx.refinements.begin_try_finally(),
+        PostStep::TryBeforeFinally => {
+            let depth = ctx.refinements.try_depth();
+            for frame in &mut ctx.lambda_return_frames {
+                for exit in &mut frame.return_exits {
+                    if exit.try_depth == depth {
+                        exit.through_finally = true;
+                    }
+                }
+            }
+            ctx.refinements.begin_try_finally();
+        }
         PostStep::TryAfterFinally(finally) => {
             let writes = crate::refinements::collect_assigned_targets(ctx, finally);
+            let depth = ctx.refinements.try_depth();
+            let exit = ctx.refinements.freeze_point();
             ctx.refinements.finish_try_finally(&writes);
-            let outer_depth = ctx.refinements.try_depth();
             for frame in &mut ctx.lambda_return_frames {
-                for (depth, exit) in &mut frame.return_exits {
-                    if *depth > outer_depth {
-                        exit.clear_targets(&writes);
-                        *depth = outer_depth;
+                frame.return_exits.retain_mut(|returned| {
+                    if returned.try_depth != depth {
+                        return true;
+                    }
+                    returned.try_depth -= 1;
+                    if !returned.through_finally {
+                        return true;
+                    }
+                    returned.through_finally = false;
+                    if !ctx.refinements.reaches(exit) {
+                        return false;
+                    }
+                    returned.node = ctx
+                        .refinements
+                        .through_finally(returned.node, exit, &writes);
+                    true
+                });
+            }
+        }
+        PostStep::TryFinish => {
+            let depth = ctx.refinements.try_depth();
+            ctx.refinements.finish_try_without_finally();
+            for frame in &mut ctx.lambda_return_frames {
+                for exit in &mut frame.return_exits {
+                    if exit.try_depth == depth {
+                        exit.try_depth -= 1;
                     }
                 }
             }
         }
-        PostStep::TryFinish => ctx.refinements.finish_try_without_finally(),
         PostStep::Expr(expr) => {
             super::expr::post_expr(ctx, expr, stack);
             super::integer_literal::record_contextual_type(ctx, expr);
@@ -358,7 +428,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
 /// proves ([`crate::refinements::non_null_facts`]).
 pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
     for (target, fact) in crate::refinements::non_null_facts(ctx, expr) {
-        ctx.refinements.narrow_target(target, fact);
+        ctx.refinements.narrow_target(&target, fact);
     }
 }
 
@@ -366,21 +436,19 @@ pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: E
 /// `x ?: y`): narrow the place `expr` names to `Null` and apply any
 /// `returns(null) implies` contract facts recorded for `expr`.
 pub(super) fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
-    if let Some(target) = super::resolve_narrow_target(ctx, expr) {
-        if let NarrowTarget::Local(local) = target
-            && let Some(imp) = ctx.refinements.implications(local)
-        {
+    if let Some(target) = super::resolve_fact_target(ctx, expr) {
+        if let Some(imp) = ctx.refinements.implications_for(&target) {
             let on_null = imp.on_null.clone();
             for (t, narrowing) in on_null {
-                ctx.refinements.narrow_target(t, narrowing);
+                ctx.refinements.narrow_target(&t, narrowing);
             }
         }
-        ctx.refinements.narrow_target(target, Narrowing::Null);
+        ctx.refinements.narrow_target(&target, Narrowing::Null);
     }
     if let Some(facts) = ctx.call_contract_narrowings.get(&expr) {
         let on_null = facts.on_null.clone();
         for (target, narrowing) in on_null {
-            ctx.refinements.narrow_target(target, narrowing);
+            ctx.refinements.narrow_target(&target, narrowing);
         }
     }
 }

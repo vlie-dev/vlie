@@ -49,7 +49,15 @@ fn walk_visits_every_node_of_a_body() {
     for func in file_functions(db.db(), sf) {
         let bwsm = function_body(db.db(), func);
         let infer = inference(db.db(), func);
-        let cx = HirContext::for_test(db.db(), func, sf, Language::Java, &bwsm, &infer);
+        let cx = HirContext::new(
+            db.db(),
+            func,
+            sf,
+            Language::Java,
+            &bwsm,
+            &infer,
+            HirContext::cached_graph,
+        );
         let mut out = Vec::new();
         run_checks_on_body(&cx, &checks, &mut out);
         total += ENTERED.with(|c| c.get());
@@ -289,11 +297,58 @@ fn context_exposes_body_scopes_and_lazy_cfg() {
     let func = file_functions(db.db(), sf)[0];
     let bwsm = function_body(db.db(), func);
     let infer = inference(db.db(), func);
-    let cx = HirContext::for_test(db.db(), func, sf, Language::Java, &bwsm, &infer);
+    let cx = HirContext::new(
+        db.db(),
+        func,
+        sf,
+        Language::Java,
+        &bwsm,
+        &infer,
+        HirContext::cached_graph,
+    );
+    assert!(cx.cfg.get().is_none());
     SAW_SCOPES_AND_CFG.with(|seen| seen.set(false));
     let mut out = Vec::new();
     run_checks_on_body(&cx, &[&InspectCheck], &mut out);
     assert!(SAW_SCOPES_AND_CFG.with(Cell::get));
+    let cached = vlie_cfg::body_flow_graph(db.db(), func).unwrap();
+    assert!(std::ptr::eq(cx.cfg(), cached.as_ref()));
+}
+
+#[test]
+fn context_respects_explicit_graph_provider_and_caches_once() {
+    thread_local! {
+        static BUILDS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn supplied_graph<'db>(cx: &HirContext<'_, 'db>) -> Arc<vlie_cfg::Cfg<'db>> {
+        BUILDS.with(|builds| builds.set(builds.get() + 1));
+        HirContext::input_graph(cx)
+    }
+
+    let (mut db, sf) = TestDb::single_java("class T { int f() { return 1; } }");
+    db.seal_workspace();
+    let func = file_functions(db.db(), sf)[0];
+    let original = function_body(db.db(), func);
+    let mut bwsm = original.as_ref().clone();
+    let original_root = bwsm.body.body_expr.take().unwrap();
+    let infer = inference(db.db(), func);
+    BUILDS.with(|builds| builds.set(0));
+    let cx = HirContext::new(
+        db.db(),
+        func,
+        sf,
+        Language::Java,
+        &bwsm,
+        &infer,
+        supplied_graph,
+    );
+    assert_eq!(BUILDS.with(Cell::get), 0);
+    let graph = cx.cfg();
+    let cached = vlie_cfg::body_flow_graph(db.db(), func).unwrap();
+    assert!(cached.expr_block_map.contains_key(&original_root));
+    assert!(!graph.expr_block_map.contains_key(&original_root));
+    assert!(std::ptr::eq(cx.cfg(), graph));
+    assert_eq!(BUILDS.with(Cell::get), 1);
 }
 
 #[test]
@@ -304,7 +359,15 @@ fn context_check_enabled_follows_file_configuration() {
         let func = file_functions(db.db(), sf)[0];
         let bwsm = function_body(db.db(), func);
         let infer = inference(db.db(), func);
-        let cx = HirContext::for_test(db.db(), func, sf, Language::Java, &bwsm, &infer);
+        let cx = HirContext::new(
+            db.db(),
+            func,
+            sf,
+            Language::Java,
+            &bwsm,
+            &infer,
+            HirContext::cached_graph,
+        );
         assert!(!cx.check_enabled(DiagnosticKind::DivisionByConstantZero));
     }
 
@@ -312,7 +375,15 @@ fn context_check_enabled_follows_file_configuration() {
     let func = file_functions(db.db(), sf)[0];
     let bwsm = function_body(db.db(), func);
     let infer = inference(db.db(), func);
-    let cx = HirContext::for_test(db.db(), func, sf, Language::Java, &bwsm, &infer);
+    let cx = HirContext::new(
+        db.db(),
+        func,
+        sf,
+        Language::Java,
+        &bwsm,
+        &infer,
+        HirContext::cached_graph,
+    );
     assert!(cx.check_enabled(DiagnosticKind::DivisionByConstantZero));
 }
 

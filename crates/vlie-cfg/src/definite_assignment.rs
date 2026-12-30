@@ -11,7 +11,7 @@
 //! rules fall out of the graph structure.
 
 use crate::bitset::BitSet;
-use crate::cfg::{BasicBlock, Cfg, CfgOp};
+use crate::cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp, Terminator};
 use crate::dataflow::{Analysis, Direction, solve};
 use vlie_hir::{BindingId, ExprId};
 
@@ -62,9 +62,9 @@ fn definitely_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<
         // completes, what its body assigns on every normal completion.
         CfgOp::Nested(index) => {
             let nested = &cfg.nested[*index as usize];
-            if nested.called_in_place {
+            if nested.invoked_in_place {
                 let seeded = DefiniteAssignment::seeded(&nested.graph, state.clone());
-                state.union_with(&assigned_at_normal_completion(&nested.graph, &seeded));
+                state.union_with(&assigned_at_callback_completion(&nested.graph, &seeded));
             }
         }
         CfgOp::NestedExit(index, source) => {
@@ -290,7 +290,9 @@ pub fn partly_assigned_at_normal_completion<'db>(
     candidates: &[BindingId<'db>],
 ) -> Vec<BindingId<'db>> {
     let mut possibly = BitSet::new_empty(cfg.num_locals());
-    for_each_normal_completion(cfg, &PossiblyAssigned::new(cfg), |state| {
+    let callbacks = callback_writes(cfg);
+    let analysis = PossiblyAssigned::new(cfg, &callbacks, None);
+    for_each_normal_completion(cfg, &analysis, |state| {
         possibly.union_with(state);
     });
     let mut partly = unassigned_at_normal_completion(cfg, candidates);
@@ -307,6 +309,21 @@ fn assigned_at_normal_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignm
         assigned.intersect_with(state);
     });
     assigned
+}
+
+/// A callback that cannot complete normally establishes no definite new
+/// assignment on its dead lexical continuation. The vacuous state used
+/// for checking a function's normal end is inappropriate on that edge.
+fn assigned_at_callback_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignment) -> BitSet {
+    let mut assigned: Option<BitSet> = None;
+    for_each_normal_completion(cfg, analysis, |state| {
+        if let Some(common) = &mut assigned {
+            common.intersect_with(state);
+        } else {
+            assigned = Some(state.clone());
+        }
+    });
+    assigned.unwrap_or_else(|| BitSet::new_empty(cfg.num_locals()))
 }
 
 /// Gives `visit` the state `analysis` finds at each normal completion of the
@@ -345,31 +362,145 @@ fn definitely_assigned_at_exit<'db>(cfg: &Cfg<'db>) -> BitSet {
 /// Forward *union* analysis tracking locals possibly assigned on some path — the
 /// dual of [`DefiniteAssignment`]. A bit is set at a program point when at least
 /// one incoming path has assigned the local.
-struct PossiblyAssigned {
+struct PossiblyAssigned<'a, 'db> {
     num_locals: usize,
     params: Box<[usize]>,
+    seed: Option<BitSet>,
+    callbacks: &'a CallbackWritesByGraph<'db>,
+    has_callbacks: bool,
 }
 
-impl PossiblyAssigned {
-    fn new(cfg: &Cfg<'_>) -> Self {
+/// Assignments a callback can leave on each kind of exit. The caller's
+/// normal continuation sees only writes on completing paths; a handler
+/// can see writes made before an exception interrupts the callback.
+struct CallbackWrites<'db> {
+    normal: Option<BitSet>,
+    during_invocation: BitSet,
+    jumps: rustc_hash::FxHashMap<ExprId<'db>, BitSet>,
+}
+
+type CallbackWritesByGraph<'db> = rustc_hash::FxHashMap<*const Cfg<'db>, CallbackWrites<'db>>;
+
+impl<'a, 'db> PossiblyAssigned<'a, 'db> {
+    fn new(
+        cfg: &Cfg<'db>,
+        callbacks: &'a CallbackWritesByGraph<'db>,
+        seed: Option<BitSet>,
+    ) -> Self {
         Self {
             num_locals: cfg.num_locals(),
             params: cfg.params.clone(),
+            seed,
+            callbacks,
+            has_callbacks: cfg.nested.iter().any(|nested| nested.invoked_in_place),
+        }
+    }
+
+    fn callback(&self, cfg: &Cfg<'db>, index: u32) -> Option<&CallbackWrites<'db>> {
+        self.callbacks
+            .get(&std::ptr::from_ref(&cfg.nested[index as usize].graph))
+    }
+
+    fn step(&self, op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<'db>) {
+        match op {
+            CfgOp::Nested(index) => {
+                if let Some(writes) = self.callback(cfg, *index) {
+                    state.union_with(writes.normal.as_ref().unwrap_or(&writes.during_invocation));
+                }
+            }
+            CfgOp::NestedExit(index, source) => {
+                if let Some(writes) = self.callback(cfg, *index)
+                    && let Some(exit) = writes.jumps.get(source)
+                {
+                    state.union_with(exit);
+                }
+            }
+            _ => possibly_assigned_step(op, state, cfg),
         }
     }
 }
 
-impl<'db> Analysis<'db> for PossiblyAssigned {
+/// Compute the effects of invoked subgraphs from the leaves upwards so each
+/// is solved once. A stored lambda is never executed by its creation edge.
+fn callback_writes<'db>(cfg: &Cfg<'db>) -> CallbackWritesByGraph<'db> {
+    use rustc_hash::FxHashMap;
+
+    let graphs = graphs_with_lambdas(cfg);
+    // Every invoked child comes after its invoking graph in this sequence.
+    let invoked = graphs
+        .iter()
+        .flat_map(|graph| {
+            graph
+                .nested
+                .iter()
+                .filter(|nested| nested.invoked_in_place)
+                .map(|nested| &nested.graph)
+        })
+        .collect::<Vec<_>>();
+    let mut completed = CallbackWritesByGraph::default();
+    for graph in invoked.into_iter().rev() {
+        let analysis = PossiblyAssigned::new(
+            graph,
+            &completed,
+            Some(BitSet::new_empty(graph.num_locals())),
+        );
+        let result = solve(&analysis, graph);
+        let normal_exits = graph.normal_exits(&result.traversal.reachable);
+        let normal = (!normal_exits.is_empty()).then(|| {
+            let mut assigned = BitSet::new_empty(graph.num_locals());
+            for exit in normal_exits {
+                assigned.union_with(&result.block_exit[exit]);
+            }
+            assigned
+        });
+        let mut during_invocation = BitSet::new_empty(graph.num_locals());
+        for &block in &result.traversal.reachable {
+            during_invocation.union_with(&result.block_exit[block]);
+            // A nested invocation can throw out of this graph even when it
+            // has no lexical catch of its own to materialize the exception.
+            for op in &graph.blocks[block].ops {
+                if let CfgOp::Nested(index) = op
+                    && let Some(writes) = analysis.callback(graph, *index)
+                {
+                    during_invocation.union_with(&writes.during_invocation);
+                }
+            }
+        }
+        let mut jumps: FxHashMap<_, BitSet> = FxHashMap::default();
+        for &(source, block) in &graph.nonlocal_exits {
+            if result.traversal.is_reachable(block) {
+                jumps
+                    .entry(source)
+                    .or_insert_with(|| BitSet::new_empty(graph.num_locals()))
+                    .union_with(&result.block_exit[block]);
+            }
+        }
+        completed.insert(
+            std::ptr::from_ref(graph),
+            CallbackWrites {
+                normal,
+                during_invocation,
+                jumps,
+            },
+        );
+    }
+    completed
+}
+
+impl<'db> Analysis<'db> for PossiblyAssigned<'_, 'db> {
     type State = BitSet;
     const DIRECTION: Direction = Direction::Forward;
 
     fn initial_state(&self, cfg: &Cfg<'db>) -> BitSet {
         // Before a lambda body every local declared outside it is possibly
         // assigned; the body's own locals are reset where it declares them.
-        if cfg.lambda_body {
+        if self.seed.is_none() && cfg.lambda_body {
             return BitSet::new_full(self.num_locals);
         }
-        let mut s = BitSet::new_empty(self.num_locals);
+        let mut s = self
+            .seed
+            .clone()
+            .unwrap_or_else(|| BitSet::new_empty(self.num_locals));
         for &p in self.params.iter() {
             s.insert(p);
         }
@@ -398,6 +529,31 @@ impl<'db> Analysis<'db> for PossiblyAssigned {
         true
     }
 
+    fn has_edge_transfer(&self) -> bool {
+        self.has_callbacks
+    }
+
+    fn edge_transfer(
+        &self,
+        from: BasicBlockId<'db>,
+        to: BasicBlockId<'db>,
+        state: &mut BitSet,
+        cfg: &Cfg<'db>,
+    ) {
+        let block = &cfg.blocks[from];
+        if block.exception == Some(to)
+            || matches!(block.terminator, Terminator::Throw { target } if target == to)
+        {
+            for op in &block.ops {
+                if let CfgOp::Nested(index) = op
+                    && let Some(writes) = self.callback(cfg, *index)
+                {
+                    state.union_with(&writes.during_invocation);
+                }
+            }
+        }
+    }
+
     fn transfer(
         &self,
         block: &BasicBlock<'db>,
@@ -406,7 +562,7 @@ impl<'db> Analysis<'db> for PossiblyAssigned {
         cfg: &Cfg<'db>,
     ) {
         for op in &block.ops {
-            possibly_assigned_step(op, state, cfg);
+            self.step(op, state, cfg);
         }
     }
 }
@@ -445,11 +601,12 @@ fn possibly_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<'d
 fn possibly_assigned_first_pass<'db>(
     cfg: &Cfg<'db>,
     traversal: &crate::Traversal<'db>,
+    analysis: &PossiblyAssigned<'_, 'db>,
 ) -> la_arena::ArenaMap<crate::BasicBlockId<'db>, BitSet> {
     let rpo: Vec<_> = traversal.reverse_postorder().collect();
     let order: rustc_hash::FxHashMap<_, usize> =
         rpo.iter().enumerate().map(|(i, b)| (*b, i)).collect();
-    let analysis = PossiblyAssigned::new(cfg);
+    let edge_sensitive = analysis.has_edge_transfer();
     let mut entry = la_arena::ArenaMap::default();
     let mut exit: la_arena::ArenaMap<crate::BasicBlockId<'db>, BitSet> =
         la_arena::ArenaMap::default();
@@ -473,12 +630,18 @@ fn possibly_assigned_first_pass<'db>(
             if order.get(pred).is_some_and(|&p| p < i)
                 && let Some(s) = exit.get(*pred)
             {
-                state.union_with(s);
+                if edge_sensitive {
+                    let mut incoming = s.clone();
+                    analysis.edge_transfer(*pred, block, &mut incoming, cfg);
+                    state.union_with(&incoming);
+                } else {
+                    state.union_with(s);
+                }
             }
         }
         entry.insert(block, state.clone());
         for op in &cfg.blocks[block].ops {
-            possibly_assigned_step(op, &mut state, cfg);
+            analysis.step(op, &mut state, cfg);
         }
         exit.insert(block, state);
     }
@@ -525,8 +688,18 @@ struct Reassignment<'db> {
 /// in dead code, which in a Kotlin graph start from the state the jump
 /// before them leaves.
 fn reassignments<'db>(cfg: &Cfg<'db>) -> Vec<Reassignment<'db>> {
-    let full = solve(&PossiblyAssigned::new(cfg), cfg);
-    let first = possibly_assigned_first_pass(cfg, &full.traversal);
+    let callbacks = callback_writes(cfg);
+    let analysis = PossiblyAssigned::new(cfg, &callbacks, None);
+    reassignments_in_graph(cfg, &analysis, |_, _| {})
+}
+
+fn reassignments_in_graph<'a, 'db>(
+    cfg: &'a Cfg<'db>,
+    analysis: &PossiblyAssigned<'_, 'db>,
+    mut invoke: impl FnMut(&'a Cfg<'db>, BitSet),
+) -> Vec<Reassignment<'db>> {
+    let full = solve(analysis, cfg);
+    let first = possibly_assigned_first_pass(cfg, &full.traversal, analysis);
     let mut out = Vec::new();
     for block in full.traversal.reverse_postorder() {
         let mut full_state = full.block_entry[block].clone();
@@ -555,8 +728,14 @@ fn reassignments<'db>(cfg: &Cfg<'db>) -> Vec<Reassignment<'db>> {
                 }
                 _ => {}
             }
-            possibly_assigned_step(op, &mut full_state, cfg);
-            possibly_assigned_step(op, &mut first_state, cfg);
+            if let CfgOp::Nested(index) = op {
+                let nested = &cfg.nested[*index as usize];
+                if nested.invoked_in_place {
+                    invoke(&nested.graph, full_state.clone());
+                }
+            }
+            analysis.step(op, &mut full_state, cfg);
+            analysis.step(op, &mut first_state, cfg);
         }
     }
     out
@@ -598,6 +777,50 @@ pub fn final_write_violations<'db>(
             })
         })
         .collect()
+}
+
+/// Kotlin reassignments inside actual callback invocations use the possible
+/// assignment state of the caller. A stored lambda starts its own region:
+/// deferred captured values outside that region have separate diagnostics.
+pub(crate) fn kotlin_reassignments<'db>(
+    cfg: &Cfg<'db>,
+    is_immutable: impl Fn(BindingId<'db>) -> bool,
+) -> Vec<(BindingId<'db>, ExprId<'db>)> {
+    let callbacks = callback_writes(cfg);
+    let graphs = graphs_with_lambdas(cfg);
+    let regions = std::iter::once(cfg).chain(graphs.iter().flat_map(|graph| {
+        graph
+            .nested
+            .iter()
+            .filter(|nested| !nested.invoked_in_place)
+            .map(|nested| &nested.graph)
+    }));
+    let mut violations = Vec::new();
+    for region in regions {
+        // The outermost graph checks every binding of the body, while a
+        // stored literal owns only declarations made in its own region.
+        let owned = if std::ptr::eq(region, cfg) {
+            cfg.locals.iter().copied().collect()
+        } else {
+            declared_in(region)
+        };
+        let mut pending = vec![(region, None)];
+        while let Some((graph, seed)) = pending.pop() {
+            let analysis = PossiblyAssigned::new(graph, &callbacks, seed);
+            let writes = reassignments_in_graph(graph, &analysis, |nested, seed| {
+                pending.push((nested, Some(seed)));
+            });
+            violations.extend(writes.into_iter().filter_map(|write| {
+                (owned.contains(&write.binding)
+                    && is_immutable(write.binding)
+                    && (write.possibly_assigned
+                        || graph.params.contains(&write.local)
+                        || graph.declared_with_value.contains(&write.binding)))
+                .then_some((write.binding, write.write_expr))
+            }));
+        }
+    }
+    violations
 }
 
 /// The locals that aren't effectively final (JLS 4.12.4), decided by flow as

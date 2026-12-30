@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: control-flow
-revised: 2026-12-20
+revised: 2026-12-30
 ---
 
 # Control Flow requirements
@@ -10,13 +10,17 @@ revised: 2026-12-20
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: static
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/src/flow_body.rs,
+  crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
-CFG construction MUST read only the HIR `Body` and its scope tree, never
-a type-inference result.
+CFG construction MUST materialize the shared structural HIR graph and
+its typed flow decisions. The diagnostic builder MUST consume the typed
+successors and their dead edges as explicit inputs to materialization,
+without depending on the whole type-inference result.
 
 ## REQ-2701
 
@@ -191,9 +195,10 @@ Reachability analysis of one function body SHOULD take less than 0.1 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: static
 - tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-infer/src/refinements/tests.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 Smart casts and local nullability narrowing MUST be computed during type
@@ -366,38 +371,46 @@ declared type of each catch clause.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/crate_layering.rs]
 
-Type inference MUST NOT depend on the CFG, which stays a pure diagnostic
-layer.
+Type inference MUST NOT depend on the diagnostic graph of `vlie-cfg`.
+Inference MAY construct and read its own control-flow graph.
 
 ## REQ-8580
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-hir/src/flow/tests.rs,
+  crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
-Every Java or Kotlin body MUST lower to a basic-block control-flow graph
-with a single entry and a single exit.
+Every Java or Kotlin body MUST materialize as a basic-block control-flow
+graph with a single entry and a single exit.
 
 ## REQ-8581
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-hir/src/flow/tests.rs,
+  tests/layers/flow/java/StagedJumps.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
+  crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 The control-flow graph MUST give `if`, loops, `break`, `continue`,
 `return`, `throw`, and `try`, `catch`, and `finally` their correct
-edges, with each throwing statement edged to its enclosing handler and
-`finally` duplicated for normal and exceptional exits.
+edges, with each throwing statement edged to its enclosing handler. The
+structural graph MUST retain the correct pending continuations through
+shared `finally` regions. Diagnostic materialization MUST preserve those
+routes by duplicating cleanup for normal and abrupt exits.
 
 ## REQ-8583
 
@@ -465,11 +478,14 @@ MUST NOT stop flow diagnostics for the others.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
   crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/flow/java/StagedJumps.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/AssignedAcrossFinallyJumpTargets.java]
 
-When a `break`, `continue`, or `return` leaves a `try... finally`, the
-CFG MUST route it through the `finally` block before its target.
+When a `break`, `continue`, `return`, or `yield` leaves a
+`try... finally`, the CFG MUST route it through each crossed `finally`
+block before its target.

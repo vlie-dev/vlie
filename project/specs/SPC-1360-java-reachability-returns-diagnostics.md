@@ -2,7 +2,7 @@
 id: SPC-1360
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-5352,
@@ -102,13 +102,14 @@ complete normally (`J20008`).
 
 ### J20001 UnreachableStatement
 
-`completion::body_reachability` walks the body's statements per JLS
-14.22: a statement is reachable when the preceding statement can
-complete normally, a loop's body is reachable unless its condition is
-the constant `false`, and a statement beginning a `case` group is
-reachable regardless of what precedes it. Because the walk does not
-descend into expressions, `completion::body_walks` walks the body and,
-once each, every lambda body and switch-expression arm from its own root
+`completion::body_reachability` reads statement regions of the
+structural HIR graph per JLS 14.22. A statement is reachable when the
+preceding statement can complete normally, a loop's body is reachable
+unless its condition is the constant `false`, and a statement beginning
+a `case` group is reachable regardless of what precedes it. Java's
+statement rules treat ordinary expression evaluation as normally
+completing. `completion::body_walks` reads the whole body and every
+lambda body and switch-expression arm from its own graph root
 (`completion::statement_roots`). A `yield` in no switch expression can't
 complete normally either: like a `break` outside every loop, it ends its
 path, as in javac's `Flow`.
@@ -118,13 +119,14 @@ Each statement javac reports as unreachable is reported at its start
 as reachable again, so a dead region produces one diagnostic, and a jump
 inside it makes the statement after that jump another. An empty
 statement `;` is reported and revives nothing, so the statement after it
-is reported too. `expected_exhaustive_switches` passes in enhanced
-switch statements whose selector types require exhaustiveness. An
-erroneous `break OUT;` inside a switch expression (`J19002`) still exits
-the named loop, leaving statements after that loop reachable (REQ-5352).
-The `layers` runner in `vlie-testsuite` checks the walk against the
-CFG's reachable blocks across Java gold fixtures. Suppressed on bodies
-containing lowering `Expr::Missing` nodes (`!clean_parse`).
+is reported too. `InferenceResult::java_exhaustive_switches` supplies
+enhanced switch statements whose selector types require exhaustiveness.
+An erroneous `break OUT;` inside a switch expression (`J19002`) still
+exits the named loop, leaving statements after that loop reachable
+(REQ-5352). The diagnostics runner in `vlie-testsuite` checks the
+completion judgment against the CFG’s reachable blocks across Java gold
+fixtures. Suppressed on bodies containing lowering `Expr::Missing` nodes
+(`!clean_parse`).
 
 Never reported (REQ-4957): a basic `for`'s `ForUpdate`, a loop
 condition, a `catch` block, the body of `if (false)` and the `else` of
@@ -252,13 +254,13 @@ to `J20005`.
 builder models `yield` as a terminator to a per-switch-expression join
 block (`switch_join_stack`); every block-bodied arm from which control
 can leave the switch is recorded in `Cfg::switch_arm_blocks`, and the
-arm fires when its walk (`vlie_resolve::completion::BodyWalks::of_root`)
-determines that its block can complete normally (REQ-6025, REQ-6026).
-Using the JLS 14.22 walk instead of CFG fall-through reachability avoids
-false positives from CFG lowering duplicating `finally` and
-try-with-resources cleanup blocks after diverging bodies, which would
-otherwise make `try (lock) { yield x; }` appear to fall off the arm.
-Bare arrow-expression arms yield implicitly and are not checked.
+arm fires when its JLS 14.22 judgment
+(`vlie_resolve::completion::BodyWalks::of_root`) determines that its
+block can complete normally (REQ-6025, REQ-6026). This judgment reads
+structural graph regions and their abrupt continuations. The diagnostic
+CFG’s dataflow cleanup copies must not make `try (lock) { yield x; }`
+appear to fall off the arm. Bare arrow-expression arms yield implicitly
+and are not checked.
 
 A rule block marks the block and reports at its closing brace
 (`compiler.err.rule.completes.normally`). Colon-form groups fall into

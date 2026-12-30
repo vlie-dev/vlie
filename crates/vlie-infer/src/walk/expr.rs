@@ -204,17 +204,17 @@ fn eval_one_counted<'db>(
             sched_child(stack, *target);
         }
 
-        Expr::Loop { body, step, label } => {
-            super::flow::clear_assigned_narrowings(ctx, *body);
+        Expr::Loop { body, step, .. } => {
+            super::flow::clear_loop_narrowings(ctx, *body);
             if let Some(step) = *step {
-                super::flow::clear_assigned_narrowings(ctx, step);
+                super::flow::clear_loop_narrowings(ctx, step);
             }
             let java = super::flow::is_java(ctx);
             if java {
-                ctx.refinements.save_top();
+                ctx.refinements.defer_continuation();
             } else {
                 ctx.refinements
-                    .begin_loop(expr_id, *label, ctx.lambda_return_frames.len());
+                    .begin_loop(expr_id, ctx.lambda_return_frames.len());
             }
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(step) = *step {
@@ -420,9 +420,10 @@ fn eval_one_counted<'db>(
             push_post(stack, PostStep::Expr(expr_id));
             sched_child(stack, *fallback);
             if !super::flow::is_java(ctx) {
-                stack.push(Step::AssumeNull(*lhs_e));
+                stack.push(Step::ForkElvis(*lhs_e));
+            } else {
+                stack.push(Step::SaveRefinements);
             }
-            stack.push(Step::SaveRefinements);
             // The left-hand side of `a ?: b` may evaluate to `null`, so an
             // expected non-null type `T` for the Elvis expression expects `T?`
             // from `a`.
@@ -473,7 +474,7 @@ fn eval_one_counted<'db>(
                 check_catch_parameter_throwable(ctx, catch, &exc_ty);
                 ctx.binding_types.insert(catch.binding, exc_ty);
             }
-            ctx.refinements.begin_try();
+            ctx.refinements.begin_try(expr_id);
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(f) = finally {
                 push_post(stack, PostStep::TryAfterFinally(*f));
@@ -727,11 +728,12 @@ pub(super) fn post_expr<'db>(
                 super::extension_property::takes_receiver(ctx, expr_id, name, declared)
             });
             let recv_ty = ctx.access_receiver_ty(expr_id, receiver);
-            super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             // K46001: a property access on a Java platform-type receiver
             // (`javaObj.field`) dereferences it as a member call does.
             super::overload::maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
-            let ty = super::class_ref::java_class_of_kclass(ctx, &recv_ty, name)
+            let intrinsic = super::class_ref::java_class_of_kclass(ctx, &recv_ty, name);
+            let known_intrinsic = intrinsic.is_some();
+            let ty = intrinsic
                 .unwrap_or_else(|| infer_field_access(ctx, expr_id, receiver, &recv_ty, name));
             let resolved = ctx
                 .in_progress
@@ -752,6 +754,9 @@ pub(super) fn post_expr<'db>(
                     })
                 })
                 .or_else(|| ctx.in_progress.path_resolutions.get(expr_id).cloned());
+            if known_intrinsic || resolved.is_some() {
+                super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
+            }
             if let Some(resolved) = resolved {
                 if let vlie_resolve::ResolvedName::Member {
                     owner,
@@ -1020,7 +1025,7 @@ pub(super) fn post_expr<'db>(
         }
         Expr::Loop { .. } => {
             if super::flow::is_java(ctx) {
-                ctx.refinements.restore_saved();
+                ctx.refinements.follow_continuation();
             } else {
                 ctx.refinements
                     .finish_loop(expr_id, &ctx.inline_loop_lambdas);
@@ -1033,13 +1038,8 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
         Expr::Break { .. } | Expr::Yield { .. } => {
-            if let Expr::Break { label, .. } = &hir.body.exprs[expr_id] {
-                super::loops::record_jump(
-                    ctx,
-                    expr_id,
-                    *label,
-                    crate::refinements::LoopJump::Break,
-                );
+            if let Expr::Break { .. } = &hir.body.exprs[expr_id] {
+                super::loops::record_jump(ctx, expr_id, crate::refinements::LoopJump::Break);
             }
             ctx.in_progress.record_expr(
                 expr_id,
@@ -1493,19 +1493,19 @@ pub(super) fn post_expr<'db>(
             super::unstable_smartcast::settle_in_nullable_value(ctx, *lhs_e);
             let lhs = ctx.expr_ty(*lhs_e);
             let rhs = ctx.expr_ty(*fallback);
-            if super::flow::is_never(ctx, &rhs) {
+            if ctx.refinements.right_ends_normal_flow(*lhs_e, *fallback) {
                 // The fallback never completes, so discard any writes it made
                 // and keep the facts from after `lhs_e`, then prove `lhs_e`
                 // non-null (or `x` a non-null `T` for `x as? T ?: return`)
                 // on the only continuing path.
-                ctx.refinements.restore_saved();
+                ctx.refinements.follow_continuation();
                 if !super::flow::is_java(ctx) {
                     for (target, fact) in crate::refinements::elvis_non_null_facts(ctx, *lhs_e) {
-                        ctx.refinements.narrow_target(target, fact);
+                        ctx.refinements.narrow_target(&target, fact);
                     }
                 }
             } else {
-                ctx.refinements.join_saved();
+                ctx.refinements.join_continuation();
             }
             let lhs_nonnull = strip_nullable_infer(ctx, lhs);
             let ty = lub_infer(ctx, lhs_nonnull, rhs);
@@ -1664,7 +1664,7 @@ pub(super) fn post_expr<'db>(
             // code that follows it, as `x!!` proves it non-null.
             if !*safe && !super::flow::is_java(ctx) && !ty.has_error(ctx.db) {
                 for (target, fact) in crate::refinements::type_facts(ctx, *operand, ty) {
-                    ctx.refinements.narrow_target(target, fact);
+                    ctx.refinements.narrow_target(&target, fact);
                 }
             }
         }
@@ -2122,8 +2122,8 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         Expr::ClassRef(ClassRefTarget::Type(type_ref)) => {
             super::class_ref::infer_class_ref_type(ctx, expr_id, type_ref);
         }
-        Expr::Continue { label } => {
-            super::loops::record_jump(ctx, expr_id, *label, crate::refinements::LoopJump::Continue);
+        Expr::Continue { .. } => {
+            super::loops::record_jump(ctx, expr_id, crate::refinements::LoopJump::Continue);
             let ty = InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull));
             ctx.in_progress.record_expr(expr_id, ty);
         }

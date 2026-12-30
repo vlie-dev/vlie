@@ -4,22 +4,23 @@
 //! Whether a Java statement can complete normally, and which statements are
 //! unreachable (JLS 14.22).
 //!
-//! The rules read only statement structure, `break` and `continue` targets
-//! and constant expressions, so they run over HIR with the constant
-//! evaluator and need neither types nor a flow graph. Name resolution needs
-//! the answer, because a pattern variable is in scope after an `if` or a
-//! loop only when 14.22 says so (JLS 6.3.2, ADR-0412), and resolution sits
-//! below the flow graph, so the judgement lives here.
+//! The structural HIR flow graph owns statement regions and their edges,
+//! including abrupt transfers. Java's JLS 14.22 judgments specialize that
+//! graph with on-demand loop constants and the caller's enhanced-switch
+//! predicate. Name resolution reads the result to decide pattern-variable
+//! scope (JLS 6.3.2) before diagnostic flow analysis exists.
 //!
 //! It never reads [`crate::constant::body_constants`]: that query resolves
 //! every name of the body, and resolving a name can ask this module, so it
 //! evaluates the few loop conditions it needs on demand.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_hir::flow::{FlowControl, FlowSkeleton};
 use vlie_hir::{
-    BindingId, BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, IntroductionRule,
+    BindingId, BodyScopes, BodyWithSourceMap, ExprId, FunctionLoc, IntroductionRule,
     PatternIntroduction, ScopeIdx, StmtId,
 };
 use vlie_salsa::{Db, WellKnownType};
@@ -27,8 +28,8 @@ use vlie_types::{PrimitiveType, Type, TypeKind};
 
 use crate::import_map::FileImportMap;
 
-mod walker;
-use walker::{Liveness, Walker};
+mod reader;
+use reader::{CompletionReader, Liveness, graph_for_body};
 
 /// How a statement completes, assuming it is reachable (JLS 14.22).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -52,15 +53,15 @@ pub fn completion<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     stmt: ExprId<'db>,
 ) -> Completion {
-    completion_with(Walker::new(db, fim, func, bwsm), stmt)
+    completion_with(CompletionReader::new(db, fim, func, bwsm), stmt)
 }
 
-/// [`completion`] of `stmt` by `walker`, which carries what the walk reads.
-fn completion_with<'db>(mut walker: Walker<'_, 'db>, stmt: ExprId<'db>) -> Completion {
-    let can_complete_normally = !walker.expr(stmt, Liveness::Alive).is_dead();
+/// [`completion`] of a structural graph region with the caller's Java rules.
+fn completion_with<'db>(mut reader: CompletionReader<'_, 'db>, stmt: ExprId<'db>) -> Completion {
+    let can_complete_normally = !reader.expr(stmt, Liveness::Alive).is_dead();
     Completion {
         can_complete_normally,
-        breaks_to_itself: walker.broken.contains(&stmt),
+        breaks_to_itself: reader.breaks_to(stmt),
     }
 }
 
@@ -135,10 +136,11 @@ pub fn introduction_in_force<'db>(
     introduction: &PatternIntroduction<'db>,
     is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
 ) -> bool {
+    let graph = graph_for_body(db, func, bwsm);
     let completion = |stmt| {
-        let mut walker = Walker::new(db, fim, func, bwsm);
-        walker.is_enhanced = is_enhanced;
-        completion_with(walker, stmt)
+        let mut reader = CompletionReader::with_graph(db, fim, func, bwsm, Arc::clone(&graph));
+        reader.is_enhanced = is_enhanced;
+        completion_with(reader, stmt)
     };
     let rule = match introduction.rule {
         IntroductionRule::If { abrupt, normal } => {
@@ -290,8 +292,9 @@ pub fn body_reachability<'db>(
             func,
             bwsm,
             exhaustive,
+            graph: graph_for_body(db, func, bwsm),
         }
-        .walk(root),
+        .read(root),
         None => BodyReachability::of_no_block(),
     }
 }
@@ -327,10 +330,10 @@ pub fn block_ends_alive<'db>(
     root: ExprId<'db>,
     is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
 ) -> bool {
-    let mut walker = Walker::new(db, fim, func, bwsm);
-    walker.is_enhanced = is_enhanced;
-    walker.revive_dead_code = true;
-    !walker.expr(root, Liveness::Alive).is_dead()
+    let mut reader = CompletionReader::new(db, fim, func, bwsm);
+    reader.is_enhanced = is_enhanced;
+    reader.state.revive_dead_code = true;
+    !reader.expr(root, Liveness::Alive).is_dead()
 }
 
 /// The 14.22 walks of the Java body `bwsm`: its block's, and the walk from
@@ -350,20 +353,21 @@ pub fn body_walks<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     exhaustive: &FxHashSet<ExprId<'db>>,
 ) -> BodyWalks<'db> {
-    let walker = Roots {
+    let reader = Roots {
         db,
         fim,
         func,
         bwsm,
         exhaustive,
+        graph: graph_for_body(db, func, bwsm),
     };
     let body = match bwsm.body.body_expr {
-        Some(root) => walker.walk(root),
+        Some(root) => reader.read(root),
         None => BodyReachability::of_no_block(),
     };
-    let roots: Vec<_> = statement_roots(bwsm)
+    let roots: Vec<_> = statement_roots_in(&reader.graph)
         .into_iter()
-        .map(|root| (root, walker.walk(root)))
+        .map(|root| (root, reader.read(root)))
         .collect();
     let by_root = roots
         .iter()
@@ -417,67 +421,90 @@ impl BodyReachability<'_> {
     }
 }
 
-/// What every walk of one body reads.
-#[derive(Copy, Clone)]
+/// The graph and policy inputs shared by all completion-region judgments.
 struct Roots<'a, 'db> {
     db: &'db dyn Db,
     fim: &'a FileImportMap<'db>,
     func: FunctionLoc<'db>,
     bwsm: &'a BodyWithSourceMap<'db>,
     exhaustive: &'a FxHashSet<ExprId<'db>>,
+    graph: Arc<FlowSkeleton<'db>>,
 }
 
 impl<'a, 'db> Roots<'a, 'db> {
     /// The reachability of the statements under `root`, taken as reachable.
-    fn walk(self, root: ExprId<'db>) -> BodyReachability<'db> {
+    fn read(&self, root: ExprId<'db>) -> BodyReachability<'db> {
         let is_enhanced = |switch| self.exhaustive.contains(&switch);
-        let mut walker = Walker::new(self.db, self.fim, self.func, self.bwsm);
-        walker.is_enhanced = &is_enhanced;
-        walker.walk_dead_code = true;
-        let can_complete_normally = !walker.expr(root, Liveness::Alive).is_dead();
+        let mut reader = CompletionReader::with_graph(
+            self.db,
+            self.fim,
+            self.func,
+            self.bwsm,
+            Arc::clone(&self.graph),
+        );
+        reader.is_enhanced = &is_enhanced;
+        reader.state.walk_dead_code = true;
+        let can_complete_normally = !reader.expr(root, Liveness::Alive).is_dead();
         // Reviving only lets more statements complete, so javac finds dead
         // code or a dead `finally` only where 14.22 does. One walk by javac's
         // liveness judges all of them.
         let (reaches_end, reported_unreachable, abrupt_finallies) =
-            if walker.unreachable.is_empty() && walker.abrupt_finallies.is_empty() {
+            if reader.state.unreachable.is_empty() && reader.state.abrupt_finallies.is_empty() {
                 (can_complete_normally, Vec::new(), Vec::new())
             } else {
-                let mut revived = Walker::new(self.db, self.fim, self.func, self.bwsm);
+                let mut revived = CompletionReader::with_graph(
+                    self.db,
+                    self.fim,
+                    self.func,
+                    self.bwsm,
+                    Arc::clone(&self.graph),
+                );
                 revived.is_enhanced = &is_enhanced;
-                revived.revive_dead_code = true;
+                revived.state.revive_dead_code = true;
                 let end = revived.expr(root, Liveness::Alive);
                 (
                     end == Liveness::Alive,
-                    revived.unreachable,
-                    revived.abrupt_finallies,
+                    revived.state.unreachable,
+                    revived.state.abrupt_finallies,
                 )
             };
         BodyReachability {
             can_complete_normally,
             reaches_end,
-            unreachable: walker.unreachable,
+            unreachable: reader.state.unreachable,
             reported_unreachable,
-            reachable: walker.reachable,
-            fall_throughs: walker.fall_throughs,
-            completing_groups: walker.completing_groups,
+            reachable: reader.state.reachable,
+            fall_throughs: reader.state.fall_throughs,
+            completing_groups: reader.state.completing_groups,
             abrupt_finallies,
         }
     }
 }
 
-/// The roots whose statements 14.22 judges apart from the body's block,
-/// because the walk over statements doesn't enter expressions: each lambda's
-/// body and each switch expression arm's body, in arena order.
+/// The roots whose statements JLS 14.22 judges independently of the
+/// enclosing body's block. These are the callable bodies and switch
+/// expression arms in the structural graph, ordered by their arena IDs.
 pub fn statement_roots<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<ExprId<'db>> {
+    statement_roots_in(&FlowSkeleton::of_body(bwsm, false))
+}
+
+fn statement_roots_in<'db>(graph: &FlowSkeleton<'db>) -> Vec<ExprId<'db>> {
+    let mut controls: Vec<_> = graph
+        .controls()
+        .filter_map(|(node, control)| Some((node.as_expr()?, control)))
+        .collect();
+    controls.sort_unstable_by_key(|(expr, _)| *expr);
     let mut roots = Vec::new();
-    for (_, expr) in bwsm.body.exprs.iter() {
-        match expr {
-            Expr::Lambda { body, .. } => roots.push(*body),
-            Expr::Match {
+    for (_, control) in controls {
+        match control {
+            FlowControl::Lambda { body, .. } => roots.push(*body),
+            FlowControl::Match {
                 arms,
                 is_expression: true,
                 ..
-            } => roots.extend(arms.iter().map(|a| a.body)),
+            } => {
+                roots.extend(arms.iter().map(|arm| arm.body));
+            }
             _ => {}
         }
     }

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 27.0.1.1 reject h=082d3b85ba68affd compiler.err.break.outside.switch.expression@6:29 compiler.err.missing.ret.stmt@12:5
+//! verdict: javac 27.0.1.1 reject h=76b43e399eb285e0 compiler.err.break.outside.switch.expression@6:29 compiler.err.missing.ret.stmt@12:5 compiler.err.continue.outside.switch.expression@18:29 compiler.err.missing.ret.stmt@24:5 compiler.err.break.outside.switch.expression@29:42 compiler.err.missing.ret.stmt@33:5
 class Foo {
     int f(int x) {
         while (true) {
@@ -12,9 +12,34 @@ class Foo {
         }
     }
 //~^ J20003
+
+    int g(int x) {
+        do {
+            int r = switch (x) {
+                case 0 -> { continue; }
+//                          ^^^^^^^^^ J19004
+                default -> 0;
+            };
+            return r;
+        } while (false);
+    }
+//~^ J20003
+
+    int h(int x) {
+        while (true) {
+            if (switch (x) { case 0 -> { break; } default -> true; }) return 1;
+//                                       ^^^^^^ J19002
+            return 2;
+        }
+    }
+//~^ J20003
 }
 
 ## Diagnostics
-  (count: 2)
+  (count: 6)
 J19002    JBreakOutsideSwitchExpr              'break' outside switch expression                   6:29..6:35    "break;"
 J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  12:5..12:6    "}"
+J19004    JContinueOutsideSwitchExpr           'continue' outside switch expression                18:29..18:38  "continue;"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  24:5..24:6    "}"
+J19002    JBreakOutsideSwitchExpr              'break' outside switch expression                   29:42..29:48  "break;"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  33:5..33:6    "}"

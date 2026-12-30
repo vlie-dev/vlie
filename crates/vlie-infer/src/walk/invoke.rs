@@ -1107,7 +1107,7 @@ fn refused_implicit_it_call<'db>(
 
 /// K12006: `call` calls a value of the type `callee`, a function type that
 /// may be null.
-fn report_nullable_function<'db>(
+pub(super) fn report_nullable_function<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     callee: Type<'db>,

@@ -1,58 +1,57 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The two judgements of JLS 14.22 agree over every Java gold fixture:
-//! `vlie_resolve::completion`, which the reachability diagnostics and name
-//! resolution read, and the control-flow graph, which flow analysis reads.
-//! Over every statement of every body, a statement the walk reaches is live
-//! in the graph, a statement the walk finds unreachable is dead in it, and a
-//! body completes normally in both or in neither.
+//! Agreement of the structural, typed, and materialized flow stages on every
+//! Java and Kotlin diagnostics fixture. Structural edges survive attribution
+//! or become dead; contract bounds add precisely the permitted invocation
+//! edges. The diagnostic graph must realize those typed exit decisions.
 //!
-//! The graph models only some exceptions, so it can leave a `catch` block
-//! with no edge into it, which 14.22 counts reachable by its own rule; a loop
-//! condition and a `for` update aren't statements. Those are left out, as a
-//! body with a parse error and a file with a misplaced jump are.
-//!
-//! The check runs in the diagnostics trial of the fixture, on the database
-//! that holds its parse and its types.
+//! The Java completion projection additionally follows JLS 14.22. Catches
+//! without modeled exceptional predecessors, loop tests, and `for` updates
+//! are excluded from the Java statement comparison by that rule. A malformed
+//! jump or missing HIR expression cannot establish agreement on completion.
 
 use rustc_hash::FxHashSet;
+use vlie_cfg::{Cfg, CfgOp, Terminator};
 use vlie_common::{DiagnosticKind, Language};
+use vlie_def::InvocationKind;
 use vlie_gold::GoldWriter;
 use vlie_gold::diag::FileText;
-use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, Stmt, StmtId};
+use vlie_hir::flow::{FlowControl, FlowEdgeKind, FlowPoint, FlowSkeleton, WhenCoverage};
+use vlie_hir::{
+    BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InferenceResult, Stmt, StmtId,
+};
 use vlie_resolve::completion::body_walks;
 
-/// Why the two judgements disagree over the Java files `writer` holds, as one
-/// problem that names each place, or `None` when they agree.
-pub(super) fn disagreement(writer: &GoldWriter) -> Option<String> {
+/// Check the stages using the database already attributed by the fixture.
+/// The result names every disagreement in a deterministic order.
+pub(super) fn stage_disagreement(writer: &GoldWriter, java_completion: bool) -> Option<String> {
     let db = writer.test_db().db();
-    let mut disagreements = Vec::new();
+    let mut failures = Vec::new();
     for (index, file) in writer.files().iter().enumerate() {
-        if file.language != Language::Java {
+        if !matches!(
+            file.language,
+            Language::Java | Language::Kotlin | Language::KotlinScript
+        ) {
             continue;
         }
         let sf = writer.source_file(index);
-        // A jump with no target is an error 14.22 says nothing about: the
-        // walk takes it as abrupt and the graph falls through it.
-        let misplaced_jump = vlie_parser::queries::syntax_check_diagnostics(db, sf)
-            .iter()
-            .any(|d| {
-                matches!(
-                    d.kind,
-                    DiagnosticKind::JBreakOutsideSwitchOrLoop
-                        | DiagnosticKind::JBreakOutsideSwitchExpr
-                        | DiagnosticKind::JContinueOutsideLoop
-                        | DiagnosticKind::JContinueOutsideSwitchExpr
-                        | DiagnosticKind::JYieldOutsideSwitchExpr
-                        | DiagnosticKind::JReturnOutsideSwitchExpr
-                        | DiagnosticKind::JNotLoopLabel
-                        | DiagnosticKind::JUndefinedLabel
-                )
-            });
-        if misplaced_jump {
-            continue;
-        }
+        let misplaced_jump = file.language == Language::Java
+            && vlie_parser::queries::syntax_check_diagnostics(db, sf)
+                .iter()
+                .any(|d| {
+                    matches!(
+                        d.kind,
+                        DiagnosticKind::JBreakOutsideSwitchOrLoop
+                            | DiagnosticKind::JBreakOutsideSwitchExpr
+                            | DiagnosticKind::JContinueOutsideLoop
+                            | DiagnosticKind::JContinueOutsideSwitchExpr
+                            | DiagnosticKind::JYieldOutsideSwitchExpr
+                            | DiagnosticKind::JReturnOutsideSwitchExpr
+                            | DiagnosticKind::JNotLoopLabel
+                            | DiagnosticKind::JUndefinedLabel
+                    )
+                });
         let place = Place {
             label: writer.label(index),
             text: FileText {
@@ -60,17 +59,397 @@ pub(super) fn disagreement(writer: &GoldWriter) -> Option<String> {
                 first_line: file.first_line,
             },
         };
-        let fim = vlie_resolve::file_import_map(db, sf);
         for func in vlie_hir::file_functions(db, sf) {
-            check_function(db, &fim, func, &place, &mut disagreements);
+            let skeleton = vlie_hir::flow::flow_skeleton(db, func);
+            let infer = vlie_infer::inference(db, func);
+            check_typed_edges(&skeleton, &infer, &mut failures);
+            let source = vlie_hir::function_body(db, func);
+            if misplaced_jump
+                || source.body.body_expr.is_none()
+                || source
+                    .body
+                    .exprs
+                    .iter()
+                    .any(|(_, expr)| matches!(expr, Expr::Missing))
+            {
+                continue;
+            }
+            let Some(graph) = vlie_cfg::body_flow_graph(db, func) else {
+                failures.push(format!(
+                    "{func:?}: attributed body has no materialized flow graph"
+                ));
+                continue;
+            };
+            let base = vlie_hir::body_base_offset(db, func);
+            let check = BodyCheck {
+                source: &source,
+                skeleton: &skeleton,
+                infer: &infer,
+                graph: &graph,
+                place: &place,
+                base,
+                language: file.language,
+            };
+            check_materialized(&check, &mut failures);
+            if java_completion && file.language == Language::Java {
+                let fim = vlie_resolve::file_import_map(db, sf);
+                check_java_completion(db, &fim, func, &check, &mut failures);
+            }
         }
     }
-    (!disagreements.is_empty()).then(|| {
+    failures.sort();
+    failures.dedup();
+    (!failures.is_empty()).then(|| {
         format!(
-            "the two judgements of reachability (JLS 14.22) disagree:\n    {}",
-            disagreements.join("\n    ")
+            "control-flow stage disagreement:\n    {}",
+            failures.join("\n    ")
         )
     })
+}
+
+fn exhaustive_match<'db>(infer: &InferenceResult<'db>, expr: ExprId<'db>) -> bool {
+    infer.java_exhaustive_switches().contains(&expr)
+        || infer
+            .when_coverage()
+            .iter()
+            .any(|&(id, coverage)| id == expr && coverage == WhenCoverage::Exhaustive)
+}
+
+/// The attributed stage can close structural paths, attach an exceptional
+/// continuation to a Nothing value, and add an in-place invocation repeat.
+fn check_typed_edges<'db>(
+    skeleton: &FlowSkeleton<'db>,
+    infer: &InferenceResult<'db>,
+    failures: &mut Vec<String>,
+) {
+    let points: FxHashSet<_> = skeleton
+        .edges()
+        .flat_map(|(from, edge)| [from, edge.target])
+        .chain(
+            infer
+                .dead_normal_exits()
+                .iter()
+                .map(|&expr| FlowPoint::Exit(HirNode::Expr(expr))),
+        )
+        .collect();
+    for point in points {
+        let typed = infer.typed_successors(skeleton, point);
+        let structural = skeleton.successors(point);
+        for edge in structural {
+            if !typed.iter().any(|next| {
+                next.target == edge.target
+                    && (next.kind == edge.kind || next.kind == FlowEdgeKind::Dead)
+            }) {
+                failures.push(format!("{point:?}: structural edge {edge:?} is missing"));
+            }
+        }
+        let repeated_entry = match point {
+            FlowPoint::LambdaReturn(lambda)
+                if infer.lambda_completes_normally(lambda) != Some(false)
+                    && matches!(
+                        infer.lambda_invocation(lambda),
+                        Some(None | Some(InvocationKind::AtLeastOnce))
+                    ) =>
+            {
+                skeleton.lambda_entry(lambda)
+            }
+            _ => None,
+        };
+        let exception = match point {
+            FlowPoint::Exit(HirNode::Expr(expr)) if infer.dead_normal_exits().contains(&expr) => {
+                Some(skeleton.exception_exit(expr))
+            }
+            _ => None,
+        };
+        let mut repeated = false;
+        for edge in &typed {
+            if structural.iter().any(|old| {
+                old.target == edge.target
+                    && (old.kind == edge.kind || edge.kind == FlowEdgeKind::Dead)
+            }) {
+                continue;
+            }
+            if edge.kind == FlowEdgeKind::Back && repeated_entry == Some(edge.target) {
+                repeated = true;
+            } else if edge.kind != FlowEdgeKind::Throw || exception != Some(edge.target) {
+                failures.push(format!("{point:?}: unexpected typed edge {edge:?}"));
+            }
+        }
+        if repeated_entry.is_some() && !repeated {
+            failures.push(format!("{point:?}: repeated invocation has no back edge"));
+        }
+        if let Some(exception) = exception
+            && !typed
+                .iter()
+                .any(|edge| edge.kind == FlowEdgeKind::Throw && edge.target == exception)
+        {
+            failures.push(format!("{point:?}: Nothing value has no exceptional exit"));
+        }
+        match point {
+            FlowPoint::MatchMiss(expr) => {
+                let should_be_dead = exhaustive_match(infer, expr);
+                if typed
+                    .iter()
+                    .any(|edge| (edge.kind == FlowEdgeKind::Dead) != should_be_dead)
+                {
+                    failures.push(format!(
+                        "{point:?}: missed-label continuation disagrees with match coverage"
+                    ));
+                }
+            }
+            FlowPoint::Enter(HirNode::Expr(lambda)) if skeleton.lambda_body(lambda).is_some() => {
+                // Creation of the literal never executes its body or cuts
+                // off a following argument, regardless of invocation kind.
+                let creation_exit = FlowPoint::Exit(HirNode::Expr(lambda));
+                if !typed
+                    .iter()
+                    .any(|edge| edge.target == creation_exit && edge.kind == FlowEdgeKind::Normal)
+                {
+                    failures.push(format!("{point:?}: lambda creation has no normal exit"));
+                }
+            }
+            FlowPoint::InvokeLambda(lambda) => {
+                let bypass_dead = infer.is_called_in_place(lambda);
+                let entry_dead = infer.lambda_invocation(lambda).is_none();
+                for edge in structural {
+                    let should_be_dead = match edge.kind {
+                        FlowEdgeKind::Normal => bypass_dead,
+                        FlowEdgeKind::LambdaEntry => entry_dead,
+                        _ => continue,
+                    };
+                    if !typed.iter().any(|next| {
+                        next.target == edge.target
+                            && (next.kind == FlowEdgeKind::Dead) == should_be_dead
+                    }) {
+                        failures.push(format!(
+                            "{point:?}: invocation edge {edge:?} disagrees with its bound"
+                        ));
+                    }
+                }
+            }
+            FlowPoint::LambdaReturn(lambda) => {
+                let should_be_dead = infer.lambda_invocation(lambda).is_none()
+                    || infer.lambda_completes_normally(lambda) == Some(false);
+                for edge in structural
+                    .iter()
+                    .filter(|edge| edge.kind == FlowEdgeKind::LambdaExit)
+                {
+                    if !typed.iter().any(|next| {
+                        next.target == edge.target
+                            && (next.kind == FlowEdgeKind::Dead) == should_be_dead
+                    }) {
+                        failures.push(format!(
+                            "{point:?}: invocation continuation disagrees with typed completion"
+                        ));
+                    }
+                }
+            }
+            _ if exception.is_some()
+                && typed.iter().any(|edge| {
+                    edge.kind != FlowEdgeKind::Dead
+                        && !(edge.kind == FlowEdgeKind::Throw && exception == Some(edge.target))
+                }) =>
+            {
+                failures.push(format!(
+                    "{point:?}: Nothing value has a live non-exceptional exit"
+                ));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn normal_operation(op: CfgOp<'_>) -> bool {
+    matches!(
+        op,
+        CfgOp::Expr(_)
+            | CfgOp::Read(..)
+            | CfgOp::Write(..)
+            | CfgOp::Store(_)
+            | CfgOp::Nested(_)
+            | CfgOp::Declare(_)
+            | CfgOp::Unassign(_)
+    )
+}
+
+struct BodyCheck<'a, 'db> {
+    source: &'a BodyWithSourceMap<'db>,
+    skeleton: &'a FlowSkeleton<'db>,
+    infer: &'a InferenceResult<'db>,
+    graph: &'a Cfg<'db>,
+    place: &'a Place<'a>,
+    base: rowan::TextSize,
+    language: Language,
+}
+
+fn check_materialized(check: &BodyCheck<'_, '_>, failures: &mut Vec<String>) {
+    let BodyCheck {
+        source,
+        infer,
+        graph,
+        place,
+        base,
+        ..
+    } = *check;
+    let typed_dead: FxHashSet<_> = infer.dead_normal_exits().iter().copied().collect();
+    for graph in vlie_cfg::graphs_with_lambdas(graph) {
+        let reached = vlie_cfg::reachable_blocks(graph);
+        for (index, nested) in graph.nested.iter().enumerate() {
+            let lambda = nested.lambda;
+            if !infer.is_called_in_place(lambda) {
+                continue;
+            }
+            let Some(completes) = infer.lambda_completes_normally(lambda) else {
+                continue;
+            };
+            if nested.graph.completes_normally() != completes {
+                failures.push(place.describe(
+                    source,
+                    base,
+                    lambda,
+                    "typed and materialized lambda normal completion disagree",
+                ));
+            }
+            if !completes {
+                for (id, block) in graph.blocks.iter().filter(|(id, _)| reached.contains(id)) {
+                    for (position, op) in block.ops.iter().enumerate() {
+                        if !matches!(op, CfgOp::Nested(i) if usize::try_from(*i).ok() == Some(index))
+                        {
+                            continue;
+                        }
+                        if !matches!(
+                            block.terminator,
+                            Terminator::Throw { .. } | Terminator::Unreachable
+                        ) || block.ops[position + 1..]
+                            .iter()
+                            .copied()
+                            .any(normal_operation)
+                        {
+                            failures.push(place.describe(
+                                source,
+                                base,
+                                lambda,
+                                &format!(
+                                    "required non-completing lambda leaves a normal path in {id:?}"
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        for (id, block) in graph.blocks.iter().filter(|(id, _)| reached.contains(id)) {
+            for (position, op) in block.ops.iter().enumerate() {
+                let expr = match *op {
+                    CfgOp::Expr(expr) => expr,
+                    CfgOp::Read(_, expr)
+                        if matches!(source.body.exprs[expr], Expr::Path(_) | Expr::LocalRef(_)) =>
+                    {
+                        expr
+                    }
+                    // An implicit value invocation reads its callee at the
+                    // call's ExprId before evaluating args; its result is
+                    // the later Expr operation, not that preliminary read.
+                    _ => continue,
+                };
+                if !typed_dead.contains(&expr) {
+                    continue;
+                }
+                // The emitted value is in the actual reachable graph. A
+                // dead lexical successor is distinct from its live exception
+                // or finally continuation, and no normal op evaluates after it.
+                let dead = block.dead_successor;
+                if dead.is_none_or(|next| block.successors().contains(&next))
+                    || block.ops[position + 1..]
+                        .iter()
+                        .copied()
+                        .any(normal_operation)
+                {
+                    failures.push(place.describe(
+                        source,
+                        base,
+                        expr,
+                        &format!("typed dead value has a normal continuation in {id:?}"),
+                    ));
+                }
+            }
+        }
+        check_match_miss(check, graph, failures);
+    }
+}
+
+fn check_match_miss<'db>(check: &BodyCheck<'_, 'db>, graph: &Cfg<'db>, failures: &mut Vec<String>) {
+    let BodyCheck {
+        source,
+        skeleton,
+        infer,
+        place,
+        base,
+        language,
+        ..
+    } = *check;
+    for (node, control) in skeleton.controls() {
+        let Some(expr) = node.as_expr() else { continue };
+        let FlowControl::Match {
+            scrutinee,
+            arms,
+            default,
+            ..
+        } = control
+        else {
+            continue;
+        };
+        if !*default && !exhaustive_match(infer, expr) {
+            continue;
+        }
+        let last = arms
+            .last()
+            .and_then(|arm| arm.alternatives().last())
+            .map(|test| test.pattern());
+        for (_, block) in graph.blocks.iter() {
+            let Terminator::Switch {
+                scrutinee: selector,
+                arms: dispatched,
+                default: miss,
+            } = &block.terminator
+            else {
+                continue;
+            };
+            let Some(miss) = *miss else { continue };
+            if selector != scrutinee {
+                continue;
+            }
+            // Javac's liveness projection can continue vacuously after a
+            // switch expression whose arms all diverge. This dataflow edge
+            // carries no runtime path selecting an unmatched label.
+            if language == Language::Java && graph.blocks[miss].ops.contains(&CfgOp::Vacuous) {
+                continue;
+            }
+            // Java dispatches all label alternatives at once. Kotlin checks
+            // each alternative in order; only its final test can expose a
+            // failed-label continuation out of the whole match.
+            let is_final_dispatch = if language == Language::Java {
+                dispatched.len() == arms.len()
+                    && dispatched
+                        .iter()
+                        .zip(arms)
+                        .all(|((pat, _), arm)| *pat == Some(arm.pat))
+            } else {
+                match last {
+                    Some(last) => dispatched.iter().any(|(pat, _)| *pat == Some(last)),
+                    None => dispatched.is_empty(),
+                }
+            };
+            if is_final_dispatch {
+                failures.push(place.describe(
+                    source,
+                    base,
+                    expr,
+                    "exhaustive typed match was materialized with a missed-label continuation",
+                ));
+            }
+        }
+    }
 }
 
 /// The embedded file a disagreement lies in.
@@ -80,38 +459,35 @@ struct Place<'a> {
     text: FileText<'a>,
 }
 
-fn check_function<'db>(
+fn check_java_completion<'db>(
     db: &'db dyn vlie_salsa::Db,
     fim: &vlie_resolve::FileImportMap<'db>,
     func: FunctionLoc<'db>,
-    place: &Place<'_>,
+    check: &BodyCheck<'_, 'db>,
     out: &mut Vec<String>,
 ) {
-    let bwsm = vlie_hir::function_body(db, func);
-    let body_base = vlie_hir::body_base_offset(db, func);
+    let BodyCheck {
+        source: bwsm,
+        infer,
+        graph,
+        place,
+        base: body_base,
+        ..
+    } = *check;
     let body = &bwsm.body;
-    if body.body_expr.is_none() || body.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)) {
-        return;
-    }
-    let infer = vlie_infer::inference(db, func);
-    let switches = vlie_cfg::SwitchCoverage::of_body(db, func, &bwsm, &infer);
+    let switches = vlie_cfg::SwitchCoverage::of_body(db, func, bwsm, infer);
     let exhaustive = &switches.expected_exhaustive;
-    let is_enhanced = |switch| exhaustive.contains(&switch);
-    let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
-    let constants = vlie_resolve::constant::body_constants_with(db, func, &bwsm, &facts);
-    let scopes = vlie_resolve::completion::scopes_in_force(db, fim, func, &bwsm, &is_enhanced);
-    let graph = vlie_cfg::cfg(body, &scopes, &constants, &switches);
 
     let mut mapped: FxHashSet<ExprId<'db>> = FxHashSet::default();
     let mut dead: FxHashSet<ExprId<'db>> = FxHashSet::default();
-    for g in vlie_cfg::graphs_with_lambdas(&graph) {
+    for g in vlie_cfg::graphs_with_lambdas(graph) {
         mapped.extend(g.expr_block_map.keys().copied());
         dead.extend(vlie_cfg::unreachable_code(g).exprs);
     }
 
-    let walks = body_walks(db, fim, func, &bwsm, exhaustive);
+    let walks = body_walks(db, fim, func, bwsm, exhaustive);
     let reach = &walks.body;
-    let excluded = excluded_ranges(&bwsm);
+    let excluded = excluded_ranges(bwsm);
     let judged = |stmt: StmtId<'db>| -> Option<ExprId<'db>> {
         let Stmt::Expr(e) = &body.stmts[stmt] else {
             return None;
@@ -119,7 +495,7 @@ fn check_function<'db>(
         if body.loop_condition_tests.contains(e) || body.for_update_exprs.contains(e) {
             return None;
         }
-        let range = range_of(&bwsm, *e);
+        let range = range_of(bwsm, *e);
         if range.is_some_and(|r| excluded.iter().any(|x| x.contains_range(r))) {
             return None;
         }
@@ -130,12 +506,7 @@ fn check_function<'db>(
             if let Some(e) = judged(stmt)
                 && dead.contains(&e)
             {
-                out.push(place.describe(
-                    &bwsm,
-                    body_base,
-                    e,
-                    "reached by 14.22, dead in the graph",
-                ));
+                out.push(place.describe(bwsm, body_base, e, "reached by 14.22, dead in the graph"));
             }
         }
         for &stmt in &walk.unreachable {
@@ -143,7 +514,7 @@ fn check_function<'db>(
                 && !dead.contains(&e)
             {
                 out.push(place.describe(
-                    &bwsm,
+                    bwsm,
                     body_base,
                     e,
                     "unreachable by 14.22, live in the graph",
@@ -152,14 +523,14 @@ fn check_function<'db>(
         }
     }
 
-    let reachable = vlie_cfg::reachable_blocks(&graph);
+    let reachable = vlie_cfg::reachable_blocks(graph);
     let graph_completes = reachable.iter().any(
         |&b| matches!(graph.blocks[b].terminator, vlie_cfg::Terminator::Goto(t) if t == graph.exit),
     );
     if graph_completes != reach.can_complete_normally {
         let root = body.body_expr.expect("checked above");
         out.push(place.describe(
-            &bwsm,
+            bwsm,
             body_base,
             root,
             &format!(

@@ -3631,22 +3631,39 @@ fn infer_call_at<'db>(
     }
     // K12004/K12008: when a Kotlin receiver call has a nullable receiver
     // outside `?.` and no applicable nullable-receiver extension answered it,
-    // report the unsafe receiver call before falling back to unsafe-member or
-    // inapplicable-extension recovery.
-    if pass == Pass::Final
-        && unsafe_nullable_receiver
-        && (!takes_call || candidates.is_empty())
-        && let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref())
-    {
+    // report the unsafe receiver only for a known callable. An absent name
+    // on a nullable receiver does not establish an unsafe invocation.
+    let report_nullable_receiver = |ctx: &mut InferenceContext<'db>, rt: &InferTy<'db>| {
+        let Some(r) = receiver else { return };
         if is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
             super::flow::check_iterator_on_nullable(ctx, r, rt);
         } else if is_synthetic_componentn_call(ctx, expr_id, method_name, args) {
             super::flow::check_component_on_nullable(ctx, r, rt);
         } else if is_infix_call_expr(ctx, expr_id) {
             super::flow::report_unsafe_infix_call(ctx, r, rt);
+        } else if method_name == ConventionName::Invoke.as_str()
+            && ctx.bwsm.source_map.member_name_in_body(&expr_id).is_none()
+            && let InferTy::Resolved(callee) = rt
+            && matches!(callee.kind(ctx.db), TypeKind::Function { .. })
+            && !callee.has_error(ctx.db)
+            && !callee.has_solver_state(ctx.db)
+        {
+            // An expression used directly as a callee, such as a function
+            // result `f()()`, invokes the selected function value implicitly.
+            super::invoke::report_nullable_function(ctx, call, *callee);
         } else {
             super::flow::report_unsafe_call(ctx, expr_id, r, rt);
         }
+    };
+    let nullable_recovery =
+        pass == Pass::Final && unsafe_nullable_receiver && (!takes_call || candidates.is_empty());
+    let reported_nullable = nullable_recovery
+        && (!candidates.is_empty()
+            || builtin_invoke_fallback.is_some()
+            || is_synthetic_iterator_call(ctx, expr_id, method_name, args)
+            || is_synthetic_componentn_call(ctx, expr_id, method_name, args));
+    if reported_nullable && let Some(rt) = receiver_ty.as_ref() {
+        report_nullable_receiver(ctx, rt);
     }
     if kotlin_caller && let Some(actual) = actual {
         if pass == Pass::Final
@@ -3901,8 +3918,27 @@ fn infer_call_at<'db>(
             )
         }
     {
+        if nullable_recovery && !reported_nullable {
+            report_nullable_receiver(ctx, recv);
+        }
         maybe_emit_platform_coercion(ctx, expr_id, recv);
         return Some(finish_receiver_call(ctx, call, site, result));
+    }
+
+    if nullable_recovery
+        && !extension_in_scope
+        && let Some(InferTy::Resolved(recv_type)) = receiver_ty
+        && let Some(result) = super::invoke::member_property_call(
+            ctx,
+            call,
+            crate::kotlin_view::non_null(ctx.db, ctx.view, recv_type),
+            CalledOn::Written,
+        )
+    {
+        if !reported_nullable {
+            report_nullable_receiver(ctx, &InferTy::Resolved(recv_type));
+        }
+        return Some(result);
     }
 
     // A member that only the Java class of a mapped Kotlin type declares.
@@ -3918,6 +3954,12 @@ fn infer_call_at<'db>(
                 && !super::mapped_members::takes_shape(ctx, own, &candidates, expr_id, args)
                 && let Some(result) = lookup_receiver_method(ctx, call, java)
             {
+                if nullable_recovery
+                    && !reported_nullable
+                    && let Some(rt) = receiver_ty.as_ref()
+                {
+                    report_nullable_receiver(ctx, rt);
+                }
                 return Some(finish_receiver_call(ctx, call, java, result));
             }
         }

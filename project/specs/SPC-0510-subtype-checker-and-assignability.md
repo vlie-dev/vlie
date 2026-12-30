@@ -153,7 +153,7 @@ constraint solving and overload applicability policies live in
   `parameterized_supertypes` call is parameterized by the compilation's
   `ClassViewKey` so library class hierarchies, type parameters, and
   bounds come from the classpath copy that compilation reads.
-  `InferenceSession`, `InferenceTable`, `TypeRefinementMap`,
+  `InferenceSession`, `InferenceTable`, `InferenceFlow`,
   `MemberParameters`, `castability`, `override_return_substitutable`,
   `identity`, `direct_supertypes`, erasure helpers, and enclosing-type
   helpers also carry or take the body's `ClassViewKey` so reductions,

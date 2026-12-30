@@ -5785,7 +5785,7 @@ fn bug_1027_java_inference_and_overload_regressions() {
 #[test]
 fn java_nested_conditions_and_lambdas_take_back_their_own_frames() {
     // Each `if`, `&&` and inline lambda saves a frame that its post step
-    // takes back; nesting them checks the pairing that `pop_saved` and
+    // takes back; nesting them checks the pairing that `take_continuation` and
     // `post_lambda` assert in a debug build. `t` and `u` are typed only if
     // each condition's narrowing reaches its own branch. The test database
     // has no JDK, so the narrowed type is the file's own `Text`.

@@ -615,7 +615,7 @@ pub(in crate::walk) fn post_call_receiver<'db>(
         crate::walk::receivers::select_super(ctx, receiver, method_name, Some(args.len()));
     }
     if !args.is_empty() {
-        let facts = ctx.refinements.snapshot_top();
+        let facts = ctx.refinements.freeze_point();
         ctx.callee_facts.insert(expr_id, facts);
     }
     let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
@@ -819,12 +819,10 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
     if let Some(facts) = ctx.kotlin_suspended.remove(&args[i]) {
         ctx.kotlin_nested_no_information.remove(&args[i]);
         ctx.open_calls.remove(&args[i]);
-        ctx.refinements.save_top();
-        ctx.refinements.replace_top(facts);
-        if ctx.refinements.has_active_loop() {
-            stack.push(Step::CheckLoopReachability(args[i]));
-        }
-        push_post(stack, PostStep::JoinRefinements);
+        ctx.refinements.defer_continuation();
+        ctx.refinements.follow_point(facts);
+        push_post(stack, PostStep::JoinRefinements(args[i]));
+        stack.push(Step::CheckFlowReachability(args[i]));
         stack.push(Step::PopExpected);
         push_post(
             stack,
@@ -856,7 +854,7 @@ fn suspend_kotlin_call<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) 
     crate::walk::pcla::finish_trial(ctx, suspended);
     if suspended {
         ctx.kotlin_suspended
-            .insert(call, ctx.refinements.snapshot_top());
+            .insert(call, ctx.refinements.freeze_point());
         true
     } else {
         // This was an attempted suspension; recovery attributes the call

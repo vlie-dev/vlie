@@ -143,6 +143,7 @@ ImplicitNothingType.
   crates/vlie-infer/src/infer/kotlin/completion.rs,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/LeakCanaryReceiverConstructors.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bounded-type-parameter-receiver-infers.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bound-rewritten-from-informed-variable.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
@@ -166,7 +167,9 @@ leave both variables eligible for this diagnostic after joint
 completion. A nontrivial enclosing declared upper bound passed to a
 nested argument through a lower or equality constraint MUST inform the
 linked variables. An otherwise unconstrained or contravariant relation
-MUST NOT supply that information.
+MUST NOT supply that information. Fixing an informed common type from
+call-site bounds MUST propagate its constraints to all nested variables
+it determines, including compound generic vararg element types.
 
 ## REQ-6054
 
