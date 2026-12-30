@@ -3311,6 +3311,34 @@ fn kotlin_call_without_context_params_is_unaffected() {
     );
 }
 
+/// Nested builders should contribute bounds without reattributing the inner
+/// builders exponentially many times as the nesting depth grows.
+#[test]
+fn nested_builder_incorporation_steps_grow_polynomially() {
+    fn steps(depth: usize) -> usize {
+        let mut expression = "\"value\"".to_owned();
+        for _ in 0..depth {
+            expression = format!("build {{ put({expression}) }}");
+        }
+        let source = format!(
+            "interface Sink<T> {{ fun put(value: T) }}\n\
+             fun <T> build(block: Sink<T>.() -> Unit): T = TODO()\n\
+             fun f(): Int {{ val result = {expression}; return 1 }}"
+        );
+        let (mut db, sf) = TestDb::single_kotlin(&source);
+        db.seal_workspace();
+        crate::infer::take_inference_steps();
+        let diagnostics = infer_diagnostics_at(db.db(), sf, 2, 0);
+        let count = crate::infer::take_inference_steps();
+        assert!(!diagnostics.contains(&vlie_common::DiagnosticKind::KNoInformationForTypeParameter));
+        assert!(count > 0);
+        count
+    }
+    let small = steps(4);
+    let large = steps(8);
+    assert!(large <= 8 * small, "four builders: {small}, eight builders: {large}");
+}
+
 /// A concrete (non-`Postponed`, non-`Applied`) nominal type, e.g. standing in
 /// for `String`, useful as a leaf binding value in the
 /// `extract_postponed_bindings` tests below.

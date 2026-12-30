@@ -2,7 +2,7 @@
 id: SPC-0580
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2430,
@@ -751,7 +751,10 @@ Capture conversion is implemented using
   bounds through the same collection path. Each bound respects the
   occurrence of the postponed variable in the formal type: for
   `S <: α?`, the lower bound on `α` is the non-null part of `S`
-  (`SPC-0570`). `resolve_generic_method` applies `K10003`–`K10005`
+  (`SPC-0570`). Relations between postponed variables of the same call
+  are translated into relations between its solver variables, so
+  incorporation can propagate a lower, upper, or equality bound from one
+  to another. `resolve_generic_method` applies `K10003`–`K10005`
   uniformly to source and complete class-path callees. Callback-target
   discovery (`walk/func.rs::call_candidates` and
   `receiver_call_candidates`) resolves bound members and extensions for

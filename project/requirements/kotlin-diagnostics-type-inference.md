@@ -284,17 +284,24 @@ K10007 restriction is no longer emitted in supported language versions.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-003.kt,
-  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt]
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt]
 
 When a postponed builder value is passed to another call or returned
 from the builder lambda, type inference MUST use the ordinary constraint
-solver to determine whether the call is valid. The legacy K10008 escape
-restriction is no longer emitted in supported language versions.
+solver to determine whether the call is valid. A postponed variable
+used as an explicit receiver MUST report K10008 at the receiver
+expression if the candidate's receiver check still sees an unfixed
+variable with an original type parameter. A flexible lower bound,
+definitely non-null type, or intersection can expose that variable.
+Delegate operators are exempt from the receiver check. K10008 MUST
+NOT report an argument or return value merely because its type is
+still open.
 
 ## REQ-6059
 

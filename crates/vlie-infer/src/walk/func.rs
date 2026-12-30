@@ -6343,7 +6343,7 @@ fn generic_param_types<'db>(
                     .get(&InferVarId::new(mint_postponed_var_id(expr_id, i)))
                     .into_iter()
                     .flatten()
-                    .map(move |known| (i, known.bound))
+                    .map(move |known| (InferVarId::new(mint_postponed_var_id(expr_id, i)), known.bound))
             })
             .collect(),
         exact: exact.clone(),

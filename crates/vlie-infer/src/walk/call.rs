@@ -6297,7 +6297,7 @@ fn resolve_generic_method<'db>(
     // — the calls made against a builder receiver, or the body's own return
     // type.
     let n = own.names.len();
-    let mut recorded_bounds: Vec<(u16, Bound<'db>)> = Vec::new();
+    let mut recorded_bounds: Vec<(InferVarId, Bound<'db>)> = Vec::new();
     let mut has_recorded = vec![false; n];
     let mut builder_args: Vec<Vec<ExprId<'db>>> = Vec::with_capacity(n);
     for i in 0..n as u16 {
@@ -6310,7 +6310,8 @@ fn resolve_generic_method<'db>(
                 .get(&InferVarId::new(mint_postponed_var_id(expr_id, i)))
         {
             has_recorded[usize::from(i)] = !recorded.is_empty();
-            recorded_bounds.extend(recorded.iter().map(|known| (i, known.bound)));
+            let id = InferVarId::new(mint_postponed_var_id(expr_id, i));
+            recorded_bounds.extend(recorded.iter().map(|known| (id, known.bound)));
         }
         builder_args.push(builders);
     }
@@ -7451,7 +7452,7 @@ fn extract_postponed_from_expected<'db>(
     relation: BoundKind,
     out: &mut Vec<(InferVarId, Bound<'db>)>,
 ) {
-    if expected.has_error(ctx.db) || type_contains_any_postponed(ctx, expected) {
+    if expected.has_error(ctx.db) || actual == expected {
         return;
     }
     match actual.kind(ctx.db) {
@@ -7736,6 +7737,11 @@ pub(super) fn postponed_var_call<'db>(id: InferVarId) -> ExprId<'db> {
     ExprId::from_raw(la_arena::RawIdx::from_u32(id.0 >> 8))
 }
 
+/// The type parameter index encoded in a postponed variable's identity.
+pub(super) fn postponed_var_index(id: InferVarId) -> usize {
+    (id.0 & 255) as usize
+}
+
 /// Whether `ty` is, or structurally contains (through `Applied`/`Array`
 /// nesting, or a `Function` type's receiver/params/return), a
 /// `TypeKind::Postponed` variable matching `id`.
@@ -7980,7 +7986,7 @@ pub(crate) fn substitute_solved_infer_vars<'db>(
 
 /// `ty` with each inference variable replaced by what `of` gives for the
 /// variable and its type there.
-fn replace_infer_vars<'db>(
+pub(super) fn replace_infer_vars<'db>(
     db: &'db dyn vlie_salsa::Db,
     ty: Type<'db>,
     of: &dyn Fn(InferVarId, Type<'db>) -> Type<'db>,

@@ -493,6 +493,18 @@ fn bound_source_class(source: BoundSource) -> u8 {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static INFERENCE_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Returns the number of incorporation steps on this test thread and resets
+/// the counter. This measures solver work independently of wall time.
+#[cfg(test)]
+pub(crate) fn take_inference_steps() -> usize {
+    INFERENCE_STEPS.replace(0)
+}
+
 impl<'db> InferenceSession<'db> {
     pub(crate) fn new(view: vlie_def::ClassViewKey<'db>) -> Self {
         Self {
@@ -784,6 +796,8 @@ impl<'db> InferenceSession<'db> {
         {
             salsa::Database::unwind_if_revision_cancelled(db);
             steps += 1;
+            #[cfg(test)]
+            INFERENCE_STEPS.set(INFERENCE_STEPS.get() + 1);
             if steps > MAX_STEPS {
                 self.unsettled = true;
                 self.queue.clear();

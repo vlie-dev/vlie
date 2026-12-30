@@ -113,7 +113,18 @@ large solver dependency into the hottest analysis path.
   projection preserves nullability within the actual type's arguments.
   Callback result and builder receiver argument collection both use
   `walk/call.rs::extract_postponed_bindings` for this reduction
-  (REQ-2412).
+  (REQ-2412). Recorded bounds carry the postponed variable's call and
+  parameter identity. `add_recorded_bounds` translates occurrences of
+  variables belonging to that call into the candidate session's own
+  variable namespace. The engine incorporates relations between them
+  together with concrete lower, upper, and equality bounds. A bound on
+  one variable can thereby constrain another variable of the same call.
+  The same import is used when a nested invocation joins the system.
+- At body publication, `complete_body_variables` uses the recorded
+  instantiations of completed calls. For variables left open by deferred
+  attribution, it completes the remaining bounds through the language
+  policy in an inference session. Only proper resolved types reach the
+  substitution applied at publication.
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
   `solve_joint` (joins
   `JoinedKind::{Call(Box<NestedCall>), Branches(Vec<BranchResult>), Lambda(JoinedLambda), MethodRef(JoinedReference)}`
