@@ -196,6 +196,17 @@ pub(super) struct Lookup<'a, 'db> {
 
 impl<'db> Lookup<'_, 'db> {
     pub(super) fn resolve(&self, name: &str, facts: &dyn ResolutionFacts<'db>) -> Names<'db> {
+        self.resolve_at(name, None, facts)
+    }
+
+    /// Resolve a use with a source position that can introduce additional
+    /// lexical classifier scopes in a Kotlin object's superclass arguments.
+    pub(super) fn resolve_at(
+        &self,
+        name: &str,
+        at: Option<rowan::TextSize>,
+        facts: &dyn ResolutionFacts<'db>,
+    ) -> Names<'db> {
         let db = self.db;
         let _span =
             vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
@@ -240,6 +251,23 @@ impl<'db> Lookup<'_, 'db> {
             let captured = self.captured(name);
             if !captured.is_empty() {
                 return captured;
+            }
+        }
+        if self.mode == Mode::KotlinCallee(Namespace::Both)
+            && let Some(at) = at
+        {
+            for (_, class) in super::kotlin_supertype_argument_classifiers(
+                db,
+                self.imports,
+                self.func,
+                &self.body.body,
+                name,
+                at,
+            ) {
+                let candidate = ResolvedName::Type(class);
+                if self.takes(&candidate) {
+                    return smallvec![candidate];
+                }
             }
         }
         let inner =

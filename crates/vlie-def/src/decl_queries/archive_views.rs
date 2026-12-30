@@ -713,6 +713,50 @@ mod tests {
         assert!(resolve_type_id_in_view(db, view, "com.example", "Box").is_none());
     }
 
+    /// The schema's two property slots per column share the same type parameter
+    /// and retain the body-relative declaration identity.
+    #[test]
+    fn dataframe_schema_decl_preserves_column_slots_and_identity() {
+        use crate::type_decl;
+        use vlie_salsa::{DeclOrigin, FqName, TypeId};
+
+        let mut fixture = TestDb::new();
+        let (_, file) = fixture.add_kotlin("val rows = columns() ");
+        let origin = DeclOrigin::Schema {
+            location: vlie_salsa::SchemaLocation {
+                file,
+                top_level: Some(0),
+                nesting: Box::default(),
+                owner: vlie_salsa::BodyOwner::Member(0),
+                inner: Box::default(),
+                call: 0,
+            },
+            columns: Arc::from(["price".into(), "count".into()]),
+        };
+        let fqn = FqName::from_segments("", &["<schema>"]);
+        let tid = TypeId::new(fixture.db(), origin.clone(), fqn);
+        let decl = type_decl(fixture.db(), tid);
+        assert_eq!(decl.origin(), origin);
+        assert_eq!(decl.kind(fixture.db()), crate::DeclKind::Interface);
+        assert_eq!(decl.type_params(fixture.db()).len(), 2);
+        let members = decl.members(fixture.db());
+        assert_eq!(members.len(), 4);
+        for (index, name) in ["price", "price", "count", "count"].into_iter().enumerate() {
+            assert_eq!(members[index].member_index, index as u32);
+            assert_eq!(members[index].name.as_str(), name);
+        }
+        let scalar = decl.member_type_ref(fixture.db(), 0).unwrap();
+        assert!(
+            matches!(scalar, crate::TypeRef::TypeVariable { ref name, .. } if name.as_str() == "T0")
+        );
+        assert!(matches!(
+            decl.member_type_ref(fixture.db(), 1),
+            Some(crate::TypeRef::Named { name, type_args, .. })
+                if name.as_str() == "DataColumn" && type_args.as_ref() == [scalar]
+        ));
+        assert!(decl.member(fixture.db(), 4).is_none());
+    }
+
     #[test]
     fn class_views_select_the_multi_release_entry_per_compilation() {
         use std::collections::BTreeMap;

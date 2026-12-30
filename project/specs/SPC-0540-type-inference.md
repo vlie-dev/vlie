@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2200,
@@ -172,6 +172,15 @@ flowchart TD
   `fun make() = this.m { 1 }` calls an extension `m`.
 - A Kotlin function that writes no return type and has no expression
   body returns `Unit`, a top-level function and a member alike.
+- For non-local Kotlin functions and properties with an inferred type,
+  public, protected, internal, and private inline declarations expose an
+  anonymous object's single declared supertype, with its type arguments
+  resolved in the object's lexical header scope. An object without a
+  written supertype exposes `Any`. The variance-aware approximation also
+  applies inside compound result types, including covariant containers.
+  Ordinary private or local declarations retain the anonymous object
+  type. The expression in the body retains its own type; approximation
+  applies to the inferred declaration type.
 - The same fixpoint gives an implicitly typed Kotlin property the type
   of its initializer, delegate value, or getter.
   `property_type_from_body` exposes the result to the editor. A
@@ -301,7 +310,10 @@ fail silently).
   function, including when the type is nullable. The walk still unifies
   the inferred values with its return inference variable. An expression
   body without a declared return type supplies the function's inferred
-  return type.
+  return type. The tail of a block-bodied Kotlin function, including a
+  local or anonymous function, inherits no expected result type. Its
+  value is discarded, while explicit returns keep their callable's
+  target.
 - Key expression behaviors:
 - **Literals**: Produce `IntLiteral`, `LongLiteral`, `FloatLiteral`, or
   `DoubleLiteral` per suffix, resolved via unification or at fixup.
@@ -421,7 +433,37 @@ fail silently).
   synthetic property or a collection element. A nullable receiver is
   matched as written, so `T?` and a nullable type parameter take it, and
   then `K12004` isn't reported. When no property takes it, the access
-  resolves as if it were non-null and reports `K12004`.
+  resolves as if it were non-null and reports `K12004`. The built-in
+  Kotlin DataFrame compiler-plugin model supplies expression-derived
+  schema types when the plugin is configured for the compilation. During
+  a resolved call, a schema-producing operation refines its nominal
+  result's type arguments using the supported operation's typed inputs.
+  Column names belong to a synthetic schema declaration (`SPC-0700`),
+  and column element types are its applied type arguments. The inference
+  result records column provenance as body-relative expression handles
+  or originating schema members. The model reads `@Refine` and the
+  interpreter name on the selected DataFrame API declaration, including
+  binary annotations. `DataFrameOfPairs` and `DataFrameOf3` derive
+  ordered value columns from constant string keys paired by the resolved
+  Kotlin `to` with typed columns or lists. `DataFrameGroupBy` derives a
+  key schema from a direct generated-column selector or constant column
+  names, and retains the full source schema as its other argument. An
+  unsupported constructor shape retains its declared result. An unknown
+  grouping key leaves the key schema unknown. The receiver's
+  parameterized supertypes carry that schema through generic calls and
+  into receiver lambdas. A `ColumnsScope<S>` provides a generated
+  `DataColumn<T>` property for each column of `S`, and a `DataRow<S>`
+  provides its scalar `T` property. The selected property's member
+  identity and instantiated type are recorded by property lookup.
+  Lexical values and accessible ordinary members retain precedence;
+  generated schema properties precede ordinary extensions on that
+  receiver.
+- **Kotlin class references** (`walk/class_ref.rs`): A class literal
+  operand naming a lexical type parameter uses its type-namespace
+  binding, including a reified parameter in `T::class`. The result
+  carries that parameter as the argument of `KClass`, so reflective
+  extensions and subsequent receiver lambdas retain their signature
+  types. A nearer value binding keeps value-reference semantics.
 - **Kotlin constructor calls** (`walk/call.rs`): A class's constructors
   are candidates beside the functions of its name, so `f(x)` creates the
   class `f` when no function `f` takes `x`. `Outer.Nested(x)` creates a
@@ -455,39 +497,39 @@ fail silently).
   for local bindings and matching Kotlin value lookup with a use-site
   visibility predicate for other candidates. Ordinary functions,
   including local and captured functions, leave later value candidates
-  and implicit receivers open. Java record component accessors and Java
-  methods exposed as properties by a mapped Kotlin class count as value
-  candidates, including the concrete overrides of mapped accessors
-  (`SPC-0530`). A receiver can supply a synthetic property or an
-  applicable extension property beside a same-named method. A function
-  candidate remains available for recovery after value and classifier
-  lookup, or package lookup for a dotted qualifier (`REQ-9716`). An
-  explicit call uses the call tower. When an inner implicit receiver
-  offers only an inaccessible member or Java getter for `name` and no
-  accessible getter or extension answers on that receiver,
-  `extension_property::before` defers the nearest inaccessible candidate
-  as a fallback and continues searching outer receivers and lexical
-  bindings, returning the fallback only when no accessible value answers
-  anywhere in scope (`REQ-9716`). An accessible record or
-  mapped-property accessor prevents recovery to an inaccessible member,
-  such as a record backing field. `infer_path` checks member visibility
-  on `ImplicitProperty::Declared` so a fallback to an inaccessible
-  source member reports `K04002` (class-file members get no Kotlin
-  access check). An assignment to the bare `name` writes the same
-  property (`REQ-9971`). Kotlin instance receivers (explicit, implicit
-  extension, implicit lambda, smart-cast, and callable-property) exclude
-  Java `static` fields, Java and Kotlin enum constants, and Kotlin
-  class-level static properties (`FieldScope::InstanceOnly`) before
-  candidate selection. An object or companion property with a static JVM
-  backing field remains an instance property. Static-only members cannot
-  shadow a synthetic or extension property or an outer declaration, and
-  an enum constant read through an instance value is unresolved.
-  Class-name qualifiers select the static scope
-  (`FieldScope::StaticOnly`) before considering the companion, even when
-  a same-named instance property exists; a bare entry name resolves in
-  its enum's own scopes, and a bare name inside a Kotlin subclass of a
-  Java class falls back to an inherited static field only after
-  synthetic and extension properties. Both source and binary enum
+  and implicit receivers open. Java record component accessors, Java
+  annotation element methods, and Java methods exposed as properties by
+  a mapped Kotlin class count as value candidates, including the
+  concrete overrides of mapped accessors (`SPC-0530`). A receiver can
+  supply a synthetic property or an applicable extension property beside
+  a same-named method. A function candidate remains available for
+  recovery after value and classifier lookup, or package lookup for a
+  dotted qualifier (`REQ-9716`). An explicit call uses the call tower.
+  When an inner implicit receiver offers only an inaccessible member or
+  Java getter for `name` and no accessible getter or extension answers
+  on that receiver, `extension_property::before` defers the nearest
+  inaccessible candidate as a fallback and continues searching outer
+  receivers and lexical bindings, returning the fallback only when no
+  accessible value answers anywhere in scope (`REQ-9716`). An accessible
+  record or mapped-property accessor prevents recovery to an
+  inaccessible member, such as a record backing field. `infer_path`
+  checks member visibility on `ImplicitProperty::Declared` so a fallback
+  to an inaccessible source member reports `K04002` (class-file members
+  get no Kotlin access check). An assignment to the bare `name` writes
+  the same property (`REQ-9971`). Kotlin instance receivers (explicit,
+  implicit extension, implicit lambda, smart-cast, and
+  callable-property) exclude Java `static` fields, Java and Kotlin enum
+  constants, and Kotlin class-level static properties
+  (`FieldScope::InstanceOnly`) before candidate selection. An object or
+  companion property with a static JVM backing field remains an instance
+  property. Static-only members cannot shadow a synthetic or extension
+  property or an outer declaration, and an enum constant read through an
+  instance value is unresolved. Class-name qualifiers select the static
+  scope (`FieldScope::StaticOnly`) before considering the companion,
+  even when a same-named instance property exists; a bare entry name
+  resolves in its enum's own scopes, and a bare name inside a Kotlin
+  subclass of a Java class falls back to an inherited static field only
+  after synthetic and extension properties. Both source and binary enum
   constants have the non-null type of their enum. On compiled Kotlin
   classes with decoded `@Metadata`, `TypeDecl::members_named_in`
   excludes JVM `Field` entries for Kotlin readers, so both class-name

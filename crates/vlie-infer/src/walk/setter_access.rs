@@ -86,12 +86,7 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
         }
         return;
     }
-    let property = match ctx.in_progress.path_resolutions.get(target) {
-        // Writing an extension property is checked where it resolves.
-        Some(ResolvedName::Extension { .. }) => None,
-        _ => written_member(ctx, target),
-    };
-    let Some((owner, member_index)) = property else {
+    let Some((owner, member_index)) = written_member(ctx, target) else {
         return;
     };
     if write == Write::Assign {

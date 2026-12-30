@@ -1,0 +1,25 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=78efeca1332ed2e1 SMARTCAST_IMPOSSIBLE@18:15
+//! tests: K17007 nullable-extension-on-cross-module-pair-property
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun write(text: String) {}
+class Startup(val parameters: List<Pair<String, Any?>>)
+fun encode(startup: Startup) {
+    startup.parameters.forEach { pair ->
+        if (pair.second != null) {
+            write(pair.first)
+            write(pair.second.toString())
+        }
+    }
+}
+fun invalid(pair: Pair<String, String?>) {
+    if (pair.second != null) {
+        write(pair.second) //~ K17007
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K17007    KCrossModulePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'second' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that.  18:15..18:26  "pair.second"

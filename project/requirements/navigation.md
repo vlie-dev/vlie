@@ -349,13 +349,15 @@ grouping rules.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs,
   crates/vlie-service/src/completion/callables.rs]
 
-After a Kotlin `?.` safe call, completion MUST NOT offer a member that
-requires a non-nullable receiver.
+After a Kotlin `?.` safe-call operator, completion MUST check extension
+applicability against the receiver's non-null type. After an ordinary
+dot on a nullable receiver, completion MUST offer only extensions whose
+receiver accepts null.
 
 ## REQ-1353
 

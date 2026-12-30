@@ -4,6 +4,8 @@
 //! Core semantic types without dependencies on interned structs.
 //! These types are the foundation for the DeclProvider layer.
 
+use std::sync::Arc;
+
 use smol_str::SmolStr;
 
 use crate::FileId;
@@ -170,6 +172,24 @@ pub struct InnerStep {
     pub member: InnerMember,
 }
 
+/// The body-relative address of a compiler-plugin-produced schema.
+/// The HIR crate reconstructs its function location from these fields.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SchemaLocation {
+    /// The file containing the producing body.
+    pub file: FileId,
+    /// The body's top-level item, if any.
+    pub top_level: Option<u32>,
+    /// The path of nested item-tree declarations.
+    pub nesting: Box<[u32]>,
+    /// The body owner within the item.
+    pub owner: BodyOwner,
+    /// The path of classes and members declared inside bodies.
+    pub inner: Box<[InnerStep]>,
+    /// The producing call's occurrence index in the body's expression arena.
+    pub call: u32,
+}
+
 /// Where a type or method type-parameter owner is declared.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DeclOrigin {
@@ -256,6 +276,15 @@ pub enum DeclOrigin {
     InnerMethodTypeParams {
         class_origin: Box<DeclOrigin>,
         member_index: u32,
+    },
+    /// The schema a Kotlin compiler plugin constructs at a source expression.
+    /// Its producing call and ordered column names determine member identity;
+    /// the element types are arguments of the schema type.
+    Schema {
+        /// The producing call's position-independent address.
+        location: SchemaLocation,
+        /// The schema's column names, in declaration order.
+        columns: Arc<[SmolStr]>,
     },
     Error,
 }

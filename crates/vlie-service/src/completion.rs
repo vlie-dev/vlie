@@ -1088,7 +1088,19 @@ fn context<'db>(
                     Context::Untyped
                 };
             };
-            let value = |owner| receiver_value(db, file, &receiver, owner);
+            let value = |owner| {
+                let mut value = receiver_value(db, file, &receiver, owner)?;
+                if before.text() == "?."
+                    && value.ty.nullability(db) == vlie_types::Nullability::Nullable
+                {
+                    value.ty = Type::new(
+                        db,
+                        value.ty.kind(db).clone(),
+                        vlie_types::Nullability::NotNull,
+                    );
+                }
+                Some(value)
+            };
             let of_value = |owner| {
                 if before.text() == "::" {
                     Context::MethodReference {
@@ -1634,6 +1646,27 @@ fn imports(db: &dyn Db, qualifier: &str) -> Vec<CompletionItem> {
         }
     }
     out
+}
+
+/// The compiler-generated column properties of a typed schema receiver.
+fn schema_items<'db>(site: &Site<'db>, receiver: Type<'db>) -> Vec<CompletionItem> {
+    let db = site.access.db;
+    if !vlie_infer::dataframe_enabled(db, site.access.file.file_id(db)) {
+        return Vec::new();
+    }
+    vlie_infer::schema_properties(db, site.access.view, receiver)
+        .into_iter()
+        .map(|(member, name, ty)| {
+            let mut item = simple_item(name.to_string(), CompletionKind::Property);
+            item.detail = Some(
+                vlie_infer::TypePrinter::new(db)
+                    .with_kotlin_style(true)
+                    .display_type(ty),
+            );
+            item.target = def_target(db, &DefKind::Property(member));
+            item
+        })
+        .collect()
 }
 
 fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {

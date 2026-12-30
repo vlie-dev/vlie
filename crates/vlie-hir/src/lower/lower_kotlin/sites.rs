@@ -44,7 +44,6 @@ pub(crate) fn record<'db>(
             })
             .flatten()
     };
-    let mut context_parameters = ContextParameters::default();
     // A lambda literal with no parameter list may take the implicit `it`.
     let parameterless: Vec<(ExprId<'db>, SyntaxNode)> = body
         .exprs
@@ -90,15 +89,11 @@ pub(crate) fn record<'db>(
                     let range = source_map.member_name_at(&id, body_base)?;
                     root.covering_element(range).into_token()?.parent()
                 });
-                if let Some(node) = node {
-                    if method_name.as_str() == IMPLICIT_PARAMETER
-                        && let Some(lambda) = lambdas.around(&node)
-                    {
-                        sites.implicit_it.insert(id, lambda);
-                    }
-                    if receiver.is_none() && context_parameters.names(&node, method_name.as_str()) {
-                        sites.context_parameter_names.insert(id);
-                    }
+                if let Some(node) = node
+                    && method_name.as_str() == IMPLICIT_PARAMETER
+                    && let Some(lambda) = lambdas.around(&node)
+                {
+                    sites.implicit_it.insert(id, lambda);
                 }
                 continue;
             }
@@ -120,9 +115,6 @@ pub(crate) fn record<'db>(
             && let Some(lambda) = lambdas.around(&node)
         {
             sites.implicit_it.insert(id, lambda);
-        }
-        if context_parameters.names(&node, name.as_str()) {
-            sites.context_parameter_names.insert(id);
         }
     }
     for (binding, ptr) in source_map.binding_map_back.iter() {
@@ -166,6 +158,29 @@ pub(crate) fn record<'db>(
     sites.class_lambdas = anonymous
         .chain(local)
         .filter_map(|(class, node)| Some((class, lambdas.around(&node)?)))
+        .collect();
+    sites.anonymous_supertype_arguments = body
+        .anonymous_classes
+        .iter()
+        .map(|class| {
+            let node = class
+                .declaration_site
+                .as_ref()?
+                .node_in_file(root, body_base)?;
+            if node.kind() != SyntaxKind::KT_OBJECT_LITERAL {
+                return None;
+            }
+            let list = node
+                .children()
+                .find(|n| n.kind() == SyntaxKind::KT_SUPER_TYPE_LIST)?;
+            list.children()
+                .filter(|spec| spec.kind() == SyntaxKind::KT_DELEGATION_SPECIFIER)
+                .find_map(|spec| {
+                    spec.children()
+                        .find(|n| n.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
+                        .map(|n| n.text_range())
+                })
+        })
         .collect();
     sites.local_classes = body
         .local_classes
@@ -251,66 +266,6 @@ fn declares_no_parameter_list(node: &SyntaxNode) -> bool {
         && !node
             .children()
             .any(|c| c.kind() == SyntaxKind::KT_LAMBDA_PARAM_LIST)
-}
-
-/// The `context(...)` parameters each node around a name declares, read
-/// once per node. A `KT_CONTEXT_RECEIVER_LIST` sits on the declaration,
-/// directly or inside its parameter list, and holds one `KT_PARAM` per
-/// parameter.
-///
-/// Every simple name of a body asks about each of its ancestors, the body's
-/// block among them, so reading an ancestor's children per name made the
-/// recording quadratic in a block's statements; memoized, each node's
-/// children are read once and a name costs one lookup per ancestor.
-#[derive(Default)]
-struct ContextParameters {
-    declared: FxHashMap<SyntaxNode, Box<[SmolStr]>>,
-}
-
-impl ContextParameters {
-    /// Whether `name` names a `context(...)` parameter of a declaration
-    /// around `node`.
-    fn names(&mut self, node: &SyntaxNode, name: &str) -> bool {
-        node.ancestors().any(|declaration| {
-            self.declared
-                .entry(declaration)
-                .or_insert_with_key(declared_context_parameters)
-                .iter()
-                .any(|declared| declared == name)
-        })
-    }
-}
-
-/// The names of the `context(...)` parameters `declaration` declares.
-fn declared_context_parameters(declaration: &SyntaxNode) -> Box<[SmolStr]> {
-    let in_parameter_list = declaration
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
-        .flat_map(|list| list.children());
-    declaration
-        .children()
-        .chain(in_parameter_list)
-        .filter(|c| c.kind() == SyntaxKind::KT_CONTEXT_RECEIVER_LIST)
-        .flat_map(|list| list.children())
-        .filter(|c| c.kind() == SyntaxKind::KT_PARAM)
-        .filter_map(|p| first_ident(&p))
-        .collect()
-}
-
-/// The first `IDENT` token of a node, unwrapping a `KT_NAME` wrapper — the
-/// simple name of a `KT_PARAM` (`a` in `a: String`).
-fn first_ident(node: &SyntaxNode) -> Option<SmolStr> {
-    if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::KT_NAME) {
-        return name
-            .children_with_tokens()
-            .filter_map(|c| c.into_token())
-            .find(|t| t.kind() == SyntaxKind::IDENT)
-            .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())));
-    }
-    node.children_with_tokens()
-        .filter_map(|c| c.into_token())
-        .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
 /// The names of the dotted chain the name `node` heads as a `.`'s receiver,

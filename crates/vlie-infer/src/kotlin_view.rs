@@ -313,6 +313,172 @@ fn written_class<'db>(
     })
 }
 
+/// The JVM class from which a mapped Kotlin type exposes additional members.
+/// The returned class is read only for members allowed by the caller's ordinary
+/// or supertype lookup policy.
+pub(crate) fn mapped_java_member_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    kotlin: vlie_salsa::TypeId<'db>,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let platform = view.target_platform(db);
+    if !is_kotlin(view) || !platform.uses_jvm() {
+        return None;
+    }
+    if kotlin.is(db, WellKnownType::KotlinAny) {
+        return None;
+    }
+    let kotlin_name = kotlin.fqn_ref(db).display();
+    let mapped = vlie_def::jvm_mapped_name(&kotlin_name, platform);
+    if mapped == kotlin_name {
+        return None;
+    }
+    vlie_resolve::mapped_kotlin_class(db, view, mapped, |package, name| {
+        vlie_def::resolve_type_id_in_view(db, view, package, name)
+    })
+}
+
+/// The mapped Kotlin declarations that can already represent a Java method.
+/// A read-only collection also accounts for its mutable counterpart's
+/// declared functions, including those declared by its mapped supertypes.
+fn mapped_declarations<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    kotlin: vlie_salsa::TypeId<'db>,
+) -> Vec<vlie_salsa::TypeId<'db>> {
+    let own = Type::new(
+        db,
+        TypeKind::Applied {
+            base: kotlin,
+            args: Box::default(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let supers = crate::supertypes::parameterized_supertypes(db, view, own);
+    let mut declarations = vec![kotlin];
+    declarations.extend(supers.iter().filter_map(|ty| match ty.kind(db) {
+        TypeKind::Applied { base, .. } if base.fqn_ref(db).package.starts_with("kotlin") => {
+            Some(*base)
+        }
+        _ => None,
+    }));
+    let counterparts: Vec<_> = declarations
+        .iter()
+        .filter_map(|class| {
+            let fqn = class.fqn_ref(db);
+            if fqn.package != "kotlin.collections" {
+                return None;
+            }
+            let name = match &fqn.class_path[..] {
+                [name] if !name.starts_with("Mutable") => {
+                    format!("kotlin.collections.Mutable{name}")
+                }
+                [map, entry] if map == "Map" && entry == "Entry" => {
+                    "kotlin.collections.MutableMap.MutableEntry".to_owned()
+                }
+                _ => return None,
+            };
+            vlie_resolve::mapped_kotlin_class(db, view, &name, |package, name| {
+                vlie_def::resolve_type_id_in_view(db, view, package, name)
+            })
+        })
+        .collect();
+    declarations.extend(counterparts);
+    declarations
+}
+
+/// Whether an own Java instance method contributes to the mapped Kotlin
+/// override and super-call scope. The Java declaration keeps its identity.
+pub(crate) fn mapped_java_super_member<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    kotlin: vlie_salsa::TypeId<'db>,
+    java: vlie_salsa::TypeId<'db>,
+    index: u32,
+) -> bool {
+    use vlie_def::{MemberDeclKind, Modifiers, Name, Visibility};
+    let java_decl = vlie_def::type_decl_in(db, view, java);
+    let Some(member) = java_decl.member(db, index) else {
+        return false;
+    };
+    let MemberDeclKind::Method { params, .. } = &member.kind else {
+        return false;
+    };
+    if member.modifiers.contains(Modifiers::STATIC)
+        || !matches!(
+            member.visibility,
+            Visibility::Public | Visibility::Protected
+        )
+    {
+        return false;
+    }
+    let Some(descriptor) = java_decl.jvm_member_descriptor(index) else {
+        return false;
+    };
+    let kotlin_fqn = kotlin.fqn_ref(db);
+    if !vlie_def::mapped_java_super_signature(
+        &kotlin_fqn.display(),
+        &java.fqn_ref(db).display(),
+        member.name.as_str(),
+        descriptor,
+    ) {
+        return false;
+    }
+    // A final Kotlin classifier cannot be a legal supertype. Its visible
+    // Java additions belong to ordinary lookup only.
+    if vlie_def::type_decl_in(db, view, kotlin)
+        .modifiers(db)
+        .contains(Modifiers::FINAL)
+    {
+        return false;
+    }
+    let erased =
+        crate::member_parameters::erased_parameter_names_given(db, view, java, index, None);
+    let property = params
+        .is_empty()
+        .then(|| vlie_def::jvm_names::kotlin_property_of_java_getter(member.name.as_str()))
+        .flatten()
+        .map(Name::new);
+    for owner in mapped_declarations(db, view, kotlin) {
+        let decl = vlie_def::type_decl_in(db, view, owner);
+        if let Some(property) = &property
+            && decl
+                .members_named_in(db, vlie_salsa::Language::Kotlin, property)
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Property { .. }))
+        {
+            return false;
+        }
+        for other in decl
+            .members_named_in(db, vlie_salsa::Language::Kotlin, &member.name)
+            .iter()
+        {
+            if !matches!(other.kind, MemberDeclKind::Method { .. })
+                || other.modifiers.contains(Modifiers::STATIC)
+            {
+                continue;
+            }
+            if decl.jvm_member_descriptor(other.member_index) == Some(descriptor)
+                || erased.as_ref().is_some_and(|erased| {
+                    crate::member_parameters::erased_parameter_names_given(
+                        db,
+                        view,
+                        owner,
+                        other.member_index,
+                        None,
+                    )
+                    .as_ref()
+                        == Some(erased)
+                })
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// The simple name of the one class of the package `kotlin` that the class
 /// `java` stands for to Kotlin.
 fn mapped_class<'db>(db: &'db dyn Db, java: vlie_salsa::TypeId<'db>) -> Option<&'static str> {

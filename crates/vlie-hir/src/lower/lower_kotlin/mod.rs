@@ -45,6 +45,45 @@ pub(crate) fn lower_params<'db>(
         .into_boxed_slice()
 }
 
+/// Lower named context parameters into the declaration's lexical scope.
+/// Legacy unnamed context receivers have no named parameter binding.
+pub(crate) fn lower_context_params<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> Box<[(PatId<'db>, vlie_def::TypeRef)]> {
+    let in_parameter_list = node
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::KT_PARAM_LIST)
+        .flat_map(|list| list.children());
+    node.children()
+        .chain(in_parameter_list)
+        .filter(|child| child.kind() == SyntaxKind::KT_CONTEXT_RECEIVER_LIST)
+        .flat_map(|list| list.children())
+        .filter(|param| {
+            param.kind() == SyntaxKind::KT_PARAM
+                && param
+                    .children_with_tokens()
+                    .any(|child| child.kind() == SyntaxKind::COLON)
+        })
+        .filter_map(|param| {
+            let ty = param
+                .children()
+                .find(|child| kind::is_kt_type(child.kind()))?;
+            let anonymous = param.children_with_tokens().any(|child| {
+                child
+                    .as_token()
+                    .is_some_and(|token| token.kind() == SyntaxKind::IDENT && token.text() == "_")
+            });
+            let pat = if anonymous {
+                ctx.alloc_pat_with_ptr(Pat::Wild, &param)
+            } else {
+                lower_param(ctx, &param)
+            };
+            Some((pat, kind::kt_type_ref(&ty)))
+        })
+        .collect()
+}
+
 /// Each parameter's own declared type — `Some` for a KT_PARAM's explicit
 /// `: Type` (Kotlin requires this for a named function's parameters, unlike
 /// a lambda literal's implicit-typed `x -> ...` form), `None` if absent.
@@ -240,6 +279,7 @@ pub(crate) fn implicit_return_anchor(
 pub(super) fn function_signature<'db>(
     node: &SyntaxNode,
     params: &[PatId<'db>],
+    context_params: Box<[(PatId<'db>, vlie_def::TypeRef)]>,
     param_defaults: Vec<(PatId<'db>, ExprId<'db>)>,
 ) -> Option<Box<FunctionSignature<'db>>> {
     let receiver_type = child_node(node, SyntaxKind::KT_RECEIVER_TYPE)
@@ -253,6 +293,7 @@ pub(super) fn function_signature<'db>(
         .and_then(|list| list.params().position(|param| is_vararg(param.syntax())))
         .and_then(|index| params.get(index).copied());
     if receiver_type.is_none()
+        && context_params.is_empty()
         && type_params.is_empty()
         && param_defaults.is_empty()
         && vararg.is_none()
@@ -266,6 +307,7 @@ pub(super) fn function_signature<'db>(
     };
     Some(Box::new(FunctionSignature {
         receiver_type,
+        context_params,
         type_params,
         param_defaults: param_defaults.into_boxed_slice(),
         vararg,

@@ -1083,9 +1083,11 @@ newline as a statement terminator.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/01-syntax/LongTypeListsAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/AnnotatedNullableCallbackDefaults.kt,
+  tests/layers/cst/kotlin/AnnotatedNullableCallbackType.kt,
   tests/layers/cst/kotlin/decl_paren_function_type_receiver_on_fun_decl.kt,
   tests/pipeline/kotlin/05-types/type_definitely_non_null.kt,
   tests/pipeline/kotlin/05-types/type_function_type.kt,
@@ -1095,7 +1097,12 @@ newline as a statement terminator.
 
 The Kotlin parser MUST parse user types, nullable types, function types
 (including those with a receiver such as `A.(B) -> C`), parenthesized
-types, and definitely-non-null types such as `T & Any`.
+types, and definitely-non-null types such as `T & Any`. In a type
+annotation, a value-argument list MUST be attempted first. When the
+argument list cannot be parsed or an arrow follows, and whitespace or a
+comment precedes its opening parenthesis, the parser MUST roll back to
+parse the type. This includes nullable and non-nullable function types
+and type projections.
 
 ## REQ-8093
 

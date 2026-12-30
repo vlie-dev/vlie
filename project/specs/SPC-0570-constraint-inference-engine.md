@@ -158,7 +158,10 @@ large solver dependency into the hottest analysis path.
    checks `!Type::has_solver_state` at the fixup boundary. Only
    expression-level Java captures (`CaptureSite::Expression(u32)`) reach
    `InferenceResult` (`REQ-6845`); invocation-internal captures are
-   projected out before returning.
+   projected out before returning. A Kotlin extension receiver's capture
+   (`CaptureSite::ExtensionReceiver(u32)`) uses the call's expression
+   index, independent of the order in which the preview and final
+   invocation collect argument constraints.
 3. **Outcome-driven diagnostics**: diagnostics are emitted from
    `Solution` outcomes, never from intermediate solver states
    (`REQ-2402`).
@@ -351,7 +354,14 @@ flowchart LR
   nullable variable-to-variable bounds) or
   `BoundSource::IncorporatedFromDeclaredBound` (for compound declared
   bounds), whereas fixing an uninformed variable keeps `DeclaredBound`
-  so pure declared-bound chains stay uninformed.
+  so pure declared-bound chains stay uninformed. Kotlin's policy also
+  incorporates a proper fixation as an equality before recording the
+  instantiation when the variable's own bounds name another open
+  variable, as K2's `NewConstraintSystemImpl.fixVariable` does. For
+  example, fixing `T` to `Box<String>` reduces the existing lower bound
+  `Box<U> <: T` to information about `U`. The equality preserves the
+  fixation's bound provenance, and ordinary incorporation reduces the
+  resulting constraints.
 - **`solve` and `CompletionMode`**:
   `CompletionMode::{Full, Applicability, Kotlin(KotlinCompletionMode)}`
   is passed per `solve` invocation rather than living on
@@ -911,13 +921,17 @@ nested in either side unchanged.
     whenever approximation introduces a contradiction. At call exit,
     `approximate_exit_captures` approximates any surviving transient
     captures in return types, stored type arguments, and substituted
-    parameters so captures never cross the fixup boundary. On full
-    Kotlin completion, `KotlinPolicy::check_solved_bounds` verifies each
-    solved variable's concrete approximated instantiation (and remaining
-    variables' concrete bounds if incorporation halted early on a
-    declared-bound failure) against concrete resolved declared upper
-    bounds (`DeclaredBound` and `IncorporatedFromDeclaredBound`),
-    recording each distinct violating variable at most once in
+    parameters so captures never cross the fixup boundary. The same
+    iterative approximation walker handles anonymous object types in
+    externally visible inferred Kotlin declaration types, using their
+    single resolved direct supertype and preserving variance
+    (`SPC-0540`). On full Kotlin completion,
+    `KotlinPolicy::check_solved_bounds` verifies each solved variable's
+    concrete approximated instantiation (and remaining variables'
+    concrete bounds if incorporation halted early on a declared-bound
+    failure) against concrete resolved declared upper bounds
+    (`DeclaredBound` and `IncorporatedFromDeclaredBound`), recording
+    each distinct violating variable at most once in
     `InferenceSession::declared_bound_violations` (projected to
     `Solution::declared_bound_violations`) so `K10005` fires at most
     once per violating type parameter (`REQ-6055`).
@@ -1000,7 +1014,8 @@ A capture is represented as
 `TypeKind::Captured { owner, index, upper, lower, site, siblings }`
 (`SPC-0500`). Captures are keyed by positional `CaptureSite`
 variants—`Expression(u32)` (the body's positional `ExprId` arena index),
-`Receiver`, `Argument(u16)`, `MethodReference(u16)`, and
+`Receiver`, `ExtensionReceiver(u32)`, `Argument(u16)`,
+`JoinedArgument(u32)`, `MethodReference(u16)`, and
 `Resolution(InferVarId)`—rather than a global fresh-ID counter, so
 repeated query runs intern identical `Type` values, preserve Salsa
 backdating and evaluation-order independence, and keep distinct
@@ -1056,7 +1071,11 @@ expressions unequal.
 `InferenceResult` (expressions, bindings, type references, record
 components, anonymous supertypes, and the type arguments solved for each
 generic call, `method_type_args`, each list kept with the owner of the
-type parameters it instantiates) via `TypeFlags`: any surviving
+type parameters it instantiates) via `TypeFlags`. A Kotlin callback may
+use its enclosing invocation's captures while it is attributed. The
+expression, binding, assignment value, implicit parameter and lambda
+receiver types that leave the body approximate their invocation-local
+captures after all callback constraints have been checked. Any surviving
 `has_infer_var` or `has_solver_state` panics in debug builds and
 degrades to `TypeKind::Error` counted under `escaped_solver_state` in
 release builds. A Java invocation's check phase reuses the receiver

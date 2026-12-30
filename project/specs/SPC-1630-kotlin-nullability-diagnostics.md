@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-6151,
@@ -65,12 +65,14 @@ warnings (`K12012`–`K12017`).
   `K12008`–`K12011` gate on `receiver_is_local`
   (`refinements::resolve_local` in `crates/vlie-infer/src/walk/flow.rs`)
   to satisfy `REQ-9207` soundness gating. `K12004` also checks the
-  result of a completed generic call with known type arguments. Other
-  non-local receivers remain outside this subset. Member property
-  smart-cast stability (`K17001`–`K17004`, `K17007`) is checked
-  independently in `SPC-1680`. Member extension-property dispatch
-  receivers carry their effective inferred types, so `K12004` also
-  checks the selected implicit dispatch receiver when it is nullable.
+  result of a completed generic call with known type arguments and the
+  result of a uniquely selected operator with a declared return type and
+  completed type arguments if generic. Other non-local receivers remain
+  outside this subset. Member property smart-cast stability
+  (`K17001`–`K17004`, `K17007`) is checked independently in `SPC-1680`.
+  Member extension-property dispatch receivers carry their effective
+  inferred types, so `K12004` also checks the selected implicit dispatch
+  receiver when it is nullable.
 - `K12013`–`K12017` are configurable compiler warnings (`REQ-8911`,
   `REQ-9721`) silenced by `-nowarn`, `[lint.rules]` configuration
   (`SPC-0250`), or `@Suppress` with each code's kotlinc name
@@ -105,8 +107,8 @@ including near misses and recovery conditions.
 | `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"]`                                  | `vlie-infer` (`walk/flow.rs`)                                                     | 7        |
 | `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                          | `vlie-infer` (`walk/flow.rs`)                                                     | 5        |
 | `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                                    | `vlie-infer` (`walk/flow.rs`)                                                     | 9        |
-| `K12009` | `KIteratorOnNullable`                                     | Error                   | `kotlinc["ITERATOR_ON_NULLABLE"]`                                                 | `vlie-infer` (`walk/flow.rs`)                                                     | 7        |
-| `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                       | `vlie-infer` (`walk/flow.rs`)                                                     | 7        |
+| `K12009` | `KIteratorOnNullable`                                     | Error                   | `kotlinc["ITERATOR_ON_NULLABLE"]`                                                 | `vlie-infer` (`walk/flow.rs`)                                                     | 8        |
+| `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                       | `vlie-infer` (`walk/flow.rs`)                                                     | 9        |
 | `K12011` | `KUnsafeCallableReference`                                | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                                            | `vlie-infer` (`walk/flow.rs`)                                                     | 7        |
 | `K12012` | `KNullableTypeMultiple`                                   | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                                                   | `vlie-parser` (`parser/kotlin/types/01_public_api.rs`)                            | 10       |
 | `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                              | `vlie-infer` (`java_nullability/checks.rs`)                                       | 16       |
@@ -146,8 +148,13 @@ including near misses and recovery conditions.
   expected or effective formal parameter type resolves to `NotNull` and
   the expression is a `null` literal, checked independently of
   `is_assignable` because `Nothing?` is bottom and gated by
-  configuration (`ctx.check_enabled`). A declared type or unsubstituted
-  type parameter that does not resolve to a concrete `NotNull` type is
+  configuration (`ctx.check_enabled`). A Java override inheriting a
+  Kotlin non-null vararg element or array type reports on the offending
+  literal as kotlinc does with `NULL_FOR_NONNULL_TYPE`. Kotlinc's
+  `ArgumentCheckingProcessor` checks for a null literal and an expected
+  type that is not marked or flexibly nullable before it produces that
+  diagnostic at the argument. A declared type or unsubstituted type
+  parameter that does not resolve to a concrete `NotNull` type is
   skipped. Return positions read the enclosing function's declared
   return type from the item tree and skip lambda bodies. (REQ-6152)
 - **Message:**
@@ -170,23 +177,25 @@ including near misses and recovery conditions.
   or parameter receiver (`receiver_is_local`) whose effective
   flow-narrowed type remains `Nullability::Nullable`, or on a completed
   generic call whose inferred type arguments are known and whose result
-  is nullable. After a loop, the receiver's type includes smart casts
-  common to its reachable exits (`SPC-0560`). Safe calls and synthetic
-  calls are excluded. A local initialized from a Java call uses the
-  return type classified in the Java declaration view, including
-  resolved type-parameter bounds (SPC-0500). A member extension-property
-  read or call also reports an implicit nullable dispatch receiver when
-  no safe declaration applies. A safe outer dispatch receiver takes
-  precedence. An in-scope extension that takes the nullable receiver
-  suppresses the report only when the access can select it: an extension
-  property for a read, an extension function, a receiver-function value
-  (including an enclosing lambda parameter or a property of an implicit
-  receiver), or a property whose value can be called for a call, and an
-  extension function alone for an operator (`K12005`) or an infix call
-  (`K12008`). Non-extension methods on an enclosing class or implicit
-  receiver, including bytecode and builtin methods such as
-  `Any.hashCode` and `Any.toString`, do not shadow outer or
-  default-imported nullable-receiver extensions such as
+  is nullable. A uniquely selected operator with a declared return type
+  also qualifies when its result is known and nullable, and its own type
+  arguments, if any, are complete. After a loop, the receiver's type
+  includes smart casts common to its reachable exits (`SPC-0560`). Safe
+  calls and synthetic calls are excluded. A local initialized from a
+  Java call uses the return type classified in the Java declaration
+  view, including resolved type-parameter bounds (SPC-0500). A member
+  extension-property read or call also reports an implicit nullable
+  dispatch receiver when no safe declaration applies. A safe outer
+  dispatch receiver takes precedence. An in-scope extension that takes
+  the nullable receiver suppresses the report only when the access can
+  select it: an extension property for a read, an extension function, a
+  receiver-function value (including an enclosing lambda parameter or a
+  property of an implicit receiver), or a property whose value can be
+  called for a call, and an extension function alone for an operator
+  (`K12005`) or an infix call (`K12008`). Non-extension methods on an
+  enclosing class or implicit receiver, including bytecode and builtin
+  methods such as `Any.hashCode` and `Any.toString`, do not shadow outer
+  or default-imported nullable-receiver extensions such as
   `Any?.hashCode()` and `Any?.toString()`. For receiver calls, an
   applicable nullable extension (such as the standard library's
   `Any?.toString()`) is selected ahead of ordinary members; an
@@ -241,19 +250,23 @@ the annotation carried in its class-file signature.
 
 - **Trigger:** A synthesized zero-argument `iterator` call with no
   source range from a `for` loop has a local-binding receiver with
-  flow-narrowed `Nullability::Nullable`; `K12004` skips source-less
-  synthesized calls. (REQ-6159)
+  flow-narrowed `Nullability::Nullable` and no applicable extension
+  accepting that nullable receiver. Selection checks the receiver before
+  unsafe-member recovery. `K12004` skips the synthesized call.
+  (REQ-6159)
 - **Message:**
   `"Cannot iterate over a nullable value of type '{0}'. Use '?.let { for (x in it) ... }', or guard with a null check."`
 - **Compiler reference:** `kotlinc["ITERATOR_ON_NULLABLE"]`.
 
 ### K12010 ComponentFunctionOnNullable
 
-- **Trigger:** The first synthesized `component1` call of a
-  destructuring declaration has a local-binding receiver with
-  flow-narrowed `Nullability::Nullable`; reported once on `component1`.
-  Loop destructuring (`for ((a, b) in pairs)`) reports under `K12009` on
-  the iterable instead. (REQ-6160)
+- **Trigger:** A synthesized `componentN` call of a destructuring
+  declaration has a local-binding receiver with flow-narrowed
+  `Nullability::Nullable` and no applicable extension accepting that
+  nullable receiver. Each component selects independently, and reports
+  at the shared receiver range deduplicate to one diagnostic per
+  declaration. Loop destructuring (`for ((a, b) in pairs)`) reports
+  under `K12009` on the iterable instead. (REQ-6160)
 - **Message:**
   `"Cannot destructure a nullable value. Guard with a null check before destructuring."`
 - **Compiler reference:** `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`.
@@ -376,8 +389,13 @@ the annotation carried in its class-file signature.
   functional interface whose type arguments are inferred from an
   expected type (or explicit in Kotlin `< 2.1`) returns a nullable
   expression (tail, `if`/`when` branch, or labeled `return@`) where the
-  instantiated SAM return type is non-null (`REQ-8911`, `REQ-9721`).
-  When the feature is enabled, the same return reports `K12001`.
+  instantiated SAM return type is non-null (`REQ-8911`, `REQ-9721`). A
+  Kotlin type variable whose declared bounds admit null has a nullable
+  result even without a written `?`. A platform value may satisfy the
+  non-null result through its lower bound. An explicitly nullable value
+  cannot satisfy a concrete non-null result or a type variable whose
+  bounds exclude null, including a definitely non-null variable. When
+  the feature is enabled, the same return reports `K12001`.
 - **Message:**
   `"Argument type mismatch: actual type is '{0}', but '{1}' was expected."`
 - **Quick fix:** None. Repair depends on whether the SAM type argument
@@ -393,6 +411,7 @@ coverage (`REQ-9433`).
 | Code     | Condition                                          | Kind       | What the fixture shows                                                                                                                                                                 |
 | -------- | -------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `K12001` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
+| `K12001` | `generic-sam-return-retains-nullable-bounds`       | fires      | Nullable results cannot satisfy a concrete, bounded or definitely non-null SAM result. Unconstrained result variables and Java platform return values remain accepted.                 |
 | `K12001` | `binary-annotation-strict`                         | binary     | Annotation-enhanced Java declarations are checked in strict mode.                                                                                                                      |
 | `K12001` | `complementary-branches`                           | fires      | A nullable type argument that one branch gives reaches the element of the joined type.                                                                                                 |
 | `K12001` | `java-annotations-j-specify-strict-mode`           | fires      | Java Annotations J Specify Strict Mode.                                                                                                                                                |
@@ -412,6 +431,7 @@ coverage (`REQ-9433`).
 | `K12001` | `iterable-extrema-nullability`                     | fires      | Nullable extrema cannot initialize non-null values.                                                                                                                                    |
 | `K12002` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
 | `K12002` | `binary-type`                                      | binary     | A declared non-null JDK class type rejects null.                                                                                                                                       |
+| `K12002` | `java-override-vararg-element`                     | fires      | A null literal passed to a non-null Kotlin vararg element or array inherited by a Java override reports at the argument, while nullable elements remain applicable.                    |
 | `K12002` | `null-expression-body-for-non-null-return-type`    | fires      | Null Expression Body For Non Null Return Type.                                                                                                                                         |
 | `K12002` | `null-for-unresolved-type`                         | unknown    | Null For Unresolved Type.                                                                                                                                                              |
 | `K12002` | `null-inferred-return-type-does-not-flag-ek1202`   | near-miss  | Null Inferred Return Type Does Not Flag Ek1202.                                                                                                                                        |
@@ -438,6 +458,7 @@ coverage (`REQ-9433`).
 | `K12003` | `super-safe-call`                                  | fires      | Super Safe Call.                                                                                                                                                                       |
 | `K12003` | `this-safe-call`                                   | near-miss  | This Safe Call.                                                                                                                                                                        |
 | `K12004` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
+| `K12004` | `binary-nullable-companion-extension`              | binary     | A non-null member extension on the binary AST receiver requires a safe call when the operand may be null.                                                                              |
 | `K12004` | `after-chain`                                      | fires      | A safe-call chain's receiver is nullable again after the chain ends                                                                                                                    |
 | `K12004` | `after-loop-exit`                                  | fires      | A while loop guarded by a non-null check and another condition can exit with a null receiver                                                                                           |
 | `K12004` | `after-reassignment`                               | fires      | A nullable reassignment inside a guarded while loop makes the next member access unsafe                                                                                                |
@@ -619,12 +640,15 @@ coverage (`REQ-9433`).
 | `K12009` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
 | `K12009` | `after-null-check`                                 | near-miss  | Iterator On Nullable After Null Check.                                                                                                                                                 |
 | `K12009` | `iterator-on-non-null-iterable`                    | near-miss  | Iterator On Non Null Iterable.                                                                                                                                                         |
+| `K12009` | `nullable-iterator-extension`                      | near-miss  | A nullable-receiver iterator extension answers the synthesized call.                                                                                                                   |
 | `K12009` | `param`                                            | binary     | A nullable collection parameter is iterated through the standard library iterator.                                                                                                     |
 | `K12009` | `recovery`                                         | recovery   | A later independent initializer is checked after the reported error.                                                                                                                   |
 | `K12009` | `unknown-receiver`                                 | unknown    | An unresolved input prevents the rule from establishing a violation.                                                                                                                   |
 | `K12009` | `var`                                              | fires      | Iterator On Nullable Var.                                                                                                                                                              |
 | `K12009` | `with-label`                                       | fires      | Iterator On Nullable With Label.                                                                                                                                                       |
 | `K12010` | -                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                                  |
+| `K12010` | `nullable-component-extensions`                    | near-miss  | Every component has an applicable nullable-receiver extension.                                                                                                                         |
+| `K12010` | `nullable-missing-component`                       | fires      | A later component requires a non-null receiver despite an applicable nullable extension for the first.                                                                                 |
 | `K12010` | `after-null-check`                                 | near-miss  | Component Function On Nullable After Null Check.                                                                                                                                       |
 | `K12010` | `component-function-on-non-null-value`             | near-miss  | Component Function On Non Null Value.                                                                                                                                                  |
 | `K12010` | `param`                                            | fires      | Component Function On Nullable Param.                                                                                                                                                  |
@@ -695,6 +719,8 @@ coverage (`REQ-9433`).
 | `K12014` | `jsr305-strict-gate`                               | gate       | Gate: `-Xjsr305=strict` reports `K12004` instead of `K12014`                                                                                                                           |
 | `K12004` | `equality-with-platform-value`                     | fires      | From 2.5, equality with a platform-typed value proves no safe-call receiver non-null                                                                                                   |
 | `K12004` | `equality-with-nullable-bound`                     | fires      | From 2.5, equality with a type parameter that can hold null proves no safe-call receiver non-null                                                                                      |
+| `K12004` | `nullable-local-when-toString`                     | near-miss  | The nullable extension `toString` is callable on a nullable local in the remaining when branch.                                                                                        |
+| `K12004` | `indexed-nullable-mapped-result`                   | fires      | A nullable result of a uniquely selected indexing operator requires a safe call inside a mapNotNull transform. The safe-call control stays accepted.                                   |
 | `K12014` | `jsr305-unrelated-extension-warn`                  | fires      | Calling `.substring(1)` on `@MyNullable String` still warns even when an unrelated 0-arg `fun String?.substring()` extension is in scope                                               |
 | `K12014` | `mixed-origin-receiver-warn`                       | fires      | Dereferencing a `@MyNullable` generic return carrying nested explicit `<String?>` attributes the receiver warning to `K12014` rather than `K12016`                                     |
 | `K12014` | `nowarn-configured-off`                            | configured | Configured: `-nowarn` silences `K12014`                                                                                                                                                |

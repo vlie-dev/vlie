@@ -2,7 +2,7 @@
 id: SPC-0510
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2050,
@@ -89,8 +89,8 @@ constraint solving and overload applicability policies live in
 
 - `SubtypeChecker`, `is_functional_interface`,
   `parameterized_supertypes`, and `castability` live in `vlie-infer`.
-- Kotlin overload specificity for converted functional signatures and
-  the receiver check of an extension
+- Kotlin overload specificity for declared and converted functional
+  signatures and the receiver check of an extension
   (`walk/delegate.rs::solve_receiver`) use the checker's
   `with_flexible_platform` mode. The receiver check uses it for a
   non-generic extension, and for a generic one whose receiver type names

@@ -127,6 +127,9 @@ pub(crate) fn identity<'db>(
         | DefKind::Constructor(m) => (m.owner, Some(*m)),
         _ => return None,
     };
+    if matches!(owner.origin(db), DeclOrigin::Schema { .. }) {
+        return None;
+    }
     let decl = type_decl(db, view, owner);
     let mut identifier = platform_binary_name(db, owner, view.target_platform(db));
     let mut visibility = decl.visibility(db);

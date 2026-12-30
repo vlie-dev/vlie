@@ -1,0 +1,467 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+@Target(AnnotationTarget.TYPE)
+annotation class Ui(val label: String = "")
+fun callbacks(
+    plain: @Ui () -> Unit,
+    optional: @Ui (() -> Unit)? = null,
+    explicit: @Ui("label") ((Int) -> Unit)? = null,
+    projected: List<@Ui (() -> Unit)?> = emptyList(),
+    nonNullable: @Ui (() -> Unit) = {},
+    nonNullableParameterized: @Ui ((Int) -> Unit),
+    nonNullableProjected: List<@Ui (() -> Unit)> = emptyList(),
+    named: @Ui (value: String) -> Unit,
+    spacedArguments: @Ui ("label") (() -> Unit),
+    commented: @Ui /* type */ (() -> Unit),
+    receiver: @Ui (() -> Unit).() -> Unit,
+) {}
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        LINE_COMMENT "// SPDX-FileCopyrightText: 2026 Vlie Development Team"
+        NEWLINE "\n"
+        LINE_COMMENT "// SPDX-License-Identifier: Apache-2.0"
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "Target"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_DOT_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "AnnotationTarget"
+                DOT "."
+                KT_NAME_REF
+                  IDENT "TYPE"
+            R_PAREN ")"
+      NEWLINE "\n"
+      IDENT "annotation"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Ui"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "label"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+          WHITESPACE " "
+          EQ "="
+          KT_STRING_TEMPLATE_EXPR
+            WHITESPACE " "
+            STRING_TEMPLATE_START "\""
+            STRING_TEMPLATE_END "\""
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "callbacks"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "plain"
+        COLON ":"
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            WHITESPACE " "
+            AT "@"
+            IDENT "Ui"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Unit"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "optional"
+        COLON ":"
+        KT_ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          IDENT "Ui"
+        KT_NULLABLE_TYPE
+          KT_PAREN_TYPE
+            WHITESPACE " "
+            L_PAREN "("
+            KT_FUNCTION_TYPE
+              KT_PARAM_LIST
+                L_PAREN "("
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Unit"
+            R_PAREN ")"
+          QUESTION "?"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          KT_NULL_KW "null"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "explicit"
+        COLON ":"
+        KT_ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          IDENT "Ui"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_STRING_TEMPLATE_EXPR
+                STRING_TEMPLATE_START "\""
+                STRING_TEMPLATE_PART "label"
+                STRING_TEMPLATE_END "\""
+            R_PAREN ")"
+        KT_NULLABLE_TYPE
+          KT_PAREN_TYPE
+            WHITESPACE " "
+            L_PAREN "("
+            KT_FUNCTION_TYPE
+              KT_PARAM_LIST
+                L_PAREN "("
+                KT_PARAM
+                  KT_USER_TYPE
+                    KT_NAME_REF
+                      IDENT "Int"
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Unit"
+            R_PAREN ")"
+          QUESTION "?"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          KT_NULL_KW "null"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "projected"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_ANNOTATION
+                AT "@"
+                IDENT "Ui"
+              KT_NULLABLE_TYPE
+                KT_PAREN_TYPE
+                  WHITESPACE " "
+                  L_PAREN "("
+                  KT_FUNCTION_TYPE
+                    KT_PARAM_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                    WHITESPACE " "
+                    ARROW "->"
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "Unit"
+                  R_PAREN ")"
+                QUESTION "?"
+            GT ">"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "emptyList"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "nonNullable"
+        COLON ":"
+        KT_PAREN_TYPE
+          KT_MODIFIER_LIST
+            KT_ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              IDENT "Ui"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Unit"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_BLOCK
+          R_BRACE "}"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "nonNullableParameterized"
+        COLON ":"
+        KT_PAREN_TYPE
+          KT_MODIFIER_LIST
+            KT_ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              IDENT "Ui"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              L_PAREN "("
+              KT_PARAM
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    IDENT "Int"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Unit"
+          R_PAREN ")"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "nonNullableProjected"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_PAREN_TYPE
+                KT_MODIFIER_LIST
+                  KT_ANNOTATION
+                    AT "@"
+                    IDENT "Ui"
+                WHITESPACE " "
+                L_PAREN "("
+                KT_FUNCTION_TYPE
+                  KT_PARAM_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                  WHITESPACE " "
+                  ARROW "->"
+                  KT_USER_TYPE
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "Unit"
+                R_PAREN ")"
+            GT ">"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "emptyList"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "named"
+        COLON ":"
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            WHITESPACE " "
+            AT "@"
+            IDENT "Ui"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_NAME
+                IDENT "value"
+              COLON ":"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Unit"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "spacedArguments"
+        COLON ":"
+        KT_PAREN_TYPE
+          KT_MODIFIER_LIST
+            KT_ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              IDENT "Ui"
+              KT_VALUE_ARG_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_STRING_TEMPLATE_EXPR
+                    STRING_TEMPLATE_START "\""
+                    STRING_TEMPLATE_PART "label"
+                    STRING_TEMPLATE_END "\""
+                R_PAREN ")"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Unit"
+          R_PAREN ")"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "commented"
+        COLON ":"
+        KT_PAREN_TYPE
+          KT_MODIFIER_LIST
+            KT_ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              IDENT "Ui"
+          WHITESPACE " "
+          BLOCK_COMMENT "/* type */"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Unit"
+          R_PAREN ")"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "receiver"
+        COLON ":"
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            WHITESPACE " "
+            AT "@"
+            IDENT "Ui"
+        KT_FUNCTION_TYPE
+          KT_PAREN_TYPE
+            WHITESPACE " "
+            L_PAREN "("
+            KT_FUNCTION_TYPE
+              KT_PARAM_LIST
+                L_PAREN "("
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Unit"
+            R_PAREN ")"
+          DOT "."
+          KT_PARAM_LIST
+            L_PAREN "("
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Unit"
+      COMMA ","
+      NEWLINE "\n"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

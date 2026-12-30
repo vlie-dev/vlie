@@ -25,11 +25,19 @@ RecursionInInline at the call.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
+  tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverGenericBeanAssertionInvalid.kt,
+  tests/diagnostics/kotlin/06-resolution/JasyncReceiverTransaction.kt,
+  tests/diagnostics/kotlin/06-resolution/MiskReceiverScopes.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceInheritedSetter.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceInvalidSetter.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversReflectiveInvocation.kt,
+  tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversRegistration.kt,
+  tests/diagnostics/kotlin/11-call-application/ContextAnonymousFunctionValue.kt,
   tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_factory-function-takes-leading-vararg.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_factory-function-takes-trailing-lambda.kt,
@@ -48,6 +56,9 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_unclosed-list-too-few.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_unknown-receiver-ignores-plain-function.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_unknown-receiver.kt,
+  tests/diagnostics/kotlin/11-call-application/JasyncReceiverArrays.kt,
+  tests/diagnostics/kotlin/11-call-application/KspReceiverGradle.kt,
+  tests/diagnostics/kotlin/11-call-application/ReviewReceiverCallFailures.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_leading-vararg-then-named.kt]
 
 When every candidate of a Kotlin call fails argument mapping with too
@@ -70,10 +81,13 @@ the functions' parameters alone.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_typed_overload_is_more_specific.kt,
+  [tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverNearMiss.kt,
+  tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverCallbacks.kt,
+  tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverNested.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_typed_overload_is_more_specific.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_library_extension_receiver_overloads.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_inapplicable-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-binary-overload-fallback.kt,
@@ -83,6 +97,8 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/AddAllOfMappedLambdaIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/BoundNamingAnotherTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceDropsDefaultsIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversIr.kt,
+  tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversPhases.kt,
   tests/diagnostics/kotlin/11-call-application/ContravariantReceiverBoundedByTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/GenericCallbackLabeledReturn.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_bound-object-reference-predicate.kt,
@@ -193,10 +209,12 @@ type inference MUST report K11005 ArgumentPassedTwice.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_mixed-java-mapped-kotlin-type-mismatch.kt,
+  [tests/diagnostics/kotlin/11-call-application/AnvilReceiverBinaryCollection.kt,
+  tests/diagnostics/kotlin/11-call-application/AnvilReceiverMappedCollection.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_mixed-java-mapped-kotlin-type-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_constructor-too-many-args.kt,
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_inherited-java-bytecode.kt,
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_java-bytecode-named-arg-falls-back-to-kotlin-extension.kt,
@@ -207,9 +225,12 @@ type inference MUST report K11005 ArgumentPassedTwice.
   tests/diagnostics/kotlin/11-call-application/UnknownNamedArgument_unknown-callee.kt]
 
 When a Kotlin call passes a named argument to a candidate declared in
-Java (source file or bytecode without Kotlin metadata) and no applicable
-Kotlin candidate accepts the call, the type inference MUST report K11006
-NamedArgumentsNotAllowed.
+Java (source file or bytecode without Kotlin metadata) without
+accessible Kotlin parameter names, and no applicable Kotlin candidate
+accepts the call, the type inference MUST report K11006
+NamedArgumentsNotAllowed. A Java override of a mapped Kotlin builtin
+member MUST map named arguments using the matching Kotlin signature's
+parameter names.
 
 ## REQ-6107
 
@@ -241,7 +262,8 @@ positional argument.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_wrong-type-named-after-default.kt,
+  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_wrong-type-named-after-default.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_constructor-too-many-args.kt,
   tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_binary-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/NonVarargSpread_fixed-param.kt,

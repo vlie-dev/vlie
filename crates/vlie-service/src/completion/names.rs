@@ -20,8 +20,8 @@ use crate::navigation::def_target;
 
 use super::{
     CompletionItem, CompletionKind, Locality, Site, Wanted, collect_members,
-    enclosing_member_types, expected, implicit, members, name_score, names_of, simple_item,
-    top_level, types,
+    enclosing_member_types, expected, implicit, members, name_score, names_of, schema_items,
+    simple_item, top_level, types,
 };
 
 /// What [`names`] found.
@@ -73,14 +73,29 @@ pub(super) fn names<'db>(
             implicit::LambdaReceivers::at(db, file, cursor)
         });
     let locals: FxHashSet<SmolStr> = out.iter().map(|item| item.label.clone()).collect();
-    for (depth, class) in lambdas.in_force.iter().filter_map(|r| r.class).enumerate() {
-        for mut item in collect_members(db, file, class, Some(false), true, at) {
+    let mut shadowed = locals.clone();
+    let mut schema_names = FxHashSet::default();
+    for (depth, receiver) in lambdas.in_force.iter().enumerate() {
+        let members = receiver.class.map_or_else(Vec::new, |class| {
+            collect_members(db, file, class, Some(false), true, at)
+        });
+        for mut item in members {
             // A local shadows a property or field of its name.
             if item.kind != CompletionKind::Method && locals.contains(&item.label) {
                 continue;
             }
+            if matches!(item.kind, CompletionKind::Property | CompletionKind::Field) {
+                shadowed.insert(item.label.clone());
+            }
             item.score -= 5 * i32::try_from(depth).unwrap_or(0);
             out.push(Locality::Member.place(item));
+        }
+        for mut item in schema_items(site, receiver.ty) {
+            if shadowed.insert(item.label.clone()) {
+                schema_names.insert(item.label.clone());
+                item.score -= 5 * i32::try_from(depth).unwrap_or(0);
+                out.push(Locality::Member.place(item));
+            }
         }
     }
     let hidden = |tid: TypeId<'db>| {
@@ -121,7 +136,10 @@ pub(super) fn names<'db>(
     let types: Vec<Type<'db>> = lambdas.in_force.iter().map(|r| r.ty).collect();
     let (top_levels, pending) = top_level::candidates(
         site,
-        top_level::Wanted::Names { lambdas: &types },
+        top_level::Wanted::Names {
+            lambdas: &types,
+            schema_names: &schema_names,
+        },
         &|name| prefix.is_empty() || name_score(name, prefix, &lowered).is_some(),
     );
     out.extend(top_levels);

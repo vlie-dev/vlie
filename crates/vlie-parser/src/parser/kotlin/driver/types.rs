@@ -307,7 +307,8 @@ impl KtDriver<'_, '_> {
             self.push_decl(KtDeclTask::Annotation(AnnotationKind::Type));
             return;
         }
-        let is_function_type = looks_like_function_type(self.p, 0);
+        let is_function_type =
+            looks_like_function_type(self.p, 0) || paren_is_function_type_receiver(self.p, 0);
         if self.p.at(SyntaxKind::L_PAREN)
             && !is_function_type
             && !paren_is_followed_by_nullable(self.p, 0)
@@ -403,6 +404,14 @@ impl KtDriver<'_, '_> {
                 });
                 self.push_type(KtTypeTask::AfterUserTypeAtom);
                 self.push_type(KtTypeTask::UserType);
+            }
+            SyntaxKind::QUESTION => {
+                let m = self.p.start();
+                self.p
+                    .error_context_diagnostic(DiagnosticKind::KExpectedType);
+                self.p.bump();
+                self.last_type = Some(m.complete(self.p, SyntaxKind::ERROR));
+                self.p.context_error_code = saved_ctx;
             }
             _ => {
                 self.p.context_error_code = saved_ctx;
@@ -570,8 +579,6 @@ impl KtDriver<'_, '_> {
             m.complete(self.p, SyntaxKind::KT_TYPE_PROJECTION);
             return;
         }
-        let after = declarations::skip_type_annotations(self.p, 0);
-        let at_paren = self.p.nth(after) == SyntaxKind::L_PAREN;
         if is_modifier_before_type_name(self.p, 0, &["out"]) {
             let mm = self.p.start();
             while is_modifier_before_type_name(self.p, 0, &["out"]) {
@@ -583,9 +590,18 @@ impl KtDriver<'_, '_> {
             } else {
                 self.push_projected_type(m);
             }
-        } else if at_paren
+            return;
+        }
+        let Some(after) = declarations::skip_type_annotations(self.p, 0) else {
+            // Speculative annotation arguments decide which type follows.
+            self.push_projected_type(m);
+            return;
+        };
+        let at_paren = self.p.nth(after) == SyntaxKind::L_PAREN;
+        if at_paren
             && !looks_like_function_type(self.p, after)
             && !paren_is_followed_by_nullable(self.p, after)
+            && !paren_is_function_type_receiver(self.p, after)
         {
             // `ParseType` puts the annotations inside the `KT_PAREN_TYPE`.
             self.push_projected_type(m);

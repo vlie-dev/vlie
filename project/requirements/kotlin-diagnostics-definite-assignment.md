@@ -51,7 +51,8 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/20-reachability-and-returns/NestedInPlaceLambdaNeverCompletes.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaEarlyReturnAssignsValIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnAssignsValIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnSkipsAssignment.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnSkipsAssignment.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariableSelectedCallee.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every
 path, the flow analysis MUST report K21001 UninitializedVariable unless
@@ -64,7 +65,7 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/06-resolution/ImplicitReadLocalFunctionsClean.kt,
@@ -89,7 +90,9 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_overloaded_binary_class.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_parameter_reassigned.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_val_local_reassigned.kt,
-  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_assignment_operator.kt]
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_assignment_operator.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceAssignment.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DslReceiverConformanceBinarySam.kt]
 
 When Kotlin code writes to a val that is already definitely assigned, or
 writes to any parameter, the flow analysis MUST report K21002

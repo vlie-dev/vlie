@@ -31,6 +31,29 @@ pub(super) fn infer_expr<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>
     ctx.expr_ty(root)
 }
 
+/// A block-bodied Kotlin function discards its last expression. Its declared
+/// result targets explicit returns, whereas a lambda literal's tail supplies
+/// its result. A synthetic block in an expression body is still a value.
+fn discarded_function_tail<'db>(ctx: &InferenceContext<'db>, block: ExprId<'db>) -> bool {
+    if is_java(ctx)
+        || !ctx
+            .bwsm
+            .source_map
+            .expr_source(block)
+            .and_then(|ptr| ptr.as_ref())
+            .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
+    {
+        return false;
+    }
+    if ctx.bwsm.body.body_expr == Some(block) {
+        return true;
+    }
+    ctx.lambda_return_frames.last().is_some_and(|frame| {
+        matches!(frame.scope, vlie_hir::ReturnScope::KotlinFunction { .. })
+            && matches!(ctx.bwsm.body.exprs[frame.lambda], Expr::Lambda { body, .. } if body == block)
+    })
+}
+
 /// Evaluate one expression node in the non-recursive walk. Leaves are typed and
 /// recorded directly; every other node schedules its children (with any
 /// per-child expected type) and pushes a [`PostStep`] naming its post-child
@@ -594,7 +617,11 @@ fn eval_one_counted<'db>(
         Expr::Block { stmts, tail, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(t) = *tail {
-                sched_child(stack, t);
+                if discarded_function_tail(ctx, expr_id) {
+                    sched_child_with_expected(stack, t, Expected::Nothing);
+                } else {
+                    sched_child(stack, t);
+                }
             }
             // A block's statements take no target from whatever encloses
             // the block: only an assignment or invocation context gives a call
@@ -1376,6 +1403,14 @@ pub(super) fn post_expr<'db>(
                 let t = ctx.expr_ty(*e);
                 ctx.table.unify(ctx.db, t, elem_var.clone());
             }
+            let kotlin = !super::flow::is_java(ctx);
+            let expected_elem = expected_elem.filter(|&expected| {
+                !kotlin
+                    || elements.iter().all(|&element| {
+                        let actual = super::overload::arg_type(ctx, &ctx.expr_ty(element));
+                        SubtypeChecker::new(ctx.db, ctx.view).is_assignable(actual, expected)
+                    })
+            });
             let component_known = element_type.is_some() || expected_elem.is_some();
             let elem = if let Some(et) = element_type {
                 resolve_type_ref_with_owner(ctx.db, ctx.fim(), et, enclosing_owner_type_id(ctx))
@@ -1400,8 +1435,24 @@ pub(super) fn post_expr<'db>(
                     super::flow::check_java_assignment(ctx, *e, &t, &InferTy::Resolved(elem));
                 }
             }
-            let ty = expected_primitive_array(ctx)
-                .unwrap_or_else(|| Type::new(ctx.db, TypeKind::Array(elem), Nullability::NotNull));
+            let ty = if kotlin {
+                // A Kotlin collection literal constructs a Kotlin array, not
+                // a JVM array type. The expected primitive array is retained
+                // only when its element type fits every element.
+                expected_elem
+                    .and_then(|_| expected_primitive_array(ctx))
+                    .or_else(|| {
+                        crate::kotlin_view::kotlin_class(
+                            ctx.db,
+                            ctx.view,
+                            "Array",
+                            Box::new([vlie_types::TypeArg::Invariant(elem)]),
+                        )
+                    })
+                    .unwrap_or_else(|| Type::new_error(ctx.db))
+            } else {
+                Type::new(ctx.db, TypeKind::Array(elem), Nullability::NotNull)
+            };
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
 
@@ -2154,6 +2205,9 @@ fn expected_array_component<'db>(
     element_type: &Option<vlie_def::TypeRef>,
 ) -> Option<Type<'db>> {
     match (element_type, ctx.current_expected()) {
+        (None, Some(InferTy::Resolved(t))) if !super::flow::is_java(ctx) => {
+            crate::kotlin_view::array_element(ctx.db, ctx.view, *t)
+        }
         (None, Some(InferTy::Resolved(t))) => match t.kind(ctx.db) {
             TypeKind::Array(elem) => Some(*elem),
             _ => None,

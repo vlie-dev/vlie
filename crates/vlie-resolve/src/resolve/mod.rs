@@ -427,7 +427,69 @@ pub fn resolve_kotlin_call_in_body<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name, facts)
+    .resolve_at(name, at, facts)
+}
+
+/// Classes with the written `name` inherited by Kotlin object literals whose
+/// superclass argument lists contain `at`, innermost first. These scopes
+/// supply classifiers without introducing an implicit instance receiver.
+pub fn kotlin_supertype_argument_classifiers<'db>(
+    db: &'db dyn Db,
+    imports: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &vlie_hir::Body<'db>,
+    name: &str,
+    at: rowan::TextSize,
+) -> SmallVec<[(rowan::TextRange, TypeId<'db>); 1]> {
+    if !imports.language.is_kotlin()
+        || body.anonymous_classes.is_empty()
+        || !std::ptr::eq(body, &vlie_hir::function_body(db, func).body)
+    {
+        return SmallVec::new();
+    }
+    let sites = vlie_hir::body_sites(db, func);
+    let mut result: SmallVec<[(rowan::TextRange, TypeId<'db>); 1]> = SmallVec::new();
+    for (index, range) in sites
+        .kotlin()
+        .anonymous_supertype_arguments()
+        .iter()
+        .enumerate()
+    {
+        let Some(range) = range.filter(|range| range.contains(at)) else {
+            continue;
+        };
+        let Ok(index) = u32::try_from(index) else {
+            continue;
+        };
+        let owner = vlie_hir::anonymous_class_type_id(db, func, index);
+        let mut enclosing = vec![owner];
+        enclosing.extend(enclosing_type_ids(db, func));
+        let scope = vlie_def::ClassifierScope {
+            file: imports.file,
+            enclosing: &enclosing,
+            type_params: &[],
+            header: None,
+            type_parameters: vlie_def::TypeParameterScope::for_file(db, imports.file),
+        };
+        let class = match vlie_def::lookup_kotlin_inherited_classifier(db, scope, owner, name) {
+            Some(vlie_def::ClassifierLookup::Class { type_id, .. }) => Some(type_id),
+            Some(vlie_def::ClassifierLookup::Alias(alias)) => {
+                crate::type_imports::resolved_alias_loc_class(
+                    db,
+                    crate::type_imports::TypeImports::Map(imports),
+                    alias,
+                    &[],
+                    0,
+                )
+            }
+            _ => None,
+        };
+        if let Some(class) = class {
+            result.push((range, class));
+        }
+    }
+    result.sort_by_key(|(range, _)| range.len());
+    result
 }
 
 /// The first applicable lexical block of a Kotlin call, including constructors.

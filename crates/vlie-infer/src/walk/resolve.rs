@@ -463,9 +463,6 @@ pub(super) fn infer_path<'db>(
         // An `it` whose lambda's target is unknown may be its implicit parameter,
         // whether used bare or as a dotted receiver.
         && implicit_it.is_none()
-        // A `context(...)` parameter of an enclosing function/property is a resolved
-        // binding the body resolver does not yet surface.
-        && !name_is_enclosing_context_parameter(ctx, expr_id)
         // An assignment target is resolved for navigation only: a name that
         // fails to resolve there is not reported, unless the bare property is
         // readable at this API version while its `@set:SinceKotlin` setter is
@@ -1510,7 +1507,23 @@ pub(super) fn kotlin_member_hidden<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> bool {
-    if owner.is(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+    if site != owner && jvm_only_object_member(ctx, owner, member_index) {
+        return true;
+    }
+    kotlin_member_denied(ctx, owner, member_index)
+        || site != owner
+            && member_visibility_and_name(ctx, owner, member_index)
+                .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
+}
+
+/// A member declared by java.lang.Object that Kotlin's Any does not expose.
+/// Such declarations are available on an explicitly used java.lang.Object.
+pub(super) fn jvm_only_object_member<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    owner.is(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
         && ctx
             .type_decl(owner)
             .member(ctx.db, member_index)
@@ -1520,13 +1533,6 @@ pub(super) fn kotlin_member_hidden<'db>(
                     "getClass" | "notify" | "notifyAll" | "wait" | "finalize"
                 )
             })
-    {
-        return true;
-    }
-    kotlin_member_denied(ctx, owner, member_index)
-        || site != owner
-            && member_visibility_and_name(ctx, owner, member_index)
-                .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
 }
 
 /// Whether the Kotlin body under inference can call `candidate`, a member
@@ -3180,9 +3186,10 @@ pub(super) fn top_level_fn_return_type<'db>(
     // member's does (`member_type_from_index`), not the caller's.
     let declaring = vlie_resolve::file_import_map(ctx.db, sf);
     match &f.return_type {
-        Some(tr) => InferTy::Resolved(crate::context::canonicalize_type_in_view(
+        Some(tr) => InferTy::Resolved(crate::as_viewed(
             ctx.db,
             ctx.view,
+            sf,
             resolve_type_ref_impl(ctx.db, &declaring, tr),
         )),
         None if f.has_expression_body => {
@@ -3193,9 +3200,7 @@ pub(super) fn top_level_fn_return_type<'db>(
                 0,
             );
             match ctx.implicit_return_type(callee) {
-                Some(ty) => InferTy::Resolved(crate::context::canonicalize_type_in_view(
-                    ctx.db, ctx.view, ty,
-                )),
+                Some(ty) => InferTy::Resolved(crate::as_viewed(ctx.db, ctx.view, sf, ty)),
                 None => ctx.error_ty(),
             }
         }
@@ -4443,7 +4448,11 @@ fn resolve_member_type_ref<'db>(
     let declared =
         crate::context::resolve_type_ref_with_owner(ctx.db, owner_fim, type_ref, Some(owner));
     let read = consumer_visible_type(ctx, owner_fim.file, declared);
-    crate::context::canonicalize_type_in_view(ctx.db, ctx.view, read)
+    if owner_fim.language.is_kotlin() {
+        crate::platform_reading::canonicalize_identities_in_view(ctx.db, ctx.view, read)
+    } else {
+        crate::context::canonicalize_type_in_view(ctx.db, ctx.view, read)
+    }
 }
 
 /// `ty`, a type a Java member declared in `declaring_file` names in its
@@ -6807,17 +6816,6 @@ fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &
         }
         _ => false,
     })
-}
-
-/// Whether the simple name `expr_id` names a `context(...)` parameter of an
-/// enclosing function or property. Context parameters (Kotlin 2.4) are
-/// resolved bindings that the body resolver does not yet surface, so a bare
-/// reference to one must not be reported unresolved.
-fn name_is_enclosing_context_parameter<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-) -> bool {
-    ctx.kotlin_sites().is_context_parameter_name(&expr_id)
 }
 
 /// The outcome of classifying a bare Kotlin name that heads a dotted access.

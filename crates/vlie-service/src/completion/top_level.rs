@@ -8,7 +8,7 @@
 //! signature decodes a class file, so a candidate starts with its name alone
 //! and gets the rest only when the ranking keeps it ([`Pending::resolve`]).
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_hir::MemberId;
 use vlie_infer::ExtensionKind;
@@ -109,7 +109,10 @@ pub(super) enum Wanted<'a, 'db> {
     TypeAliases,
     /// Functions, properties and typealiases, and the extensions that the
     /// implicit receivers of `lambdas` take.
-    Names { lambdas: &'a [Type<'db>] },
+    Names {
+        lambdas: &'a [Type<'db>],
+        schema_names: &'a FxHashSet<SmolStr>,
+    },
 }
 
 /// The items of the top-level declarations whose name `keep` accepts.
@@ -132,6 +135,12 @@ pub(super) fn candidates<'db>(
             CallableTarget::Property(_) => CompletionKind::Property,
             CallableTarget::TypeAlias(_) => CompletionKind::TypeAlias,
         };
+        if let Wanted::Names { schema_names, .. } = wanted
+            && kind == CompletionKind::Property
+            && schema_names.contains(label)
+        {
+            return;
+        }
         let fqn = qualified(&found.package, &found.name);
         let key = (label.clone(), kind, Some(fqn.to_string()));
         if !matches!(found.target, CallableTarget::TypeAlias(_)) {
@@ -196,7 +205,7 @@ pub(super) fn candidates<'db>(
             }
         }
     }
-    if let Wanted::Names { lambdas } = wanted {
+    if let Wanted::Names { lambdas, .. } = wanted {
         for &receiver in lambdas {
             for found in kotlin_callables(db, file, CallableLookup::Receiver(receiver)) {
                 let fqn = qualified(&found.package, &found.name);

@@ -1,0 +1,101 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=7ed6e6b19c6f6a31 VAL_REASSIGNMENT@95:25
+//! tests: K21002 binary-sam-outer-val
+//! at: K46001@93:5
+//! options: -P=plugin:org.jetbrains.kotlin.assignment:annotation=probe.Assignable -P=plugin:org.jetbrains.kotlin.samWithReceiver:annotation=probe.Implicit
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// Java class files compiled with javac --release 8 -g:none:
+// Action.java
+// package probe;
+// @Implicit public interface Action<T> { void execute(T t); }
+// Assignable.java
+// package probe;
+// import java.lang.annotation.Retention;
+// import java.lang.annotation.RetentionPolicy;
+// @Retention(RetentionPolicy.RUNTIME)
+// public @interface Assignable {}
+// Implicit.java
+// package probe;
+// import java.lang.annotation.Retention;
+// import java.lang.annotation.RetentionPolicy;
+// @Retention(RetentionPolicy.RUNTIME)
+// public @interface Implicit {}
+// MapProperty.java
+// package probe;
+// @Assignable public interface MapProperty<K,V> {}
+// Project.java
+// package probe;
+// public interface Project {
+//     String getPlugins();
+//     Tasks getTasks();
+// }
+// Tasks.java
+// package probe;
+// public interface Tasks {}
+// ===== file: classfiles/probe/Action.class =====
+cafebabe00000034000c07000201000c70726f62652f416374696f6e0700
+040100106a6176612f6c616e672f4f626a65637401000765786563757465
+010015284c6a6176612f6c616e672f4f626a6563743b2956010009536967
+6e61747572650100062854543b29560100283c543a4c6a6176612f6c616e
+672f4f626a6563743b3e4c6a6176612f6c616e672f4f626a6563743b0100
+1952756e74696d6556697369626c65416e6e6f746174696f6e730100104c
+70726f62652f496d706c696369743b060100010003000000000001040100
+0500060001000700000002000800020007000000020009000a0000000600
+01000b0000
+// ===== file: classfiles/probe/Assignable.class =====
+cafebabe00000034000c07000201001070726f62652f41737369676e6162
+6c650700040100106a6176612f6c616e672f4f626a65637407000601001f
+6a6176612f6c616e672f616e6e6f746174696f6e2f416e6e6f746174696f
+6e01001952756e74696d6556697369626c65416e6e6f746174696f6e7301
+00204c6a6176612f6c616e672f616e6e6f746174696f6e2f526574656e74
+696f6e3b01000576616c75650100264c6a6176612f6c616e672f616e6e6f
+746174696f6e2f526574656e74696f6e506f6c6963793b01000752554e54
+494d452601000100030001000500000000000100070000000d0001000800
+01000965000a000b
+// ===== file: classfiles/probe/Implicit.class =====
+cafebabe00000034000c07000201000e70726f62652f496d706c69636974
+0700040100106a6176612f6c616e672f4f626a65637407000601001f6a61
+76612f6c616e672f616e6e6f746174696f6e2f416e6e6f746174696f6e01
+001952756e74696d6556697369626c65416e6e6f746174696f6e73010020
+4c6a6176612f6c616e672f616e6e6f746174696f6e2f526574656e74696f
+6e3b01000576616c75650100264c6a6176612f6c616e672f616e6e6f7461
+74696f6e2f526574656e74696f6e506f6c6963793b01000752554e54494d
+452601000100030001000500000000000100070000000d00010008000100
+0965000a000b
+// ===== file: classfiles/probe/MapProperty.class =====
+cafebabe00000034000907000201001170726f62652f4d617050726f7065
+7274790700040100106a6176612f6c616e672f4f626a6563740100095369
+676e617475726501003c3c4b3a4c6a6176612f6c616e672f4f626a656374
+3b563a4c6a6176612f6c616e672f4f626a6563743b3e4c6a6176612f6c61
+6e672f4f626a6563743b01001952756e74696d6556697369626c65416e6e
+6f746174696f6e730100124c70726f62652f41737369676e61626c653b06
+010001000300000000000000020005000000020006000700000006000100
+080000
+// ===== file: classfiles/probe/Project.class =====
+cafebabe00000034000907000201000d70726f62652f50726f6a65637407
+00040100106a6176612f6c616e672f4f626a65637401000a676574506c75
+67696e7301001428294c6a6176612f6c616e672f537472696e673b010008
+6765745461736b7301000f28294c70726f62652f5461736b733b06010001
+0003000000000002040100050006000004010007000800000000
+// ===== file: classfiles/probe/Tasks.class =====
+cafebabe00000034000507000201000b70726f62652f5461736b73070004
+0100106a6176612f6c616e672f4f626a6563740601000100030000000000
+000000
+// ===== file: Use.kt =====
+package probe
+fun <K, V> MapProperty<K, V>.assign(value: Map<K, V>) {}
+inline fun <reified T : Task> Tasks.register(name: String, action: Action<in T>) {}
+abstract class Task {
+    abstract val plugins: MapProperty<String, Int>
+}
+fun Project.configure() {
+    tasks.register<Task>("dump") { plugins = mapOf("a" to 1) }
+}
+fun Project.invalid() { plugins = "a" } //~ K21002 binary-sam-outer-val
+
+## Diagnostics
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Tasks!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  93:5..93:63   "tasks.register<Task>("dump") { plugins = mapOf("a" to 1) }"
+K21002    KValReassignment                     'plugins' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  95:25..95:32  "plugins"

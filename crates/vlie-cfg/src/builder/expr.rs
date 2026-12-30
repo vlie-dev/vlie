@@ -115,20 +115,19 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 receiver,
                 args,
                 outer,
-                method_name,
                 ..
             } => {
                 self.schedule_call(expr, args);
+                if let Some(binding) = self
+                    .kotlin
+                    .as_ref()
+                    .and_then(|flow| flow.value_callees.get(&expr))
+                {
+                    // A selected callable value is read after its receiver and before its arguments.
+                    self.tasks.push(Task::Emit(CfgOp::Read(*binding, expr)));
+                }
                 if let Some(receiver) = receiver {
                     self.tasks.push(Task::Expr(*receiver));
-                } else if self.kotlin.is_some()
-                    && let Some((_, b)) = self
-                        .scopes
-                        .bindings_named(self.scopes.scope_of(expr), method_name)
-                        .next()
-                {
-                    // Kotlin calls a local's invoke by reading it before its arguments.
-                    self.tasks.push(Task::Emit(CfgOp::Read(b, expr)));
                 }
                 self.tasks.extend(outer.map(Task::Expr));
             }

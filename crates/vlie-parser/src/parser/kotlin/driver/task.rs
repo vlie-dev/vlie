@@ -43,6 +43,7 @@ pub(super) struct ValueArgListState {
     pub(super) saved_no_trailing: bool,
     /// Whether an argument has to follow, after `(` or a comma.
     pub(super) in_argument_place: bool,
+    pub(super) complete: bool,
 }
 
 /// Continuation state for a bracketed list: an index expression `a[i, j]` or

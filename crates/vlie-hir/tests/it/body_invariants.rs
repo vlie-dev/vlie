@@ -58,6 +58,8 @@ fn validate_body_checks_nested_ids_and_side_tables() {
     let db = VlieDatabase::new();
     let dangling_expr: ExprId<'_> = Idx::from_raw(RawIdx::from_u32(99));
     let dangling_pat: PatId<'_> = Idx::from_raw(RawIdx::from_u32(99));
+    let dangling_context_pat: PatId<'_> = Idx::from_raw(RawIdx::from_u32(98));
+    let context_type = TypeRef::named(Vec::new(), vlie_def::Name::new("Context"));
     let dangling_stmt: StmtId<'_> = Idx::from_raw(RawIdx::from_u32(99));
     let dangling_binding: BindingId<'_> = Idx::from_raw(RawIdx::from_u32(99));
 
@@ -79,6 +81,7 @@ fn validate_body_checks_nested_ids_and_side_tables() {
         label: None,
         signature: Some(Box::new(FunctionSignature {
             receiver_type: None,
+            context_params: Box::new([(dangling_context_pat, context_type.clone())]),
             type_params: Box::new([]),
             param_defaults: Box::new([(dangling_pat, dangling_expr)]),
             vararg: Some(dangling_pat),
@@ -112,6 +115,7 @@ fn validate_body_checks_nested_ids_and_side_tables() {
         exprs,
         bindings,
         body_expr: Some(e0),
+        context_params: Box::new([(dangling_context_pat, context_type)]),
         for_update_exprs: ExprSet::from(vec![dangling_expr]),
         loop_condition_tests: ExprSet::from(vec![dangling_expr]),
         statement_exprs: ExprSet::from(vec![dangling_expr]),
@@ -122,6 +126,8 @@ fn validate_body_checks_nested_ids_and_side_tables() {
     violations.sort();
 
     let mut expected = vec![
+        format!("context_params[0]: PatId {dangling_context_pat:?} out of range (len=0)"),
+        format!("expr[{e_lambda:?}]: PatId {dangling_context_pat:?} out of range (len=0)"),
         format!("for_update_exprs[0]: ExprId {dangling_expr:?} out of range (len=4)"),
         format!("loop_condition_tests[0]: ExprId {dangling_expr:?} out of range (len=4)"),
         format!("statement_exprs[0]: ExprId {dangling_expr:?} out of range (len=4)"),
@@ -151,7 +157,27 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
     let receiver = vlie_types::Type::new_primitive(&db, vlie_types::PrimitiveType::Int);
     let excluded = vlie_hir::Narrowing::IsNotType(receiver);
     let plain = InferenceResult::empty();
+    let schema = TypeId::new(
+        &db,
+        DeclOrigin::Schema {
+            location: vlie_salsa::SchemaLocation {
+                file: FileId::new(1),
+                top_level: Some(0),
+                nesting: Box::new([]),
+                owner: vlie_salsa::BodyOwner::Member(0),
+                inner: Box::new([]),
+                call: 0,
+            },
+            columns: std::sync::Arc::from([SmolStr::new("column")]),
+        },
+        FqName::from_segments("", &["<schema>"]),
+    );
+    let sources = vlie_hir::SchemaSources {
+        schema,
+        columns: Box::new([vlie_hir::SchemaColumnSource::Expression(e1)]),
+    };
     let extras = InferenceExtras {
+        schema_sources: SparseMap::from_entries(vec![(e0, sources.clone())]),
         contextual_integer_types: SparseMap::empty(),
         dispatch_receiver_types: SparseMap::from_entries(vec![(e0, receiver)]),
         method_type_args: SparseMap::empty(),
@@ -198,6 +224,7 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         extras,
     );
     assert!(with_non_capture_extra.has_extras());
+    assert_eq!(with_non_capture_extra.schema_sources(e0), Some(&sources));
     assert_eq!(
         with_non_capture_extra.dispatch_receiver_type(e0),
         Some(receiver)

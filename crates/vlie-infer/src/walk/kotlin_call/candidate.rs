@@ -71,6 +71,17 @@ impl<'db> KotlinCandidate<'db> {
                 ty
             }
         });
+        if let (Some(call), Some(actual), Some(formal), Some(own)) = (
+            call,
+            signature.called_on,
+            extension_receiver,
+            &signature.type_params,
+        ) && formal.mentions_type_param_of(ctx.db, own.owner)
+        {
+            signature.called_on = Some(crate::walk::call::capture_extension_receiver(
+                ctx, call, formal, actual,
+            ));
+        }
         let vararg_index = parameters
             .as_ref()
             .and_then(|p| p.iter().position(|p| p.is_vararg))
@@ -212,12 +223,7 @@ impl<'db> KotlinCandidate<'db> {
         if let Some(own) = &self.signature.type_params {
             rigid.insert(own.owner);
         }
-        let checker = SubtypeChecker::with_rigid(db, ctx.view, rigid);
-        let mut checker = if compare_converted {
-            checker.with_flexible_platform()
-        } else {
-            checker
-        };
+        let mut checker = SubtypeChecker::with_rigid(db, ctx.view, rigid).with_flexible_platform();
         if let (Some(a), Some(b)) = (self.dispatch_receiver, other.dispatch_receiver)
             && self.effective_params == other.effective_params
             && !checker.is_subtype(a, b)
@@ -249,6 +255,29 @@ impl<'db> KotlinCandidate<'db> {
     }
 }
 
+/// The JVM specificity comparator treats a flexible primitive wrapper as
+/// less specific than a rigid non-null primitive before comparing by subtyping.
+/// For example, Java's `Integer` reads as `Int!`, which is less specific than
+/// `Int` even though flexible platform subtyping relates both directions.
+fn platform_primitive_is_less_specific<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    specific: Type<'db>,
+    general: Type<'db>,
+) -> bool {
+    if general.nullability(db) != Nullability::NotNull
+        || crate::kotlin_view::primitive_of(db, general).is_none()
+    {
+        return false;
+    }
+    match specific.kind(db) {
+        TypeKind::Flexible { lower, .. } => super::number_or_box(db, *lower).is_some(),
+        _ => {
+            specific.nullability(db) == Nullability::Unknown
+                && super::number_or_box(db, specific).is_some()
+        }
+    }
+}
+
 /// Compare Kotlin signature types, including declared extension receivers,
 /// with the second declaration's own variables open for specificity solving.
 pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
@@ -260,6 +289,10 @@ pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
     let db = ctx.db;
     let mut open = Vec::new();
     for (a, b) in pairs {
+        if ctx.view.target_platform(db).uses_jvm() && platform_primitive_is_less_specific(db, a, b)
+        {
+            return false;
+        }
         if other.is_some_and(|own| b.mentions_type_param_of(db, own.owner)) {
             open.push((b, a));
         } else if !checker.is_subtype(a, b) && !crate::kotlin_view::is_preferred_number(db, a, b) {

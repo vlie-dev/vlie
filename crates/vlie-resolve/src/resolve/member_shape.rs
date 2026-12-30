@@ -228,7 +228,19 @@ pub(super) fn member_signature<'db>(
     ) {
         return None;
     }
-    member_arity(db, from, owner, m.member_index, keys, subst)
+    let mut shape = member_arity(db, from, owner, m.member_index, keys, subst)?;
+    if keys != ParamKeys::Written {
+        let platform = vlie_def::ClassViewKey::of_file(db, from).target_platform(db);
+        for key in shape.receiver.iter_mut().chain(shape.params.iter_mut()) {
+            let class = key.trim_start_matches('[');
+            let mapped = vlie_def::jvm_mapped_name(class, platform);
+            if mapped != class {
+                let array_prefix = &key[..key.len() - class.len()];
+                *key = smol_str::format_smolstr!("{array_prefix}{mapped}");
+            }
+        }
+    }
+    Some(shape)
 }
 
 /// One parameter's shadowing key under JLS 8.4.2 erasure.

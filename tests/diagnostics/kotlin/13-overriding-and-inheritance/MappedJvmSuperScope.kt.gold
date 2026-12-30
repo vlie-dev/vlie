@@ -1,0 +1,101 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=a71899d9ec3eff25 UNRESOLVED_REFERENCE@43:34 UNRESOLVED_REFERENCE@44:40 NOTHING_TO_OVERRIDE@47:5 NOTHING_TO_OVERRIDE@48:5 NOTHING_TO_OVERRIDE@49:5 NOTHING_TO_OVERRIDE@53:5 NOTHING_TO_OVERRIDE@54:5 NOTHING_TO_OVERRIDE@58:5 NOTHING_TO_OVERRIDE@59:5 NOTHING_TO_OVERRIDE@60:5 NOTHING_TO_OVERRIDE@64:5 NOTHING_TO_OVERRIDE@65:5 NOTHING_TO_OVERRIDE@69:5 NOTHING_TO_OVERRIDE@73:5
+//! tests: K13003 mapped-jvm-super-signatures
+//! tests: K06004 mapped-jvm-super-only-members
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+package probe.mapped
+
+import java.util.Comparator
+import java.util.function.IntFunction
+import java.util.function.Predicate
+
+abstract class ReadList<T> : List<T> {
+    override fun reversed(): List<T> = super.reversed() //~ K46001
+    override fun getFirst(): T = super.getFirst()
+    override fun getLast(): T = super.getLast()
+}
+
+abstract class WriteList<T> : MutableList<T> {
+    override fun reversed(): MutableList<T> = super.reversed() //~ K46001
+    override fun getFirst(): T = super.getFirst()
+    override fun getLast(): T = super.getLast()
+    override fun sort(c: Comparator<in T>?) { super.sort(c) }
+}
+
+abstract class ReadCollection<E> : Collection<E> {
+    override fun <T> toArray(generator: IntFunction<Array<T>>): Array<T> =
+        super.toArray(generator) //~ K46001
+    fun strings(): Array<String> = super.toArray { n -> Array(n) { "" } } //~ K46001
+}
+
+abstract class WriteCollection<E> : MutableCollection<E> {
+    override fun <T> toArray(generator: IntFunction<Array<T>>): Array<T> =
+        super.toArray(generator) //~ K46001
+}
+
+abstract class Text : CharSequence {
+    override fun isEmpty(): Boolean = super.isEmpty()
+}
+
+fun reversed(xs: List<String>): List<String> = xs.reversed()
+fun empty(text: CharSequence): Boolean = text.isEmpty()
+fun first(xs: List<String>) = xs.getFirst() //~ K06004 mapped-jvm-super-only-members
+fun last(xs: MutableList<String>) = xs.getLast() //~ K06004 mapped-jvm-super-only-members
+
+abstract class Dropped<E> : Collection<E> {
+    override fun toArray(): Array<Any?> = emptyArray() //~ K13003 mapped-jvm-super-signatures
+    override fun <T> toArray(a: Array<T>): Array<T> = a //~ K13003 mapped-jvm-super-signatures
+    override fun removeIf(f: Predicate<in E>): Boolean = false //~ K13003 mapped-jvm-super-signatures
+}
+
+abstract class Renamed : CharSequence {
+    override fun charAt(index: Int): Char = 'x' //~ K13003 mapped-jvm-super-signatures
+    override fun length(): Int = 0 //~ K13003 mapped-jvm-super-signatures
+}
+
+abstract class DroppedList<E> : List<E> {
+    override fun toArray(): Array<Any?> = emptyArray() //~ K13003 mapped-jvm-super-signatures
+    override fun <T> toArray(a: Array<T>): Array<T> = a //~ K13003 mapped-jvm-super-signatures
+    override fun add(e: E): Boolean = false //~ K13003 mapped-jvm-super-signatures
+}
+
+abstract class DroppedSet<E> : Set<E> {
+    override fun toArray(): Array<Any?> = emptyArray() //~ K13003 mapped-jvm-super-signatures
+    override fun <T> toArray(a: Array<T>): Array<T> = a //~ K13003 mapped-jvm-super-signatures
+}
+
+interface DroppedAnnotation : Annotation {
+    override fun annotationType(): Class<out Annotation> //~ K13003 mapped-jvm-super-signatures
+}
+
+abstract class ReadEntry<K, V> : Map.Entry<K, V> {
+    override fun setValue(value: V): V = value //~ K13003 mapped-jvm-super-signatures
+}
+
+abstract class WriteEntry<K, V> : MutableMap.MutableEntry<K, V> {
+    override fun setValue(value: V): V = value
+}
+
+## Diagnostics
+  (count: 19)
+K46001    KPlatformTypeCoercion                Java platform type 'List<T!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  14:40..14:56  "super.reversed()"
+K46001    KPlatformTypeCoercion                Java platform type 'List<T!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  20:47..20:63  "super.reversed()"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<T!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  28:9..28:33   "super.toArray(generator)"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  29:36..29:74  "super.toArray { n -> Array(n) { "" } }"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<T!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  34:9..34:33   "super.toArray(generator)"
+K06004    KUnresolvedReference                 Unresolved reference 'getFirst'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  43:31..43:44  "xs.getFirst()"
+K06004    KUnresolvedReference                 Unresolved reference 'getLast'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  44:37..44:49  "xs.getLast()"
+K13003    KNothingToOverride                   'toArray' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  47:18..47:25  "toArray"
+K13003    KNothingToOverride                   'toArray' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  48:22..48:29  "toArray"
+K13003    KNothingToOverride                   'removeIf' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  49:18..49:26  "removeIf"
+K13003    KNothingToOverride                   'charAt' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  53:18..53:24  "charAt"
+K13003    KNothingToOverride                   'length' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  54:18..54:24  "length"
+K13003    KNothingToOverride                   'toArray' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  58:18..58:25  "toArray"
+K13003    KNothingToOverride                   'toArray' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  59:22..59:29  "toArray"
+K13003    KNothingToOverride                   'add' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  60:18..60:21  "add"
+K13003    KNothingToOverride                   'toArray' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  64:18..64:25  "toArray"
+K13003    KNothingToOverride                   'toArray' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  65:22..65:29  "toArray"
+K13003    KNothingToOverride                   'annotationType' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  69:18..69:32  "annotationType"
+K13003    KNothingToOverride                   'setValue' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  73:18..73:26  "setValue"

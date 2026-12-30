@@ -127,7 +127,7 @@ mod well_known;
 
 pub use baseline::{Baseline, FileBaseline};
 pub use core_types::{
-    Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep,
+    Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep, SchemaLocation,
 };
 pub use db::VlieDatabase;
 pub use declaring::{declaring_file, physical_views, same_declaring_file};

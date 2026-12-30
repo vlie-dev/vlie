@@ -327,7 +327,26 @@ pub(super) fn value_members<'db>(
         .flat_map(|class| members(site, class, statics))
         .collect();
     if kotlin && let Some(value) = value.filter(|value| !value.is_super) {
-        let extensions = extensions(site, value, typed);
+        let mut schema_names = FxHashSet::default();
+        if statics == Some(false) {
+            for item in super::schema_items(site, value.ty) {
+                if !found.iter().any(|existing| {
+                    existing.label == item.label
+                        && matches!(
+                            existing.kind,
+                            CompletionKind::Property | CompletionKind::Field
+                        )
+                }) {
+                    schema_names.insert(item.label.clone());
+                    found.push(item);
+                }
+            }
+        }
+        let mut extensions = extensions(site, value, typed);
+        extensions.retain(|extension| {
+            extension.item.kind != CompletionKind::Property
+                || !schema_names.contains(&extension.item.label)
+        });
         add_unhidden(&mut found, extensions);
     }
     found
@@ -522,14 +541,27 @@ private fun String.hidden() {}
         assert!(!labels(&found).contains(&"half"), "{:?}", labels(&found));
     }
 
-    /// REQ-1352: after `?.`, an extension on the non-null type is left out
-    /// and one on the nullable type stays.
+    /// REQ-1352: the selector of a safe call sees the non-null receiver.
+    /// An ordinary dot on the same nullable value only takes extensions
+    /// that accept null.
     #[test]
-    fn a_safe_call_leaves_out_extensions_on_a_non_null_receiver() {
+    fn a_safe_call_offers_extensions_on_a_non_null_receiver() {
         let user = "package app\nfun f(text: String?) {\n    text?.\n}\n";
         let found = complete(&[EXTENSIONS, user], "text?.");
+        assert!(
+            found.items.iter().any(|item| {
+                item.label == "shout" && item.import.as_deref() == Some("ext.shout")
+            }),
+            "{:?}",
+            labels(&found)
+        );
         item(&found, "orBlank");
         item(&found, "length");
+        assert!(!labels(&found).contains(&"hidden"));
+
+        let ordinary = "package app\nfun f(text: String?) {\n    text.\n}\n";
+        let found = complete(&[EXTENSIONS, ordinary], "text.");
+        item(&found, "orBlank");
         let names = labels(&found);
         assert!(!names.contains(&"shout"), "{names:?}");
         assert!(!names.contains(&"hidden"), "{names:?}");

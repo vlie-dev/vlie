@@ -106,13 +106,12 @@ pub(super) fn type_param_member_bounds<'db>(
     index: u16,
 ) -> Vec<Type<'db>> {
     let mut out = Vec::new();
-    let mut seen: Vec<(TypeId<'db>, u16)> = Vec::new();
+    let mut seen = FxHashSet::default();
     let mut pending = vec![(owner, index)];
     while let Some((owner, index)) = pending.pop() {
-        if seen.contains(&(owner, index)) || seen.len() > 8 {
+        if !seen.insert((owner, index)) {
             continue;
         }
-        seen.push((owner, index));
         out.extend(resolve_type_param_bound_types(ctx, owner, index));
         let written =
             crate::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index)
@@ -366,22 +365,6 @@ pub(super) fn is_synthetic_iterator_step_call<'db>(
     method_name == step.as_str() && args.is_empty() && ctx.expr_range(expr_id).is_empty()
 }
 
-/// Whether `expr_id` is the synthetic `p.component1()` call the **first**
-/// binding of a destructuring declaration (`val (a, b) = p`) desugars to:
-/// zero-arg, named `component1`, and carrying no CST pointer. Every component
-/// of one destructuring statement shares the same receiver expression, so
-/// gating on `component1` specifically (rather than any `componentN`) reports
-/// the nullable receiver exactly once per destructuring instead of once per
-/// bound name.
-fn is_synthetic_component_call<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
-    args: &[ExprId<'db>],
-) -> bool {
-    args.is_empty() && method_name == "component1" && ctx.expr_range(expr_id).is_empty()
-}
-
 /// J08015 for the `close()` a `try`-with-resources desugars to, on a
 /// `resource` whose type is no `AutoCloseable` (JLS 14.20.3), even though it
 /// has a `close()` of its own: a class, a type variable none of whose bounds
@@ -419,11 +402,8 @@ fn report_resource_not_auto_closeable<'db>(
 
 /// Whether `expr_id` is a synthetic `p.componentN()` call for *any* position
 /// `N` of a destructuring declaration — zero-arg, named `componentN` for some
-/// non-empty digit suffix, and carrying no CST pointer. Unlike
-/// [`is_synthetic_component_call`] (gated on `component1` alone, for the
-/// nullable-receiver check that only needs to report once per destructuring),
-/// this matches every position: `K06015`'s convention-ambiguity check runs
-/// independently per position, since each is a distinct convention function.
+/// non-empty digit suffix, and carrying no CST pointer. Each component
+/// selects its own convention function, including on nullable receivers.
 fn is_synthetic_componentn_call<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -1235,6 +1215,12 @@ pub(super) fn report_refused_value<'db>(
     callee_ty: &InferTy<'db>,
 ) {
     if let InferTy::Resolved(value) = callee_ty
+        && matches!(value.kind(ctx.db), TypeKind::Function { .. })
+        && super::invoke::diagnose_function_value_arity(ctx, call, *value)
+    {
+        return;
+    }
+    if let InferTy::Resolved(value) = callee_ty
         && let Some((owner, member_index)) = super::invoke::inaccessible_invoke(ctx, call, *value)
     {
         super::resolve::check_member_visible(ctx, owner, member_index, call.expr_id);
@@ -1450,6 +1436,7 @@ pub(super) fn infer_call_combine<'db>(
     }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
     if !super::flow::is_java(ctx) {
+        ty = super::dataframe::refine_result(ctx, expr_id, receiver, args, ty);
         // A callback passed to a call may run even without a calls-in-place
         // contract. Its body restores entry facts when typed, but its writes
         // can invalidate them once the call has run.
@@ -1999,29 +1986,79 @@ pub(super) enum ReceiverAccess {
 
 /// How kotlinc reports a Kotlin access through a receiver that no member and
 /// no extension in scope takes.
-pub(super) enum ReceiverMiss {
+pub(super) enum ReceiverMiss<'db> {
     /// `UNRESOLVED_REFERENCE`: no scope the file writes or declares has an
     /// extension of the name. A default import whose receiver class doesn't
     /// fit is skipped as if it weren't there.
     Unresolved,
     /// `UNRESOLVED_REFERENCE_WRONG_RECEIVER`: one extension of the name is
     /// in those scopes, and it takes another receiver.
-    WrongReceiver,
+    WrongReceiver(Option<ReceiverRecovery<'db>>),
     /// `NONE_APPLICABLE`: several are, across every scope, and each takes
     /// another receiver.
     NoneApplicable,
 }
 
-impl ReceiverMiss {
+/// A wrong-receiver call may retain a uniquely selected error candidate.
+pub(super) enum ReceiverRecovery<'db> {
+    Extension(Reached<'db>),
+    FunctionValue(Type<'db>),
+}
+
+impl<'db> ReceiverMiss<'db> {
     /// The diagnostic of the miss.
-    pub(super) fn diagnostic(self) -> vlie_common::DiagnosticKind {
+    pub(super) fn diagnostic(&self) -> vlie_common::DiagnosticKind {
         match self {
             ReceiverMiss::Unresolved => vlie_common::DiagnosticKind::KUnresolvedReference,
-            ReceiverMiss::WrongReceiver => {
+            ReceiverMiss::WrongReceiver(_) => {
                 vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
             }
             ReceiverMiss::NoneApplicable => vlie_common::DiagnosticKind::KInapplicableCandidate,
         }
+    }
+
+    /// K2 completes the result of a candidate even when its reference is
+    /// erroneous. Its declared result is read through the selected dispatch;
+    /// explicit witnesses can settle its own variables, while an uninferred
+    /// variable of a failed call stays unknown.
+    pub(super) fn recovered_result(
+        &self,
+        ctx: &InferenceContext<'db>,
+        call: &ReceiverCall<'_, 'db>,
+    ) -> Option<InferTy<'db>> {
+        let result = match self {
+            Self::WrongReceiver(Some(ReceiverRecovery::Extension(reached))) => {
+                let candidate = super::extension::candidate(ctx, call.expr_id, reached)?;
+                let result = candidate.result.read(ctx);
+                if let Some((owner, count)) = candidate.own_type_params() {
+                    let witnesses = if call.type_args.len() == count {
+                        call.type_args
+                            .iter()
+                            .map(|reference| {
+                                super::resolve::resolve_type_ref_in_body_scope(
+                                    ctx,
+                                    reference,
+                                    ctx.expr_position(call.expr_id),
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![Type::new_error(ctx.db); count]
+                    };
+                    substitute_type_params(ctx, owner, result, &witnesses)
+                } else {
+                    result
+                }
+            }
+            Self::WrongReceiver(Some(ReceiverRecovery::FunctionValue(value))) => {
+                let TypeKind::Function { ret, .. } = value.kind(ctx.db) else {
+                    return None;
+                };
+                *ret
+            }
+            _ => return None,
+        };
+        Some(InferTy::Resolved(result))
     }
 }
 
@@ -2036,7 +2073,7 @@ pub(super) fn receiver_miss<'db>(
     name: &str,
     receiver: Type<'db>,
     access: ReceiverAccess,
-) -> ReceiverMiss {
+) -> ReceiverMiss<'db> {
     if !members_are_known(ctx, receiver) {
         return ReceiverMiss::Unresolved;
     }
@@ -2063,9 +2100,7 @@ pub(super) fn receiver_miss<'db>(
             &|candidate| {
                 (is_extension_function(ctx, candidate)
                     || takes_values
-                        && (is_local_function_declaration(ctx, candidate)
-                            || is_lexical_function_value(ctx, candidate)
-                                && !is_infix_call_expr(ctx, expr))
+                        && is_local_function_declaration(ctx, candidate)
                         && matches!(value_callee_type(ctx, expr, candidate), Some(InferTy::Resolved(ty))
                             if super::invoke::is_receiver_function(ctx, ty)))
                     && accepts(candidate)
@@ -2108,15 +2143,15 @@ pub(super) fn receiver_miss<'db>(
         &ctx.resolution_facts(),
         &|candidate| counts(candidate) && extends_its_type_parameter(ctx, candidate),
     ));
-    let additional = if takes_values {
-        additional_function_values(ctx, expr, name, &nearest)
+    let (additional, receiver_value) = if takes_values {
+        additional_function_values(ctx, &site, expr, name)
     } else {
-        0
+        (0, None)
     };
     let Some(one) = nearest.first().map(declaration) else {
         return match additional {
             0 => ReceiverMiss::Unresolved,
-            1 => ReceiverMiss::WrongReceiver,
+            1 => ReceiverMiss::WrongReceiver(receiver_value.map(ReceiverRecovery::FunctionValue)),
             _ => ReceiverMiss::NoneApplicable,
         };
     };
@@ -2126,53 +2161,113 @@ pub(super) fn receiver_miss<'db>(
         && nearest.iter().all(|other| declaration(other) == one)
         && extensions(&|candidate| counts(candidate) && declaration(candidate) != one).is_empty()
     {
-        ReceiverMiss::WrongReceiver
+        let recovery = nearest
+            .first()
+            .filter(|_| takes_values)
+            .map(|name| ReceiverRecovery::Extension(Reached::refused(ctx, expr, name)));
+        ReceiverMiss::WrongReceiver(recovery)
     } else {
         ReceiverMiss::NoneApplicable
     }
 }
 
-/// How many candidates of the call `expr` of `name` the values of a function
-/// type with a receiver add to `nearest`, the declarations already counted.
-/// Implicit receivers' properties and non-lexical values in scope are one
-/// more candidate however many there are.
+/// The failed receiver-function values named `name`, reduced by the
+/// canonical `invoke` declaration. K2 keeps the last occurrence of a
+/// declaration even if its function type arguments differ. Different arities
+/// or suspension kinds name different declarations.
 fn additional_function_values<'db>(
     ctx: &InferenceContext<'db>,
+    site: &vlie_resolve::UseSite<'_, 'db>,
     expr: ExprId<'db>,
     name: &str,
-    nearest: &[ResolvedName<'db>],
-) -> usize {
-    let property_value = super::invoke::has_receiver_function_property(ctx, expr, name)
-        || ctx
-            .chosen(|| {
-                value_name_in_scope(ctx, expr, name)
-                    .filter(|candidate| !is_lexical_function_value(ctx, candidate))
-                    .and_then(|candidate| value_callee_type(ctx, expr, &candidate))
-                    .filter(|value| {
-                        matches!(value, InferTy::Resolved(ty)
-                            if super::invoke::is_receiver_function(ctx, *ty))
-                    })
-            })
-            .is_some();
-    let implicit_count = if is_infix_call_expr(ctx, expr) {
-        0
-    } else {
-        super::implicit_it::call_candidates(ctx, expr)
-            .iter()
-            .filter(|candidate| {
-                !matches!(candidate, super::implicit_it::CallCandidate::Declared(_))
-                    && matches!(candidate.value(ctx, expr), Some(InferTy::Resolved(ty))
-                    if super::invoke::is_receiver_function(ctx, ty))
-            })
-            .take(2)
-            .count()
+) -> (usize, Option<Type<'db>>) {
+    let properties = super::invoke::refused_receiver_function_properties(ctx, expr, name);
+    let mut lexical_values = Vec::new();
+    let mut outer_values = Vec::new();
+    let mut visited: Vec<_> = properties
+        .iter()
+        .map(|(name, _)| declaration(name))
+        .collect();
+    let infix = is_infix_call_expr(ctx, expr);
+    // The resolver returns the first level whose declarations pass its
+    // predicate. Exclude declarations already visited to read later levels.
+    loop {
+        let names = vlie_resolve::resolve_extension_in_written_scopes(
+            ctx.db,
+            site,
+            name,
+            &ctx.resolution_facts(),
+            &|candidate| {
+                !visited.contains(&declaration(candidate))
+                    && !is_local_function_declaration(ctx, candidate)
+                    && (!infix || !is_lexical_function_value(ctx, candidate))
+                    && ctx.reads_if(|| receiver_function_value_type(ctx, expr, candidate).is_some())
+            },
+        );
+        if names.is_empty() {
+            break;
+        }
+        for candidate in names {
+            visited.push(declaration(&candidate));
+            if let Some(value) = receiver_function_value_type(ctx, expr, &candidate) {
+                if is_lexical_function_value(ctx, &candidate) {
+                    lexical_values.push(value);
+                } else {
+                    outer_values.push(value);
+                }
+            }
+        }
+    }
+    if !infix {
+        lexical_values.extend(
+            super::implicit_it::call_candidates(ctx, expr)
+                .iter()
+                .filter(|candidate| {
+                    !matches!(candidate, super::implicit_it::CallCandidate::Declared(_))
+                })
+                .filter_map(|candidate| match candidate.value(ctx, expr) {
+                    Some(InferTy::Resolved(ty)) if super::invoke::is_receiver_function(ctx, ty) => {
+                        Some(ty)
+                    }
+                    _ => None,
+                }),
+        );
+    }
+    let mut invocations: Vec<((usize, bool), Type<'db>)> = Vec::new();
+    for value in lexical_values
+        .into_iter()
+        .chain(properties.into_iter().map(|(_, ty)| ty))
+        .chain(outer_values)
+    {
+        let TypeKind::Function {
+            params, suspend, ..
+        } = value.kind(ctx.db)
+        else {
+            continue;
+        };
+        let signature = (params.len(), *suspend);
+        if let Some((_, previous)) = invocations.iter_mut().find(|(key, _)| *key == signature) {
+            *previous = value;
+        } else {
+            invocations.push((signature, value));
+        }
+    }
+    let recovery = match invocations.as_slice() {
+        [(_, value)] => Some(*value),
+        _ => None,
     };
-    // A property's value is no second candidate beside values in scope.
-    let beside_values = !nearest.is_empty()
-        && nearest
-            .iter()
-            .all(|candidate| is_lexical_function_value(ctx, candidate));
-    implicit_count + usize::from(property_value && !beside_values)
+    (invocations.len(), recovery)
+}
+
+fn receiver_function_value_type<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    candidate: &ResolvedName<'db>,
+) -> Option<Type<'db>> {
+    match value_callee_type(ctx, expr, candidate)? {
+        InferTy::Resolved(ty) if super::invoke::is_receiver_function(ctx, ty) => Some(ty),
+        _ => None,
+    }
 }
 
 /// `name` as the one declaration it names: lookup gives a member extension
@@ -2669,7 +2764,29 @@ pub(super) fn extension_constraint<'db>(
     expr_id: ExprId<'db>,
 ) -> Option<(Type<'db>, Type<'db>)> {
     candidate.type_params.as_ref()?;
-    extension_receiver_types(ctx, candidate, expr_id)
+    let (formal, actual) = extension_receiver_types(ctx, candidate, expr_id)?;
+    Some((
+        formal,
+        capture_extension_receiver(ctx, expr_id, formal, actual),
+    ))
+}
+
+/// Capture the receiver at the same site regardless of how many invocation
+/// arguments have been attributed. The receiver is not a value argument.
+pub(in crate::walk) fn capture_extension_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    formal: Type<'db>,
+    actual: Type<'db>,
+) -> Type<'db> {
+    if formal == actual {
+        return actual;
+    }
+    super::resolve::capture_kotlin_type(
+        ctx,
+        actual,
+        vlie_types::CaptureSite::ExtensionReceiver(expr.into_raw().into_u32()),
+    )
 }
 
 /// The receiver type the extension `candidate` declares, with the type of
@@ -2795,24 +2912,21 @@ pub(super) fn package_qualified_functions<'db>(
     functions
 }
 
-/// Select a Kotlin member call among the members of all the class components
-/// of its receiver, without accepting a wrong-arity candidate.
-fn kotlin_call_on_classes<'db>(
+/// Select a Kotlin member call among all the class components of its receiver.
+/// The winning class is the site through which the selected declaration is
+/// reached, and carries the type arguments used in that selection.
+pub(super) fn kotlin_call_on_classes<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     classes: impl IntoIterator<Item = Type<'db>>,
-) -> Option<InferTy<'db>> {
+    fallback: super::kotlin_call::ArityFallback,
+) -> Option<(Type<'db>, InferTy<'db>)> {
     let lookups: Vec<_> = classes
         .into_iter()
         .filter_map(|class| SelectionLookup::at_site(ctx, call, class))
         .collect();
-    let (selected, result) = super::kotlin_call::type_receiver_call_among(
-        ctx,
-        &lookups,
-        super::kotlin_call::ArityFallback::Refused,
-    )?;
-    let site = lookups.get(selected)?.site;
-    Some(finish_receiver_call(ctx, call, site, result))
+    let (selected, result) = super::kotlin_call::type_receiver_call_among(ctx, &lookups, fallback)?;
+    Some((lookups.get(selected)?.site, result))
 }
 
 fn infer_call<'db>(
@@ -2873,10 +2987,7 @@ fn infer_call<'db>(
     }
 
     // A constructor run on the instance under construction creates none.
-    let hir = std::sync::Arc::clone(&ctx.bwsm);
-    if let Some(class) = hir.body.delegated_class(expr_id) {
-        let at = ctx.expr_position(expr_id);
-        let class = super::resolve::resolve_type_ref_in_body_scope(ctx, class, at);
+    if let Some(class) = delegated_class_type(ctx, expr_id) {
         check_supertype_constructor(ctx, expr_id, class, args);
         return InferTy::Resolved(class);
     }
@@ -2893,22 +3004,16 @@ fn infer_call<'db>(
         .and_then(|r| super::resolve::qualifier_prefix_package(ctx, r));
     let receiver = receiver.filter(|_| package_functions.is_empty());
     let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
-    // K12009/K12010: synthesized `for`-loop/destructuring convention calls on
-    // a nullable receiver without `?.`/`!!`. Ordinary member calls (K12004)
-    // and infix calls (K12008) are reported below once Kotlin call selection
-    // has tried applicable nullable-receiver extensions before unsafe-member
-    // recovery.
+    // Check synthesized convention calls for ambiguity. Nullability is
+    // diagnosed only after lookup has considered applicable extensions.
     if let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref()) {
         if is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
-            super::flow::check_iterator_on_nullable(ctx, r, rt);
             // K06015: the for-loop's `iterator`/`hasNext`/`next` convention
             // facet. Resolve all three together at the iterable so each
             // ambiguity has one source location.
             if ctx.fim().language.is_kotlin() {
                 super::convention::check_for_loop_convention_ambiguity(ctx, r, rt);
             }
-        } else if is_synthetic_component_call(ctx, expr_id, method_name, args) {
-            super::flow::check_component_on_nullable(ctx, r, rt);
         }
         // K06015: the destructuring-declaration `componentN` facet, checked
         // independently per position (every `componentN()` names a distinct
@@ -3236,20 +3341,20 @@ fn infer_call_at<'db>(
     if !unsafe_nullable_receiver
         && let Some(recv) = &receiver_ty
         && let InferTy::Resolved(recv_type) = recv
-        && let Some(result) = if kotlin_caller {
-            SelectionLookup::at_site(ctx, call, *recv_type).and_then(|lookup| {
-                super::kotlin_call::type_receiver_call(
-                    ctx,
-                    &lookup,
-                    super::kotlin_call::ArityFallback::Refused,
-                )
-            })
+        && let Some((site, result)) = if kotlin_caller {
+            let classes = super::receivers::member_classes(ctx, *recv_type);
+            kotlin_call_on_classes(
+                ctx,
+                call,
+                classes,
+                super::kotlin_call::ArityFallback::Refused,
+            )
         } else {
-            lookup_receiver_method(ctx, call, *recv_type)
+            lookup_receiver_method(ctx, call, *recv_type).map(|result| (*recv_type, result))
         }
     {
         maybe_emit_platform_coercion(ctx, expr_id, recv);
-        return Some(finish_receiver_call(ctx, call, *recv_type, result));
+        return Some(finish_receiver_call(ctx, call, site, result));
     }
 
     // A property of the receiver whose value takes the arguments comes after
@@ -3278,52 +3383,27 @@ fn infer_call_at<'db>(
         return Some(result);
     }
 
-    // An intersection receiver (`A & B`) has the members of *all* its
-    // components (JLS 4.9), a type variable those of its bounds (JLS 4.4)
-    // and a Java captured variable those of its upper bound. Two producers
-    // reach an intersection here: instanceof narrowing, and wildcard capture
-    // of a multi-bounded type parameter (`star_capture_bound`). A Java call
-    // selects once among the methods of the name every one of those class
-    // types has; a Kotlin call asks each in declaration order.
-    let member_classes = match &receiver_ty {
-        Some(InferTy::Resolved(recv_type)) => match recv_type.kind(ctx.db) {
-            TypeKind::Intersection(parts) => {
-                // Kotlin's `T & Any` has the members of what bounds `T`.
-                let parts = if kotlin_caller {
-                    super::receivers::member_classes(ctx, *recv_type)
-                } else {
-                    parts.to_vec()
-                };
-                Some(
-                    parts
-                        .into_iter()
-                        .filter(|part| matches!(part.kind(ctx.db), TypeKind::Applied { .. }))
-                        .collect::<Vec<_>>(),
-                )
-            }
-            TypeKind::TypeParam { owner, index } => {
-                Some(type_param_member_bounds(ctx, *owner, *index))
-            }
-            TypeKind::Captured { upper, .. } if !kotlin_caller => {
+    // In Java an intersection, a type variable and a captured variable
+    // expose the members of their bounds (JLS 4.4, 4.9, 5.1.10). Kotlin
+    // already selected among these through its common receiver projection.
+    if !kotlin_caller && let Some(InferTy::Resolved(recv_type)) = &receiver_ty {
+        let classes = match recv_type.kind(ctx.db) {
+            TypeKind::Intersection(parts) => parts
+                .iter()
+                .copied()
+                .filter(|part| matches!(part.kind(ctx.db), TypeKind::Applied { .. }))
+                .collect(),
+            TypeKind::TypeParam { owner, index } => type_param_member_bounds(ctx, *owner, *index),
+            TypeKind::Captured { upper, .. } => {
                 let upper = recv_type.captured_upper(ctx.db).unwrap_or(*upper);
-                Some(captured_bound_classes(ctx, upper))
+                captured_bound_classes(ctx, upper)
             }
-            _ => None,
-        },
-        _ => None,
-    };
-    let mut nullable_member_classes: Option<Vec<Type<'db>>> = None;
-    if let Some(classes) = member_classes {
-        if kotlin_caller {
-            if unsafe_nullable_receiver {
-                nullable_member_classes = Some(classes);
-            } else if let Some(result) = kotlin_call_on_classes(ctx, call, classes) {
-                return Some(result);
-            }
-        } else {
+            _ => Vec::new(),
+        };
+        if !classes.is_empty() {
             // javac selects in the capture of the bound (`Attr.visitSelect`),
             // identified by the receiver expression as its own capture is.
-            let classes: Vec<Type<'db>> = match receiver {
+            let classes: Vec<_> = match receiver {
                 Some(receiver) => classes
                     .into_iter()
                     .map(|class| super::capture_at_expression(ctx, receiver, class))
@@ -3505,6 +3585,11 @@ fn infer_call_at<'db>(
         if let Some(result) = super::invoke::bare_java_property_call(ctx, call, &callees) {
             return Some(result);
         }
+        if (!callees.applicable || callees.names.is_empty())
+            && let Some(result) = super::invoke::deferred_member_property_call(ctx, call)
+        {
+            return Some(result);
+        }
         takes_call = callees.applicable;
         if pass == Pass::Declared && !takes_call {
             Default::default()
@@ -3552,10 +3637,12 @@ fn infer_call_at<'db>(
         && unsafe_nullable_receiver
         && (!takes_call || candidates.is_empty())
         && let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref())
-        && !is_synthetic_iterator_call(ctx, expr_id, method_name, args)
-        && !is_synthetic_component_call(ctx, expr_id, method_name, args)
     {
-        if is_infix_call_expr(ctx, expr_id) {
+        if is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
+            super::flow::check_iterator_on_nullable(ctx, r, rt);
+        } else if is_synthetic_componentn_call(ctx, expr_id, method_name, args) {
+            super::flow::check_component_on_nullable(ctx, r, rt);
+        } else if is_infix_call_expr(ctx, expr_id) {
             super::flow::report_unsafe_infix_call(ctx, r, rt);
         } else {
             super::flow::report_unsafe_call(ctx, expr_id, r, rt);
@@ -3745,7 +3832,14 @@ fn infer_call_at<'db>(
         && let Some(test) = super::unstable_smartcast::take_receiver_test(ctx, recv, *actual)
     {
         let classes = super::receivers::member_classes(ctx, test.narrowed);
-        if let Some(result) = kotlin_call_on_classes(ctx, call, classes).or_else(|| {
+        let member = kotlin_call_on_classes(
+            ctx,
+            call,
+            classes,
+            super::kotlin_call::ArityFallback::Refused,
+        )
+        .map(|(site, result)| finish_receiver_call(ctx, call, site, result));
+        if let Some(result) = member.or_else(|| {
             super::invoke::member_property_call(ctx, call, test.narrowed, CalledOn::Written)
         }) {
             ctx.in_progress.require_type_test(test);
@@ -3760,8 +3854,8 @@ fn infer_call_at<'db>(
         if !ext.is_empty() {
             let narrowed = test.narrowed;
             ctx.in_progress.require_type_test(test);
-            takes_call = true;
             reached = ext;
+            takes_call = true;
             (
                 super::bare_call::declarations(&reached),
                 Some(InferTy::Resolved(narrowed)),
@@ -3776,19 +3870,39 @@ fn infer_call_at<'db>(
     let extension_in_scope =
         extension_in_scope || ((!unsafe_nullable_receiver || takes_call) && !candidates.is_empty());
 
-    if !extension_in_scope && kotlin_caller {
-        if let Some(classes) = nullable_member_classes
-            && let Some(result) = kotlin_call_on_classes(ctx, call, classes)
-        {
-            return Some(result);
+    // Prefer the member's recovery if it maps the arguments, or if no
+    // extension maps them. Extension lookup supplies only mapped recovery
+    // candidates for a function value's invoke.
+    if let Some((invoke_selection, ret)) = &builtin_invoke_fallback
+        && (candidates.is_empty() || (!takes_call && invoke_selection.has_mapped_candidate()))
+    {
+        super::kotlin_call::diagnose_kt_call_application(
+            ctx,
+            expr_id,
+            method_name,
+            invoke_selection,
+            args,
+            arg_tys,
+        );
+        return Some(InferTy::Resolved(*ret));
+    }
+
+    if !extension_in_scope
+        && kotlin_caller
+        && let Some(recv) = &receiver_ty
+        && let InferTy::Resolved(recv_type) = recv
+        && let Some((site, result)) = {
+            let classes = super::receivers::member_classes(ctx, *recv_type);
+            kotlin_call_on_classes(
+                ctx,
+                call,
+                classes,
+                super::kotlin_call::ArityFallback::Allowed,
+            )
         }
-        if let Some(recv) = &receiver_ty
-            && let InferTy::Resolved(recv_type) = recv
-            && let Some(result) = lookup_receiver_method(ctx, call, *recv_type)
-        {
-            maybe_emit_platform_coercion(ctx, expr_id, recv);
-            return Some(finish_receiver_call(ctx, call, *recv_type, result));
-        }
+    {
+        maybe_emit_platform_coercion(ctx, expr_id, recv);
+        return Some(finish_receiver_call(ctx, call, site, result));
     }
 
     // A member that only the Java class of a mapped Kotlin type declares.
@@ -3807,23 +3921,6 @@ fn infer_call_at<'db>(
                 return Some(finish_receiver_call(ctx, call, java, result));
             }
         }
-    }
-
-    // Prefer the member's recovery if it maps the arguments, or if no
-    // extension maps them. Extension lookup supplies only mapped recovery
-    // candidates for a function value's invoke.
-    if let Some((invoke_selection, ret)) = &builtin_invoke_fallback
-        && (candidates.is_empty() || (!takes_call && invoke_selection.has_mapped_candidate()))
-    {
-        super::kotlin_call::diagnose_kt_call_application(
-            ctx,
-            expr_id,
-            method_name,
-            invoke_selection,
-            args,
-            arg_tys,
-        );
-        return Some(InferTy::Resolved(*ret));
     }
 
     // Resolve then flag (SPC-0600), through a receiver: an extension that
@@ -4081,9 +4178,12 @@ fn infer_call_at<'db>(
             report_refused_value(ctx, call, &callee_ty);
             return Some(ctx.error_ty());
         }
+        let mut recovery = None;
         let kind = match &receiver_ty {
             Some(InferTy::Resolved(recv_t)) if kotlin && is_written_receiver_call(ctx, expr_id) => {
-                receiver_miss(ctx, expr_id, method_name, *recv_t, ReceiverAccess::Call).diagnostic()
+                let miss = receiver_miss(ctx, expr_id, method_name, *recv_t, ReceiverAccess::Call);
+                recovery = miss.recovered_result(ctx, call);
+                miss.diagnostic()
             }
             _ if kotlin => vlie_common::DiagnosticKind::KUnresolvedReference,
             _ => vlie_common::DiagnosticKind::UnresolvedMethod,
@@ -4105,7 +4205,7 @@ fn infer_call_at<'db>(
                     [smol_str::SmolStr::new(method_name)],
                 ));
         }
-        return Some(ctx.error_ty());
+        return Some(recovery.unwrap_or_else(|| ctx.error_ty()));
     }
 
     // A package-qualified call can name both a classifier and functions.
@@ -4455,6 +4555,9 @@ fn infer_call_at<'db>(
             return Some(match function {
                 Some(function) => type_value_call(ctx, call, &function),
                 None => {
+                    if !is_local_function_declaration(ctx, &best) {
+                        super::invoke::diagnose_function_value_arity(ctx, call, *callee);
+                    }
                     super::invoke::settle_function_value_args(
                         ctx, expr_id, args, *receiver, params,
                     );
@@ -5569,8 +5672,23 @@ pub(super) fn infer_constructor_call<'db>(
     let constructs = selected.is_some_and(|candidate| candidate.accessible);
     if !constructs && sam_constructor_applicable(ctx, call, tid) {
         settle_sam_argument(ctx, call, tid);
-        let inferred = infer_sam_constructor_type(ctx, expr_id, tid, call.type_args, call.args)
-            .unwrap_or(class);
+        let expected = ctx.current_expected().cloned();
+        let has_interface_target = expected
+            .and_then(|ty| match ctx.table.shallow_resolve(ty) {
+                InferTy::Resolved(ty) => Some(ty),
+                _ => None,
+            })
+            .is_some_and(|ty| {
+                matches!(
+                    ty.kind(ctx.db),
+                    TypeKind::Applied { base, args, .. } if *base == tid && !args.is_empty()
+                )
+            });
+        let inferred = if has_interface_target {
+            class
+        } else {
+            infer_sam_constructor_type(ctx, tid, call.type_args, call.args).unwrap_or(class)
+        };
         return crate::java_nullability::infer_sam_constructor_call(
             ctx,
             expr_id,
@@ -5633,14 +5751,30 @@ pub(super) fn infer_constructor_call<'db>(
             vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
         ) && !super::flow::is_java(ctx)
         {
-            let inferred =
-                infer_sam_constructor_type(ctx, call.expr_id, tid, call.type_args, call.args)
-                    .unwrap_or(class);
+            let inferred = infer_sam_constructor_type(ctx, tid, call.type_args, call.args);
+            if inferred.is_none()
+                && let [argument] = call.arg_tys
+                && !super::overload::arg_type(ctx, argument).has_error(ctx.db)
+                && let Some(target) = super::func::sam_constructor_parameter(
+                    ctx,
+                    tid,
+                    &super::overload::explicit_type_args_at(ctx, call.expr_id),
+                )
+                && !target.has_error(ctx.db)
+            {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KInapplicableCandidate,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [smol_str::SmolStr::new(call.method_name)],
+                    ));
+            }
             return crate::java_nullability::infer_sam_constructor_call(
                 ctx,
                 call.expr_id,
                 tid,
-                inferred,
+                inferred.unwrap_or(class),
                 call.type_args,
                 call.args,
             );
@@ -5716,27 +5850,15 @@ pub(super) fn infer_constructor_call<'db>(
     class
 }
 
-/// Infer a Kotlin SAM constructor call's interface type arguments (`Supplier { ... }`,
-/// `Function { x: Int? -> ... }`) from its lambda argument when neither explicit
-/// type arguments nor an expected interface type supplies them.
+/// Infer the interface type arguments from a Kotlin SAM constructor's function
+/// argument. Inapplicable expected types cannot dictate this solution.
 fn infer_sam_constructor_type<'db>(
     ctx: &mut InferenceContext<'db>,
-    _expr_id: ExprId<'db>,
     tid: TypeId<'db>,
     type_args: &[vlie_def::TypeRef],
     args: &[ExprId<'db>],
 ) -> Option<InferTy<'db>> {
     if !type_args.is_empty() {
-        return None;
-    }
-    let expected = ctx.current_expected().cloned();
-    if let Some(expected_ty) = expected.and_then(|ty| match ctx.table.shallow_resolve(ty) {
-        InferTy::Resolved(t) => Some(t),
-        _ => None,
-    }) && matches!(
-        expected_ty.kind(ctx.db),
-        TypeKind::Applied { base, args, .. } if *base == tid && !args.is_empty()
-    ) {
         return None;
     }
     let count = vlie_hir::class_type_params(ctx.db, ctx.view, tid).len();
@@ -5747,14 +5869,14 @@ fn infer_sam_constructor_type<'db>(
         return None;
     };
     let identity = super::resolve::identity_class_type(ctx, tid);
-    let (sam_params, sam_ret) = super::func::extract_sam_signature(identity, ctx)?;
+    let function = super::func::function_type(identity, ctx)?;
     let sam_fn = Type::new(
         ctx.db,
         TypeKind::Function {
-            receiver: None,
-            params: sam_params.into_boxed_slice(),
-            ret: sam_ret,
-            suspend: false,
+            receiver: function.receiver,
+            params: function.params.into_boxed_slice(),
+            ret: function.ret,
+            suspend: function.suspend,
         },
         Nullability::NotNull,
     );
@@ -8378,6 +8500,46 @@ fn report_unavailable_api_constructors<'db>(
         return true;
     }
     false
+}
+
+/// A Kotlin constructor delegation uses the current instance's class
+/// arguments for `this`, or the declared supertype arguments for `super`.
+fn delegated_class_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<Type<'db>> {
+    let written = ctx.bwsm.body.delegated_class(expr)?;
+    let class =
+        super::resolve::resolve_type_ref_in_body_scope(ctx, written, ctx.expr_position(expr));
+    let own = super::resolve::enclosing_class_type_with_identity_args(ctx);
+    if let TypeKind::Applied { base, .. } = class.kind(ctx.db)
+        && let TypeKind::Applied { base: owner, .. } = own.kind(ctx.db)
+        && base == owner
+    {
+        Some(own)
+    } else {
+        Some(class)
+    }
+}
+
+/// The argument targets of a delegated constructor read the class
+/// substitution used by final delegation selection.
+pub(super) fn delegated_constructor_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<Vec<super::candidate::Candidate<'db>>> {
+    let class = delegated_class_type(ctx, expr)?;
+    let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+        return Some(Vec::new());
+    };
+    let Some(constructors) = creation_constructors(ctx, *base, false) else {
+        return Some(Vec::new());
+    };
+    let site = super::candidate::Site::Receiver(super::candidate::Receiver::written(class));
+    Some(
+        constructors
+            .candidates
+            .iter()
+            .filter_map(|name| super::candidate::Candidate::of(ctx, name, site))
+            .collect(),
+    )
 }
 
 /// Report K04002 or K06004 when `call`, which runs a constructor of the Kotlin

@@ -627,6 +627,12 @@ pub struct ClassStub {
     /// whose own simple name contains `$`.
     pub enclosing_class: Option<SmolStr>,
     pub members: Vec<MemberStub>,
+    /// Sorted structural method indices whose Kotlin function metadata could
+    /// not be reconciled uniquely. These methods remain available through
+    /// their JVM signatures for Kotlin recovery, unlike JVM-only artifacts
+    /// that no Kotlin declaration names.
+    #[serde(default)]
+    pub ambiguous_kotlin_function_members: Vec<u32>,
     pub nullability_default: Nullability,
     /// Dotted FQN of the class-level default nullability annotation (such as
     /// `"org.jspecify.annotations.NullMarked"`), or `None` for Kotlin stubs
@@ -820,6 +826,14 @@ impl ClassStub {
     /// Whether no declaration could be decoded from the present class file.
     pub fn parse_failed(&self) -> bool {
         matches!(self.unreadable, Some(UnreadableClass::ParseFailed(_)))
+    }
+
+    /// Whether this structural method is a candidate for an unresolved
+    /// Kotlin function declaration.
+    pub fn is_ambiguous_kotlin_function_member(&self, index: u32) -> bool {
+        self.ambiguous_kotlin_function_members
+            .binary_search(&index)
+            .is_ok()
     }
 
     pub fn new(fqn: FqName) -> Self {

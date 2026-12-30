@@ -136,6 +136,9 @@ fn taking_receiver_for_use<'db>(
     use_site: vlie_def::KotlinApiUseSite,
     accepts: &dyn Fn(&Property<'db>) -> bool,
 ) -> Option<Property<'db>> {
+    if let Some(property) = schema_property(ctx, name, receiver).filter(accepts) {
+        return Some(property);
+    }
     let probe = |name: &ResolvedName<'db>, dispatch| {
         let property = Candidate::extension_property(ctx, name, dispatch)?;
         let result = super::delegate::extension_probe(ctx, &property, receiver)?;
@@ -153,6 +156,32 @@ fn taking_receiver_for_use<'db>(
     let (mut property, result) = probe(&most_specific(ctx, &level, receiver), level.dispatch)?;
     property.ty = result.read(ctx);
     Some(property)
+}
+
+/// A generated extension property is supplied by the receiver's schema
+/// and precedes source or binary extensions of the same name.
+/// Like an ordinary non-null extension it answers a nullable access only
+/// through the caller's recovery path.
+fn schema_property<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> Option<Property<'db>> {
+    if !super::dataframe::is_configured(ctx) {
+        return None;
+    }
+    let (member, _, ty) = crate::schema_properties(ctx.db, ctx.view, receiver)
+        .into_iter()
+        .find(|(_, column_name, _)| column_name == name)?;
+    Some(Property {
+        name: ResolvedName::Extension {
+            receiver: member.owner,
+            member_index: member.index,
+        },
+        ty,
+        receiver,
+        dispatch: None,
+    })
 }
 
 /// The accepted properties of the nearest level of the tower that has one.
@@ -236,7 +265,7 @@ pub(super) fn before<'db>(
         super::java_property::find(ctx, expr, receiver, name, Getters::Accessible)
             .map(|property| ImplicitProperty::Java(Box::new(property)))
             .or_else(|| {
-                extends
+                (extends || super::dataframe::is_configured(ctx))
                     .then(|| on_receiver_for_use(ctx, expr, name, receiver, use_site))
                     .flatten()
                     .map(ImplicitProperty::Extension)
@@ -255,27 +284,13 @@ pub(super) fn before<'db>(
             use_site,
         )
     };
-    // Walk the interleaved lexical receiver tower up to the receiver that
-    // supplied `found`: each function literal or outer receiver around an
-    // enclosing local/anonymous class resolves its own members as well as
-    // Java getters and extensions, while a class or own declared extension
-    // whose own members `vlie-resolve` already searched checks Java getters
-    // and extensions. A nullable receiver gives a member only when nothing
-    // else does. An inaccessible member or Java getter on an inner receiver
-    // is kept only as a fallback when no accessible member, getter,
-    // extension, or outer `found` value answers.
-    let found_has_value = found.iter().any(|candidate| match candidate {
-        ResolvedName::Member {
-            owner,
-            member_index,
-        }
-        | ResolvedName::Extension {
-            receiver: owner,
-            member_index,
-        } => super::resolve::member_is_value(ctx, *owner, *member_index),
-        ResolvedName::ScriptProperty { .. } => true,
-        _ => false,
-    });
+    // Walk the interleaved lexical receiver tower up to the receiver
+    // whose value supplied `found`. When the first resolved declaration
+    // is a method or a static field, the owning receiver is included too:
+    // its accessible instance property comes before the Java getter.
+    // A nullable receiver gives a member only when nothing else does.
+    // An inaccessible member or getter is a fallback after accessible
+    // properties, getters, and extensions on the remaining receivers.
     // A readable accessor also prevents hidden-member recovery, even
     // though its method declaration still needs property projection.
     let found_has_accessible_value = found.iter().any(|candidate| match candidate {
@@ -295,28 +310,21 @@ pub(super) fn before<'db>(
     });
     let receivers = super::receivers::scoped_value_receivers_before(ctx, expr, found);
     for receiver in &receivers {
-        if receiver.resolves_members {
-            if !found.is_empty() && receiver.ty.nullability(ctx.db) == Nullability::Nullable {
-                continue;
-            }
-            let is_hidden = hidden(receiver.ty);
-            if !is_hidden && let Some(read) = member(receiver.ty) {
-                return Some(read);
-            }
-            if let Some(read) = accessible_provided(receiver.ty) {
-                return Some(read);
-            }
-        } else {
-            let is_hidden = hidden(receiver.ty);
-            if !found_has_value
-                && !is_hidden
-                && let Some(read) = member(receiver.ty)
-            {
-                return Some(read);
-            }
-            if let Some(read) = accessible_provided(receiver.ty) {
-                return Some(read);
-            }
+        if receiver.resolves_members
+            && !found.is_empty()
+            && receiver.ty.nullability(ctx.db) == Nullability::Nullable
+        {
+            continue;
+        }
+        // Each included receiver precedes the lexical value boundary and
+        // selects its accessible declared property before a Java getter.
+        if !hidden(receiver.ty)
+            && let Some(read) = member(receiver.ty)
+        {
+            return Some(read);
+        }
+        if let Some(read) = accessible_provided(receiver.ty) {
+            return Some(read);
         }
     }
     if extends
@@ -346,7 +354,7 @@ pub(super) fn before<'db>(
             {
                 continue;
             }
-            let is_hidden = (receiver.resolves_members || !found_has_value) && hidden(receiver.ty);
+            let is_hidden = hidden(receiver.ty);
             hidden_fallback = if is_hidden {
                 member(receiver.ty).or_else(|| hidden_getter(receiver.ty))
             } else {
@@ -373,7 +381,9 @@ pub(super) fn on_implicit_receiver<'db>(
     } else {
         vlie_def::KotlinApiUseSite::Read
     };
-    in_scope(ctx, expr, name, use_site, &|_, _| true)?;
+    if !super::dataframe::is_configured(ctx) {
+        in_scope(ctx, expr, name, use_site, &|_, _| true)?;
+    }
     super::receivers::implicit_receivers(ctx, expr)
         .into_iter()
         .find_map(|receiver| on_receiver_for_use(ctx, expr, name, receiver, use_site))

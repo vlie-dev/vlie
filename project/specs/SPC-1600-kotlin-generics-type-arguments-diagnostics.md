@@ -2,7 +2,7 @@
 id: SPC-1600
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-6001,
@@ -382,7 +382,8 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
   the name resolves to no value there, neither a nearer local or
   parameter nor a member. The operand of `T::class` is skipped when `T`
   is a `reified` type parameter of the function or of the property an
-  accessor belongs to. (REQ-6016)
+  accessor belongs to. The class-reference inference reads the lexical
+  type parameter and produces its parameterized `KClass`. (REQ-6016)
 - Message:
   `"Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR

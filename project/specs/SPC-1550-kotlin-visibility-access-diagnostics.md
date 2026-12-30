@@ -2,7 +2,7 @@
 id: SPC-1550
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 ---
 
@@ -302,6 +302,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K04002` | `internal-through-refined-friend`                                     | `near-miss`  | The internal through refined friend access finds an accessible declaration.                                                                      |
 | `K04002` | `invisible-getter-of-java-property`                                   | `fires`      | The name resolves in the invisible getter of java property case, but the resolved declaration is inaccessible.                                   |
 | `K04002` | `invisible-internal-across-compilations`                              | `fires`      | The name resolves in the invisible internal across compilations case, but the resolved declaration is inaccessible.                              |
+| `K04002` | `record-component-accessor`                                           | `near-miss`  | The public component accessor answers a record property read in source and bytecode.                                                             |
 | `K04002` | `invisible-java-field-without-getter`                                 | `fires`      | The name resolves in the invisible java field without getter case, but the resolved declaration is inaccessible.                                 |
 | `K04002` | `invisible-private-from-other-class`                                  | `fires`      | The name resolves in the invisible private from other class case, but the resolved declaration is inaccessible.                                  |
 | `K04002` | `invisible-private-through-inferred-receiver`                         | `fires`      | The name resolves in the invisible private through inferred receiver case, but the resolved declaration is inaccessible.                         |

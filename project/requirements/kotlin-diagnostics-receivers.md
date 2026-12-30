@@ -46,6 +46,7 @@ semantic analysis MUST report K07002 SuperNotAvailable.
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_ambiguous_supertype.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_unresolved-supertype.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AnnotatedTypeRef_ambiguous_super.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/KspReceiverSuper.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectErrors.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectHeaderAndLabel.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectUsesOwnSupertypesIsClean.kt,

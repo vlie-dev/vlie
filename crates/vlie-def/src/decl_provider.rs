@@ -10,6 +10,7 @@ mod kotlin_api;
 mod kotlin_builtins;
 mod kotlin_builtins_members;
 mod kotlin_types;
+mod schema;
 pub use kotlin_api::{
     KotlinApiAvailability, KotlinApiUseSite, SinceKotlinVersion, script_property_api_availability,
     source_api_availability, source_property_api_availability, top_level_fn_api_availability,
@@ -18,6 +19,7 @@ pub use kotlin_api::{
 pub(crate) use kotlin_api::{class_gives_way, type_alias_gives_way};
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
+pub use schema::SchemaDecl;
 
 pub use kotlin_builtins::{
     KotlinBuiltinDecl, is_kotlin_builtin, kotlin_builtin_names, kotlin_builtin_type_id,
@@ -2118,6 +2120,109 @@ pub fn shown_java_members(package: &str, class: &str) -> &'static [&'static str]
     }
 }
 
+/// Whether the JVM signature is eligible for the mapped Kotlin supertype
+/// scope, before accounting for members the Kotlin declarations already own.
+/// These are the dropped, renamed, special property and mutable signatures
+/// from kotlinc's JvmBuiltInsSignatures and SpecialGenericSignatures.
+pub fn mapped_java_super_signature(kotlin: &str, java: &str, name: &str, desc: &str) -> bool {
+    if matches!(
+        (java, name, desc),
+        (
+            "java.util.Collection" | "java.util.List" | "java.util.Set",
+            "toArray",
+            "()[Ljava/lang/Object;"
+        ) | (
+            "java.util.Collection" | "java.util.List" | "java.util.Set",
+            "toArray",
+            "([Ljava/lang/Object;)[Ljava/lang/Object;"
+        ) | (
+            "java.lang.annotation.Annotation",
+            "annotationType",
+            "()Ljava/lang/Class;"
+        ) | ("java.lang.Number", "byteValue", "()B")
+            | ("java.lang.Number", "shortValue", "()S")
+            | ("java.lang.Number", "intValue", "()I")
+            | ("java.lang.Number", "longValue", "()J")
+            | ("java.lang.Number", "floatValue", "()F")
+            | ("java.lang.Number", "doubleValue", "()D")
+            | ("java.util.List", "remove", "(I)Ljava/lang/Object;")
+            | ("java.lang.CharSequence", "charAt", "(I)C")
+            | ("java.lang.CharSequence", "length", "()I")
+            | ("java.lang.Enum", "name", "()Ljava/lang/String;")
+            | ("java.lang.Enum", "ordinal", "()I")
+            | (
+                "java.util.Collection" | "java.util.List" | "java.util.Set" | "java.util.Map",
+                "size",
+                "()I"
+            )
+            | ("java.util.Map", "keySet", "()Ljava/util/Set;")
+            | ("java.util.Map", "values", "()Ljava/util/Collection;")
+            | ("java.util.Map", "entrySet", "()Ljava/util/Set;")
+    ) {
+        return false;
+    }
+    let mutable_signature = matches!(
+        (java, name, desc),
+        (
+            "java.util.Collection",
+            "removeIf",
+            "(Ljava/util/function/Predicate;)Z"
+        ) | (
+            "java.util.List",
+            "replaceAll",
+            "(Ljava/util/function/UnaryOperator;)V"
+        ) | ("java.util.List", "sort", "(Ljava/util/Comparator;)V")
+            | (
+                "java.util.List",
+                "addFirst" | "addLast",
+                "(Ljava/lang/Object;)V"
+            )
+            | (
+                "java.util.List",
+                "removeFirst" | "removeLast",
+                "()Ljava/lang/Object;"
+            )
+            | (
+                "java.util.Map",
+                "computeIfAbsent",
+                "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;"
+            )
+            | (
+                "java.util.Map",
+                "computeIfPresent" | "compute",
+                "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;"
+            )
+            | (
+                "java.util.Map",
+                "merge",
+                "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;"
+            )
+            | (
+                "java.util.Map",
+                "putIfAbsent" | "replace",
+                "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+            )
+            | (
+                "java.util.Map",
+                "remove",
+                "(Ljava/lang/Object;Ljava/lang/Object;)Z"
+            )
+            | (
+                "java.util.Map",
+                "replaceAll",
+                "(Ljava/util/function/BiFunction;)V"
+            )
+            | (
+                "java.util.Map",
+                "replace",
+                "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z"
+            )
+    );
+    // A non-mutating addition goes on the read-only version, from which
+    // the mutable version inherits it.
+    mutable_signature == kotlin.starts_with("kotlin.collections.Mutable")
+}
+
 /// Whether the Kotlin builtin class `package.class` is a
 /// `java.io.Serializable` on the JVM, which its declaration doesn't say.
 pub fn is_serializable_builtin(package: &str, class: &str) -> bool {
@@ -2815,6 +2920,8 @@ impl BytecodeTypeDecl {
             && a.type_params == b.type_params
             && a.superclass == b.superclass
             && a.interfaces == b.interfaces
+            && a.kotlin_info.as_ref().map(|info| &info.supertypes)
+                == b.kotlin_info.as_ref().map(|info| &info.supertypes)
     }
 
     /// Effective `(nullability_default, nullability_default_annotation,
@@ -2985,7 +3092,7 @@ impl BytecodeTypeDecl {
         // via its declared member types instead of `resolve_type_id`'s flat
         // (package, name) lookup, so this converges on the same canonical
         // `TypeId` the source-side nested-type path resolves to.
-        let mut segments = simple.split('$');
+        let mut segments = binary_class_segments(simple).into_iter();
         let outer = segments.next()?;
         let view = self
             .compilation
@@ -3008,10 +3115,15 @@ impl BytecodeTypeDecl {
         } else {
             let tid = if self.prefers_classpath(db, pkg, outer) {
                 crate::classpath_type_id(db, pkg, outer)
-                    .or_else(|| crate::resolve_type_id(db, pkg, outer))?
+                    .or_else(|| crate::resolve_type_id(db, pkg, outer))
             } else {
-                crate::resolve_type_id(db, pkg, outer)?
-            };
+                crate::resolve_type_id(db, pkg, outer)
+            }
+            .or_else(|| {
+                (!self.java_view && is_kotlin_builtin_named(pkg, outer))
+                    .then(|| kotlin_builtin_type_id(db, outer))
+                    .flatten()
+            })?;
             (tid, crate::ClassViewKey::POOL)
         };
         for segment in segments {
@@ -3038,8 +3150,7 @@ impl BytecodeTypeDecl {
         }
     }
 
-    /// The generic signature of the `extends` or `implements` entry that
-    /// names `supertype`, or `None` when no entry names it with arguments.
+    /// The class-file `extends` or `implements` entry that names `supertype`.
     fn supertype_ref<'db>(
         &self,
         db: &'db dyn Db,
@@ -3049,8 +3160,39 @@ impl BytecodeTypeDecl {
             .superclass
             .iter()
             .chain(self.stub.interfaces.iter())
-            .filter(|type_ref| matches!(type_ref, vlie_stubs::TypeRef::Generic { .. }))
             .find(|type_ref| self.resolve_type_ref(db, type_ref) == Some(supertype))
+    }
+
+    /// The Kotlin view of a supertype whose JVM signature omits arguments.
+    /// Java readers keep the class file's original signature, including
+    /// raw types at every level.
+    fn restored_supertype(&self, written: &vlie_stubs::TypeRef) -> Option<vlie_stubs::TypeRef> {
+        kotlin_types::restore_erased_supertype(&self.stub, written)
+    }
+
+    /// Read a signature's argument list with the Kotlin type that states its
+    /// nullness and function shape. Enclosing type argument lists use the
+    /// same reader as the supertype's own list.
+    fn resolve_supertype_arguments<'db>(
+        &self,
+        db: &'db dyn Db,
+        own_param_names: &[&str],
+        args: &[vlie_stubs::TypeArg],
+        metadata: Option<&vlie_stubs::KotlinType>,
+    ) -> Arc<[SupertypeTypeArg<'db>]> {
+        let arguments = args
+            .iter()
+            .map(|arg| self.resolve_supertype_stub_type_arg(db, own_param_names, arg));
+        match metadata
+            .map(|ty| ty.arguments.as_slice())
+            .filter(|written| written.len() == args.len())
+        {
+            Some(written) => arguments
+                .zip(written)
+                .map(|(argument, written)| kotlin_types::state_nullness(db, argument, written))
+                .collect(),
+            None => arguments.collect(),
+        }
     }
 
     /// Resolve one type argument of a supertype reference (`extends
@@ -3173,6 +3315,29 @@ pub(crate) fn split_stub_fqn(fqn: &str) -> (&str, &str) {
         Some(dot) => (&fqn[..dot], &fqn[dot + 1..]),
         None => ("", fqn),
     }
+}
+
+/// The member-name segments of a JVM binary class name. A dollar sign is
+/// also legal in an identifier (JLS 3.8); leading, trailing and consecutive
+/// dollars cannot delimit an empty member name. Keep them in their written
+/// identifier so class-file references and explicit imports agree.
+pub(crate) fn binary_class_segments(simple: &str) -> smallvec::SmallVec<[&str; 2]> {
+    let bytes = simple.as_bytes();
+    let mut segments = smallvec::SmallVec::new();
+    let mut start = 0;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if byte == b'$'
+            && index > 0
+            && index + 1 < bytes.len()
+            && bytes[index - 1] != b'$'
+            && bytes[index + 1] != b'$'
+        {
+            segments.push(&simple[start..index]);
+            start = index + 1;
+        }
+    }
+    segments.push(&simple[start..]);
+    segments
 }
 
 fn stub_fqn_to_def_fqn(fqn: &str) -> FqName {
@@ -3507,12 +3672,14 @@ impl DeclProvider for BytecodeTypeDecl {
             match ty {
                 vlie_stubs::TypeRef::Single(fqn) => {
                     let (pkg, simple) = split_stub_fqn(fqn);
-                    let outer = simple.split('$').next().unwrap_or(simple);
+                    let segments = binary_class_segments(simple);
+                    let outer = segments.first().copied().unwrap_or(simple);
                     !index.lookup(pkg, outer).is_empty()
                 }
                 vlie_stubs::TypeRef::Generic { base, args, outer } => {
                     let (pkg, simple) = split_stub_fqn(base);
-                    let outer_name = simple.split('$').next().unwrap_or(simple);
+                    let segments = binary_class_segments(simple);
+                    let outer_name = segments.first().copied().unwrap_or(simple);
                     !index.lookup(pkg, outer_name).is_empty()
                         || outer
                             .as_deref()
@@ -3539,6 +3706,13 @@ impl DeclProvider for BytecodeTypeDecl {
             .chain(self.stub.permitted_subclasses.iter())
             .chain(self.stub.type_params.iter().flat_map(|tp| tp.bounds.iter()))
             .any(|t| stub_type_ref_shadowed(t, index))
+            || self
+                .stub
+                .superclass
+                .iter()
+                .chain(self.stub.interfaces.iter())
+                .filter_map(|written| self.restored_supertype(written))
+                .any(|ty| stub_type_ref_shadowed(&ty, index))
     }
 
     fn member_param_count(&self, _db: &dyn Db, member_index: u32) -> Option<usize> {
@@ -3799,24 +3973,19 @@ impl DeclProvider for BytecodeTypeDecl {
             .iter()
             .map(|tp| tp.name.as_str())
             .collect();
-        let Some(vlie_stubs::TypeRef::Generic { base, args, .. }) =
-            self.supertype_ref(db, supertype)
+        let Some(written) = self.supertype_ref(db, supertype) else {
+            return Arc::from([]);
+        };
+        let metadata_projection = (!self.java_view)
+            .then(|| self.restored_supertype(written))
+            .flatten();
+        let vlie_stubs::TypeRef::Generic { base, args, .. } =
+            metadata_projection.as_ref().unwrap_or(written)
         else {
             return Arc::from([]);
         };
-        let arguments = args
-            .iter()
-            .map(|arg| self.resolve_supertype_stub_type_arg(db, &own_param_names, arg));
-        // The class file's signature says nothing of nullness or Kotlin
-        // function types (`suspend`, `ExtensionFunctionType`), which the
-        // Kotlin metadata's own list of the supertypes does.
-        match kotlin_types::declared_supertype(&self.stub, base, args.len()) {
-            Some(written) => arguments
-                .zip(written)
-                .map(|(argument, written)| kotlin_types::state_nullness(db, argument, written))
-                .collect(),
-            None => arguments.collect(),
-        }
+        let metadata = kotlin_types::declared_supertype(&self.stub, base);
+        self.resolve_supertype_arguments(db, &own_param_names, args, metadata)
     }
 
     fn supertype_enclosing_type_args<'db>(
@@ -3830,20 +3999,32 @@ impl DeclProvider for BytecodeTypeDecl {
             .iter()
             .map(|tp| tp.name.as_str())
             .collect();
-        let Some(vlie_stubs::TypeRef::Generic { outer, .. }) = self.supertype_ref(db, supertype)
+        let Some(written) = self.supertype_ref(db, supertype) else {
+            return Arc::from([]);
+        };
+        let metadata_projection = (!self.java_view)
+            .then(|| self.restored_supertype(written))
+            .flatten();
+        let vlie_stubs::TypeRef::Generic { base, outer, .. } =
+            metadata_projection.as_ref().unwrap_or(written)
         else {
             return Arc::from([]);
         };
+        let mut metadata_outer =
+            kotlin_types::declared_supertype(&self.stub, base).and_then(|ty| ty.outer.as_deref());
         std::iter::successors(outer.as_deref(), |level| match level {
             vlie_stubs::TypeRef::Generic { outer, .. } => outer.as_deref(),
             _ => None,
         })
-        .map(|level| match level {
-            vlie_stubs::TypeRef::Generic { args, .. } => args
-                .iter()
-                .map(|arg| self.resolve_supertype_stub_type_arg(db, &own_param_names, arg))
-                .collect(),
-            _ => Arc::from([]),
+        .map(|level| {
+            let metadata = metadata_outer;
+            metadata_outer = metadata.and_then(|ty| ty.outer.as_deref());
+            match level {
+                vlie_stubs::TypeRef::Generic { args, .. } => {
+                    self.resolve_supertype_arguments(db, &own_param_names, args, metadata)
+                }
+                _ => Arc::from([]),
+            }
         })
         .collect()
     }
@@ -4431,7 +4612,7 @@ fn named_type_ref(
     // signature's type argument, one written in source) mint distinct,
     // unequal `TypeId`s — a spurious `J08001 IncompatibleTypes` between two
     // occurrences of what is actually the same type.
-    let mut segments: Vec<&str> = simple.split('$').collect();
+    let mut segments = binary_class_segments(simple);
     let simple_name = segments.pop().unwrap_or(simple);
     let qualifier: Box<[Name]> = pkg
         .split('.')
@@ -4527,6 +4708,8 @@ pub enum TypeDeclKind {
     KotlinBuiltin(KotlinBuiltinDecl),
     /// The facade class of a Kotlin source file's top-level members.
     Facade(SourceFacadeDecl),
+    /// A schema produced by a Kotlin compiler plugin within an expression.
+    Schema(SchemaDecl),
     /// A type nothing declares.
     Error(ErrorDecl),
     /// A source method's own type parameters.
@@ -4542,6 +4725,7 @@ impl TypeDeclKind {
             Self::Bytecode(decl) => decl,
             Self::KotlinBuiltin(decl) => decl,
             Self::Facade(decl) => decl,
+            Self::Schema(decl) => decl,
             Self::Error(decl) => decl,
             Self::MethodTypeParams(decl) => decl,
             Self::BytecodeMethodTypeParams(decl) => decl,
@@ -4822,6 +5006,12 @@ impl TypeDecl {
         })
     }
 
+    /// The erased JVM descriptor of a member of a class file.
+    pub fn jvm_member_descriptor(&self, index: u32) -> Option<&str> {
+        let member = self.class_stub()?.members.get(index as usize)?;
+        (!member.jvm_descriptor.is_empty()).then_some(member.jvm_descriptor.as_str())
+    }
+
     /// What the class file of a compiled declaration says.
     pub(crate) fn class_stub(&self) -> Option<&vlie_stubs::ClassStub> {
         match &self.kind {
@@ -4896,6 +5086,18 @@ impl TypeDecl {
         }
     }
 
+    /// The declaration of a schema whose applied type carries the column types.
+    pub(crate) fn schema(
+        fqn: FqName,
+        location: vlie_salsa::SchemaLocation,
+        columns: Arc<[SmolStr]>,
+    ) -> Self {
+        Self::of(
+            0,
+            TypeDeclKind::Schema(SchemaDecl::new(fqn, location, columns)),
+        )
+    }
+
     /// The declaration of a type that resolves to nothing: no name, no
     /// supertype and no member, at `type_index` of its file.
     pub fn error(type_index: u32) -> Self {
@@ -4957,22 +5159,25 @@ impl TypeDecl {
         }
         self.jvm_view
             .get_or_init(|| {
-                decl.stub
-                    .members
-                    .iter()
-                    .any(|member| member.kotlin_only)
-                    .then(|| {
-                        Arc::new(Self::of(
-                            self.type_index,
-                            TypeDeclKind::Bytecode(BytecodeTypeDecl {
-                                stub: Arc::clone(&decl.stub),
-                                origin: decl.origin.clone(),
-                                copy: decl.copy.clone(),
-                                compilation: decl.compilation.clone(),
-                                java_view: true,
-                            }),
-                        ))
-                    })
+                (decl.stub.members.iter().any(|member| member.kotlin_only)
+                    || decl
+                        .stub
+                        .superclass
+                        .iter()
+                        .chain(decl.stub.interfaces.iter())
+                        .any(|written| decl.restored_supertype(written).is_some()))
+                .then(|| {
+                    Arc::new(Self::of(
+                        self.type_index,
+                        TypeDeclKind::Bytecode(BytecodeTypeDecl {
+                            stub: Arc::clone(&decl.stub),
+                            origin: decl.origin.clone(),
+                            copy: decl.copy.clone(),
+                            compilation: decl.compilation.clone(),
+                            java_view: true,
+                        }),
+                    ))
+                })
             })
             .as_ref()
             .map_or_else(|| Arc::clone(self), Arc::clone)
@@ -5147,6 +5352,56 @@ impl TypeDecl {
         })
     }
 
+    /// Legacy interface defaults and other JVM instance artifacts can have
+    /// method bodies in a Kotlin class without a corresponding Kotlin declaration.
+    /// A decoded class exposes its metadata declarations and its inherited Kotlin
+    /// methods. Kotlin-only members are declarations even when their other
+    /// metadata facts are missing. Static enum members and constructors have
+    /// separate JVM conventions.
+    fn undeclared_kotlin_instance_method(&self, index: u32) -> bool {
+        let Some(stub) = self.class_stub() else {
+            return false;
+        };
+        stub.kotlin_info
+            .as_ref()
+            .is_some_and(|info| !info.metadata_undecoded && !info.is_file_facade)
+            && stub.members.get(index as usize).is_some_and(|member| {
+                !member.kotlin_only
+                    && member.kotlin_info.is_none()
+                    && !stub.is_ambiguous_kotlin_function_member(index)
+                    && matches!(
+                        member.kind,
+                        vlie_stubs::MemberKind::Method {
+                            is_static: false,
+                            ..
+                        }
+                    )
+            })
+    }
+
+    /// The logical name of a package member of a Kotlin facade. An ambiguous
+    /// reconciliation leaves the structural overload visible as recovery.
+    pub(crate) fn kotlin_package_member_name<'a>(
+        &'a self,
+        member: &'a MemberDecl,
+    ) -> Option<&'a str> {
+        let metadata_decoded = self
+            .kotlin_class_info()
+            .is_some_and(|info| !info.metadata_undecoded);
+        match self.kotlin_member(member.member_index) {
+            Some(vlie_stubs::KotlinMemberInfo::Function(function)) => Some(function.name.as_str()),
+            Some(vlie_stubs::KotlinMemberInfo::Property(property)) => Some(property.name.as_str()),
+            None if !metadata_decoded
+                || self.class_stub().is_some_and(|stub| {
+                    stub.is_ambiguous_kotlin_function_member(member.member_index)
+                }) =>
+            {
+                Some(member.name.as_str())
+            }
+            _ => None,
+        }
+    }
+
     fn member_index(&self, db: &dyn Db) -> &MemberIndex {
         self.members.get_or_init(|| {
             let hide_kotlin_fields = self
@@ -5177,6 +5432,9 @@ impl TypeDecl {
                         vlie_stubs::kotlin_model::KotlinMemberInfo::PropertyPart { .. }
                         | vlie_stubs::kotlin_model::KotlinMemberInfo::DefaultBridge { .. },
                     ) => KotlinLookupName::Hidden,
+                    None if self.undeclared_kotlin_instance_method(index) => {
+                        KotlinLookupName::Hidden
+                    }
                     _ => KotlinLookupName::Same,
                 },
                 |index| match &self.kind {
@@ -5242,7 +5500,9 @@ impl TypeDecl {
     /// `plus-LRDsOJo` — and never sees JVM-only property accessors or backing
     /// fields (`PropertyPart`), `$default` bridges (`DefaultBridge`), or
     /// JVM-only names of renamed functions (`@JvmName`, value-class mangling,
-    /// internal `$module` suffixes). On classes with decoded `@Metadata`,
+    /// internal `$module` suffixes). Legacy interface-default forwarding methods
+    /// absent from decoded Kotlin metadata are inherited in the Kotlin view.
+    /// On classes with decoded `@Metadata`,
     /// Kotlin also omits JVM `Field` entries, including companion backing
     /// fields, `Companion`, and `INSTANCE`. Java code sees the names and
     /// fields of the class file.
@@ -5426,9 +5686,24 @@ mod tests {
                 .len(),
             1
         );
+        assert_eq!(
+            decl.members_named_in(db.db(), vlie_common::Language::Java, &Name::new("current"))
+                .len(),
+            1
+        );
+        assert!(
+            decl.members_named_in(
+                db.db(),
+                vlie_common::Language::Kotlin,
+                &Name::new("current")
+            )
+            .is_empty()
+        );
         let java = decl.with_jvm_view();
         assert_eq!(java.members(db.db()).len(), 1);
         assert_eq!(java.members(db.db())[0].member_index, 1);
+        assert!(java.member(db.db(), 0).is_none());
+        assert_eq!(java.member(db.db(), 1).unwrap().name, Name::new("current"));
         assert!(Arc::ptr_eq(&java, &decl.with_jvm_view()));
     }
 
@@ -6112,6 +6387,142 @@ mod mapped_types {
         assert_eq!(indices(Language::Java, "ktOnly"), Vec::<u32>::new());
         assert_eq!(indices(Language::Java, "plus-LRDsOJo"), vec![10]);
         assert_eq!(indices(Language::Java, "plus"), Vec::<u32>::new());
+    }
+
+    /// Legacy interface defaults produce a JVM instance method in each implementing
+    /// Kotlin class, but only the interface declares that method in Kotlin metadata.
+    #[test]
+    fn kotlin_member_lookup_hides_legacy_interface_forwarders() {
+        use vlie_common::Language;
+        use vlie_stubs::{ClassStub, KotlinClassInfo, MemberKind, MemberStub};
+
+        let db = vlie_salsa::TestDb::new();
+        for (info, hides_forwarder) in [
+            (Some(KotlinClassInfo::default()), true),
+            (
+                Some(KotlinClassInfo {
+                    metadata_undecoded: true,
+                    ..KotlinClassInfo::default()
+                }),
+                false,
+            ),
+            (None, false),
+        ] {
+            let mut stub = ClassStub::new("pkg.Build".into());
+            stub.kotlin_info = info;
+            stub.ambiguous_kotlin_function_members = vec![2, 3];
+            stub.members = vec![
+                MemberStub {
+                    name: "plugins".into(),
+                    kind: MemberKind::Method {
+                        is_static: false,
+                        is_default: false,
+                        is_vararg: false,
+                    },
+                    ..MemberStub::default()
+                },
+                MemberStub {
+                    name: "values".into(),
+                    kind: MemberKind::Method {
+                        is_static: true,
+                        is_default: false,
+                        is_vararg: false,
+                    },
+                    ..MemberStub::default()
+                },
+                MemberStub {
+                    name: "ambiguous".into(),
+                    kind: MemberKind::Method {
+                        is_static: false,
+                        is_default: false,
+                        is_vararg: false,
+                    },
+                    ..MemberStub::default()
+                },
+                MemberStub {
+                    name: "ambiguous".into(),
+                    kind: MemberKind::Method {
+                        is_static: false,
+                        is_default: false,
+                        is_vararg: false,
+                    },
+                    ..MemberStub::default()
+                },
+            ];
+            let decl = TypeDecl::bytecode(
+                Arc::new(stub),
+                DeclOrigin::Bytecode,
+                vlie_stubs::ClassLocation {
+                    jar_index: 0,
+                    class_path: "pkg/Build.class".into(),
+                },
+            );
+            assert_eq!(
+                decl.members_named_in(db.db(), Language::Kotlin, &Name::new("plugins"))
+                    .is_empty(),
+                hides_forwarder,
+            );
+            assert!(
+                !decl
+                    .members_named_in(db.db(), Language::Java, &Name::new("plugins"))
+                    .is_empty()
+            );
+            assert!(
+                !decl
+                    .members_named_in(db.db(), Language::Kotlin, &Name::new("values"))
+                    .is_empty()
+            );
+            assert_eq!(
+                decl.members_named_in(db.db(), Language::Kotlin, &Name::new("ambiguous"))
+                    .iter()
+                    .count(),
+                2
+            );
+            assert_eq!(
+                decl.members_named_in(db.db(), Language::Java, &Name::new("ambiguous"))
+                    .iter()
+                    .count(),
+                2
+            );
+        }
+    }
+
+    /// The facade package member query retains structural methods that an
+    /// ambiguous metadata reconciliation left unmatched, but no forwarder.
+    #[test]
+    fn ambiguous_kotlin_facade_package_names_keep_recovery_candidates() {
+        use vlie_stubs::{ClassStub, KotlinClassInfo, MemberKind, MemberStub};
+        let mut stub = ClassStub::new("p.FKt".into());
+        stub.kotlin_info = Some(KotlinClassInfo {
+            is_file_facade: true,
+            ..KotlinClassInfo::default()
+        });
+        stub.members = ["call", "call", "forwarder"]
+            .into_iter()
+            .map(|name| MemberStub {
+                name: name.into(),
+                kind: MemberKind::Method {
+                    is_static: true,
+                    is_default: false,
+                    is_vararg: false,
+                },
+                ..MemberStub::default()
+            })
+            .collect();
+        stub.ambiguous_kotlin_function_members = vec![0, 1];
+        let decl = TypeDecl::bytecode(
+            Arc::new(stub),
+            DeclOrigin::Bytecode,
+            vlie_stubs::ClassLocation {
+                jar_index: 0,
+                class_path: "p/FKt.class".into(),
+            },
+        );
+        let db = vlie_salsa::TestDb::new();
+        let members = decl.members(db.db());
+        assert_eq!(decl.kotlin_package_member_name(&members[0]), Some("call"));
+        assert_eq!(decl.kotlin_package_member_name(&members[1]), Some("call"));
+        assert_eq!(decl.kotlin_package_member_name(&members[2]), None);
     }
 
     /// Real compiled JARs (`kotlin-fixtures.jar` and `java-fixtures.jar`) go

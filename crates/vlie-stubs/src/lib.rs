@@ -13,6 +13,9 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A scheduled prefetch uses only admitted shared background workers. | concurrency or cancellation | REQ-3121 | `prefetch::tests::shared_prefetch_uses_only_admitted_workers` |
 //! | Deprecated synthetic Kotlin declarations retain their versioned annotation facts. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::tests::discarded_deprecated_method_keeps_versioned_kotlin_annotations` |
+//! | Ambiguous arity matching retains structural candidates without claiming any. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::tests::ambiguous_arity_claims_nothing` |
+//! | Ambiguous relocation retains only the structural candidates matching the descriptor. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::relocation_tests::ambiguous_relocation_keeps_only_matching_candidates` |
+//! | Ambiguous facade declarations retain their structural methods in the package name index. | pure data structure or algorithm | REQ-3102 | `library_callables::tests::ambiguous_facade_methods_stay_visible_in_index` |
 //! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `stub_memo::tests::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
 //! | A symbol index build stores its index and no class stub; a lookup stores the stub it asks for. | pure data structure or algorithm | REQ-8624 | `queries::tests::a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it` |
 //! | The stub memo remembers that a stub was stored across its generations. | pure data structure or algorithm | REQ-8624 | `stub_memo::tests::a_stored_stub_stays_stored` |
@@ -65,6 +68,10 @@ pub use class_references::{ClassReferences, top_level_class_key};
 /// The Kotlin declaration model decoded from metadata, and the Kotlin
 /// library formats read for it.
 pub use klib::{CompositeArchive, KlibContents, is_klib_path, read_klib};
+pub use kotlin_builtins::{
+    erased_type_argument as kotlin_metadata_stub_type_argument,
+    erased_type_ref as kotlin_metadata_stub_type_ref,
+};
 pub use kotlin_model::{
     KotlinClassifier, KotlinEffectKind, KotlinInvocationKind, KotlinMemberInfo, KotlinModifiers,
     KotlinPropertyRole, KotlinType, KotlinTypeAlias, KotlinTypeParameter, KotlinTypeProjection,

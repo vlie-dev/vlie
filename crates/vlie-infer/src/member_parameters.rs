@@ -80,7 +80,7 @@ pub struct MemberParameters<'db> {
     view: vlie_def::ClassViewKey<'db>,
 }
 
-/// Resolve a source signature type through a Kotlin supertype in `view`,
+/// Resolve a source or generated signature type through a Kotlin supertype in `view`,
 /// preserving the arguments and nullability written at the point of
 /// inheritance.
 pub fn kotlin_member_type<'db>(
@@ -92,8 +92,10 @@ pub fn kotlin_member_type<'db>(
     let TypeKind::Applied { base, args, .. } = receiver.kind(db) else {
         return None;
     };
-    let DeclOrigin::Source(file) = base.origin(db) else {
-        return None;
+    let file = match base.origin_ref(db) {
+        DeclOrigin::Source(file) => *file,
+        DeclOrigin::Schema { location, .. } => location.file,
+        _ => return None,
     };
     let fim = vlie_resolve::file_import_map(db, db.lookup_file(file)?);
     let mut ty = crate::context::resolve_type_ref_with_owner(db, &fim, reference, Some(*base));

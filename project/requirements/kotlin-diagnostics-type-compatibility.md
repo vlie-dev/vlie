@@ -10,10 +10,12 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/CompanionLateinitGetterIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceInvalidArray.kt,
+  tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceJavaMappedMembers.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_classpath_mapped_function_is_no_property.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_classpath_method_with_parameters_is_no_property.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_init_block_constructor_parameters_amid_errors.kt,

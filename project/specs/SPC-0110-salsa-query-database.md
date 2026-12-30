@@ -254,7 +254,13 @@ the declaring-file query both use it (SPC-0700).
   `InternedPath`, `JarId`, and `TypeId` (plus value struct `MemberId`).
   `TypeId::new` names the declaring file of a shared Kotlin
   multiplatform source in the origin it interns (`SPC-0700`), and
-  `clippy.toml` bans the generated `TypeId::new_raw`.
+  `clippy.toml` bans the generated `TypeId::new_raw`. A compiler-plugin
+  schema origin interns the producing body's location, the call's
+  occurrence index in its expression arena, and ordered column names.
+  The file is canonicalized to its declaring file. Absolute source
+  ranges and column provenance do not enter the key. A source-map-only
+  edit leaves the schema's `TypeId` and cross-file readers valid;
+  navigation reads the current source map on demand.
 - **Thread-safe handles**: Input handles (`SourceFile`,
   `ClasspathInput`, `Workspace`, `DiagnosticsConfig`), `SourceText`,
   `LazyText`, `ReparseBase`, `TokenCacheSnapshot`, and `FileId` are
@@ -542,6 +548,12 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `MethodTypeParamsDecl`, and a bound edit re-executes both
   (`REQ-2475`). Any change that adds or widens a memo lands with a
   mutation-vs.-fresh test (`REQ-8538`; see `TESTING_GUIDELINES.md`).
+- **Generated schema identity**. The DataFrame inference test
+  `dataframe_schema_identity_backdates_cross_file_reader` shifts the
+  producing function's source without changing its body, checks the same
+  interned `TypeId`, verifies that another file's caller inference does
+  not execute, and compares the mutated result with a fresh database
+  (`REQ-8538`).
 - **Generic bound edit diagnostics**. The Java gold fixture
   `EditChangesGenericMethodBound.java` changes a method type parameter's
   bound in its declaration file and checks that a caller in another file

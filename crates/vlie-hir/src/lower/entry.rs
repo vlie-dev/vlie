@@ -191,6 +191,7 @@ pub(super) fn lower_kotlin_member<'db>(
     class_node: impl FnOnce() -> Option<SyntaxNode>,
 ) -> (Box<[PatId<'db>]>, Option<crate::ExprId<'db>>) {
     use lower_kotlin::members;
+    ctx.context_params = lower_kotlin::lower_context_params(ctx, node);
     let class_name = class.and_then(|c| c.name.as_ref()).map(|n| n.as_str());
     match node.kind() {
         SyntaxKind::KT_PROPERTY_DECL => {
@@ -239,6 +240,7 @@ pub(super) fn lower_accessor<'db>(
     };
     let accessor = decl.children().find(|c| c.kind() == kind)?;
     let mut ctx = LoweringCtx::new(db, func);
+    ctx.context_params = lower_kotlin::lower_context_params(&mut ctx, decl);
     let (params, body_expr) = lower_kotlin::members::lower_accessor(&mut ctx, decl, &accessor);
     Some(Arc::new(ctx.finish(params, body_expr)))
 }

@@ -2808,8 +2808,8 @@ pub(super) fn platform_coercion_checked(ctx: &InferenceContext<'_>) -> bool {
 /// `?.` already guards them even though the inner node still holds the nullable
 /// receiver.
 ///
-/// Check local receivers and completed generic call results with known type
-/// arguments (`REQ-9207` sound-subset gating).
+/// Check local receivers, completed generic calls, and resolved operator
+/// calls with a known declared result (`REQ-9207` sound-subset gating).
 pub(super) fn check_unsafe_call<'db>(
     ctx: &mut InferenceContext<'db>,
     access_expr: ExprId<'db>,
@@ -2822,18 +2822,9 @@ pub(super) fn check_unsafe_call<'db>(
     // this guard a nullable iterable would be flagged once per synthetic call. Only
     // user-written accesses are flagged; the desugared iterator/component cases are
     // deferred to their own dedicated checks.
-    let completed_call = matches!(ctx.bwsm.body.exprs[receiver], Expr::Call { .. })
-        && ctx
-            .in_progress
-            .method_type_args
-            .get(&receiver)
-            .is_some_and(|(_, args)| {
-                args.iter()
-                    .all(|ty| !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
-            });
     if ctx.safe_call_inner.contains(&access_expr)
         || ctx.expr_range(access_expr).is_empty()
-        || !(receiver_is_local(ctx, receiver) || completed_call)
+        || !known_unsafe_call_receiver(ctx, receiver, recv_ty)
     {
         return;
     }
@@ -2855,18 +2846,9 @@ pub(super) fn report_unsafe_call<'db>(
     receiver: ExprId<'db>,
     recv_ty: &InferTy<'db>,
 ) {
-    let completed_call = matches!(ctx.bwsm.body.exprs[receiver], Expr::Call { .. })
-        && ctx
-            .in_progress
-            .method_type_args
-            .get(&receiver)
-            .is_some_and(|(_, args)| {
-                args.iter()
-                    .all(|ty| !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
-            });
     if ctx.safe_call_inner.contains(&access_expr)
         || ctx.expr_range(access_expr).is_empty()
-        || !(receiver_is_local(ctx, receiver) || completed_call)
+        || !known_unsafe_call_receiver(ctx, receiver, recv_ty)
     {
         return;
     }
@@ -2875,6 +2857,52 @@ pub(super) fn report_unsafe_call<'db>(
     };
     let range = ctx.expr_diagnostic_range(receiver);
     report_unsafe_receiver(ctx, range, &display);
+}
+
+/// Whether the receiver's type has a sound source for the unsafe-call check.
+fn known_unsafe_call_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: ExprId<'db>,
+    recv_ty: &InferTy<'db>,
+) -> bool {
+    if receiver_is_local(ctx, receiver) {
+        return true;
+    }
+    let completed_type_args =
+        ctx.in_progress
+            .method_type_args
+            .get(&receiver)
+            .is_some_and(|(_, args)| {
+                args.iter()
+                    .all(|ty| !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
+            });
+    if matches!(ctx.bwsm.body.exprs[receiver], Expr::Call { .. }) && completed_type_args {
+        return true;
+    }
+    // Operator calls record a member only after unique selection, including
+    // `get` with one or several indices. A declared result needs no method
+    // type arguments when the declaration is non-generic.
+    if super::operator_call::operand(ctx, receiver).is_none()
+        || !matches!(recv_ty, InferTy::Resolved(ty)
+            if ty.nullability(ctx.db) == Nullability::Nullable
+                && !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
+    {
+        return false;
+    }
+    let Some((owner, member_index)) = ctx
+        .in_progress
+        .call_resolutions
+        .get(receiver)
+        .copied()
+        .flatten()
+    else {
+        return false;
+    };
+    crate::member_parameters::declared_signature(ctx.db, ctx.view, owner, member_index).is_some_and(
+        |signature| {
+            signature.ret.is_some() && (completed_type_args || signature.type_params.is_empty())
+        },
+    )
 }
 
 /// Emit K12008 once Kotlin infix call selection has determined that no
@@ -3092,12 +3120,21 @@ pub(super) fn check_component_on_nullable<'db>(
         return;
     }
     let range = ctx.expr_diagnostic_range(receiver);
+    let kind = vlie_common::DiagnosticKind::KComponentFunctionOnNullable;
+    // Each component is selected independently, but the diagnostic belongs
+    // to the declaration's shared receiver. Read the actual diagnostic list
+    // so speculative inference that rolls back reports cannot suppress it.
+    if ctx
+        .in_progress
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.kind == kind && diagnostic.range == range)
+    {
+        return;
+    }
     ctx.in_progress
         .diagnostics
-        .push(vlie_common::Diagnostic::new(
-            vlie_common::DiagnosticKind::KComponentFunctionOnNullable,
-            range,
-        ));
+        .push(vlie_common::Diagnostic::new(kind, range));
 }
 
 /// K12011: a bound callable reference (`s::length`) is taken on a nullable

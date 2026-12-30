@@ -24,19 +24,19 @@ fun testContextLambda(): String {
 }
 
 ## Inference: f
-  139..141    " a"                  Path                <error>
-  111..141    " context(a: String) fun () = a"  Lambda              () -> <error>
+  139..141    " a"                  Path                String
+  111..141    " context(a: String) fun () = a"  Lambda              (String) -> String
   <no range>  <?>                   Literal             String
   155..159    "\"OK\""              StringConcat        String
-  152..160    " f(\"OK\")"          Call                <error>
+  152..160    " f(\"OK\")"          Call                String
   141..160    ""                    Return              Nothing
   97..162     " {"                  Block               Nothing
   9..162      ""                    Lambda              () -> String
-  245..247    " a"                  Path                <error>
+  245..247    " a"                  Path                String
   162..247    ""                    Lambda              () -> String
-  334..336    " c"                  Path                <error>
-  338..340    " b"                  Path                <error>
-  334..340    " c + b"              BinaryOp            <error>
+  334..336    " c"                  Path                String
+  338..340    " b"                  Path                Int
+  334..340    " c + b"              BinaryOp            String
   277..340    ""                    Lambda              () -> String
   357..358    "1"                   Literal             Int
   361..369    " local()"            Call                String
@@ -47,7 +47,7 @@ fun testContextLambda(): String {
   275..373    " {"                  Block               Nothing
   247..373    ""                    Lambda              () -> String
   451..476    " context(a: String) { a }"  Block               Unit
-  451..476    " context(a: String) { a }"  Lambda              () -> Unit
+  451..476    " context(a: String) { a }"  Lambda              (String) -> Unit
   <no range>  <?>                   Literal             String
   487..492    " \"OK\""             StringConcat        String
   476..492    ""                    Return              Nothing

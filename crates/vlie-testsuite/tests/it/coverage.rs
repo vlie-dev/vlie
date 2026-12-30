@@ -56,8 +56,16 @@ fn parse_conditions(text: &str) -> Vec<Row> {
         };
         let condition = cells.get(2).copied().unwrap_or_default();
         let condition = if typed {
-            let name = backticked(condition).unwrap_or(condition);
-            (name != "-").then(|| name.to_owned())
+            // Markdown table formatting can widen the unquoted exemption
+            // dash to the column width. Quoted condition names are literal.
+            let (name, exempt) = match backticked(condition) {
+                Some(name) => (name, name == "-"),
+                None => (
+                    condition,
+                    !condition.is_empty() && condition.bytes().all(|byte| byte == b'-'),
+                ),
+            };
+            (!exempt).then(|| name.to_owned())
         } else if let Some(name) = backticked(condition) {
             Some(name.to_owned())
         } else {
@@ -247,14 +255,16 @@ fn typed_conditions_require_owed_kinds_and_reasons() {
     let text = "### Conditions
 | Code | Condition | Kind | What the fixture shows |
 | `J00001` | `trigger` | fires | an illegal character |
-| `J00001` | - | unknown | |
+| `J00001` | `named-condition` | fires | another illegal character |
+| `J00001` | --- | unknown | |
+| `J00001` | `---` | gate | a quoted condition name |
 | `J00001` | - | typo | a reason |
 | `J00031` | - | fires | a reason |
 | `K46001` | - | fires | a reason |
 | `K01066` | - | fires | a reason |
 | `K00001` | - | fires | a reason |
 | `K00001` | - | unknown | - |
-| `K01066` | - | binary | — |
+| `K01066` | `-` | binary | — |
 ";
     let listed: Vec<_> = parse_conditions(text)
         .into_iter()
@@ -266,6 +276,8 @@ fn typed_conditions_require_owed_kinds_and_reasons() {
         "J00001 is missing condition kind near-miss",
         "J00001 is missing condition kind recovery",
         "J00001 unknown has no reason for its exemption",
+        "J00001 named-condition (theme.md) has no fixture that targets it",
+        "J00001 --- (theme.md) has no fixture that targets it",
         "J00001 has unknown condition kind \"typo\"",
         "J00031 is missing condition kind configured",
         "J00031 is missing condition kind suppressed",
@@ -342,8 +354,8 @@ fn complete_typed_list_accepts_named_and_exempt_conditions() {
 | Code | Condition | Kind | What the fixture shows |
 | `J00001` | `trigger` | `fires` | an illegal character |
 | `J00001` | `valid` | `near-miss` | a legal character |
-| `J00001` | - | `unknown` | no symbol lookup |
-| `J00001` | - | `gate` | no language feature |
+| `J00001` | `-` | `unknown` | no symbol lookup |
+| `J00001` | ----- | `gate` | no language feature |
 | `J00001` | - | `binary` | source text only |
 | `J00001` | `continues` | `recovery` | subsequent code is analyzed |
 ";

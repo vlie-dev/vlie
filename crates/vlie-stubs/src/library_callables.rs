@@ -311,27 +311,44 @@ impl CallablesBuilder {
             .iter()
             .enumerate()
             .filter_map(|(index, member)| {
-                let (name, kind, receiver, visibility) = match member.kotlin_info.as_ref()? {
-                    KotlinMemberInfo::Function(f) => (
+                let index = u32::try_from(index).ok()?;
+                let (name, kind, receiver, internal) = match member.kotlin_info.as_ref() {
+                    Some(KotlinMemberInfo::Function(f)) => (
                         &f.name,
                         LibraryCallableKind::Function,
-                        &f.receiver,
-                        f.visibility,
+                        f.receiver.as_ref(),
+                        is_internal(f.visibility)?,
                     ),
-                    KotlinMemberInfo::Property(p) => (
+                    Some(KotlinMemberInfo::Property(p)) => (
                         &p.name,
                         LibraryCallableKind::Property,
-                        &p.receiver,
-                        p.visibility,
+                        p.receiver.as_ref(),
+                        is_internal(p.visibility)?,
                     ),
+                    None if stub.is_ambiguous_kotlin_function_member(index)
+                        && matches!(
+                            member.kind,
+                            crate::MemberKind::Method {
+                                is_static: true,
+                                ..
+                            }
+                        ) =>
+                    {
+                        let internal = match member.visibility {
+                            crate::Visibility::Public => false,
+                            crate::Visibility::Internal => true,
+                            _ => return None,
+                        };
+                        (&member.name, LibraryCallableKind::Function, None, internal)
+                    }
                     _ => return None,
                 };
                 Some(Declared {
                     name: name.clone(),
                     kind,
-                    index: u32::try_from(index).ok()?,
-                    receiver: receiver.as_ref().map(erased_receiver),
-                    internal: is_internal(visibility)?,
+                    index,
+                    receiver: receiver.map(erased_receiver),
+                    internal,
                 })
             });
         let aliases = info
@@ -527,6 +544,43 @@ mod tests {
             builder.add(&stub.fqn, stub);
         }
         builder.finish()
+    }
+
+    /// Ambiguously reconciled facade functions remain in the package name
+    /// index. JVM artifacts and private recovery candidates stay absent.
+    #[test]
+    fn ambiguous_facade_methods_stay_visible_in_index() {
+        let method = |name: &str, visibility| MemberStub {
+            name: name.into(),
+            kind: MemberKind::Method {
+                is_static: true,
+                is_default: false,
+                is_vararg: false,
+            },
+            visibility,
+            ..MemberStub::default()
+        };
+        let mut stub = facade(
+            "p.FKt",
+            None,
+            vec![
+                method("call", crate::Visibility::Public),
+                method("call", crate::Visibility::Public),
+                method("forwarder", crate::Visibility::Public),
+                method("private", crate::Visibility::Private),
+            ],
+        );
+        stub.ambiguous_kotlin_function_members = vec![0, 1, 3];
+        let table = built(&[stub]);
+        assert_eq!(
+            table
+                .named("call")
+                .map(|entry| entry.index)
+                .collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+        assert_eq!(table.named("forwarder").count(), 0);
+        assert_eq!(table.named("private").count(), 0);
     }
 
     /// The table is the same whatever order the archive lists its classes

@@ -49,6 +49,35 @@ impl ApproxDirection {
     }
 }
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum ApproximationTargets {
+    Captures,
+    Declaration,
+}
+
+/// Approximate anonymous classes that cannot be exposed in a non-local
+/// declaration's inferred type, using the same variance-aware walk as
+/// captured types.
+pub(super) fn approximate_declaration<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if crate::kotlin_view::type_graph_all(db, ty, |part, _| {
+        !matches!(part.kind(db), TypeKind::Applied { base, .. }
+            if matches!(base.origin_ref(db), vlie_salsa::DeclOrigin::Anonymous { .. }))
+    }) {
+        return ty;
+    }
+    approximate_type_with_targets(
+        db,
+        view,
+        ty,
+        ApproxDirection::ToSupertype,
+        ApproximationTargets::Declaration,
+    )
+}
+
 /// Approximates any [`TypeKind::Captured`] occurrences in `t` for `var` in
 /// `sess`, following K2's position-sensitive approximation rules, and keeps
 /// `t` unchanged if the approximation would introduce a contradiction against
@@ -213,6 +242,10 @@ enum Step<'db> {
         dir: ApproxDirection,
         capture_depth: usize,
     },
+    FinishAnonymous {
+        nullability: Nullability,
+        dir: ApproxDirection,
+    },
     FinishCaptured {
         cap_null: Nullability,
         dir: ApproxDirection,
@@ -284,6 +317,16 @@ fn approximate_type<'db>(
     root: Type<'db>,
     dir: ApproxDirection,
 ) -> Type<'db> {
+    approximate_type_with_targets(db, view, root, dir, ApproximationTargets::Captures)
+}
+
+fn approximate_type_with_targets<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    root: Type<'db>,
+    dir: ApproxDirection,
+    targets: ApproximationTargets,
+) -> Type<'db> {
     let mut active_self: Vec<(TypeId<'db>, u16)> = Vec::new();
     let mut values: Vec<(Type<'db>, bool)> = Vec::new();
     let mut arg_values: Vec<(Option<TypeArg<'db>>, bool)> = Vec::new();
@@ -305,10 +348,16 @@ fn approximate_type<'db>(
                 ty,
                 dir,
                 capture_depth,
+                targets,
                 &mut active_self,
                 &mut values,
                 &mut stack,
             ),
+            Step::FinishAnonymous { nullability, dir } => {
+                if let Some((bound, _)) = values.pop() {
+                    values.push((combine_nullability(db, view, nullability, bound, dir), true));
+                }
+            }
             Step::FinishCaptured { cap_null, dir } => {
                 active_self.pop();
                 if let Some((bound, _)) = values.pop() {

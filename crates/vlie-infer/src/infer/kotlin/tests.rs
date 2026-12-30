@@ -216,6 +216,52 @@ fn applied<'db>(
     )
 }
 
+/// A proper lower bound can fix the outer call first and the fixation must
+/// then constrain the variable in the nested call's compound result.
+#[test]
+fn kotlin_fixation_constrains_other_nested_variables() {
+    let mut db = TestDb::new();
+    db.add_kotlin("class Value\nclass Box<T>");
+    db.seal_workspace();
+    let db = db.db();
+    let class_id = |name| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("class declared in fixture")
+    };
+    let value = applied(db, class_id("Value"), vec![], Nullability::NotNull);
+    let box_of = |ty| {
+        applied(
+            db,
+            class_id("Box"),
+            vec![TypeArg::Invariant(ty)],
+            Nullability::NotNull,
+        )
+    };
+    let mut session = InferenceSession::new(ClassViewKey::POOL);
+    session.nullable_occurrences = true;
+    let [outer, nested] = [(); 2].map(|()| session.new_var(InferVarFlavour::Invocation));
+    session.push_bound(outer, Bound::lower(box_of(value), BoundSource::Argument(0)));
+    let variable_box = box_of(session.var_type(db, nested));
+    session.push_bound(outer, Bound::lower(variable_box, BoundSource::Argument(1)));
+    session.solve(
+        db,
+        &KotlinPolicy,
+        crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+    );
+    assert!(!session.inconsistent);
+    assert_eq!(
+        session.var(outer).and_then(|v| v.instantiation),
+        Some(box_of(value))
+    );
+    assert_eq!(
+        session.var(nested).and_then(|v| v.instantiation),
+        Some(value)
+    );
+}
+
 /// Complete incorporation under `KotlinPolicy` produces the same closed
 /// bound set whatever order bounds arrive in, propagates inter-variable
 /// bounds onto both variables, substitutes proper equalities into nested

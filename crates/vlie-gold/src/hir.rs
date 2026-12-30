@@ -197,6 +197,9 @@ pub fn format_body<'db>(
 
     writeln!(s, "Body {{").unwrap();
     writeln!(s, "  params: {:?}", body.params).unwrap();
+    if !body.context_params.is_empty() {
+        writeln!(s, "  context_params: {:?}", body.context_params).unwrap();
+    }
 
     if !body.bindings.is_empty() {
         writeln!(s, "  bindings: [").unwrap();
@@ -623,6 +626,9 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
                 }
                 if let Some(signature) = signature {
                     write!(f, "receiver_type: {:?}, ", signature.receiver_type)?;
+                    if !signature.context_params.is_empty() {
+                        write!(f, "context_params: {:?}, ", signature.context_params)?;
+                    }
                     write!(f, "type_params: {:?}, ", signature.type_params)?;
                     if let Some(vararg) = signature.vararg {
                         write!(f, "vararg: {:?}, ", vararg)?;

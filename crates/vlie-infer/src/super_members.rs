@@ -318,6 +318,36 @@ fn effective_declarations<'db>(
                 is_private: member.visibility == Visibility::Private,
             });
         }
+        if language.is_kotlin()
+            && matches!(access, SuperAccess::Call { .. })
+            && let Some(java) = crate::kotlin_view::mapped_java_member_class(db, view, owner)
+        {
+            let decl = vlie_def::type_decl_in(db, view, java);
+            for member in decl.members_named_in(db, Language::Java, name).iter() {
+                if !crate::kotlin_view::mapped_java_super_member(
+                    db,
+                    view,
+                    owner,
+                    java,
+                    member.member_index,
+                ) {
+                    continue;
+                }
+                found.push(Declaration {
+                    owner,
+                    member: (java, member.member_index),
+                    signature: MemberSig::Method(crate::member_parameters::erased_parameter_names(
+                        db,
+                        view,
+                        java,
+                        java,
+                        member.member_index,
+                    )),
+                    is_abstract: member.modifiers.contains(Modifiers::ABSTRACT),
+                    is_private: false,
+                });
+            }
+        }
     }
     // A class that delegates an interface implements each of its members
     // (`class C(i: I) : I by i`).

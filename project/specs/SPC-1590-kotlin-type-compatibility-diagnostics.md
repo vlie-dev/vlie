@@ -2,7 +2,7 @@
 id: SPC-1590
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-30
 states: [REQ-5951]
 ---
 
@@ -129,6 +129,13 @@ Every descriptor in this theme has severity `Error` and carries
   `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with
   `isMismatchDueToNullability = false`).
 
+Kotlin collection literals construct `kotlin.Array<T>` with the inferred
+component type, or the expected Kotlin primitive-array class when its
+components fit. An expected component type informs each child and is
+retained when the elements fit it. An incompatible element preserves its
+inferred component evidence, so an annotation array default of a
+different enum type reports `K08001`.
+
 ### Conditions
 
 The initializer rule has the following fixture coverage (`REQ-9433`).
@@ -246,6 +253,8 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `binary-enum-entries`                               | binary    | A binary enum entries index retains its enum element type and rejects an incompatible initializer.          |
 | `K08001` | `bound-singleton-reference-arity`                   | fires     | A bound object callable reference cannot supply an extra receiver parameter.                                |
 | `K08001` | `branch-common-supertype-commutative`               | fires     | Both branch orders produce the same common supertype and initializer mismatch.                              |
+| `K08001` | `annotation-array-elements`                         | near-miss | The Java enum constants fit the expected Kotlin annotation array component.                                 |
+| `K08001` | `annotation-array-element-mismatch`                 | fires     | A different enum type cannot initialize the declared annotation array.                                      |
 
 `K08001` has no evident automatic repair because the intended type or
 conversion depends on the initializer's purpose.

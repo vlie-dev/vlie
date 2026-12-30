@@ -128,6 +128,10 @@ fn is_method(m: &MemberStub) -> bool {
 
 struct AmbiguousArity;
 
+/// The unclaimed structural members that a metadata declaration matches
+/// equally. Reconciliation leaves every signature intact.
+struct AmbiguousMembers(Vec<usize>);
+
 /// Inputs identifying one Kotlin declaration when matching against structural
 /// bytecode members.
 struct MemberLookup<'a> {
@@ -186,7 +190,7 @@ fn find_member_fallback(
     lookup: &MemberLookup<'_>,
     relocations: &mut RelocationMap,
     kind: impl Fn(&MemberStub) -> bool,
-) -> Result<Option<usize>, AmbiguousArity> {
+) -> Result<Option<usize>, AmbiguousMembers> {
     let open = |i: &usize| !claimed[*i] && kind(&members[*i]);
     let wanted = lookup.signature.map_or(lookup.name, |s| s.name.as_str());
     let explicit_sig = lookup.signature.filter(|s| !s.desc.is_empty());
@@ -194,7 +198,7 @@ fn find_member_fallback(
         explicit_sig.is_some_and(|sig| descriptor_arity(&sig.desc) == Some(lookup.arity));
 
     if descriptor_rules_out_mismatch && let Some(sig) = explicit_sig {
-        let mut matched: Option<(usize, Vec<(SmolStr, SmolStr)>)> = None;
+        let mut matched = Vec::new();
         for i in (0..members.len()).filter(open) {
             if members[i].name != wanted {
                 continue;
@@ -208,30 +212,33 @@ fn find_member_fallback(
             } else {
                 continue;
             };
-            if matched.is_some() {
-                return Err(AmbiguousArity);
-            }
-            matched = Some((i, pending));
+            matched.push((i, pending));
         }
-        return Ok(matched.map(|(i, pending)| {
+        if matched.len() > 1 {
+            return Err(AmbiguousMembers(
+                matched.into_iter().map(|(i, _)| i).collect(),
+            ));
+        }
+        return Ok(matched.pop().map(|(i, pending)| {
             relocations.commit(pending);
             i
         }));
     }
 
-    let mut by_arity = (0..members.len()).filter(open).filter(|&i| {
-        members[i].name == wanted
-            && descriptor_arity(&members[i].jvm_descriptor)
-                .unwrap_or(members[i].signature.param_types.len())
-                == lookup.arity
-    });
-    let first = by_arity.next();
-    // Two members of one name and arity can't be told apart without a
-    // descriptor; neither is guessed.
-    if by_arity.next().is_some() {
-        Err(AmbiguousArity)
+    let mut by_arity: Vec<_> = (0..members.len())
+        .filter(open)
+        .filter(|&i| {
+            members[i].name == wanted
+                && descriptor_arity(&members[i].jvm_descriptor)
+                    .unwrap_or(members[i].signature.param_types.len())
+                    == lookup.arity
+        })
+        .collect();
+    // Members of one name and arity can't be told apart without a descriptor.
+    if by_arity.len() > 1 {
+        Err(AmbiguousMembers(by_arity))
     } else {
-        Ok(first)
+        Ok(by_arity.pop())
     }
 }
 
@@ -243,7 +250,7 @@ fn find_member(
     lookup: &MemberLookup<'_>,
     relocations: &mut RelocationMap,
     kind: impl Fn(&MemberStub) -> bool,
-) -> Result<Option<usize>, AmbiguousArity> {
+) -> Result<Option<usize>, AmbiguousMembers> {
     if let Some(exact) = find_member_exact(members, claimed, lookup.signature, &kind) {
         relocations.record_exact_method(&members[exact].jvm_descriptor);
         return Ok(Some(exact));
@@ -444,6 +451,7 @@ pub(super) fn enrich_members_with_relocations(
     relocations: &mut RelocationMap,
 ) {
     let mut claimed = vec![false; stub.members.len()];
+    let mut ambiguous = Vec::new();
 
     // ── Functions ─────────────────────────────────────────────────────────
     // Metadata is authoritative for Kotlin-level visibility and modality:
@@ -518,7 +526,7 @@ pub(super) fn enrich_members_with_relocations(
             }
         };
         match index {
-            Err(AmbiguousArity) => continue,
+            Err(AmbiguousMembers(indices)) => ambiguous.extend(indices),
             Ok(Some(i)) => {
                 claimed[i] = true;
                 let member = &mut stub.members[i];
@@ -574,6 +582,16 @@ pub(super) fn enrich_members_with_relocations(
     for prop in props {
         add_property(stub, &mut claimed, prop, package, discarded, relocations);
     }
+
+    // A later declaration may claim a member of an earlier ambiguous match.
+    // Only the structural methods left unclaimed need the recovery view.
+    ambiguous.retain(|&i| !claimed[i] && stub.members[i].kotlin_info.is_none());
+    ambiguous.sort_unstable();
+    ambiguous.dedup();
+    stub.ambiguous_kotlin_function_members = ambiguous
+        .into_iter()
+        .filter_map(|i| u32::try_from(i).ok())
+        .collect();
 }
 
 /// Resolve a property's synthetic annotation-holder method (`getX$annotations`)

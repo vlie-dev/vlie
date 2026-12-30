@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_hir::{
-    Body, BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, WalkStep,
-    function_body, walk_body,
+    Body, BodyScopes, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
+    WalkStep, function_body, walk_body,
 };
 use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
@@ -99,10 +99,27 @@ impl<'db> KotlinInputs<'db> {
                 WhenCoverage::Unknown => {}
             }
         }
+        let value_callees = bwsm
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(expr, _)| {
+                let DefKind::Local {
+                    body_owner,
+                    binding,
+                } = infer.value_callee(expr)?.kind
+                else {
+                    return None;
+                };
+                (body_owner == func && !bwsm.source_map.is_kotlin_local_function(binding))
+                    .then_some((expr, binding))
+            })
+            .collect();
         Self {
             exhaustive,
             missing_cases,
             nothing_calls: nothing_calls(db, bwsm, infer),
+            value_callees,
         }
     }
 }

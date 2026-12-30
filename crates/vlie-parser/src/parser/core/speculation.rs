@@ -40,6 +40,7 @@ pub(crate) struct At {
 #[derive(Debug, Default)]
 pub(super) struct Speculations {
     no_declaration_at: BTreeSet<At>,
+    no_type_annotation_arguments_at: BTreeSet<At>,
     missing_braces: BTreeMap<At, bool>,
 }
 
@@ -75,6 +76,32 @@ impl Parser<'_> {
         }
         self.fail_try_declaration(at, checkpoint, run);
         false
+    }
+
+    /// Begin a trivia-separated type annotation's speculative argument list.
+    pub(crate) fn begin_type_annotation_arguments(
+        &mut self,
+    ) -> Option<(At, super::Checkpoint, u32)> {
+        let at = self.here();
+        (!self
+            .speculations
+            .no_type_annotation_arguments_at
+            .contains(&at))
+        .then(|| (at, self.checkpoint(), self.error_count))
+    }
+
+    /// Keep a complete error-free list unless it ends immediately before an arrow.
+    pub(crate) fn finish_type_annotation_arguments(
+        &mut self,
+        at: At,
+        checkpoint: super::Checkpoint,
+        errors: u32,
+        complete: bool,
+    ) {
+        if !complete || self.error_count != errors || self.at(vlie_common::SyntaxKind::ARROW) {
+            self.rollback(checkpoint);
+            self.speculations.no_type_annotation_arguments_at.insert(at);
+        }
     }
 
     /// Whether statements of a body whose opening brace is missing are ahead.

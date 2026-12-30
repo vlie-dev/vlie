@@ -16,6 +16,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Decoded metadata hides JVM-only interface forwarders while ambiguous or undecoded metadata retains recovery. | bytecode decoding | REQ-9716 | `decl_provider::mapped_types::kotlin_member_lookup_hides_legacy_interface_forwarders` |
+//! | Ambiguous facade metadata keeps its exact structural candidate methods visible. | bytecode decoding | REQ-3102 | `decl_provider::mapped_types::ambiguous_kotlin_facade_package_names_keep_recovery_candidates` |
+//! | A schema declaration retains paired column slots and stable identity. | pure data structure or algorithm | REQ-8491 | `decl_queries::archive_views::tests::dataframe_schema_decl_preserves_column_slots_and_identity` |
 //! | The nearest source view shadows the same file along a compilation chain and follows membership changes | incremental recomputation | REQ-7028 | `decl_queries::tests::shared_source_view_shadows_its_dependency_copy` |
 //! | The nearest declaring view shadows a shared Kotlin source through refinement | pure data structure or algorithm | REQ-7028 | `decl_queries::tests::shared_kotlin_source_view_shadows_through_refinement` |
 //! | The nearest declaring view shadows a shared source across modules | pure data structure or algorithm | REQ-7028 | `decl_queries::tests::shared_source_view_shadows_across_modules` |
@@ -33,6 +36,8 @@
 //! | Library Kotlin metadata inner-class aliases preserve enclosing outer types and parameters. | bytecode decoding | REQ-6953 | `type_aliases::tests::library_metadata_inner_class_alias_preserves_outer_type` |
 //! | Library Kotlin metadata lowering decodes context parameters, rejects absent aliases, and propagates budget limits to the root. | bytecode decoding | REQ-6953 | `type_aliases::tests::library_metadata_context_params_absent_alias_and_budget_propagation` |
 //! | Kotlin callable availability follows the reader's API version. | pure data structure or algorithm | REQ-2515 | `decl_queries::tests::classpath::classpath_package_members_obey_binary_kotlin_api_availability` |
+//! | Nested erased Kotlin signature arguments retain metadata types while Java reads the raw signature of the same class file. | bytecode decoding | REQ-3011 | `decl_provider::kotlin_types::tests::compiler_nested_supertype_arguments_differ_by_language_view` |
+//! | Nested argument recovery preserves written JVM references, raw Java types, star projections and enclosing types. | pure data structure or algorithm | REQ-3011 | `decl_provider::kotlin_types::tests::nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw` |
 //! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `decl_provider::tests::bytecode_jvm_view_excludes_kotlin_only_members` |
 //! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `decl_provider::kotlin_api::tests::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 //! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `kotlin_internal_annotations::tests::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
@@ -100,12 +105,12 @@ pub use decl_provider::{
     ClassWalk, ClassWalkEvent, CompanionFact, DeclKind, DeclProvider, ErrorDecl, FieldScope,
     InlineParamKind, ItemLoc, JavaMemberNullabilityInfo, KotlinApiAvailability, KotlinApiUseSite,
     KotlinBuiltinDecl, KotlinDeclaration, KotlinMemberDeclaration, MemberDecl, MemberDeclKind,
-    MembersNamed, SinceKotlinVersion, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl,
-    TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
+    MembersNamed, SchemaDecl, SinceKotlinVersion, SourceLocation, SourceTypeDecl, SupertypeTypeArg,
+    TypeDecl, TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
     inline_param_kind, is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin,
     jvm_mapped_name, kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
-    kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref, navigate_class_item,
-    same_mapped_type, script_property_api_availability, shown_java_members,
+    kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref, mapped_java_super_signature,
+    navigate_class_item, same_mapped_type, script_property_api_availability, shown_java_members,
     source_api_availability, source_property_api_availability, stub_type_ref_to_def_type_ref,
     top_level_fn_api_availability, type_alias_api_availability, walk_class,
 };
@@ -168,10 +173,10 @@ pub use type_aliases::{
     enclosing_type_alias_named, enclosing_type_alias_named_in_header, expand_enclosing_type_alias,
     expand_enclosing_type_alias_in_scope, expand_type_alias, expand_type_alias_loc,
     expand_type_alias_loc_resolved, expanded_alias_decl, lookup_kotlin_classifier,
-    lookup_kotlin_classifier_including_inaccessible, package_type_alias, resolve_kotlin_classifier,
-    source_alias_at, source_alias_item, source_type_alias, star_imported_classifier,
-    type_alias_decl, type_alias_in_declaration_scope, type_alias_in_scope, type_alias_name,
-    type_alias_named, value_of_ambiguous_classifier,
+    lookup_kotlin_classifier_including_inaccessible, lookup_kotlin_inherited_classifier,
+    package_type_alias, resolve_kotlin_classifier, source_alias_at, source_alias_item,
+    source_type_alias, star_imported_classifier, type_alias_decl, type_alias_in_declaration_scope,
+    type_alias_in_scope, type_alias_name, type_alias_named, value_of_ambiguous_classifier,
 };
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;

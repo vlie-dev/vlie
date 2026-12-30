@@ -1364,7 +1364,29 @@ pub(crate) fn body_scope_name<'db>(
     at: Option<rowan::TextSize>,
 ) -> Option<crate::context::BodyTypeName<'db>> {
     use crate::context::BodyTypeName;
-    if let Some(found) = local_class_in_body(db, func, body, name, at) {
+    let local = local_class_in_body(db, func, body, name, at);
+    if !body.anonymous_classes.is_empty()
+        && let Some(at) = at
+        && let Some(file) = db.lookup_file(func.file(db))
+        && file.language(db).is_kotlin()
+    {
+        let imports = vlie_resolve::file_import_map(db, file);
+        if let Some((range, class)) =
+            vlie_resolve::kotlin_supertype_argument_classifiers(db, &imports, func, body, name, at)
+                .into_iter()
+                .next()
+        {
+            let local_inside = local
+                .and_then(|local| vlie_hir::declaring_body(db, local))
+                .filter(|(owner, _)| *owner == func)
+                .and_then(|(_, index)| body.local_classes.get(index as usize))
+                .is_some_and(|local| range.contains_range(local.declaration_site.range_in_body()));
+            if !local_inside {
+                return Some(BodyTypeName::Class(class));
+            }
+        }
+    }
+    if let Some(found) = local {
         return Some(BodyTypeName::Class(found));
     }
     let mut class = inner_class_of(db, func);
@@ -1494,6 +1516,25 @@ pub(crate) fn anonymous_class_interface<'db>(
         .as_slice()
     {
         [interface] => Some(*interface),
+        _ => None,
+    }
+}
+
+/// A Kotlin anonymous object's single exposed supertype. The implicit
+/// top type does not compete with an explicitly implemented interface.
+pub(crate) fn anonymous_declaration_supertype<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let body = anonymous_supertypes(db, tid)?;
+    if !body.complete {
+        return None;
+    }
+    let top = implicit_superclass(db, view);
+    match body.interfaces.as_slice() {
+        [] => Some(body.superclass.unwrap_or(top)),
+        [interface] if body.superclass.is_none_or(|class| class == top) => Some(*interface),
         _ => None,
     }
 }

@@ -376,10 +376,13 @@ start from.
   that declares it, the kind, its index there (among the class's
   members, or among the metadata's typealiases), the receiver key of an
   extension, and whether it is `internal`. Private declarations are left
-  out. The facades are the classes the archive's `.kotlin_module` files
-  name and the synthetic facades of its metadata-only packages. An
-  archive without a module file contributes every class whose
-  `@kotlin.Metadata` marks it a facade.
+  out. A facade's unclaimed structural method that remains a candidate
+  for an ambiguously reconciled Kotlin function is indexed by its JVM
+  name and visibility, with no known extension receiver. The facades are
+  the classes the archive's `.kotlin_module` files name and the
+  synthetic facades of its metadata-only packages. An archive without a
+  module file contributes every class whose `@kotlin.Metadata` marks it
+  a facade.
 - **Archives that are read (`jar_callable_index`)**: Building a symbol
   index reads every class of the archive, so the query decides first
   whether the archive can hold a facade, and gives `None` where it

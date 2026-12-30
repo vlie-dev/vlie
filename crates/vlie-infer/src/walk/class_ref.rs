@@ -48,8 +48,8 @@ pub(super) fn infer_class_ref_expr<'db>(
     }
 }
 
-/// The type a dotted name in `a.b.X::class` names. A selection that reached a
-/// member is a value of that member's type instead.
+/// The type a lexical type parameter or dotted classifier name identifies in
+/// a class literal. An operand that reached a value keeps its value type.
 fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<Type<'db>> {
     if let Some(Some(_)) = ctx.in_progress.field_resolutions.get(of) {
         return None;
@@ -64,7 +64,29 @@ fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<T
         return None;
     };
     if path.is_empty() {
-        return None;
+        // A bare class-literal operand can name a lexical type parameter,
+        // which has no binding in the value namespace. A local or member
+        // value of the same name still takes precedence.
+        if ctx
+            .in_progress
+            .path_resolutions
+            .get(of)
+            .is_some_and(|resolved| {
+                !matches!(
+                    resolved,
+                    vlie_resolve::ResolvedName::Type(_) | vlie_resolve::ResolvedName::Error
+                )
+            })
+        {
+            return None;
+        }
+        let [name] = root.segments.as_ref() else {
+            return None;
+        };
+        let type_ref = TypeRef::named(Vec::new(), Name::new(name.as_str()));
+        let named =
+            super::resolve::resolve_type_ref_in_body_scope(ctx, &type_ref, ctx.expr_position(of));
+        return matches!(named.kind(ctx.db), TypeKind::TypeParam { .. }).then_some(named);
     }
     path.extend(root.segments.iter().rev().map(|s| Name::new(s.as_str())));
     path.reverse();
@@ -129,6 +151,38 @@ pub(super) fn java_class_of_kclass<'db>(
     };
     base.is(ctx.db, WellKnownType::KotlinKClass)
         .then(|| applied(ctx, WellKnownType::JavaLangClass, arg.clone(), nullability))
+}
+
+/// The type of a Java annotation element as a Kotlin property. Class-valued
+/// elements expose KClass, including a class-valued array's element type.
+pub(super) fn java_annotation_value<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+    // Java annotation arrays have one dimension. Primitive array classes
+    // already have their Kotlin representation.
+    if matches!(
+        ty.kind(ctx.db),
+        TypeKind::Flexible { .. } | TypeKind::Array(_)
+    ) && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, ty)
+        && let Some(array) = crate::kotlin_view::kotlin_class(
+            ctx.db,
+            ctx.view,
+            "Array",
+            Box::new([TypeArg::Invariant(java_annotation_scalar(ctx, element))]),
+        )
+    {
+        return array;
+    }
+    java_annotation_scalar(ctx, ty)
+}
+
+fn java_annotation_scalar<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+    if let TypeKind::Applied { base, args, .. } = ty.kind(ctx.db)
+        && base.is(ctx.db, WellKnownType::JavaLangClass)
+        && let [arg] = args.as_ref()
+        && let InferTy::Resolved(kclass) = kclass_type(ctx, arg.clone())
+    {
+        return kclass;
+    }
+    not_null(ctx, ty)
 }
 
 fn applied<'db>(

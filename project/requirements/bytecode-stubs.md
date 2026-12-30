@@ -47,9 +47,11 @@ Checker Framework, FindBugs, and Error Prone families, and apply them to
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/symbol.rs,
   crates/vlie-def/src/decl_provider.rs,
+  crates/vlie-def/src/decl_queries.rs,
   crates/vlie-infer/tests/kotlin_constructors.rs,
   crates/vlie-stubs/src/kotlin_metadata/relocation_tests.rs,
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-stubs/src/library_callables.rs,
   crates/vlie-stubs/tests/it/class_reader_properties.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
@@ -64,7 +66,10 @@ match the stale `private` original. A Kotlin function whose JVM method
 is synthetic or absent MUST retain its known Kotlin declaration and
 annotation facts for Kotlin lookup, without claiming an unrelated
 structural overload. Kotlin-only members MUST be excluded from Java
-source lookup, with declaration indices preserved.
+source lookup, with declaration indices preserved. An ambiguous function
+match MUST make no metadata claim. Its structural candidates that no
+declaration claims MUST remain available to Kotlin member and package
+lookup.
 
 ## REQ-3103
 

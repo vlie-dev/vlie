@@ -370,9 +370,15 @@ fn one_per_signature<'db>(
     found
 }
 
-/// The class types whose members a receiver of type `ty` has: its own, or
-/// those of a type variable's bounds or of an intersection's parts.
+/// The class types whose members a receiver of type `ty` has. Kotlin
+/// member selection and extension applicability read the same bounds, including
+/// the member scope of a platform type's lower bound.
 pub(super) fn member_classes<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Vec<Type<'db>> {
+    if crate::kotlin_view::is_kotlin(ctx.view) {
+        return super::receiver_bounds::receiver_bound_classes(ctx, ty)
+            .into_classes()
+            .into_vec();
+    }
     match ty.kind(ctx.db) {
         TypeKind::TypeParam { owner, index } => {
             super::call::type_param_member_bounds(ctx, *owner, *index)
@@ -381,12 +387,6 @@ pub(super) fn member_classes<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) ->
             .iter()
             .flat_map(|part| member_classes(ctx, *part))
             .collect(),
-        // Kotlin function types are instances of FunctionN<P..., R>. Read
-        // members through that class with the parameters and result intact.
-        // This is also the receiver of an implicit invoke() in an extension.
-        TypeKind::Function { .. } if crate::kotlin_view::is_kotlin(ctx.view) => {
-            vec![crate::subtype_checker::function_class(ctx.db, ctx.view, ty).unwrap_or(ty)]
-        }
         _ => vec![ty],
     }
 }
@@ -433,6 +433,19 @@ impl<'db> Reached<'db> {
             name,
             dispatch: None,
         }
+    }
+
+    /// The last sighting of a declaration in unsuccessful tower resolution.
+    /// K2's override filtering replaces an earlier occurrence of the same
+    /// declaration with the later one even when their dispatch types differ.
+    pub(super) fn refused(
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+        name: &ResolvedName<'db>,
+    ) -> Self {
+        Self::each(ctx, expr, name)
+            .pop()
+            .unwrap_or_else(|| Self::declared(name.clone()))
     }
 
     /// The member extension `name` through the dispatch receiver `dispatch`.

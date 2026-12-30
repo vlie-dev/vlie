@@ -381,7 +381,7 @@ fn class_file_identity<'db>(
     name: &str,
 ) -> TypeId<'db> {
     let (_, relative) = crate::decl_provider::split_stub_fqn(name);
-    let segments: Vec<&str> = relative.split('$').collect();
+    let segments = crate::decl_provider::binary_class_segments(relative);
     let qualified = |simple: &str| {
         if package.is_empty() {
             simple.to_owned()

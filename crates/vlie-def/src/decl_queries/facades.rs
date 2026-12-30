@@ -198,10 +198,9 @@ fn classpath_facade_members<'db>(
             {
                 // Kotlin code names a function as its source does, whatever
                 // JVM name `@JvmName` gives it: `sum` and not `sumOfInt`.
-                let name = decl
-                    .kotlin_member(m.member_index)
-                    .and_then(|member| member.function())
-                    .map_or(m.name.as_str(), |function| function.name.as_str());
+                let Some(name) = decl.kotlin_package_member_name(m) else {
+                    continue;
+                };
                 members.push((Box::<str>::from(name), tid, m.member_index));
             }
         }

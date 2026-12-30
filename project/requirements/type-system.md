@@ -732,11 +732,13 @@ declaration-site variance.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_members_of_mapped_types.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_builtins-are-java-serializable.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/RdReceiverMappedDefaults.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt]
 
 In a JVM or Android compilation, a mapped Kotlin type MUST show Kotlin
