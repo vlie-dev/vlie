@@ -3,9 +3,10 @@
 
 //! Release version policy shared by preparation and packaging.
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use semver::Version;
+use serde::Deserialize;
 use std::io::{self, Read};
 
 #[derive(Args)]
@@ -25,6 +26,32 @@ enum Field {
     Package,
     #[value(name = "check-tags")]
     CheckTags,
+    #[value(name = "check-milestone")]
+    CheckMilestone,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Milestone {
+    pub(crate) title: String,
+    pub(crate) open_issues: u64,
+}
+
+pub(crate) fn check_milestone(tag: &str, pages: &[Vec<Milestone>]) -> Result<()> {
+    let matches: Vec<&Milestone> = pages
+        .iter()
+        .flatten()
+        .filter(|item| item.title == tag)
+        .collect();
+    ensure!(
+        matches.len() == 1,
+        "Expected one milestone named {tag}, found {}",
+        matches.len()
+    );
+    ensure!(
+        matches[0].open_issues == 0,
+        "Milestone {tag} has open issues"
+    );
+    Ok(())
 }
 
 pub(super) fn parse(text: &str) -> Result<Version> {
@@ -84,6 +111,13 @@ pub(crate) fn run(args: &VersionArgs) -> Result<()> {
             let mut input = String::new();
             io::stdin().read_to_string(&mut input)?;
             check_reuse(&v, &tags(&input).collect::<Vec<_>>(), true)?;
+        }
+        Field::CheckMilestone => {
+            let mut input = String::new();
+            io::stdin().read_to_string(&mut input)?;
+            let pages: Vec<Vec<Milestone>> =
+                serde_json::from_str(&input).context("parsing milestones JSON")?;
+            check_milestone(&format!("v{v}"), &pages)?;
         }
     }
     Ok(())

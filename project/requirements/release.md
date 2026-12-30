@@ -243,23 +243,39 @@ run an incompatible server without alerting the user.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-30
 - verification: judgement
 - verifier: person
 
+A release MUST run in two stages separated by the signed `v<version>`
+tag. Before the tag is set, a manual release preparation workflow on
+`main` MUST check manifest version agreement, changelog notes, zero open
+issues on the `v<version>` milestone, and a passing CI run on that exact
+commit, build debug binaries for all eight platforms without
+optimization or profile training, assemble the distribution through the
+shared packaging workflow, and run the local installer smoke tests
+(confirming version, reinstall, and corrupted-archive rejection), Linux
+package lifecycle checks, and the Linux acceptance scenario (installing
+the assembled candidate, trusting, syncing, and checking mixed Java and
+Kotlin Maven and Gradle projects, verifying dependency navigation and
+diagnostics in VS Code and Neovim, and querying a Kotlin function's Java
+caller through MCP).
+
 When a tag `v<version>` whose version is the workspace version is
-pushed, the release workflow MUST publish a GitHub release holding, for
-each of `linux-x64-glibc`, `linux-arm64-glibc`, `linux-x64-musl`,
-`linux-arm64-musl`, `darwin-x64`, `darwin-arm64`, `win32-x64` and
-`win32-arm64`, the archive `vlie-<version>-<platform>.tar.gz`, or `.zip`
-for a `win32` platform, with both `dist`-profile executables, `vlie` and
-`vlied`, at its root, beside a `<archive>.sha256` file for each archive
-and one `SHA256SUMS` covering the archives and the eight native VSIX
-packages.
+pushed, the release workflow MUST require a successful preparation run
+on that exact `main` commit before starting any build, then publish a
+GitHub release holding, for each of `linux-x64-glibc`,
+`linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`,
+`darwin-arm64`, `win32-x64` and `win32-arm64`, the archive
+`vlie-<version>-<platform>.tar.gz`, or `.zip` for a `win32` platform,
+with both `dist`-profile executables, `vlie` and `vlied`, at its root,
+beside a `<archive>.sha256` file for each archive and one `SHA256SUMS`
+covering the archives, the eight native VSIX packages, and the four
+Linux packages.
 
 Before publication, the release workflow MUST exercise each of the eight
-release binaries on its native architecture by running the paired
-executables. The client MUST report the expected Java and Kotlin
+optimized release binaries on its native architecture by running the
+paired executables. The client MUST report the expected Java and Kotlin
 diagnostics through `vlie check --no-sync` with exit status 1 and
 through LSP stdio diagnostic pulls after initialization. It MUST
 complete LSP shutdown and exit with status 0. The macOS and Windows
@@ -270,20 +286,16 @@ by
 
 The release MUST include POSIX and PowerShell installers that select the
 host archive, verify its checksum, and install the paired binaries. Both
-MUST support an explicit version and destination, upgrade on repeated
-invocation, and require an explicit version to downgrade. A failed
-staging or engine replacement MUST preserve the installed pair. Native
-draft installer smoke tests MUST confirm the version and reject a
-corrupted archive. See
+MUST support an explicit version, destination, and local `--assets`
+directory, upgrade on repeated invocation, and require an explicit
+version to downgrade. A failed staging or engine replacement MUST
+preserve the installed pair. Preparation local installer smoke tests
+MUST confirm the version, reinstall, and reject a corrupted archive;
+native draft installer smoke tests MUST confirm download from the draft,
+signed attestation verification, and the installed final binaries. See
 [installer tests](../../crates/vlie-xtask/tests/it/installers.rs) and
-[draft smoke checks](../../crates/vlie-xtask/src/release/installer_smoke.rs).
-
-The Linux release acceptance job MUST install the assembled candidate,
-trust, sync and check mixed Java and Kotlin Maven and Gradle projects,
-verify dependency navigation and diagnostics in VS Code and Neovim, and
-query a Kotlin function's Java caller through MCP. Publication MUST
-require the acceptance job to pass and the milestone named by the tag to
-have no open issues. Release notes MUST link the acceptance run.
+[installer smoke checks](../../crates/vlie-xtask/src/release/installer_smoke.rs).
+Release notes MUST link the passing preparation acceptance run.
 
 The packaging workflow selects the official server archive for each VSIX
 target. Checksums bind the packaged binary to its release archive and
@@ -416,22 +428,23 @@ from shipping unnoticed.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-30
 - verification: static
-- tests: [crates/vlie-xtask/tests/it/linux_packages.rs,
-  crates/vlie-xtask/tests/it/release_workflow.rs,
-  .github/workflows/release-verify.yml]
+- tests: [.github/workflows/release-package.yml,
+  .github/workflows/release-prepare.yml,
+  crates/vlie-xtask/tests/it/linux_packages.rs,
+  crates/vlie-xtask/tests/it/release_workflow.rs]
 
 Each release MUST publish a `.deb` and an `.rpm` for x64 and arm64,
 holding the binaries of that architecture's published glibc archive, not
 a second compile. A package MUST install `vlie` and `vlied` in
 `/usr/bin` with the license, declare the minimum glibc version as a
 dependency, and be covered by `SHA256SUMS`, a CycloneDX SBOM and signed
-attestations. Before publication, the release workflow MUST install,
-upgrade, and remove both architectures' packages in current Debian,
-Ubuntu and Fedora containers, with `vlie version` matching the tag, and
-MUST check that a system with an older glibc refuses them and names the
-required version.
+attestations. Before the release tag is set, release preparation MUST
+install, upgrade, and remove both architectures' packages in current
+Debian, Ubuntu and Fedora containers, with `vlie version` matching the
+release, and MUST check that a system with an older glibc refuses them
+and names the required version.
 
 Debian, Ubuntu, Fedora and RHEL users expect a native package, which
 records its files and removes them cleanly, and a refusal at install

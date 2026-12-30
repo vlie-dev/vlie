@@ -235,7 +235,7 @@ fn release_archive_windows_is_zip_of_executables_and_license() -> Result<()> {
 
 #[test]
 fn release_archive_packages_the_complete_eight_target_matrix() -> Result<()> {
-    let workflow = fs::read_to_string(repo_root()?.join(".github/workflows/release-build.yml"))?;
+    let workflow = fs::read_to_string(repo_root()?.join(".github/workflows/release-package.yml"))?;
     let job = workflow
         .split("\n  package:\n")
         .nth(1)

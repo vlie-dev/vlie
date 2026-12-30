@@ -30,16 +30,22 @@ pub(crate) fn tools_dir() -> Result<PathBuf> {
     Ok(repo_root()?.join("tools"))
 }
 
+pub(crate) fn workflow(name: &str) -> Result<String> {
+    Ok(fs::read_to_string(
+        repo_root()?.join(format!(".github/workflows/{name}.yml")),
+    )?)
+}
+
 pub(crate) fn release_workflows() -> Result<String> {
-    let dir = repo_root()?.join(".github/workflows");
     let mut parts = Vec::new();
     for name in [
         "release",
         "release-build",
+        "release-package",
         "release-verify",
         "release-publish",
     ] {
-        parts.push(fs::read_to_string(dir.join(format!("{name}.yml")))?);
+        parts.push(workflow(name)?);
     }
     Ok(parts.join("\n"))
 }

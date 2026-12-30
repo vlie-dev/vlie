@@ -220,6 +220,54 @@ fn release_workflow_tag_check_allows_reruns_but_rejects_reuse() {
     }
 }
 
+#[test]
+fn release_version_check_milestone_requires_unique_closed_milestone() {
+    for (payload, expected_status, expected_err) in [
+        (
+            r#"[[{"title":"v0.0.5-pre-alpha","open_issues":0}]]"#,
+            0,
+            None,
+        ),
+        (
+            r#"[[{"title":"v0.0.4-pre-alpha","open_issues":0}]]"#,
+            1,
+            Some("Expected one milestone named v0.0.5-pre-alpha"),
+        ),
+        (
+            r#"[[{"title":"v0.0.5-pre-alpha","open_issues":2}]]"#,
+            1,
+            Some("has open issues"),
+        ),
+        (
+            r#"[[{"title":"v0.0.5-pre-alpha","open_issues":0}],[{"title":"v0.0.5-pre-alpha","open_issues":0}]]"#,
+            1,
+            Some("found 2"),
+        ),
+    ] {
+        let mut child = Command::new(xtask())
+            .args(["release-version", "0.0.5-pre-alpha", "check-milestone"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert_eq!(result.status.code(), Some(expected_status), "{payload}");
+        if let Some(err) = expected_err {
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains(err),
+                "{payload}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+    }
+}
+
 const MANIFESTS: [&str; 7] = [
     "editors/vscode/package.json",
     "editors/vscode/package-lock.json",

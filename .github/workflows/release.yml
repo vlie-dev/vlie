@@ -1,5 +1,8 @@
-# Build the server and VSIX files together. A signed version tag publishes
-# to GitHub Releases. Manual development runs retain the same set as artifacts.
+# Stage 2 of a release: triggered by a signed version tag after Release
+# preparation (`release-prepare.yml`) passed on that exact `main` commit. Builds
+# optimized binaries with profile training, signs, packages, attests, verifies
+# the final files, and publishes. Manual runs test the optimized build without
+# publishing.
 name: Release
 
 on:
@@ -25,13 +28,14 @@ env:
 
 jobs:
   meta:
-    name: Resolve version
+    name: Verify tag and preparation
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
       build_id: ${{ steps.version.outputs.build_id }}
+      prep_run: ${{ steps.version.outputs.prep_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,49 +47,24 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
-      # The archive names carry the workspace version, and a tag that names
-      # another version would publish a binary reporting the wrong one.
+      # A tag run requires a signed tag on `main` and a successful Release
+      # preparation run on that exact commit before any build starts.
       - id: version
         env:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           version=$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.name == "vlie") | .version')
           if [ -z "$version" ]; then
             echo "::error::cargo metadata reported no version for the vlie package"
             exit 1
           fi
-          numeric=$(cargo --locked xtask release-version "$version" numeric)
-          git tag --list 'v*' | cargo --locked xtask release-version "$version" check-tags
-          test "$(jq -r .version editors/vscode/package.json)" = "$numeric" || {
-            echo "::error::editors/vscode/package.json version must carry the numeric workspace version $numeric"
-            exit 1
-          }
-          test "$(jq -r .vlieVersion editors/vscode/package.json)" = "$version" || {
-            echo "::error::editors/vscode/package.json vlieVersion must carry the full workspace version $version"
-            exit 1
-          }
-          for manifest in editors/vim/coc-vlie/package.json \
-            editors/sublime/package.json grammars/package.json; do
-            test "$(jq -r .version "$manifest")" = "$version" || {
-              echo "::error::$manifest does not carry workspace version $version"
-              exit 1
-            }
-          done
-          for manifest in editors/zed/extension.toml editors/zed/Cargo.toml; do
-            test "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -n 1)" = "$version" || {
-              echo "::error::$manifest does not carry workspace version $version"
-              exit 1
-            }
-          done
-          grep -qx "return '$version'" editors/neovim/lua/vlie/version.lua || {
-            echo "::error::editors/neovim/lua/vlie/version.lua does not carry workspace version $version"
-            exit 1
-          }
           publish=false
           build_version=dev
+          prep_run=
           if [ "$EVENT" = "push" ]; then
             if [ "$REF_NAME" != "v$version" ]; then
               echo "::error::tag $REF_NAME doesn't name the workspace version v$version"
@@ -97,19 +76,19 @@ jobs:
             test -n "$tag_sha" || { echo "::error::$REF_NAME must be an annotated, signed tag"; exit 1; }
             verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq '.verification.verified')
             test "$verified" = true || { echo "::error::$REF_NAME has no verified signature"; exit 1; }
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&head_sha=$commit&event=workflow_dispatch&status=success" \
-              --jq '.workflow_runs | length' | grep -Ex '[1-9][0-9]*' || {
-                echo "::error::run CI successfully on this exact main commit before tagging"
-                exit 1
-              }
-            cargo --locked xtask release-notes notes "$version" >/dev/null
+            prep_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-prepare.yml/runs?branch=main&head_sha=$commit&event=workflow_dispatch&status=success&per_page=100" \
+              --jq ".workflow_runs[] | select(.head_sha == \"$commit\" and .conclusion == \"success\") | .id" 2>/dev/null | head -n 1 || true)
+            if [ -z "$prep_run" ]; then
+              echo "::error::run Release preparation (.github/workflows/release-prepare.yml) successfully on main at $commit before tagging $REF_NAME"
+              exit 1
+            fi
             publish=true
             build_version="$version"
           fi
           date=$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y%m%d)
           sha=$(git rev-parse --short=12 HEAD)
-          printf 'version=%s\npublish=%s\nbuild_id=%s\n' \
-            "$version" "$publish" "$build_version+$date.g$sha" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\npublish=%s\nbuild_id=%s\nprep_run=%s\n' \
+            "$version" "$publish" "$build_version+$date.g$sha" "$prep_run" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build
@@ -121,8 +100,19 @@ jobs:
     uses: ./.github/workflows/release-build.yml
     with:
       version: ${{ needs.meta.outputs.version }}
-      build_id: ${{ needs.meta.outputs.build_id }}
       measure: ${{ inputs.measure == true }}
+    secrets: inherit
+
+  packaging:
+    name: Package
+    needs: [meta, build]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release-package.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      build_id: ${{ needs.meta.outputs.build_id }}
 
   # The attestations name this file as their signer, and the installers and
   # `tools/verify-release.sh` accept no other, so these two jobs stay here. They
@@ -130,7 +120,7 @@ jobs:
   # run attests and verifies the same way as a tag run, but never publishes.
   provenance:
     name: Attest build provenance
-    needs: [build]
+    needs: [packaging]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -140,7 +130,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build.outputs.artifact }}
+          name: ${{ needs.packaging.outputs.artifact }}
           path: dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -148,7 +138,7 @@ jobs:
 
   sbom:
     name: Attest SBOM (${{ matrix.target }})
-    needs: [meta, build]
+    needs: [meta, packaging]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -174,7 +164,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build.outputs.artifact }}
+          name: ${{ needs.packaging.outputs.artifact }}
           path: dist
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -196,21 +186,20 @@ jobs:
 
   verify:
     name: Verify
-    needs: [meta, build, provenance, sbom]
+    needs: [meta, packaging, provenance, sbom]
     permissions:
       contents: read
       actions: read
       attestations: read
-      issues: read
     uses: ./.github/workflows/release-verify.yml
     with:
       version: ${{ needs.meta.outputs.version }}
       publish: ${{ needs.meta.outputs.publish }}
-      artifact: ${{ needs.build.outputs.artifact }}
+      artifact: ${{ needs.packaging.outputs.artifact }}
 
   publish:
     name: Publish
-    needs: [meta, build, verify]
+    needs: [meta, packaging, verify]
     if: needs.meta.outputs.publish == 'true'
     permissions:
       contents: write
@@ -220,6 +209,7 @@ jobs:
     uses: ./.github/workflows/release-publish.yml
     with:
       version: ${{ needs.meta.outputs.version }}
-      artifact: ${{ needs.build.outputs.artifact }}
+      artifact: ${{ needs.packaging.outputs.artifact }}
       verification: ${{ needs.verify.result }}
+      preparation_run: ${{ needs.meta.outputs.prep_run }}
     secrets: inherit

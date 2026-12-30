@@ -1,0 +1,340 @@
+# Stage 1 of a release: run by hand on `main` before the tag exists. Checks
+# versions, changelog, milestone, and CI, builds debug binaries for every
+# platform (no optimization, no training, no signing), puts them through the
+# shared release packaging, and runs the local installers, Linux package checks,
+# and acceptance tests. Publishes nothing.
+name: Release preparation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: read
+
+concurrency:
+  group: release-prepare-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  meta:
+    name: Check release readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build_id: ${{ steps.version.outputs.build_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "vlie") | .version')
+          if [ -z "$version" ]; then
+            echo "::error::cargo metadata reported no version for the vlie package"
+            exit 1
+          fi
+          numeric=$(cargo --locked xtask release-version "$version" numeric)
+          git tag --list 'v*' | cargo --locked xtask release-version "$version" check-tags
+          test "$(jq -r .version editors/vscode/package.json)" = "$numeric" || {
+            echo "::error::editors/vscode/package.json version must carry the numeric workspace version $numeric"
+            exit 1
+          }
+          test "$(jq -r .vlieVersion editors/vscode/package.json)" = "$version" || {
+            echo "::error::editors/vscode/package.json vlieVersion must carry the full workspace version $version"
+            exit 1
+          }
+          for manifest in editors/vim/coc-vlie/package.json \
+            editors/sublime/package.json grammars/package.json; do
+            test "$(jq -r .version "$manifest")" = "$version" || {
+              echo "::error::$manifest does not carry workspace version $version"
+              exit 1
+            }
+          done
+          for manifest in editors/zed/extension.toml editors/zed/Cargo.toml; do
+            test "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -n 1)" = "$version" || {
+              echo "::error::$manifest does not carry workspace version $version"
+              exit 1
+            }
+          done
+          grep -qx "return '$version'" editors/neovim/lua/vlie/version.lua || {
+            echo "::error::editors/neovim/lua/vlie/version.lua does not carry workspace version $version"
+            exit 1
+          }
+          cargo --locked xtask release-notes notes "$version" >/dev/null
+          commit=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$commit" origin/main || {
+            echo "::error::release preparation must run on a commit of main"
+            exit 1
+          }
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&head_sha=$commit&event=workflow_dispatch&status=success" \
+            --jq '.workflow_runs | length' | grep -Ex '[1-9][0-9]*' || {
+              echo "::error::run CI successfully on this exact main commit before preparing the release"
+              exit 1
+            }
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" \
+            | cargo --locked xtask release-version "$version" check-milestone
+          date=$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y%m%d)
+          sha=$(git rev-parse --short=12 HEAD)
+          printf 'version=%s\nbuild_id=%s\n' \
+            "$version" "prep+$date.g$sha" >> "$GITHUB_OUTPUT"
+
+  # Debug builds only: no optimization, no profile training, and no signing.
+  build:
+    name: Debug binaries (${{ matrix.platform }})
+    needs: [meta]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64-glibc
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - platform: linux-arm64-glibc
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - platform: linux-x64-musl
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - platform: linux-arm64-musl
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+          - platform: darwin-x64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - platform: darwin-arm64
+            target: aarch64-apple-darwin
+            runner: macos-15
+          - platform: win32-x64
+            target: x86_64-pc-windows-msvc
+            runner: windows-2025
+          - platform: win32-arm64
+            target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install rustup (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          if command -v rustup > /dev/null; then exit 0; fi
+          host="${TARGET%%-*}-pc-windows-msvc"
+          url="https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
+          curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/rustup-init.exe" "$url"
+          expected=$(curl --proto '=https' --tlsv1.2 -sSf "$url.sha256" | cut -d' ' -f1)
+          actual=$(sha256sum "$RUNNER_TEMP/rustup-init.exe" | cut -d' ' -f1)
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::rustup-init.exe doesn't match its published checksum"
+            exit 1
+          fi
+          "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
+          printf '%s\\bin\n' "${CARGO_HOME:-$USERPROFILE\\.cargo}" >> "$GITHUB_PATH"
+
+      - name: Install the toolchain
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          rustc --version
+
+      - name: Install musl tools
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools
+          echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+          if [ "$PLATFORM" = linux-x64-musl ]; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          else
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          fi
+          echo "TARGET_CC=musl-gcc" >> "$GITHUB_ENV"
+
+      - name: Link the C runtime statically
+        if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+
+      - name: Build debug binaries
+        run: |
+          set -euo pipefail
+          cargo build --locked -p vlie -p vlied -p vlie-xtask --target "$TARGET"
+          suffix=
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=.exe; fi
+          mkdir -p handoff
+          cp "target/$TARGET/debug/vlie$suffix" "target/$TARGET/debug/vlied$suffix" handoff/
+          printf 'unsigned\n' > handoff/signing
+          echo "VLIE_XTASK=target/$TARGET/debug/xtask$suffix" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.platform }}
+          path: handoff/*
+          if-no-files-found: error
+
+      - name: Keep xtask for preparation checks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xtask-${{ matrix.platform }}
+          path: ${{ env.VLIE_XTASK }}
+          if-no-files-found: error
+
+  packaging:
+    name: Package
+    needs: [meta, build]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release-package.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      build_id: ${{ needs.meta.outputs.build_id }}
+
+  # Exercises `install.sh --assets` and `install.ps1 --assets` on every native
+  # platform (including Alpine on Linux): archive selection, checksum
+  # verification, reinstall, corrupted-archive rejection, and pair preservation.
+  verify-local-installers:
+    name: Local installer (${{ matrix.runner }})
+    needs: [meta, packaging]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux-x64-glibc, musl_platform: linux-x64-musl }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64-glibc, musl_platform: linux-arm64-musl }
+          - { runner: macos-15-intel, platform: darwin-x64 }
+          - { runner: macos-15, platform: darwin-arm64 }
+          - { runner: windows-2025, platform: win32-x64 }
+          - { runner: windows-11-arm, platform: win32-arm64 }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.packaging.outputs.artifact }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-${{ matrix.platform }}
+          path: ${{ runner.temp }}/xtask
+      - if: runner.os == 'Linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-${{ matrix.musl_platform }}
+          path: ${{ runner.temp }}/xtask-musl
+      - env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            "$RUNNER_TEMP/xtask/xtask.exe" installer-smoke --assets dist "$VERSION"
+          else
+            chmod +x "$RUNNER_TEMP/xtask/xtask"
+            "$RUNNER_TEMP/xtask/xtask" installer-smoke --assets dist "$VERSION"
+          fi
+      - name: Verify the local musl installer on Alpine
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          chmod +x "$RUNNER_TEMP/xtask-musl/xtask"
+          docker run --rm --network none -e VERSION \
+            -v "$PWD/dist:/dist:ro" \
+            -v "$RUNNER_TEMP/xtask-musl/xtask:/usr/local/bin/xtask:ro" \
+            alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
+            sh -ec 'xtask installer-smoke --assets /dist "$VERSION"'
+
+  # Each architecture's packages install, upgrade and remove in the current
+  # Debian, Ubuntu and Fedora, and an older glibc refuses them (REQ-0967).
+  verify-linux-packages:
+    name: Linux packages (${{ matrix.arch }})
+    needs: [meta, packaging]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.packaging.outputs.artifact }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages-previous
+          path: previous
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-linux-${{ matrix.arch }}-glibc
+          path: ${{ runner.temp }}/xtask
+      - env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
+          VLIE_XTASK="$RUNNER_TEMP/xtask/xtask" tools/verify-linux-packages.sh "$ARCH" "$VERSION" dist previous
+
+  acceptance:
+    name: Acceptance tests
+    needs: [meta, packaging]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.packaging.outputs.artifact }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-linux-x64-glibc
+          path: ${{ runner.temp }}/xtask
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+          cache: false
+      - run: mise install java maven gradle node neovim@0.11.5
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+      - run: mise exec node -- npm ci
+        working-directory: editors/vscode
+      - name: Run acceptance scenario
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
+          mise exec java maven gradle node neovim@0.11.5 -- "$RUNNER_TEMP/xtask/xtask" release-acceptance dist "$VERSION"

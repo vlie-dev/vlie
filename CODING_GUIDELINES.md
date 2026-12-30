@@ -716,7 +716,7 @@ While Vlie is `0.x.y`, a release may break a surface listed in
 Prepare a release in this order:
 
 1. Close every issue in the milestone or move it, then close the
-   milestone. An open issue blocks the tag.
+   milestone. An open issue blocks preparation and tagging.
 2. Move the `Unreleased` entries in `CHANGELOG.md` into a section for
    the new version, grouped under Breaking, Added, Changed, Deprecated,
    Removed, Fixed and Security. Do the same for
@@ -726,18 +726,37 @@ Prepare a release in this order:
    `editors/` to match, because a plugin carries the server's version
    (REQ-9965). Open the change as a pull request, so CI runs the full
    test verb on it. A failing check blocks the release commit.
-5. Commit `chore: release v<version>`.
-6. Sign a tag named `v<version>` with its full SemVer version
-   (`REQ-9960`). The one tag releases the server and every plugin, and
-   each plugin reads the grammars in `grammars/` at its own commit, so
-   nothing else is tagged first.
-7. Push the tag. `.github/workflows/release.yml` builds, signs and
-   publishes the server's binaries as a GitHub release, and fails if the
-   tag doesn't name the workspace version. Run it by hand first for a
-   dry run, which publishes nothing, and read its warnings: an unsigned
-   platform says so there. Each plugin's release job publishes that
-   plugin from the same tag. No plugin has a release job yet; each
-   plugin's release automation is tracked in its own GitHub issue.
+5. Merge the release PR onto `main` (`chore: release v<version>`) and
+   run a full manual CI (`ci.yml`) on that exact `main` commit.
+6. Run **Release preparation** (`.github/workflows/release-prepare.yml`)
+   manually on that commit of `main` before creating any tag. It builds
+   debug binaries only (no optimization and no training), validates
+   versions, changelog notes, the closed milestone, and CI status,
+   packages all archives, Linux packages, and VSIX files through the
+   shared packaging workflow (`.github/workflows/release-package.yml`),
+   and runs the local installers, Linux package lifecycle checks, and
+   acceptance tests without publishing. If a job fails from a transient
+   disturbance, re-run the failed job alone; after a fix, re-run
+   preparation on the new `main` commit.
+7. Once preparation passes on that exact commit, sign a tag named
+   `v<version>` with its full SemVer version (`REQ-9960`). The one tag
+   releases the server and every plugin, and each plugin reads the
+   grammars in `grammars/` at its own commit, so nothing else is tagged
+   first.
+8. Push the tag. `.github/workflows/release.yml` first verifies the
+   signed tag and checks for a passing `release-prepare.yml` run on that
+   exact `main` commit, stopping before any build if none exists. It
+   then builds the optimized binaries with profile training, signs,
+   packages through `release-package.yml`, attests, verifies the final
+   files, and publishes the GitHub release (plus optional user guide and
+   `coc-vlie` npm publishing). Read its warnings: an unsigned platform
+   says so there. A failed release job can be re-run without rebuilding
+   targets that passed. A manual run of `release.yml` is no longer a
+   step of a release; it stays available for testing changes to the
+   optimized build itself and publishes nothing. Each plugin's release
+   job publishes that plugin from the same tag. No other plugin has a
+   release job yet; each plugin's release automation is tracked in its
+   own GitHub issue.
 
 [rustdoc-book]:
   https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html

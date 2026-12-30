@@ -162,49 +162,13 @@ jobs:
           VLIE_XTASK: ${{ runner.temp }}\xtask\xtask.exe
         run: ./tools/release-smoke.ps1 -Binary (Join-Path $env:RUNNER_TEMP 'extracted/vlie.exe')
 
-  # Each architecture's packages install, upgrade and remove in the current
-  # Debian, Ubuntu and Fedora, and an older glibc refuses them (REQ-0967).
-  verify-linux-packages:
-    name: Linux packages (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ inputs.artifact }}
-          path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: linux-packages-previous
-          path: previous
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: xtask-linux-${{ matrix.arch }}-glibc
-          path: ${{ runner.temp }}/xtask
-      - env:
-          VERSION: ${{ inputs.version }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          chmod +x "$RUNNER_TEMP/xtask/xtask"
-          VLIE_XTASK="$RUNNER_TEMP/xtask/xtask" tools/verify-linux-packages.sh "$ARCH" "$VERSION" dist previous
-
-  acceptance:
-    name: Acceptance tests
+  # Measures first-use diagnostic latency of the optimized Linux binary against
+  # the 60-second cached budget and syntax-before-sync invariant (REQ-2043).
+  first-use:
+    name: First-use timing
     needs: [verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -222,32 +186,18 @@ jobs:
           version: 2026.12.5
           install: false
           cache: false
-      - run: mise install java maven gradle node neovim@0.11.5
+      - run: mise install java maven gradle
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
-      - run: mise exec node -- npm ci
-        working-directory: editors/vscode
-      - name: Run acceptance scenario
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-          PUBLISH: ${{ inputs.publish }}
-        run: |
-          chmod +x "$RUNNER_TEMP/xtask/xtask"
-          args=()
-          if [ "$PUBLISH" = true ]; then
-            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" > "$RUNNER_TEMP/milestones.json"
-            args+=(--milestones "$RUNNER_TEMP/milestones.json")
-          fi
-          mise exec java maven gradle node neovim@0.11.5 -- "$RUNNER_TEMP/xtask/xtask" release-acceptance dist "$VERSION" "${args[@]}"
-
       - name: Prepare Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
       - name: Measure first use
         env:
           VERSION: ${{ inputs.version }}
-        run: mise exec java maven gradle -- "$RUNNER_TEMP/xtask/xtask" release-first-use dist "$VERSION" "$RUNNER_TEMP/first-use.json"
+        run: |
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
+          mise exec java maven gradle -- "$RUNNER_TEMP/xtask/xtask" release-first-use dist "$VERSION" "$RUNNER_TEMP/first-use.json"
       - name: Upload phase timings
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

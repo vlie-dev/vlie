@@ -249,17 +249,29 @@ release acceptance job requires a milestone with zero open issues.
 Rerun the same command with `--apply` on a clean release branch. Review
 the manifests, lockfiles, Agent Skills (`skills/*/SKILL.md`), and
 changelog in the release PR. After the PR merges and a full manual CI
-run is green on that exact commit, sign and push `v<version>`. During
-pre-alpha, GitHub Releases distributes the server and VSIX files.
-Publishing the `coc-vlie` extension to npm is off until the repository
-variable `PUBLISH_NPM` is `true`. Then the release workflow publishes a
+run is green on that exact `main` commit, run **Release preparation**
+(`.github/workflows/release-prepare.yml`) manually on that commit before
+creating any tag. Preparation uses debug builds only, checks every
+manifest version, changelog notes, the closed milestone, and CI status,
+runs the shared packaging workflow
+(`.github/workflows/release-package.yml`), and exercises the local
+installers, Linux packages, and acceptance tests without publishing.
+Once preparation passes, sign and push `v<version>`. The tag triggers
+`.github/workflows/release.yml`, which requires that passing preparation
+run on the exact tagged commit before starting any build, then builds
+optimized binaries with profile training, signs, packages, attests,
+verifies the final files, and publishes. During pre-alpha, GitHub
+Releases distributes the server and VSIX files. Publishing the
+`coc-vlie` extension to npm is off until the repository variable
+`PUBLISH_NPM` is `true`. Then the release workflow publishes a
 `coc-vlie` pre-release under the `next` tag and a stable version under
-`latest`. A manual release workflow run produces development artifacts
-for inspection. Every release engine (`vlied`) is built with
-profile-guided optimization, and the Linux engines, except x64 musl,
-also with BOLT (`tools/pgo.sh`); developer builds use neither. Start a
-manual run with `measure` set to time the optimized binary against the
-plain `dist` binary on the training projects.
+`latest`. Every release engine (`vlied`) is built with profile-guided
+optimization, and the Linux engines, except x64 musl, also with BOLT
+(`tools/pgo.sh`); developer builds and release preparation use neither.
+A manual run of `release.yml` is not part of releasing, and stays
+available to test changes to the optimized build itself; set `measure`
+to time the optimized binary against the plain `dist` binary on the
+training projects.
 
 npm authenticates the publishing job by trusted publishing, with no
 stored token. An owner of the `coc-vlie` npm package sets this up once,

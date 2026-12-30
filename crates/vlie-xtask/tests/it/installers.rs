@@ -531,35 +531,75 @@ fn installers_local_candidate_install_checks_checksum_and_installs_pair() -> Res
 }
 
 #[test]
-fn installers_xtask_installer_smoke_checks_install_reinstall_and_corruption() -> Result<()> {
+fn installers_powershell_local_candidate_install_checks_checksum_and_installs_pair() -> Result<()> {
+    let Some(mut f) = InstallerFixture::new_powershell()? else {
+        return Ok(());
+    };
+    let home = f.root.join("home");
+    fs::create_dir(&home)?;
+    let destination = home.join(".local/bin");
+    f.stub("gh", "exit 1")?;
+    f.stub("curl", "exit 1")?;
+    f.env.insert("HOME".to_owned(), home.into_os_string());
+
+    let run = |extra: &[&str]| -> Result<Output> {
+        Ok(Command::new("pwsh")
+            .args(["-NoProfile", "-File"])
+            .arg(repo_root()?.join("install.ps1"))
+            .arg("--assets")
+            .arg(&f.assets)
+            .args(extra)
+            .env_clear()
+            .envs(&f.env)
+            .output()?)
+    };
+
+    let res = run(&[])?;
+    assert!(!res.status.success());
+    assert!(String::from_utf8_lossy(&res.stderr).contains("--assets requires --version"));
+    assert!(!destination.exists());
+
+    let sums = f.assets.join("SHA256SUMS");
+    let original = fs::read_to_string(&sums)?;
+    let archive_name = f
+        .archive
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("archive file name")?;
+    fs::write(&sums, format!("{}  {archive_name}\n", "0".repeat(64)))?;
+    let res = run(&["--version", "1.2.3"])?;
+    assert!(!res.status.success());
+    assert!(String::from_utf8_lossy(&res.stderr).contains("does not match SHA256SUMS"));
+    assert!(!destination.exists());
+
+    fs::write(&sums, original)?;
+    let res = run(&["--version", "1.2.3"])?;
+    assert!(
+        res.status.success(),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    for name in ["vlie", "vlied"] {
+        let out = Command::new(destination.join(name)).output()?;
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "vlie 1.2.3");
+    }
+    Ok(())
+}
+
+#[test]
+fn installers_xtask_installer_smoke_local_checks_install_reinstall_and_corruption() -> Result<()> {
     let f = InstallerFixture::new_shell()?;
     vlie_test_support::copy_executable(
         repo_root()?.join("install.sh"),
         f.assets.join("install.sh"),
     )?;
-    f.stub(
-        "gh",
-        r#"
-case "$1" in
-    --version) echo "gh version 2.108.0" ;;
-    auth) exit 0 ;;
-    release)
-        pattern=""; dir=""
-        while [ "$#" -gt 0 ]; do
-            case "$1" in
-                --pattern) pattern="$2"; shift 2 ;;
-                --dir) dir="$2"; shift 2 ;;
-                *) shift ;;
-            esac
-        done
-        cp "$ASSETS/$pattern" "$dir/$pattern" ;;
-    attestation) exit 0 ;;
-    *) exit 1 ;;
-esac
-"#,
-    )?;
+    // Preparation runs offline with --assets and must not need gh or curl.
+    f.stub("gh", "exit 1")?;
+    f.stub("curl", "exit 1")?;
     let res = Command::new(crate::xtask())
-        .args(["installer-smoke", "1.2.3"])
+        .args(["installer-smoke", "--assets"])
+        .arg(&f.assets)
+        .arg("1.2.3")
         .env_clear()
         .envs(&f.env)
         .output()?;
@@ -572,11 +612,20 @@ esac
     Ok(())
 }
 
-fn run_installer_smoke_with_stub_installer(installer_body: &str) -> Result<Output> {
+#[test]
+fn installers_xtask_installer_smoke_draft_verifies_download_attestation_and_version() -> Result<()>
+{
     let f = InstallerFixture::new_shell()?;
+    vlie_test_support::copy_executable(
+        repo_root()?.join("install.sh"),
+        f.assets.join("install.sh"),
+    )?;
+    let gh_log = f.root.join("gh.log");
     f.stub(
         "gh",
-        r#"
+        &format!(
+            r#"
+echo "$*" >> "{}"
 case "$1" in
     --version) echo "gh version 2.108.0" ;;
     auth) exit 0 ;;
@@ -594,10 +643,33 @@ case "$1" in
     *) exit 1 ;;
 esac
 "#,
+            gh_log.display()
+        ),
     )?;
+    let res = Command::new(crate::xtask())
+        .args(["installer-smoke", "1.2.3"])
+        .env_clear()
+        .envs(&f.env)
+        .output()?;
+    assert!(
+        res.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&res.stdout),
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let log = fs::read_to_string(&gh_log)?;
+    assert!(log.contains("release download v1.2.3"), "{log}");
+    assert!(log.contains("attestation verify"), "{log}");
+    Ok(())
+}
+
+fn run_local_installer_smoke_with_stub_installer(installer_body: &str) -> Result<Output> {
+    let f = InstallerFixture::new_shell()?;
     write_executable(f.assets.join("install.sh"), installer_body)?;
     Ok(Command::new(crate::xtask())
-        .args(["installer-smoke", "1.2.3"])
+        .args(["installer-smoke", "--assets"])
+        .arg(&f.assets)
+        .arg("1.2.3")
         .env_clear()
         .envs(&f.env)
         .output()?)
@@ -605,7 +677,7 @@ esac
 
 #[test]
 fn installers_xtask_installer_smoke_refuses_accepted_corrupted_archive() -> Result<()> {
-    let res = run_installer_smoke_with_stub_installer(
+    let res = run_local_installer_smoke_with_stub_installer(
         r#"#!/bin/sh
 set -eu
 dir=""
@@ -630,7 +702,7 @@ done
 
 #[test]
 fn installers_xtask_installer_smoke_refuses_wrong_installed_version() -> Result<()> {
-    let res = run_installer_smoke_with_stub_installer(
+    let res = run_local_installer_smoke_with_stub_installer(
         r#"#!/bin/sh
 set -eu
 dir=""
@@ -652,7 +724,7 @@ done
 
 #[test]
 fn installers_xtask_installer_smoke_refuses_pair_mutation_on_failed_install() -> Result<()> {
-    let res = run_installer_smoke_with_stub_installer(
+    let res = run_local_installer_smoke_with_stub_installer(
         r#"#!/bin/sh
 set -eu
 dir=""
