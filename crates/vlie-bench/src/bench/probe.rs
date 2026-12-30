@@ -67,8 +67,8 @@ pub(crate) const PROBES: &[Probe] = &[
         expect_movement: true,
     },
     Probe {
-        name: "strikt",
-        question: "mixed assertion DSL — generics, receiver lambdas and Java interop",
+        name: "retrofit",
+        question: "mixed HTTP client — generic call adapters, lambdas and Java/Kotlin interop",
         expect_movement: true,
     },
 ];

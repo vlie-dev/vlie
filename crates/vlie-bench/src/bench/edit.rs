@@ -31,8 +31,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use vlie_common::SyntaxKind;
 use vlie_common::counters::WorkCount;
+use vlie_common::{FileId, SyntaxKind};
 use vlie_parser::AstNode as _;
 
 use super::probe::{self, Selected};
@@ -111,7 +111,14 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     let mut projects = Vec::new();
     let mut edited_files = Vec::new();
     for project in &selected {
-        let Some(file) = representative_file(&project.dir) else {
+        let mut session = vlied::Session::open(&project.dir, None, args.jobs, |warning| {
+            eprintln!("warning: {warning}");
+        })
+        .with_context(|| format!("loading {}", project.dir.display()))?;
+        if args.all_diagnostics {
+            session.enable_all_diagnostics();
+        }
+        let Some((edited, file)) = representative_file(&session) else {
             eprintln!(
                 "skipping {} — no Java or Kotlin source with a block body",
                 project.name
@@ -125,7 +132,7 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
             file.strip_prefix(&project.dir).unwrap_or(&file).display()
         );
         let mut figures = open_figures(&binary, project, &file, &args)?;
-        figures.extend(edit_figures(project, &file, &args)?);
+        figures.extend(edit_figures(&mut session, edited, &file, &args)?);
         edited_files.push((
             project.name.clone(),
             file.strip_prefix(&project.dir)
@@ -207,25 +214,28 @@ fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The Java or Kotlin file of median size with a block body to edit, ties broken by
-/// path, so two runs edit the same file. Median rather than first, because
-/// sort order tends to select a tiny `package-info.java` that understates the
-/// work an edit causes.
-fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
-    let mut sources: Vec<(u64, std::path::PathBuf)> = walkdir::WalkDir::new(project)
-        .into_iter()
-        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != "build")
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
-        .filter(|entry| {
-            entry
-                .path()
+/// The Java or Kotlin file of median size in the loaded session with a block
+/// body to edit, ties broken by path, so two runs edit the same file. Median
+/// rather than first, because sort order tends to select a tiny
+/// `package-info.java` that understates the work an edit causes.
+fn representative_file(session: &vlied::Session) -> Option<(FileId, std::path::PathBuf)> {
+    let mut sources: Vec<(usize, std::path::PathBuf, FileId, Arc<str>)> = session
+        .files()
+        .iter()
+        .copied()
+        .filter_map(|id| {
+            let path = session.path(id);
+            let supported = path
                 .extension()
-                .is_some_and(|e| e == "java" || e == "kt")
+                .is_some_and(|e| e == "java" || e == "kt");
+            if !supported {
+                return None;
+            }
+            let (_, text) = session.source(id)?;
+            Some((text.len(), path.to_path_buf(), id, text))
         })
-        .filter_map(|entry| Some((entry.metadata().ok()?.len(), entry.into_path())))
         .collect();
-    sources.sort();
+    sources.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     // Walk outward from the median until a file has a method body to edit.
     let mid = sources.len() / 2;
     (0..sources.len())
@@ -237,12 +247,8 @@ fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
             }
         })
         .filter_map(|i| sources.get(i))
-        .find(|(_, path)| {
-            std::fs::read_to_string(path)
-                .ok()
-                .is_some_and(|text| edit(path, &text, EditKind::Body).is_some())
-        })
-        .map(|(_, path)| path.clone())
+        .find(|(_, path, _, text)| edit(path, text, EditKind::Body).is_some())
+        .map(|(_, path, id, _)| (*id, path.clone()))
 }
 
 /// `text` with one edit of `kind` applied to its first method: a local
@@ -360,21 +366,12 @@ fn parse_open(stderr: &str) -> Option<(Duration, Duration)> {
 
 /// Time to current diagnostics after each edit, in one loaded project, and
 /// the work each phase re-ran.
-fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<Figure>> {
-    let mut session = vlied::Session::open(&project.dir, None, args.jobs, |warning| {
-        eprintln!("warning: {warning}");
-    })
-    .with_context(|| format!("loading {}", project.dir.display()))?;
-    if args.all_diagnostics {
-        session.enable_all_diagnostics();
-    }
-    let canonical = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
-    let edited = session
-        .files()
-        .iter()
-        .copied()
-        .find(|&id| session.path(id) == canonical)
-        .with_context(|| format!("{} is not in the loaded workspace", file.display()))?;
+fn edit_figures(
+    session: &mut vlied::Session,
+    edited: FileId,
+    file: &Path,
+    args: &EditArgs,
+) -> Result<Vec<Figure>> {
     let all: Vec<_> = session.files().to_vec();
     let (_, original) = session
         .source(edited)
@@ -544,16 +541,21 @@ mod tests {
     #[test]
     fn kotlin_probe_selects_and_edits_a_block_function() {
         let project = tempfile::tempdir().unwrap();
-        let file = project.path().join("A.kt");
+        let src = project.path().join("src/main/kotlin");
+        std::fs::create_dir_all(&src).unwrap();
+        let file = src.join("A.kt");
         let source = "fun expression() = 1\nfun `a name`() { return }\n";
         std::fs::write(&file, source).unwrap();
-        assert_eq!(representative_file(project.path()), Some(file.clone()));
+        let session = vlied::Session::open(project.path(), None, Some(1), |_| {}).unwrap();
+        let canonical = file.canonicalize().unwrap();
+        let (_, chosen) = representative_file(&session).unwrap();
+        assert_eq!(chosen, canonical);
         assert_eq!(
-            edit(&file, source, EditKind::Body).unwrap(),
+            edit(&chosen, source, EditKind::Body).unwrap(),
             "fun expression() = 1\nfun `a name`() { val vlieBenchEdit = 0; return }\n"
         );
         assert!(
-            edit(&file, source, EditKind::Signature)
+            edit(&chosen, source, EditKind::Signature)
                 .unwrap()
                 .contains("`a nameVlieBench`()")
         );
@@ -582,25 +584,66 @@ mod tests {
     }
 
     #[test]
-    fn representative_file_skips_nested_build_directories_and_bodiless_kotlin_files() {
-        let root = tempfile::tempdir().unwrap();
-        let project = root.path().join("build/project");
-        std::fs::create_dir_all(project.join("build")).unwrap();
-        std::fs::create_dir_all(project.join("src")).unwrap();
+    fn representative_file_selects_only_loaded_workspace_files() {
+        let project = tempfile::tempdir().unwrap();
+        let included = project.path().join("app/src/main/kotlin");
+        let build_pkg = included.join("build");
+        let build_out = project.path().join("app/build");
+        let resources = project.path().join("app/src/test/resources");
+        std::fs::create_dir_all(&build_pkg).unwrap();
+        std::fs::create_dir_all(&build_out).unwrap();
+        std::fs::create_dir_all(&resources).unwrap();
+
+        // Smallest file (in workspace, no block body), median files (on disk in
+        // test resources and build output, both outside the loaded workspace),
+        // and largest file (in workspace under a real package named `build`).
+        std::fs::write(included.join("ExprOnly.kt"), "fun e() = 1\n").unwrap();
         std::fs::write(
-            project.join("build/Generated.kt"),
-            "fun generated() { return }\n",
+            resources.join("Fixture.kt"),
+            "fun fixtureMedian() {\n    return\n}\n",
         )
         .unwrap();
-        std::fs::write(project.join("src/ExprOnly.kt"), "fun expr() = 42\n").unwrap();
-        let app = project.join("src/App.kt");
-        let source = "fun run() {\n    val x = 1\n}\n";
-        std::fs::write(&app, source).unwrap();
+        std::fs::write(
+            build_out.join("Generated.kt"),
+            "fun generatedMedian() {\n    return\n}\n",
+        )
+        .unwrap();
+        let app = build_pkg.join("App.kt");
+        let app_source =
+            "package build\nclass App {\n    fun run() {\n        val value = 1 + 2 + 3\n    }\n}\n";
+        std::fs::write(&app, app_source).unwrap();
 
-        assert_eq!(representative_file(&project), Some(app.clone()));
+        let model = serde_json::json!({
+            "version": 2,
+            "build_system": "gradle",
+            "modules": [{
+                "id": ":app",
+                "path": "app",
+                "source_roots": [{
+                    "path": included.to_string_lossy(),
+                    "kind": "source",
+                    "language": "kotlin",
+                    "generated": false
+                }],
+                "dependencies": []
+            }]
+        });
+        std::fs::create_dir_all(project.path().join(".vlie")).unwrap();
+        std::fs::write(
+            project.path().join(".vlie/project.json"),
+            model.to_string(),
+        )
+        .unwrap();
+
+        let session = vlied::Session::open(project.path(), None, Some(1), |_| {}).unwrap();
+        let loaded: Vec<_> = session.files().iter().map(|&id| session.path(id)).collect();
+        assert_eq!(loaded.len(), 2, "{loaded:?}");
+        let (id, chosen) = representative_file(&session).unwrap();
+        assert_eq!(chosen, app.canonicalize().unwrap());
+        assert_eq!(session.path(id), chosen.as_path());
         assert_eq!(
-            edit(&app, source, EditKind::Body).unwrap(),
-            "fun run() { val vlieBenchEdit = 0;\n    val x = 1\n}\n"
+            edit(&chosen, app_source, EditKind::Body).unwrap(),
+            "package build\nclass App {\n    fun run() { val vlieBenchEdit = 0;\n        val value = 1 + 2 + 3\n    }\n}\n"
         );
     }
 

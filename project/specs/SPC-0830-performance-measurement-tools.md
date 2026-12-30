@@ -753,14 +753,14 @@ from the shared corpus catalog in `vlie_corpus::projects` (SPC-0820):
 | `pmd`              | Mixed: heavy tail / parallel scaling stress              |
 | `hamkrest`         | Kotlin: small generic matcher and higher-order functions |
 | `ktlint`           | Kotlin: large, lambda-heavy rule traversal               |
-| `strikt`           | Mixed: generic assertion DSL and Java interop            |
+| `retrofit`         | Mixed: generic HTTP client, lambdas, and Java interop    |
 
 The three Kotlin-bearing probes span project size, generic density, and
 lambda density: `hamkrest` is a small pure-Kotlin library with dense
 generic matchers and higher-order combinators, `ktlint` is a large
 pure-Kotlin codebase with rule implementations and lambda-heavy AST
-traversal, and `strikt` is a mixed Java/Kotlin assertion DSL exercising
-generic builders, receiver lambdas, and cross-language interop.
+traversal, and `retrofit` is a mixed Java/Kotlin HTTP client exercising
+generic call adapters, lambdas, and cross-language interop.
 
 ```mermaid
 flowchart LR
@@ -825,9 +825,9 @@ flowchart LR
   `target/bench/<revision>-daemon.json`, and reports failure if any warm
   minimum is no faster than its cold comparison (`REQ-0774`).
 - **`bench edit`:** Measures editor open and edit paths (`REQ-3913`).
-  Walks outward from the median-size `.java` or `.kt` file outside
-  nested `build/` directories until it finds a method or function block
-  body to edit. Runs
+  Opens the project session via `vlied::Session` and walks outward from
+  the median-size `.java` or `.kt` file in the loaded workspace until it
+  finds a method or function block body to edit. Runs
   `vlie check --file` in fresh processes (`--runs`, default `3`;
   `--cold` clears stub cache per run) for `open:total`, `open:fixed`,
   and `open:analysis`. Then loads the project once in-process via
@@ -1158,7 +1158,7 @@ result-delivery phase times and counts.
 request or in the merge queue. A build job compiles `vlie`, `vlied`,
 `vlie-bench`, and `vlie-corpus` once in the `release` profile on
 `ubuntu-24.04`. A matrix job over `hamkrest` (Kotlin), `ktlint`
-(Kotlin), and `strikt` (mixed) prepares each pinned corpus project and
+(Kotlin), and `retrofit` (mixed) prepares each pinned corpus project and
 runs `vlie-bench bench check --project <name> --runs 3` and
 `vlie-bench bench edit --project <name> --runs 3`, uploading the
 resulting `target/bench/` JSON records (each naming the project's
