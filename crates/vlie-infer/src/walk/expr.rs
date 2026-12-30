@@ -726,7 +726,6 @@ pub(super) fn post_expr<'db>(
             super::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
                 super::extension_property::takes_receiver(ctx, expr_id, name, declared)
             });
-            super::pcla::semi_fix_receiver(ctx, receiver);
             let recv_ty = ctx.access_receiver_ty(expr_id, receiver);
             super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             // K46001: a property access on a Java platform-type receiver
@@ -898,10 +897,13 @@ pub(super) fn post_expr<'db>(
                     .copied()
                     .map_or_else(|| stored.clone(), InferTy::Resolved);
                 ctx.record_assignment_value(expr_id, Some(written));
-                if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (
-                    ctx.table.shallow_resolve(stored.clone()),
-                    ctx.table.shallow_resolve(target_ty),
-                ) {
+                let actual = match ctx.table.shallow_resolve(stored.clone()) {
+                    InferTy::IntLiteral => super::integer_literal::given_type(ctx, value),
+                    actual => actual,
+                };
+                if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) =
+                    (actual, ctx.table.shallow_resolve(target_ty))
+                {
                     super::call::record_postponed_from_expected(ctx, value, actual, expected, true);
                     crate::java_nullability::check_enhanced_type_mismatch(
                         ctx, value, actual, expected,

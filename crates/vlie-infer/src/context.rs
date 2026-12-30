@@ -943,10 +943,9 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) stage: crate::InferenceStage,
     /// Constraint storage for calls attributed inside postponed bodies.
     pub(crate) pcla: crate::walk::Pcla<'db>,
-    /// Deferred Kotlin assignability checks recorded when a local initializer
-    /// or assignment's actual type still carried a postponed PCLA variable.
-    /// Replayed once the owning builder call solves its type parameters so a
-    /// reverse expected-type mismatch reports at the inner statement (`K08001`).
+    /// Deferred Kotlin assignability checks whose actual or expected type
+    /// carries a postponed PCLA variable. Replay with all the substitutions
+    /// from enclosing completion reports mismatches at the inner statement.
     pub(crate) postponed_assignability: FxHashMap<InferVarId, Vec<DeferredAssignability<'db>>>,
     /// Maps a lambda's own scope (`ScopeKind::Lambda`) to the receiver type of the
     /// extension-function-type (`T.() -> R`) parameter it was passed as —
@@ -2130,6 +2129,7 @@ impl<'db> InferenceContext<'db> {
                 ty
             }
         };
+        let solved_postponed = crate::walk::complete_body_variables(&self);
         let mut missing_nested: Vec<_> = std::mem::take(&mut self.kotlin_nested_no_information)
             .into_iter()
             .collect();
@@ -2137,9 +2137,16 @@ impl<'db> InferenceContext<'db> {
         for (expr, missing) in missing_nested {
             let solved = self.in_progress.method_type_args.get(&expr);
             for (index, name) in missing {
-                if solved
-                    .and_then(|(_, types)| types.get(index))
-                    .is_none_or(|ty| ty.has_error(db))
+                let postponed = u8::try_from(index)
+                    .ok()
+                    .map(|index| crate::walk::postponed_id(expr, u16::from(index)));
+                if !postponed.is_some_and(|id| solved_postponed.contains_key(&id))
+                    && solved
+                        .and_then(|(_, types)| types.get(index))
+                        .is_none_or(|ty| {
+                            ty.has_error(db)
+                                || (self.pcla.committed(expr) && ty.has_solver_state(db))
+                        })
                 {
                     self.in_progress
                         .diagnostics
@@ -2152,8 +2159,6 @@ impl<'db> InferenceContext<'db> {
             }
         }
         let mut expr_types: Vec<Option<Type<'db>>> = vec![None; self.bwsm.body.exprs.len()];
-
-        let solved_postponed = crate::walk::complete_body_variables(&self);
 
         // Resolve all InferTy → Type.
         // Pass None as expected: literals default to Int/Double; expected-type

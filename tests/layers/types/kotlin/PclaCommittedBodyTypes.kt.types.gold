@@ -1,0 +1,31 @@
+## Source
+fun independent() {
+    val result = buildList {
+        add("x")
+        val lengths = map { it.length }
+        val pair = Pair(first(), 1)
+        println(lengths)
+        println(pair)
+    }
+}
+
+## Inference: independent
+  <no range>  <?>                   Literal             String
+  61..64      "\"x\""               StringConcat        String
+  48..65      ""                    Call                Boolean
+  93..96      " it"                 Path                String
+  93..103     " it.length"          FieldAccess         Int
+  93..103     " it.length"          Block               Int
+  91..105     " { it.length }"      Lambda              (String) -> Int
+  87..105     " map { it.length }"  Call                List<Int>
+  130..137    "first()"             Call                String
+  138..140    " 1"                  Literal             Int
+  124..141    " Pair(first(), 1)"   Call                Pair<String, Int>
+  158..165    "lengths"             Path                List<Int>
+  141..166    ""                    Call                Unit
+  183..187    "pair"                Path                Pair<String, Int>
+  166..188    ""                    Call                Unit
+  48..188     ""                    Block               Unit
+  46..194     " {"                  Lambda              () -> Unit
+  36..194     " buildList {"        Call                List<String>
+  17..196     " {"                  Block               Unit

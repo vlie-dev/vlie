@@ -20,7 +20,8 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-member-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_java-not-null-type-variable.kt,
-  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
 to the non-null declared type except for nullability, the type inference

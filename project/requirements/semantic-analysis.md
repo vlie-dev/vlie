@@ -1200,7 +1200,12 @@ report `Dog` as a subtype of `Animal`.
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
   crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-testsuite/tests/layers.rs,
-  tests/layers/types/kotlin/PclaRelatedBuilderVariables.kt]
+  tests/layers/types/kotlin/PclaRelatedBuilderVariables.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsReject.kt,
+  tests/layers/types/kotlin/PclaCommittedBodyTypes.kt]
 
 Kotlin builder inference MUST infer the type parameters of a builder
 such as `buildList { add("x") }` or `buildMap { put(k, v) }` from the

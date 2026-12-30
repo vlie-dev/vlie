@@ -2430,7 +2430,9 @@ the code after the guard.
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateIsIsolated.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsAreClean.kt]
 
 Builder-inference diagnostics MUST NOT flag an ordinary valid builder
 call.

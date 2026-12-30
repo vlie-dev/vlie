@@ -3437,7 +3437,7 @@ fn bind_lambda_implicit_scope<'db>(
             .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next())
     {
         let receiver = crate::context::LambdaReceiver { lambda, ty: recv };
-        ctx.lambda_receiver_scopes.insert(scope, receiver);
+        super::pcla::bind_receiver(ctx, scope, receiver);
     }
     implicit_param
 }

@@ -754,13 +754,19 @@ Capture conversion is implemented using
   (`SPC-0570`). The candidate's stable-variable aliases translate
   relations between postponed variables, including variables of other
   connected calls, into relations between its solver variables. Selected
-  generic PCLA calls contribute reduced bounds to the body's constraint
-  storage before their type arguments are completed. A bare explicit
-  receiver can be semi-fixed through a consistent solve of the connected
-  component when it has a proper constraint. `resolve_generic_method`
-  applies `K10003`–`K10005`
-  uniformly to source and complete class-path callees. Callback-target
-  discovery (`walk/func.rs::call_candidates` and
+  generic PCLA calls contribute direct reduced bounds to the body's
+  constraint storage. Ready independent solutions can type later body
+  expressions. The outer completion incorporates all committed body
+  variables, including independent components. Speculative suspension
+  checkpoints the pending session's lengths and journals changed
+  receiver bindings, substitutions, deferred checks and consuming
+  expressions. Rejected trials restore those entries and roll back
+  appended bounds. An explicit receiver can be semi-fixed through a
+  consistent solve of the connected component when it has a proper
+  constraint; callback-target discovery also imports enclosing bounds
+  before scheduling inputs. `resolve_generic_method` applies
+  `K10003`–`K10005` uniformly to source and complete class-path callees.
+  Callback-target discovery (`walk/func.rs::call_candidates` and
   `receiver_call_candidates`) resolves bound members and extensions for
   all concrete Kotlin receiver kinds (including type parameters,
   intersections, arrays, and captures) while skipping unresolved error

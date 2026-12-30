@@ -149,7 +149,11 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_function_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_array_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt]
+  tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaAssignmentRejectsWrongMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateRejectsWrongMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
 
 When a Kotlin callee, bare name, qualifier segment, member access, or
 callable reference resolves to no candidate in a complete resolution
