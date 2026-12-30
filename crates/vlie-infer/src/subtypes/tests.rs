@@ -396,3 +396,59 @@ fn an_enum_constant_body_is_a_subtype_of_its_enum() {
         assert_eq!(found.workspace.len(), 1, "{language:?}");
     }
 }
+
+#[test]
+fn kotlin_sealed_subtypes_reads_implied_permits_of_java_16_sealed_type() {
+    use std::collections::BTreeMap;
+    use vlie_common::{JavaVersion, TargetVersions};
+    use vlie_salsa::LanguageVersions;
+
+    let mut db = TestDb::new();
+    let (_, java_file) = db.add_file_at(
+        "p/Shape.java",
+        "package p;\n\
+         public sealed interface Shape permits Circle {}\n\
+         final class Circle implements Shape {}\n\
+         final class Square implements Shape {}\n",
+        Language::Java,
+    );
+    let (_, kotlin_file) = db.add_file_at(
+        "p/Use.kt",
+        "package p\nfun check(s: Shape) = when (s) { is Circle -> 1; else -> 2 }\n",
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+
+    // Release 16 on JDK 25: Kotlin consumer sees the implied compilation-unit
+    // subtypes `[Circle, Square]`, not the unread `permits Circle`.
+    let lv_16_on_25 = LanguageVersions::new(
+        db.db(),
+        BTreeMap::new(),
+        TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        },
+    );
+    db.db_mut().set_language_versions(lv_16_on_25);
+    let shape = source(db.db(), java_file, "Shape");
+    let found = kotlin_sealed_subtypes(db.db(), kotlin_file, shape).expect("sealed");
+    assert!(found.complete);
+    assert_eq!(names(db.db(), &found.types), ["Circle", "Square"]);
+
+    // Compiler's own preview release (JDK 16): written `permits Circle` holds.
+    let lv_16_on_16 = LanguageVersions::new(
+        db.db(),
+        BTreeMap::new(),
+        TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V16,
+            ..TargetVersions::default()
+        },
+    );
+    db.db_mut().set_language_versions(lv_16_on_16);
+    let shape = source(db.db(), java_file, "Shape");
+    let found = kotlin_sealed_subtypes(db.db(), kotlin_file, shape).expect("sealed");
+    assert!(found.complete);
+    assert_eq!(names(db.db(), &found.types), ["Circle"]);
+}

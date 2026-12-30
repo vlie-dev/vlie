@@ -1,6 +1,6 @@
 ## Source
 //! enable: J43001
-//! verdict: javac 25.0.5 accept h=37ac809f51b31bba
+//! verdict: javac 27.0.1.1 accept h=37ac809f51b31bba
 import java.util.Optional;
 
 class OptionalAsFieldOrParameterType {

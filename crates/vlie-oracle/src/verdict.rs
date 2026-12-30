@@ -134,19 +134,13 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
         match outcome {
             Ok(Outcome::Unchanged { keys }) => {
                 unchanged += 1;
-                unmapped.extend(
-                    keys.into_iter()
-                        .filter(|k| key_map.codes_narrowed(k, None, None).is_none()),
-                );
+                unmapped.extend(keys.into_iter().filter(|k| key_map.is_unmapped(k)));
             }
             Ok(Outcome::Skipped) => skipped += 1,
             Ok(Outcome::Changed { text, keys }) => {
                 changed += 1;
                 println!("changed: {shown}");
-                unmapped.extend(
-                    keys.into_iter()
-                        .filter(|k| key_map.codes_narrowed(k, None, None).is_none()),
-                );
+                unmapped.extend(keys.into_iter().filter(|k| key_map.is_unmapped(k)));
                 if !args.dry_run {
                     fs::write(&fixture, text)
                         .with_context(|| format!("writing {}", fixture.display()))?;
@@ -184,8 +178,8 @@ struct Tool<'a> {
     java: &'a Path,
     helper: &'a Path,
     version: &'a str,
-    /// The processor coordinates `reference.toml` pins, by extension id.
-    processors: &'a std::collections::BTreeMap<String, String>,
+    /// The processors `reference.toml` pins.
+    processors: &'a crate::jdk::Processors,
     pins: &'a crate::jdk::Pin,
 }
 
@@ -208,6 +202,7 @@ struct CompilerInputs {
     kotlin_module_name: Option<String>,
     kotlin_args: Vec<String>,
     language_version: Option<String>,
+    api_version: Option<String>,
     no_module_source_path: bool,
     no_class_output: bool,
 }
@@ -242,6 +237,12 @@ impl CompilerInputs {
                     let _: vlie_common::KotlinVersion = value.parse()?;
                     if inputs.language_version.replace(value.to_string()).is_some() {
                         bail!("`language-version:` needs one version");
+                    }
+                }
+                "api-version" => {
+                    let _: vlie_common::KotlinVersion = value.parse()?;
+                    if inputs.api_version.replace(value.to_string()).is_some() {
+                        bail!("`api-version:` needs one version");
                     }
                 }
                 "processors" => inputs.processors.extend(list(value)),
@@ -315,6 +316,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         kotlin_module_name,
         kotlin_args,
         language_version,
+        api_version,
         no_module_source_path,
         no_class_output,
     } = CompilerInputs::read(&header)?;
@@ -348,8 +350,8 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     if !carries_javac_verdict(&files, kotlin_module_name.is_some()) {
         return Ok(Outcome::Skipped);
     }
-    let pinned = release
-        .or(source)
+    let target = release.or(source);
+    let pinned = target
         .and_then(|level| tool.pins.releases.get(&level.to_string()))
         .unwrap_or(&tool.pins.version);
     if tool.version != pinned {
@@ -369,7 +371,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         let archives = processor_ids
             .iter()
             .map(|id| {
-                let coordinate = tool.processors.get(id).with_context(|| {
+                let coordinate = tool.processors.coordinate(id, target).with_context(|| {
                     format!("tests/oracle/reference.toml pins no processor for {id:?}")
                 })?;
                 crate::jdk::local_archive(coordinate)
@@ -429,6 +431,10 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         }
         fs::write(&target, bytes)?;
     }
+    // A `classpath/<name>.jar` file is a JAR put on the class path as its
+    // bytes are, as the gold harness puts it.
+    let (prebuilt, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+        files.into_iter().partition(|f| f.prebuilt_jar().is_some());
     let src = dir.join("src");
     let out = dir.join("out");
     // A project file, such as a `lombok.config`, lies beside the sources,
@@ -448,6 +454,13 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     for (module, jar) in build_patch_archives(&jar_files, dir, tool)? {
         options.push("--patch-module".to_string());
         options.push(format!("{module}={}", jar.display()));
+    }
+    for (name, bytes) in prebuilt.iter().filter_map(FixtureFile::prebuilt_jar) {
+        let bytes = bytes.with_context(|| format!("{name} spells no hexadecimal bytes"))?;
+        let jar = dir.join("prebuilt").join(name);
+        fs::create_dir_all(dir.join("prebuilt"))?;
+        fs::write(&jar, bytes)?;
+        class_path.push(jar);
     }
     if !class_files.is_empty() {
         class_path.push(class_dir);
@@ -506,6 +519,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         kotlin_module_name: kotlin_module_name.as_deref(),
         kotlin_args: &kotlin_args,
         language_version: language_version.as_deref(),
+        api_version: api_version.as_deref(),
     };
     let reported = match build_modules(&files) {
         // A fixture that declares its build-module graph compiles one module
@@ -877,6 +891,7 @@ struct Javac<'a> {
     kotlin_module_name: Option<&'a str>,
     kotlin_args: &'a [String],
     language_version: Option<&'a str>,
+    api_version: Option<&'a str>,
 }
 
 impl Javac<'_> {
@@ -917,6 +932,9 @@ impl Javac<'_> {
                     .args(self.kotlin_args);
                 if let Some(version) = self.language_version {
                     kotlinc.args(["-language-version", version]);
+                }
+                if let Some(version) = self.api_version {
+                    kotlinc.args(["-api-version", version]);
                 }
                 kotlinc.args(sources);
                 let output = kotlinc
@@ -1104,6 +1122,7 @@ mod tests {
                 "-Werror -XXLanguage:+ForbidParenthesizedLhsInAssignments -Wextra",
             ),
             ("language-version", "2.2"),
+            ("api-version", "2.0"),
             ("processors", "lombok"),
             ("module-options", ":app -nowarn"),
             ("kotlin-module-name", "core-lib"),
@@ -1128,6 +1147,7 @@ mod tests {
                 "-Wextra".into(),
             ],
             language_version: Some("2.2".into()),
+            api_version: Some("2.0".into()),
             no_module_source_path: true,
             no_class_output: true,
         };

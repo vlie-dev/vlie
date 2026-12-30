@@ -1,6 +1,6 @@
 //! tests: J10001 generic-local-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=47793f9c327d8213
+//! verdict: javac 27.0.1.1 accept h=47793f9c327d8213
 import java.util.ArrayList;
 import java.util.Collection;
 

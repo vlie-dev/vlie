@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=74e9d23b44a7e910 INACCESSIBLE_OUTER_CLASS_RECEIVER@5:23
+//! tests: K07004 binary-inherited-member
+class Outer : java.util.ArrayList<String>() {
+    class Nested {
+        fun empty() { clear() }
+        //            ^^^^^ K07004
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  5:23..5:28    "clear"

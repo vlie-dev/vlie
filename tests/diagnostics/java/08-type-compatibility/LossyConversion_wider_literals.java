@@ -1,5 +1,5 @@
 //! tests: J08002 wider-literal-to-narrower-type
-//! verdict: javac 25.0.5 reject h=5ce53bc4c2dbb536 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@4:20 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@6:22 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@8:24 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@10:25
+//! verdict: javac 27.0.1.1 reject h=5ce53bc4c2dbb536 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@4:20 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@6:22 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@8:24 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@10:25
 class Literals {
     int fromLong = 1L;
     //~^ J08002 wider-literal-to-narrower-type

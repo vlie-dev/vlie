@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=546047bf78e252fc compiler.err.illegal.enum.static.ref@15:28 compiler.err.illegal.enum.static.ref@17:28 compiler.err.illegal.enum.static.ref@20:29 compiler.err.illegal.enum.static.ref@37:32
+//! verdict: javac 27.0.1.1 reject h=546047bf78e252fc compiler.err.illegal.enum.static.ref@15:28 compiler.err.illegal.enum.static.ref@17:28 compiler.err.illegal.enum.static.ref@20:29 compiler.err.illegal.enum.static.ref@37:32
 class C {
     void run() {
         interface Consts { int BASE = 10; }

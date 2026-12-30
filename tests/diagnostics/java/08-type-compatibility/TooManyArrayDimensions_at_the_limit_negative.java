@@ -1,6 +1,6 @@
 //! tests: J08033 at-the-limit
 //! expect: none
-//! verdict: javac 25.0.5 accept h=76d4f05a2f14bcee
+//! verdict: javac 27.0.1.1 accept h=76d4f05a2f14bcee
 // The type has 255 dimensions, as many as a class file describes, split
 // between the type and the declarator.
 class Grids {

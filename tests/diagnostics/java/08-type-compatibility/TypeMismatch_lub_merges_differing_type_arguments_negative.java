@@ -1,6 +1,6 @@
 //! tests: J08001 lub-merges-differing-type-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=012d43e2089c6ada
+//! verdict: javac 27.0.1.1 accept h=012d43e2089c6ada
 import java.io.Serializable;
 import java.util.List;
 

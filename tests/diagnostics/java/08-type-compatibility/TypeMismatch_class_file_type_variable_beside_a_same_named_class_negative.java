@@ -1,6 +1,6 @@
 //! tests: J08001 class-file-type-variable-beside-a-same-named-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=24f720f06273fcaf
+//! verdict: javac 27.0.1.1 accept h=24f720f06273fcaf
 import java.util.Optional;
 import java.util.stream.Stream;
 

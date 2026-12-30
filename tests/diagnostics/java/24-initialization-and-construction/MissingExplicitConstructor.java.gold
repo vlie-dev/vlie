@@ -1,7 +1,7 @@
 ## Source
 //! tests: J24010 visible-class-in-exported-package-without-constructor
 //! xlint: missing-explicit-ctor
-//! verdict: javac 25.0.5 accept h=3345f0dab3419a42 compiler.warn.missing-explicit-ctor@11:8 compiler.warn.missing-explicit-ctor@13:12 compiler.warn.missing-explicit-ctor@15:22 compiler.warn.missing-explicit-ctor@17:28 compiler.warn.missing-explicit-ctor@20:9
+//! verdict: javac 27.0.1.1 accept h=3345f0dab3419a42 compiler.warn.missing-explicit-ctor@11:8 compiler.warn.missing-explicit-ctor@13:12 compiler.warn.missing-explicit-ctor@15:22 compiler.warn.missing-explicit-ctor@17:28 compiler.warn.missing-explicit-ctor@20:9
 // ===== file: m/module-info.java =====
 module m {
     exports q;

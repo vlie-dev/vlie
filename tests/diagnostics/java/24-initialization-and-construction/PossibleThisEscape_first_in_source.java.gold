@@ -1,7 +1,7 @@
 ## Source
 //! tests: J24011 one-per-unit-first-in-source
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=c2300fc6526e0e38 compiler.warn.possible.this.escape@15:12 compiler.warn.possible.this.escape@23:12
+//! verdict: javac 27.0.1.1 accept h=c2300fc6526e0e38 compiler.warn.possible.this.escape@15:12 compiler.warn.possible.this.escape@23:12
 // ===== file: p/Registry.java =====
 package p;
 

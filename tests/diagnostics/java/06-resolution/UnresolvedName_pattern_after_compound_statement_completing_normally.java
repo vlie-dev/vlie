@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2c9dd1db0cf012fc compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@16:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@27:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@36:18
+//! verdict: javac 27.0.1.1 reject h=2c9dd1db0cf012fc compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@16:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@27:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@36:18
 // JLS 14.22 decides whether the then branch can complete normally: a `try`
 // whose `catch` completes, a `switch` with no `default` and a labeled
 // statement a `break` leaves can, so the binding stays out of scope after

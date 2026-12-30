@@ -1,5 +1,5 @@
 //! xlint: requires-automatic
-//! verdict: javac 25.0.5 accept h=5791930be978fd8e compiler.warn.requires.automatic@9:14
+//! verdict: javac 27.0.1.1 accept h=5791930be978fd8e compiler.warn.requires.automatic@9:14
 // ===== file: modulepath/auto/pa/A.java =====
 package pa;
 

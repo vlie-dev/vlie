@@ -1,7 +1,7 @@
 //! tests: J11003 enum-implicit-value-of-beside-overload
 //! expect: none
 //! from: micronaut-core SharedHttpConvertersRegistrar
-//! verdict: javac 25.0.5 accept h=c037636d4506fd5b
+//! verdict: javac 27.0.1.1 accept h=c037636d4506fd5b
 import java.util.function.Function;
 
 enum HttpVersion {

@@ -39,18 +39,14 @@ url_replacements = { 'regex:^https://archive\.apache\.org/dist/maven/maven-3/([^
 # Move a pin in its own commit. The VS Code extension's stages job
 # names the Node.js release itself, because it runs without mise.
 [tools]
-# Pinned to JDK 25, the default reference release for gold fixture verdicts,
-# so the gold harness reads the same JDK locally and on CI. Pinned to
-# an LTS release, not "latest": check-corpus's real Gradle/Maven dependency
-# resolution runs each project's own build-tool version, and both Gradle's
-# bundled Groovy compiler and older Maven Help Plugin versions fail outright
-# on a bleeding-edge JDK (JDK 26 class files are major version 70). `vlie
+# Pinned to JDK 27, the default reference release for gold fixture verdicts
+# and the default analysis target, so the gold harness reads the same JDK
+# locally and on CI. The exact build reports the javac version
+# `tests/oracle/reference.toml` pins, which `cargo xtask verdict` requires; a
+# newer 27.0.x build reports another. Move it with `reference.toml`. `vlie
 # sync` finds a project's pinned JDK among the ones mise installs, so keep
-# JDK 21 installed for corpus projects whose build wants it. The exact build
-# reports the javac version `tests/oracle/reference.toml` pins, which
-# `cargo xtask verdict` requires; a newer 25.0.5.x build reports another.
-# Move it with `reference.toml`.
-java = "temurin-25.0.5+8.0.LTS"
+# older releases installed for corpus projects whose build wants one.
+java = "temurin-27.0.1.1+4"
 # The release of the standard library jar CI's gold run reads, so kotlinc in
 # the oracle and the grammars' corpus compile agrees with the gold verdicts.
 kotlin = { version = "2.4.20", asset_pattern = "kotlin-compiler-*.zip", bin_path = "kotlinc/bin" }
@@ -309,7 +305,7 @@ run = [
   "cargo build --release -p vlie -p vlied -p vlie-oracle -p vlie-corpus",
   'status=0; for dir in $(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}); do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
 ]
-description = "Compare javac 25 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"
+description = "Compare javac 27 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"
 
 [tasks.oracle-javac-examples]
 depends = ["corpus-download-java"]
@@ -317,7 +313,7 @@ run = [
   "cargo build --release -p vlie -p vlied -p vlie-oracle",
   "target/release/vlie-oracle oracle --javac-examples tests/.cache/java/test/langtools/tools/javac/diags/examples --vlie target/release/vlie",
 ]
-description = "Compare javac 25 with vlie check on OpenJDK's javac diagnostic examples"
+description = "Compare javac 27 with vlie check on OpenJDK's javac diagnostic examples"
 
 [tasks.oracle-kotlin-testdata]
 depends = ["corpus-download-kotlin"]

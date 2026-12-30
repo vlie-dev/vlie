@@ -1,6 +1,6 @@
 //! tests: J06010 source-path-file-declares-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6782118deb9cfde5
+//! verdict: javac 27.0.1.1 accept h=6782118deb9cfde5
 // ===== file: sourcepath/p/A.java =====
 package p;
 

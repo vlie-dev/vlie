@@ -1,6 +1,6 @@
 //! tests: J08001 diamond-infers-from-selected-constructor
 //! expect: none
-//! verdict: javac 25.0.5 accept h=774c7625603e8b59
+//! verdict: javac 27.0.1.1 accept h=774c7625603e8b59
 import java.util.concurrent.CountDownLatch;
 
 class Var {

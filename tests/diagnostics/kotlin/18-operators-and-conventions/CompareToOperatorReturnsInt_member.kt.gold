@@ -1,0 +1,18 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class C {
+    operator fun compareTo(o: C): Boolean = true //~ K18002 compare-to-result
+}
+
+fun compare(a: C, b: C) {
+    a < b //~ K18003 member
+    a >= b //~ K18003 member
+}
+
+## Diagnostics
+  (count: 3)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Boolean'. Change the declared return type to 'Int'.  9:7..9:8      "<"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Boolean'. Change the declared return type to 'Int'.  10:7..10:9    ">="

@@ -1,0 +1,10 @@
+## Source
+//! language-version: 2.3
+//! verdict: kotlinc 2.4.20 reject h=2009dcf76671f5a3 RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY_AND_IMPLICIT_TYPE@3:41 RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY_AND_IMPLICIT_TYPE@4:57
+fun implicit(flag: Boolean) = if (flag) return else Unit //~ K20002 implicit-type
+fun String.implicitExtension(flag: Boolean) = if (flag) return else Unit //~ K20002 implicit-type
+
+## Diagnostics
+  (count: 2)
+K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  3:41..3:47    "return"
+K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  4:57..4:63    "return"

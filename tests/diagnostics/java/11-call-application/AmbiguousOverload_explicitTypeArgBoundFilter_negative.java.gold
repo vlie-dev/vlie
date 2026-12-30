@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 explicit-type-arg-bound-eliminates-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1a7706cddee3df7d
+//! verdict: javac 27.0.1.1 accept h=1a7706cddee3df7d
 class ExplicitBoundOverload {
     interface Item {}
     static class Project implements Item {}

@@ -190,16 +190,11 @@ pub(crate) fn commit_with_permissions(
         return Err(conflict());
     }
     let Some(after) = after else {
-        if before.is_some_and(|before| {
-            std::fs::read_to_string(&target.path).is_ok_and(|current| current == before)
-        }) {
-            std::fs::remove_file(&target.path).map_err(|source| PatchError::Io {
-                path: target.path.clone(),
-                source,
-            })?;
-            return Ok(None);
-        }
-        return Err(conflict());
+        let Some(expected_before) = before else {
+            return Err(conflict());
+        };
+        atomic::delete_existing_file(&target.path, expected_before, |_| Ok(()))?;
+        return Ok(None);
     };
     let written = atomic::apply_file_write(
         &target,

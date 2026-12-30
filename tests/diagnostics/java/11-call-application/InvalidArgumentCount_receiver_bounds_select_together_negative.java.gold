@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11001 receiver-bounds-select-together
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4a8d393d375460a5
+//! verdict: javac 27.0.1.1 accept h=4a8d393d375460a5
 // Near miss: a receiver typed by a type variable with two bounds, or by
 // an intersection, has the members of every bound (JLS 4.4, 4.9), so a call
 // selects once among the methods of the name all of them declare:

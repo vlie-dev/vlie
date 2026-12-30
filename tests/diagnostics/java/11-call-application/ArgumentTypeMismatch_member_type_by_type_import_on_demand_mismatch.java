@@ -1,5 +1,5 @@
 //! tests: J11003 member-type-by-type-import-on-demand-mismatch
-//! verdict: javac 25.0.5 reject h=cf6531114b0e3989 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:16
+//! verdict: javac 27.0.1.1 reject h=cf6531114b0e3989 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:16
 package app;
 
 import java.util.concurrent.Flow.*;

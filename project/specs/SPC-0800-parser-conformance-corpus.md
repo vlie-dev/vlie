@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                          |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | **Live**                                                                                                                                       |
-| Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-common` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/vlied/src/main.rs` forwarder) |
+| Field         | Value                                                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | **Live**                                                                                                                                            |
+| Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-common` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/vlie-xtask/src/main.rs` forwarder) |
 
 `cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and
 `toolchains`), pinned upstream tarball fetching, multi-file unit

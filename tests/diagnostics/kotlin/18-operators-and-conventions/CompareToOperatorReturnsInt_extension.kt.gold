@@ -1,0 +1,16 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class C
+
+operator fun C.compareTo(o: C): String = "" //~ K18002 compare-to-result
+
+fun compare(a: C, b: C) {
+    a > b //~ K18003 extension
+}
+
+## Diagnostics
+  (count: 2)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  6:1..6:9      "operator"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'String'. Change the declared return type to 'Int'.  9:7..9:8      ">"

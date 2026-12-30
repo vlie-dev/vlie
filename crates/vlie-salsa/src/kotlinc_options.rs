@@ -163,6 +163,17 @@ impl KotlincOptions {
         )
     }
 
+    /// The annotations the assignment compiler plugin is configured with:
+    /// it turns `=` on a `val` of an annotated class into a call of
+    /// `assign`. Empty where the plugin isn't configured.
+    pub fn assignment_annotations(&self) -> impl Iterator<Item = &str> {
+        self.plugins
+            .iter()
+            .filter(|plugin| plugin.id == "org.jetbrains.kotlin.assignment")
+            .flat_map(|plugin| &plugin.options)
+            .filter_map(|option| option.strip_prefix("annotation="))
+    }
+
     /// Include a compiler plugin enabled directly by a build tool.
     pub fn activate_plugin(&mut self, id: &str) {
         self.plugin(id);
@@ -188,6 +199,15 @@ impl KotlincOptions {
 pub fn kotlinc_options_of(db: &dyn Db, file: FileId) -> Option<Arc<KotlincOptions>> {
     let table = db.file_compilations()?;
     compilation_options(db, table, file)
+}
+
+/// Effective Kotlin API version for `file`: `-api-version` from its
+/// compilation's kotlinc invocation when set, else its Kotlin language
+/// version (kotlinc's default).
+pub fn kotlin_api_version(db: &dyn Db, file: FileId) -> KotlinVersion {
+    kotlinc_options_of(db, file)
+        .and_then(|options| options.api_version)
+        .unwrap_or_else(|| crate::resolve_target_versions(db, file).kotlin)
 }
 
 /// Effective Java nullability annotation settings for `file`'s compilation.
@@ -475,5 +495,62 @@ mod tests {
         assert_eq!(parse(&["-Xjdk-release=1.9"]), None);
         assert_eq!(parse(&["-Xjdk-release=1.11"]), None);
         assert_eq!(parse(&["-Xjdk-release=invalid"]), None);
+    }
+
+    #[test]
+    fn kotlin_api_version_defaults_to_language_version_and_tracks_overrides() {
+        use salsa::Setter;
+        use std::collections::BTreeMap;
+
+        let mut fixture = crate::TestDb::new();
+        let (_, file) = fixture.add_kotlin("fun f() {}");
+        fixture.seal_workspace();
+
+        assert_eq!(
+            kotlin_api_version(fixture.db(), file),
+            KotlinVersion::LATEST
+        );
+
+        let versions = crate::LanguageVersions::new(
+            fixture.db(),
+            BTreeMap::new(),
+            vlie_common::TargetVersions {
+                kotlin: KotlinVersion::V2_2,
+                ..vlie_common::TargetVersions::default()
+            },
+        );
+        fixture.db_mut().set_language_versions(versions);
+        assert_eq!(kotlin_api_version(fixture.db(), file), KotlinVersion::V2_2);
+
+        let id = crate::CompilationId {
+            module: "app".into(),
+            name: "main".into(),
+        };
+        let compilation = |args: &[&str]| {
+            let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+            BTreeMap::from([(
+                id.clone(),
+                crate::Compilation {
+                    kotlinc: Some(Arc::new(KotlincOptions::parse(&owned))),
+                    ..Default::default()
+                },
+            )])
+        };
+        let table = crate::FileCompilations::builder(
+            BTreeMap::from([(file, id.clone())]),
+            compilation(&["-language-version", "2.2", "-api-version", "2.0"]),
+        )
+        .new(fixture.db());
+        fixture.db_mut().set_file_compilations(table);
+        assert_eq!(kotlin_api_version(fixture.db(), file), KotlinVersion::V2_0);
+        assert_eq!(
+            crate::resolve_target_versions(fixture.db(), file).kotlin,
+            KotlinVersion::V2_2
+        );
+
+        table
+            .set_compilations(fixture.db_mut())
+            .to(compilation(&["-language-version", "2.3"]));
+        assert_eq!(kotlin_api_version(fixture.db(), file), KotlinVersion::V2_3);
     }
 }

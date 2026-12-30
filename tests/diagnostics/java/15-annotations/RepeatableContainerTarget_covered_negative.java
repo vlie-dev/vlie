@@ -1,6 +1,6 @@
 //! tests: J15023 covered-targets
 //! expect: none
-//! verdict: javac 25.0.5 accept h=019bec2b5496d898
+//! verdict: javac 27.0.1.1 accept h=019bec2b5496d898
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Repeatable;
 import java.lang.annotation.Retention;

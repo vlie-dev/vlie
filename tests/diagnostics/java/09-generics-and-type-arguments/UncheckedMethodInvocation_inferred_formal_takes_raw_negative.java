@@ -1,7 +1,7 @@
 //! tests: J09017 inferred-formal-takes-raw
 //! xlint: unchecked
 //! expect: none
-//! verdict: javac 25.0.5 accept h=347ed06f40745fc1
+//! verdict: javac 27.0.1.1 accept h=347ed06f40745fc1
 import java.util.List;
 import java.util.Objects;
 

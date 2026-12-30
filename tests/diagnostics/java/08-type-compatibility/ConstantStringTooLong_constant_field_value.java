@@ -1,6 +1,6 @@
 //! tests: J08040 constant-field-value
 //! tests: J08040 once-per-class
-//! verdict: javac 25.0.5 reject h=c09f1da2eb09eb11 compiler.err.limit.string@20:35
+//! verdict: javac 27.0.1.1 reject h=c09f1da2eb09eb11 compiler.err.limit.string@20:35
 // A13 is 81,920 characters long; javac reports the first such string of a
 // class only, so the method's is not reported.
 class LimitStr {

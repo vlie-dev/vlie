@@ -2,7 +2,7 @@
 //! tests: J25021 class-path-type
 //! xlint: exports
 //! options: --add-reads m=ALL-UNNAMED
-//! verdict: javac 25.0.5 accept h=39e6d4ed82e0fe21 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@17:22 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@19:24
+//! verdict: javac 27.0.1.1 accept h=39e6d4ed82e0fe21 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@17:22 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@19:24
 // ===== file: classpath/api/api/Api.java =====
 package api;
 

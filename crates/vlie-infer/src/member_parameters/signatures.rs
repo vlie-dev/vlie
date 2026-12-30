@@ -5,9 +5,9 @@
 
 use rustc_hash::FxHashSet;
 use vlie_salsa::{Db, TypeId};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{Type, TypeArg, TypeKind};
 
-use crate::context::substitute_owner_type_params;
+use crate::context::rename_owner_type_params;
 
 use super::{MemberParameters, erasure, mentions_error};
 
@@ -25,21 +25,7 @@ impl<'db> MemberParameters<'db> {
         let (Some(self_owner), Some(other_owner)) = (self.method_owner, other.method_owner) else {
             return ty;
         };
-        let vars: Vec<Type<'db>> = (0..self.bounds.len())
-            .map(|index| {
-                Type::new(
-                    db,
-                    TypeKind::TypeParam {
-                        owner: self_owner,
-                        index: index as u16,
-                    },
-                    // Match the Java signature reader's stripped nullability,
-                    // including variables nested in recursive bounds.
-                    Nullability::Unknown,
-                )
-            })
-            .collect();
-        substitute_owner_type_params(db, other_owner, ty, &vars, None)
+        rename_owner_type_params(db, other_owner, self_owner, self.bounds.len(), ty, None)
     }
 
     /// Whether both declarations have the same type parameters up to renaming.

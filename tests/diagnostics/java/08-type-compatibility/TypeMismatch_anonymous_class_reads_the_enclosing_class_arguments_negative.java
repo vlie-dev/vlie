@@ -1,6 +1,6 @@
 //! tests: J08001 anonymous-class-reads-the-enclosing-class-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a82736462b4b17e2
+//! verdict: javac 27.0.1.1 accept h=a82736462b4b17e2
 import java.util.function.Function;
 
 interface Partial<T, R> extends Function<T, R> {

@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2ed9d2a9791982af UNSAFE_CALL@5:54
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun <T : CharSequence> length(value: T?): Int = value.length //~ K12004
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'T?'. Use '?.', assert non-null with '!!', or guard with a null check.  5:49..5:54    "value"

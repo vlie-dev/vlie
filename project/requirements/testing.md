@@ -503,6 +503,7 @@ being counted as intentional test coverage for that code.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
 
 Each implemented diagnostic code MUST have at least one near-miss
 fixture that the reference compiler accepts and that states it expects
@@ -673,6 +674,8 @@ without requiring a compiler installation in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-gold/src/agreement.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 CI MUST check Vlie's diagnostics on every fixture against its recorded
 verdict without running javac, kotlinc, the oracle or the corpus check.
@@ -731,11 +734,16 @@ from the other, and the recorded verdict then belongs to neither.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/keymap.rs,
+  crates/vlie-gold/src/agreement.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 The committed map from reference compiler keys to Vlie diagnostic codes
-MUST hold every compiler key that any recorded verdict carries.
+MUST hold every compiler key that any recorded verdict carries, or name
+the key as outside the comparison with the reason that it says nothing
+of the source.
 
 Without complete key coverage in the committed map, CI cannot compare
 recorded compiler verdicts against Vlie's emitted diagnostic codes.
@@ -775,7 +783,7 @@ fixture names its upstream source and copies none of it.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-30
 - verification: static
 - tests: [crates/vlie-gold/src/worker.rs,
   crates/vlie-testsuite/tests/layers.rs,
@@ -783,8 +791,8 @@ fixture names its upstream source and copies none of it.
 
 CI's test job MUST enforce a per-test time limit so that any test
 exceeding the limit fails and is reported by name. The same limit MUST
-apply independently to each Java reachability agreement trial in the
-gold job.
+apply independently to each trial of the gold jobs. The trial of a Java
+diagnostics fixture includes its reachability agreement check.
 
 Without per-test timeouts, slow or hung tests silently inflate job
 runtime without identifying the offending test.
@@ -838,10 +846,26 @@ cascade it produces can't be told from its target.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: static
-- tests:
-  [tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
+- tests: [crates/vlie-testsuite/tests/it/coverage.rs,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_public_binary_type.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_type.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_value.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_binary_import.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_public_binary_import.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_jdk_parameter_signature.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_binary_imported_leaf_identity.kt,
+  tests/diagnostics/kotlin/06-resolution/EnumEntryAsType_binary_entry.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_binary_class_qualifier.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_binary-abstract-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_direct-abstract-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_binary-concrete-candidate.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_class-and-interface.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_outer-member-from-nested.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_shadowing-method-type-parameter.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
   tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_binary_inline.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_binary_return.kt]
 
@@ -856,10 +880,12 @@ and a fixture that declares its types in source never reaches that path.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: static
 - tests:
-  [tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_at_stable.kt,
+  [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_feature_disabled.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_feature_enabled.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_inline_continue_without_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_collection_literal_without_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_feature_enabled.kt,
@@ -1038,7 +1064,9 @@ written for that path.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/it/main.rs]
+- tests: [crates/vlie-testsuite/tests/it/main.rs,
+  crates/vlie-xtask/src/verify/archives.rs,
+  crates/vlie-xtask/tests/it/test_jobs_workflow.rs]
 
 CI MUST run the workspace `nextest` suite and the diagnostics gold suite
 to completion on GitHub-hosted runners in separate jobs, with each job

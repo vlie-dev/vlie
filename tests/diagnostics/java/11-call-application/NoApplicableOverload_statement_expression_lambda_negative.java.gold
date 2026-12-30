@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11002 functional-argument-result-shapes
 //! expect: none
-//! verdict: javac 25.0.5 accept h=56c84383413d6354
+//! verdict: javac 27.0.1.1 accept h=56c84383413d6354
 // An expression lambda whose body is a statement expression, an assignment,
 // an increment, an invocation or a creation, is void-compatible (JLS
 // 15.27.2), so it takes the overload whose function type returns `void`.

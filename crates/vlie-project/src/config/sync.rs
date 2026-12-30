@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use vlie_config::sync::{
-    valid_profile, valid_property, validate_bazel_target_pattern, validate_init_script,
+    valid_profile, valid_property, valid_variable, validate_bazel_target_pattern,
+    validate_init_script,
 };
 
 use super::{ConfigError, InvalidSetting};
@@ -19,6 +20,8 @@ use super::{ConfigError, InvalidSetting};
 pub struct SyncSection {
     pub timeout_secs: Option<u64>,
     pub offline: Option<bool>,
+    /// Variables, besides the allowed ones, that pass to the build tool.
+    pub environment: Vec<String>,
     pub maven: MavenSyncSection,
     pub gradle: GradleSyncSection,
     pub bazel: BazelSyncSection,
@@ -114,6 +117,12 @@ impl SyncSection {
             return Err(invalid(
                 "timeout_secs",
                 "expected seconds from 1 to 4294967295",
+            ));
+        }
+        if self.environment.iter().any(|name| !valid_variable(name)) {
+            return Err(invalid(
+                "environment",
+                "expected environment variable names",
             ));
         }
         if self

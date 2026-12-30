@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=d85480df2157e59a compiler.err.duplicate.case.label@9:13
+//! verdict: javac 27.0.1.1 reject h=d85480df2157e59a compiler.err.duplicate.case.label@9:13
 class Labels {
     int code(String input) {
         final String prefix = (String) "ab";

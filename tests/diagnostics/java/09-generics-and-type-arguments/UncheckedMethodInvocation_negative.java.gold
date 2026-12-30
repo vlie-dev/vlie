@@ -2,7 +2,7 @@
 //! tests: J09017 checked-or-unbounded-formal
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=0134e615143ff787
+//! verdict: javac 27.0.1.1 accept h=0134e615143ff787
 import java.util.List;
 
 class Calls {

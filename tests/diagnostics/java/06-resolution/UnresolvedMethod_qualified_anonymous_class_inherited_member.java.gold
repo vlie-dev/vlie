@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=d4a7d5272e214193 compiler.err.cant.resolve.args(-,kindname.method)@16:17
+//! verdict: javac 27.0.1.1 reject h=d4a7d5272e214193 compiler.err.cant.resolve.args(-,kindname.method)@16:17
 class Outer<T> {
     class Inner {
         int count = 1;

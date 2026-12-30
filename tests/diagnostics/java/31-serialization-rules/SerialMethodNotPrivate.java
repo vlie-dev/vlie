@@ -1,7 +1,7 @@
 //! tests: J31003 stream-method-not-private
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=21a463b030ea4073 compiler.warn.serial.method.not.private@9:17 compiler.warn.serial.method.not.private@11:10 compiler.warn.serial.method.not.private@13:20 compiler.warn.serial.method.not.private@15:24 compiler.warn.serial.method.one.arg@15:24 compiler.warn.serial.method.static@15:24
 //! varies: one method is also `static` with an extra parameter
+//! verdict: javac 27.0.1.1 accept h=21a463b030ea4073 compiler.warn.serial.method.not.private@9:17 compiler.warn.serial.method.not.private@11:10 compiler.warn.serial.method.not.private@13:20 compiler.warn.serial.method.not.private@15:24 compiler.warn.serial.method.one.arg@15:24 compiler.warn.serial.method.static@15:24
 import java.io.*;
 
 class Stream implements Serializable {

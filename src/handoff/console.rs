@@ -110,7 +110,8 @@ unsafe extern "system" fn record_interrupt(event: u32) -> i32 {
     let handle = EVENT.load(Ordering::SeqCst);
     if !handle.is_null() {
         // SAFETY: a non-null handle is the event `claim_interrupts` created
-        // and never closes.
+        // and keeps open for the rest of the process; the failure path clears
+        // `EVENT` before closing it while no handler is registered.
         unsafe { SetEvent(handle) };
     }
     1
@@ -124,13 +125,23 @@ unsafe extern "system" fn record_interrupt(event: u32) -> i32 {
 /// Fails when the event or the console handler can't be set up.
 pub fn claim_interrupts() -> io::Result<Handoff> {
     let (process, event) = inheritable_link()?;
-    // Both handles stay open until the process ends: the handler reads the
-    // event, and the engine waits on the process.
+    // Once the handler is registered, both handles stay open until the process
+    // ends: the handler reads the event, and the engine waits on the process.
     EVENT.store(event, Ordering::SeqCst);
     // SAFETY: the handler is a `static` function that touches only statics, so
     // it is valid for the rest of the process on any thread.
+    // Unreachable in unit tests: `SetConsoleCtrlHandler` with a valid static
+    // function pointer fails only under kernel handle exhaustion or teardown.
     if unsafe { SetConsoleCtrlHandler(Some(record_interrupt), 1) } == 0 {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        EVENT.store(std::ptr::null_mut(), Ordering::SeqCst);
+        // SAFETY: `SetConsoleCtrlHandler` failed, so no handler reads `event`,
+        // and neither handle has been handed to a child process.
+        unsafe {
+            CloseHandle(process);
+            CloseHandle(event);
+        }
+        return Err(error);
     }
     Ok(Handoff {
         client_process: Some(process.addr()),

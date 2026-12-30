@@ -1,20 +1,18 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=94a983e6f3f30664 SYNTAX@2:12 SYNTAX@2:13 SYNTAX@2:15 INITIALIZER_TYPE_MISMATCH@9:26
+//! verdict: kotlinc 2.4.20 reject h=56db353e940aaf38 SYNTAX@2:12 SYNTAX@2:13 SYNTAX@2:15 INITIALIZER_TYPE_MISMATCH@8:26
 val f: (Int -> Unit = {}
 //~^ K01001 function-type-parameters
 //~^^ K01020
 //~^^^ K01020
 //~^^^^ K01020
-//~^^^^^ K01020
 
 fun after() { val x: Int = "" }
 //~^ K08001
 
 ## Diagnostics
-  (count: 6)
+  (count: 5)
 K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  2:12..2:12    ""
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  2:16..2:20    "Unit"
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  2:21..2:22    "="
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  2:23..2:24    "{"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  2:24..2:25    "}"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:28..9:30    """"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"

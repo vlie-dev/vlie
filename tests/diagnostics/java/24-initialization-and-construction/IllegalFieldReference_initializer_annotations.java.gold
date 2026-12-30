@@ -1,6 +1,6 @@
 ## Source
 //! tests: J24001 forward-reference
-//! verdict: javac 25.0.5 reject h=cfdd786dccfa885c compiler.err.illegal.forward.ref@5:19 compiler.err.illegal.forward.ref@7:58
+//! verdict: javac 27.0.1.1 reject h=cfdd786dccfa885c compiler.err.illegal.forward.ref@5:19 compiler.err.illegal.forward.ref@7:58
 @interface Ann { int value(); }
 class C {
     static { @Ann(K) int local = 0; }

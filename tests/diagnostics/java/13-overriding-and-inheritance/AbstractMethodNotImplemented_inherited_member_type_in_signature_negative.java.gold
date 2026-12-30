@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13008 inherited-member-type-in-signature
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9d70eb03fa3ba6e8
+//! verdict: javac 27.0.1.1 accept h=9d70eb03fa3ba6e8
 // ===== file: server/Handler.java =====
 package server;
 

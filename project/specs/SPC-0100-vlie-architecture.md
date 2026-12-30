@@ -400,8 +400,8 @@ records the diagnostic, and returns partial results rather than aborting
 
 Each Java diagnostic descriptor in
 `crates/vlie-common/src/diagnostics/kind.rs` carries an optional
-`JavacStage` (`Attribution`, `Lexer`, `Parser`, `Syntax`, `Flow`,
-`Modules`) defaulting from its emitting stage.
+`JavacStage` (`Options`, `Lexer`, `Parser`, `Syntax`, `Attribution`,
+`Flow`, `Modules`) defaulting from its emitting stage.
 `vlie-analysis::all_diagnostics` runs every Java stage when the per-file
 availability cap (`SPC-0240`) permits full analysis, using `JavacStage`
 to match `javac`'s syntax-error mark pruning (`REQ-9787`) and per-body
@@ -418,25 +418,26 @@ Every diagnostic is defined once in the `diagnostics!` table in
 a descriptor field (`LevelRule::Fixed` or `LevelRule::Gated`), never
 part of the code (`SPC-0230`).
 
-| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                                      |
-| ------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Suppressible | No, except invisible access by Kotlin `@Suppress`     | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them          |
-| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`                  |
-| Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, `[lint.groups]`, and `[lint]` rules |
+| Property     | Non-configurable compiler errors                               | Configurable diagnostics (warnings, lints, hints)                                                          |
+| ------------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Suppressible | No, except invisible access and `K13005` by Kotlin `@Suppress` | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them                              |
+| Config input | None — `check_enabled` returns `true` without reading          | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`                                      |
+| Resolution   | `FileDiagnosticsConfig::resolve` ignores overrides             | `FileDiagnosticsConfig::resolve` applies path, per-code, per-category, `[lint.groups]`, and `[lint]` rules |
 
 Hard compiler errors (including lexer, parser, and syntax-analysis
 errors) never depend on `DiagnosticsConfig` and cannot be disabled or
-downgraded (`REQ-1004`), except that a Kotlin `@Suppress` silences the
-invisible-access errors by their kotlinc names (`SPC-0240`). Syntax and
-hard compiler errors remain non-configurable so users cannot silence
-broken syntax that would corrupt downstream analysis and so `.vlie.toml`
-edits never invalidate parse, lexer, or `ItemTree` caches; the accepted
-trade-off is that a false parser or lexer error on new syntax cannot be
-suppressed in configuration and must be fixed in the parser. For
-configurable diagnostics, stages call `vlie_salsa::check_enabled` before
-running a check so disabled checks cost zero work (`REQ-3915`,
-`REQ-7420`). This reads `DiagnosticsConfig` inside configurable check
-queries (`syntax_check_diagnostics`, `syntax_diagnostics`,
+downgraded (`REQ-1004`), except that a Kotlin `@Suppress` silences
+invisible-access errors (`K04002`–`K04004`) and `K13005` by their
+kotlinc names (`SPC-0240`). Syntax and hard compiler errors remain
+non-configurable so users cannot silence broken syntax that would
+corrupt downstream analysis and so `.vlie.toml` edits never invalidate
+parse, lexer, or `ItemTree` caches; the accepted trade-off is that a
+false parser or lexer error on new syntax cannot be suppressed in
+configuration and must be fixed in the parser. For configurable
+diagnostics, stages call `vlie_salsa::check_enabled` before running a
+check so disabled checks cost zero work (`REQ-3915`, `REQ-7420`). This
+reads `DiagnosticsConfig` inside configurable check queries
+(`syntax_check_diagnostics`, `syntax_diagnostics`,
 `semantic_diagnostics`, `hir_diagnostics`, and gated checks inside
 `vlie-infer`), while leaving `diet_cst`, `full_cst`,
 `lexer_diagnostics`, and `item_tree` independent of configuration
@@ -550,21 +551,21 @@ through compiler-conformance testing (`vlie-oracle`, `vlie-corpus`, and
 `tests/diagnostics`).
 
 Normal analysis never starts a JVM; only build synchronization
-(`vlie sync`, trusted pre-answer sync for an absent model or changed
-build files, or trusted LSP sync) invokes Gradle, Maven, or Bazel to
-produce `.vlie/project.json` (`REQ-1011`, `REQ-0756`, `REQ-0678`,
-`REQ-9519`). Every build-execution path checks workspace trust in
-`vlie-project` before spawning Gradle, Maven, Bazel, or a wrapper
-script. The extension discovery gate in `vlie-workspace` checks the same
-workspace trust decision before evaluating repository-supplied
-processors and scripts (SPC-0330). Keeping normal analysis zero-JVM
-avoids requiring a JDK runtime for startup or distribution and keeps
-cold start fast, because Rust-native bytecode stubs (`vlie-stubs`,
-`SPC-0730`) provide the declaration facts needed for resolution and type
-checking without executing bytecode. The trade-off is maintaining Vlie's
-own class-file, JAR, and `jimage` readers plus the shared LMDB stub
-cache (`SPC-0175`), and requiring `vlie sync` for build-generated
-sources unless modeled by a live extension (`SPC-0330`, `SPC-0331`).
+(`vlie sync`, trusted pre-answer sync for an absent or stale model, or
+trusted LSP sync) invokes Gradle, Maven, or Bazel to produce
+`.vlie/project.json` (`REQ-1011`, `REQ-0756`, `REQ-0678`, `REQ-9519`).
+Every build-execution path checks workspace trust in `vlie-project`
+before spawning Gradle, Maven, Bazel, or a wrapper script. The extension
+discovery gate in `vlie-workspace` checks the same workspace trust
+decision before evaluating repository-supplied processors and scripts
+(SPC-0330). Keeping normal analysis zero-JVM avoids requiring a JDK
+runtime for startup or distribution and keeps cold start fast, because
+Rust-native bytecode stubs (`vlie-stubs`, `SPC-0730`) provide the
+declaration facts needed for resolution and type checking without
+executing bytecode. The trade-off is maintaining Vlie's own class-file,
+JAR, and `jimage` readers plus the shared LMDB stub cache (`SPC-0175`),
+and requiring `vlie sync` for build-generated sources unless modeled by
+a live extension (`SPC-0330`, `SPC-0331`).
 
 ### Product targets
 
@@ -677,8 +678,8 @@ verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
 Rust workspace, `grammars/`, and `editors/*` (`SPC-0880`). The stable
 Rust release and components are pinned in `rust-toolchain.toml`, which
 `rustup toolchain install` and mise read. Root `mise.toml` pins JDK
-(`temurin-25.0.5+8.0.LTS`), Kotlin (`2.4.20`), Node.js (`26.14.0`),
-Gradle, Maven, `cargo-nextest`, `cargo-deny`, `cargo-about` (`0.8.4`),
+(`temurin-27.0.1.1+4`), Kotlin (`2.4.20`), Node.js (`26.14.0`), Gradle,
+Maven, `cargo-nextest`, `cargo-deny`, `cargo-about` (`0.8.4`),
 `cargo-fuzz` (`0.13.1`), `markdownlint-cli2`, and `prettier`. CI sets up
 a pinned mise release with `jdx/mise-action` and `install: false`, then
 installs each job's tools from the shared configuration so local and CI
@@ -686,8 +687,8 @@ runs use the same versions. A `url_replacements` setting in `mise.toml`
 sends the Maven binary and checksum downloads to the Google-hosted
 mirror of Maven Central in place of `archive.apache.org`.
 
-The JDK pin (`temurin-25.0.5+8.0.LTS`) matches the `javac` version
-recorded in `tests/oracle/reference.toml` (25.0.5 by default, with
+The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
+in `tests/oracle/reference.toml` (27.0.1.1 by default, with
 release-specific pins) so `cargo xtask verdict` accepts
 `$(mise where java)/bin/java` directly, and both pins move together.
 Development helpers that no gate check depends on (`gh`, `cargo-watch`,
@@ -701,8 +702,8 @@ pins Neovim 0.11.5 (its `checks` job also runs the `stable` and
 cmp-nvim-lsp, blink.cmp and nvim-treesitter; and
 `.github/workflows/build-and-test.yml` downloads
 `kotlin-stdlib-2.4.20.jar` and its sources jar (each verified by SHA-256
-checksum) and pins `java@temurin-27.0.1.1+4` for the JDK 27 `jimage` 1.1
-test (`REQ-6036, REQ-6037`) and Gradle 5.5.1 with
+checksum), runs the JDK 27 `jimage` 1.1 test (`REQ-6036, REQ-6037`) on
+the `java` pin of `mise.toml`, and pins Gradle 5.5.1 with
 `java@temurin-11.0.33.1+1` for the legacy Gradle model test (REQ-8721).
 Every GitHub Action in `.github/workflows/` is pinned to a full commit
 SHA, every job pins an explicit runner image release (never `*-latest`,

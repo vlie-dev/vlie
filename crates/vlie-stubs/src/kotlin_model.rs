@@ -417,6 +417,10 @@ pub struct KotlinFunction {
     pub jvm_signature: Option<JvmMemberSignature>,
     /// The function's annotations, when the metadata carries them.
     pub annotations: Vec<KotlinAnnotation>,
+    /// Minimum Kotlin API version from a hidden `API_VERSION` metadata
+    /// requirement (`ProtoBuf.VersionRequirement`), when present.
+    #[serde(default)]
+    pub hidden_api_since: Option<(u8, u8, u16)>,
 }
 
 /// A property accessor's own flags.
@@ -434,6 +438,9 @@ pub struct KotlinAccessor {
     pub is_external: bool,
     /// `inline`.
     pub is_inline: bool,
+    /// Annotations on the accessor itself (`@get:` or `@set:`).
+    #[serde(default)]
+    pub annotations: Vec<KotlinAnnotation>,
 }
 
 /// The JVM members a property compiles to (`JvmProtoBuf.JvmPropertySignature`).
@@ -500,6 +507,10 @@ pub struct KotlinProperty {
     pub jvm: JvmPropertySignature,
     /// The property's annotations, when the metadata carries them.
     pub annotations: Vec<KotlinAnnotation>,
+    /// Minimum Kotlin API version from a hidden `API_VERSION` metadata
+    /// requirement (`ProtoBuf.VersionRequirement`), when present.
+    #[serde(default)]
+    pub hidden_api_since: Option<(u8, u8, u16)>,
 }
 
 impl KotlinProperty {
@@ -524,6 +535,10 @@ pub struct KotlinConstructor {
     pub jvm_signature: Option<JvmMemberSignature>,
     /// The constructor's annotations, when the metadata carries them.
     pub annotations: Vec<KotlinAnnotation>,
+    /// Minimum Kotlin API version from a hidden `API_VERSION` metadata
+    /// requirement (`ProtoBuf.VersionRequirement`), when present.
+    #[serde(default)]
+    pub hidden_api_since: Option<(u8, u8, u16)>,
 }
 
 /// A Kotlin type alias (`ProtoBuf.TypeAlias`).
@@ -543,6 +558,10 @@ pub struct KotlinTypeAlias {
     pub expanded_type: Option<KotlinType>,
     /// The alias's annotations.
     pub annotations: Vec<KotlinAnnotation>,
+    /// Minimum Kotlin API version from a hidden `API_VERSION` metadata
+    /// requirement (`ProtoBuf.VersionRequirement`), when present.
+    #[serde(default)]
+    pub hidden_api_since: Option<(u8, u8, u16)>,
 }
 
 /// An annotation a Kotlin declaration or type carries (`ProtoBuf.Annotation`).

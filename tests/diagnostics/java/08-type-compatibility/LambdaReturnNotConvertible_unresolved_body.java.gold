@@ -18,7 +18,7 @@
 //! tests: J08046 unresolved-qualifier
 //! tests: J08047 unresolved-qualifier
 //! tests: J08048 unresolved-target
-//! verdict: javac 25.0.5 reject h=47dd2a4e7d636aaf compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@27:12 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@31:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@33:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@35:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@37:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@39:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@41:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@43:25 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@44:32 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@46:40 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@49:14
+//! verdict: javac 27.0.1.1 reject h=9c1b974cc642a6b7 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@27:12 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@31:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@33:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@35:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@37:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@39:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@41:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@43:25 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@45:32 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@47:40 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@50:14
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -42,6 +42,7 @@ class FunctionalExpressionUnresolved {
         Missing<?> t6 = (String x) -> {};
 //      ^ J06007
         Object inter = (Missing & Runnable) () -> {};
+//                      ^ J06007
         Supplier<Integer> r1 = Missing::get;
 //                             ^ J06004
         Function<Integer, String> r2 = Missing::toString;
@@ -53,7 +54,7 @@ class FunctionalExpressionUnresolved {
 }
 
 ## Diagnostics
-  (count: 10)
+  (count: 11)
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  27:12..27:19  "Missing"
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  31:9..31:16   "Missing"
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  33:9..33:16   "Missing"
@@ -61,6 +62,7 @@ J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Im
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  37:9..37:16   "Missing"
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  39:9..39:16   "Missing"
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  41:9..41:16   "Missing"
-J06004    UnresolvedName                       Cannot find symbol 'Missing'. Check the spelling, import the type, or declare the variable.  44:32..44:39  "Missing"
-J06004    UnresolvedName                       Cannot find symbol 'Missing'. Check the spelling, import the type, or declare the variable.  46:40..46:47  "Missing"
-J06004    UnresolvedName                       Cannot find symbol 'Missing'. Check the spelling, import the type, or declare the variable.  49:14..49:21  "Missing"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  43:25..43:32  "Missing"
+J06004    UnresolvedName                       Cannot find symbol 'Missing'. Check the spelling, import the type, or declare the variable.  45:32..45:39  "Missing"
+J06004    UnresolvedName                       Cannot find symbol 'Missing'. Check the spelling, import the type, or declare the variable.  47:40..47:47  "Missing"
+J06004    UnresolvedName                       Cannot find symbol 'Missing'. Check the spelling, import the type, or declare the variable.  50:14..50:21  "Missing"

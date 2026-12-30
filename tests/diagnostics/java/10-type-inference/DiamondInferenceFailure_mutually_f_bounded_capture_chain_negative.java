@@ -1,6 +1,6 @@
 //! tests: J10001 mutually-f-bounded-capture-chain
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9f90a5f42d4d57a5
+//! verdict: javac 27.0.1.1 accept h=9f90a5f42d4d57a5
 // Each of three parameters is bounded by a type that names all three, so the
 // bound of one capture reaches another capture's bound through a third, and
 // each still names the final captures (JLS 5.1.10). A wildcard's own bound

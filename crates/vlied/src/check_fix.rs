@@ -379,13 +379,14 @@ impl WorkspaceSession {
                             vlie_salsa::AvailabilityLevel::FullSemantic,
                         );
                         let origin = vlie_salsa::source_origin(db, file_id);
+                        let config = config.for_file(db, file_id);
                         let diagnostics = report
                             .diagnostics
                             .iter()
                             .filter_map(|d| {
                                 let base = vlie_salsa::diagnostic_level(db, file_id, d.kind);
                                 let sev =
-                                    reported_severity(db, Some(config), d.kind, base, origin)?;
+                                    reported_severity(db, Some(&config), d.kind, base, origin)?;
                                 Some((d.clone(), sev))
                             })
                             .collect();

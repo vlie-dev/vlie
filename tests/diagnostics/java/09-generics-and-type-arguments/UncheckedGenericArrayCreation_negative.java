@@ -1,7 +1,7 @@
 //! tests: J09016 reifiable-element
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=1de4090b89cceea6
+//! verdict: javac 27.0.1.1 accept h=1de4090b89cceea6
 import java.util.List;
 
 class Calls {

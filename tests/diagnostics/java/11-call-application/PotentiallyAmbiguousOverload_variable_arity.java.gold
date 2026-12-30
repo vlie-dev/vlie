@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11009 variable-arity-component
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=8b821123cd87ea1a compiler.warn.potentially.ambiguous.overload@9:10 compiler.warn.potentially.ambiguous.overload@13:10 compiler.warn.potentially.ambiguous.overload@17:10
+//! verdict: javac 27.0.1.1 accept h=8b821123cd87ea1a compiler.warn.potentially.ambiguous.overload@9:10 compiler.warn.potentially.ambiguous.overload@13:10 compiler.warn.potentially.ambiguous.overload@17:10
 import java.util.function.Consumer;
 import java.util.function.Function;
 

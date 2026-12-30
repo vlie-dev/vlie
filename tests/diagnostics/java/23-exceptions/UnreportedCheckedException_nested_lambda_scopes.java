@@ -1,5 +1,5 @@
 //! tests: J23001 lambda-body-outside-function-type-throws
-//! verdict: javac 25.0.5 reject h=a2dc0191946b10cb compiler.err.unreported.exception.need.to.catch.or.throw@15:43 compiler.err.unreported.exception.need.to.catch.or.throw@22:16
+//! verdict: javac 27.0.1.1 reject h=a2dc0191946b10cb compiler.err.unreported.exception.need.to.catch.or.throw@15:43 compiler.err.unreported.exception.need.to.catch.or.throw@22:16
 import java.io.IOException;
 import java.sql.SQLException;
 

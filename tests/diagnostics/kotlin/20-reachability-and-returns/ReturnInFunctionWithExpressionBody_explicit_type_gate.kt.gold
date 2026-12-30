@@ -1,0 +1,9 @@
+## Source
+//! language-version: 2.2
+//! verdict: kotlinc 2.4.20 reject h=4ac2ead202b25d70 RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY@4:15
+fun f(flag: Boolean): Int =
+    if (flag) return 5 else 0 //~ K20002 explicit-type-gate
+
+## Diagnostics
+  (count: 1)
+K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  4:15..4:23    "return 5"

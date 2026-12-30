@@ -1,0 +1,46 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=66e5d1e93f998f34 UNRESOLVED_REFERENCE@32:34 UNRESOLVED_REFERENCE@33:53 UNRESOLVED_REFERENCE@34:58
+//! tests: K10006 sam-constructor-lambdas-take-the-interfaces-parameters
+//! at: K46001@28:46 K46001@28:60 K46001@29:58 K46001@29:71 K46001@30:64
+import java.util.function.BiFunction
+
+class Box {
+    fun size() = 1
+}
+
+fun interface Sizer {
+    fun of(box: Box): Int
+}
+
+fun interface Convert<T, R> {
+    fun convert(value: T): R
+}
+
+class Outer {
+    fun interface Rate {
+        fun of(left: Box, right: Box): Int
+    }
+}
+
+val sizer = Sizer { box -> box.size() }
+val rate = Outer.Rate { left, right -> left.size() + right.size() }
+val written = Convert<Box, Int> { box -> box.size() }
+val expected: Convert<Box, Int> = Convert { box -> box.size() }
+val order = Comparator<Box> { left, right -> left.size() - right.size() }
+val joined = BiFunction<Box, String, Int> { box, text -> box.size() + text.length }
+val qualified = java.util.function.Function<Box, Int> { box -> box.size() }
+
+val flagged = Sizer { box -> box.missing() } //~ K06004
+val flaggedRate = Outer.Rate { left, right -> right.missing() } //~ K06004
+val flaggedOrder = Comparator<Box> { left, right -> left.missing() } //~ K06004
+
+## Diagnostics
+  (count: 8)
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  28:46..28:57  "left.size()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  28:60..28:72  "right.size()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  29:58..29:68  "box.size()"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  29:71..29:82  "text.length"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  30:64..30:74  "box.size()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  32:30..32:43  "box.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  33:47..33:62  "right.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  34:53..34:67  "left.missing()"

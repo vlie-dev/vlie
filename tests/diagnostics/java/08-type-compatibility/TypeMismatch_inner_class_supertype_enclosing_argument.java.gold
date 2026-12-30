@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=2e65dc8a767e3d03 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@18:40 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:35
+//! verdict: javac 27.0.1.1 reject h=2e65dc8a767e3d03 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@18:40 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:35
 class Outer<T> {
     class Inner<U> {
         U second() { return null; }

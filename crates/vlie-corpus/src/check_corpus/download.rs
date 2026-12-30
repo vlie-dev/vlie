@@ -55,8 +55,8 @@ fn sparse_patterns(model: Model) -> Option<Vec<String>> {
 pub(crate) const REVISION_FILE: &str = ".vlie-corpus-ref";
 
 /// `tests/.cache/check-corpus/<name>/`.
-pub(crate) fn cache_dir(project: &Project) -> PathBuf {
-    Path::new("tests")
+pub(crate) fn cache_dir(root: &Path, project: &Project) -> PathBuf {
+    root.join("tests")
         .join(".cache")
         .join("check-corpus")
         .join(project.name)
@@ -104,8 +104,8 @@ fn holds_patterns(dir: &Path, patterns: &[String]) -> bool {
 /// Downloads `project` into its cache directory unless it already holds the
 /// pinned commit, and returns that directory. A stale snapshot, with whatever
 /// a sync or build wrote into it, is deleted first.
-pub(crate) fn ensure_downloaded(project: &Project) -> Result<PathBuf> {
-    let dir = cache_dir(project);
+pub(crate) fn ensure_downloaded(root: &Path, project: &Project) -> Result<PathBuf> {
+    let dir = cache_dir(root, project);
     let repository = format!("https://github.com/{}", project.repo);
     ensure_snapshot(&dir, &repository, project.commit, project.model)?;
     Ok(dir)
@@ -190,6 +190,33 @@ fn git(dir: &Path, args: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REQ-8871: downloads use the workspace cache regardless of cwd.
+    #[test]
+    fn cache_dir_is_workspace_relative() {
+        let root = super::super::workspace_root();
+        let project = super::super::projects::all().next().unwrap();
+        assert_eq!(
+            cache_dir(&root, project),
+            root.join("tests/.cache/check-corpus").join(project.name)
+        );
+    }
+
+    #[test]
+    fn download_reuses_a_snapshot_under_the_explicit_root() {
+        let root = tempfile::tempdir().unwrap();
+        let project = super::super::projects::all()
+            .find(|project| matches!(project.model, Model::Sync))
+            .unwrap();
+        let dir = root
+            .path()
+            .join("tests/.cache/check-corpus")
+            .join(project.name);
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::write(dir.join(REVISION_FILE), project.commit).unwrap();
+        assert_eq!(cache_dir(root.path(), project), dir);
+        assert_eq!(ensure_downloaded(root.path(), project).unwrap(), dir);
+    }
 
     const COMMIT: &str = "a4d93f4f85517f90e632b795486d7102e933d7ff";
 

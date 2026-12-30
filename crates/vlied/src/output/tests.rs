@@ -180,6 +180,22 @@ fn json_format_emits_one_valid_object_per_line_with_zero_indexed_range() {
     assert_eq!(value["tags"], serde_json::json!([]));
 }
 
+#[test]
+fn text_of_json_handles_the_full_unsigned_position_range() {
+    let object = serde_json::json!({
+        "file": "A.java",
+        "severity": "error",
+        "code": "J06004",
+        "message": "unresolved name",
+        "range": {"start": {"line": u64::MAX, "character": 0}},
+    });
+    assert_eq!(
+        text_of_json(&object),
+        "A.java:18446744073709551616:1: error[J06004]: unresolved name"
+    );
+    assert_eq!(text_of_json(&serde_json::Value::Null), ":1:1: []: ");
+}
+
 /// REQ-3212: pins the exact field set of `json` NDJSON objects so any
 /// accidental breaking schema change fails CI.
 #[test]

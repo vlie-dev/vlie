@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=0ff35ebbbfc9333d compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:27
+//! verdict: javac 27.0.1.1 reject h=0ff35ebbbfc9333d compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:27
 import java.util.List;
 
 class Out<T> {

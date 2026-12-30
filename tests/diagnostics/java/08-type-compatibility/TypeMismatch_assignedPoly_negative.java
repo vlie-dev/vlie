@@ -1,6 +1,6 @@
 //! tests: J08001 assigned-poly-takes-the-variable-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fbfe6e407e5c4afb
+//! verdict: javac 27.0.1.1 accept h=fbfe6e407e5c4afb
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;

@@ -1,0 +1,51 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=3028247dedc2ce7a SMARTCAST_IMPOSSIBLE@13:17 SMARTCAST_IMPOSSIBLE@14:17 SMARTCAST_IMPOSSIBLE@15:17 SMARTCAST_IMPOSSIBLE@18:17 SMARTCAST_IMPOSSIBLE@21:17 SMARTCAST_IMPOSSIBLE@22:17 UNSAFE_CALL@30:21 UNRESOLVED_REFERENCE@35:23
+// Neither a member nor an extension takes the declared type of the receiver.
+class Holder(var name: String?, var value: Any?, var list: List<Int>?)
+
+fun String.shout(): String = uppercase()
+
+fun String?.orBlank(): String = this ?: ""
+
+val String.size: Int get() = length
+
+fun members(holder: Holder) {
+    if (holder.name != null) {
+        println(holder.name.shout()) //~ K17001 receiver-needs-smartcast
+        println(holder.name.size) //~ K17001 receiver-needs-smartcast
+        println(holder.name.length) //~ K17001 receiver-needs-smartcast
+    }
+    if (holder.value is String) {
+        println(holder.value.orBlank()) //~ K17001 receiver-needs-smartcast
+    }
+    if (holder.list != null) {
+        println(holder.list.size) //~ K17001 receiver-needs-smartcast
+        println(holder.list[0]) //~ K17001 receiver-needs-smartcast
+    }
+}
+
+fun capturedLocals(start: String?, given: Any) {
+    var name = start
+    val clear = { name = null }
+    if (name != null) {
+        println(name.shout()) //~ K17005 receiver-needs-smartcast
+    }
+    var value = given
+    val reset = { value = 1 }
+    if (value is String) {
+        println(value.length) //~ K17005 receiver-needs-smartcast
+    }
+    clear()
+    reset()
+}
+
+## Diagnostics
+  (count: 8)
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  13:17..13:28  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  14:17..14:28  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  15:17..15:28  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  18:17..18:29  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'List<Int>' is impossible because 'list' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  21:17..21:28  "holder.list"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'List<Int>' is impossible because 'list' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  22:17..22:28  "holder.list"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  30:17..30:21  "name"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  35:17..35:22  "value"

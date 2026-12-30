@@ -1,5 +1,5 @@
 //! options: --limit-modules java.base
-//! verdict: javac 25.0.5 reject h=6bab4ee98f024af1 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@3:12 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@5:12 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@10:22
+//! verdict: javac 27.0.1.1 reject h=6bab4ee98f024af1 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@3:12 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@5:12 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read.from.unnamed,-)@10:22
 import java.sql.Connection;
 //~^ J04009 platform-module-not-read
 import java.sql.*;

@@ -1,6 +1,6 @@
 //! tests: J06005 super-call-through-shadowing-member-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=facd6a9875a38c2f
+//! verdict: javac 27.0.1.1 accept h=facd6a9875a38c2f
 // A nested class's `extends Base<String>` names its enclosing class's member
 // type `Defs.Base`, which shadows the package's `Base` (JLS 6.4.1), so
 // `super.setService(...)` reaches `Defs.Base`'s method.

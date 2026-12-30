@@ -13,6 +13,6 @@ fun platformListWrites() {
 
 ## Diagnostics
   (count: 3)
-K46001    KPlatformTypeCoercion                Java platform type 'List<Int>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  8:5..8:12     "list[0]"
-K46001    KPlatformTypeCoercion                Java platform type 'List<Int>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  9:5..9:12     "list[0]"
-K46001    KPlatformTypeCoercion                Java platform type 'List<Int>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  10:5..10:12   "list[0]"
+K46001    KPlatformTypeCoercion                Java platform type 'List<Int!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  8:5..8:12     "list[0]"
+K46001    KPlatformTypeCoercion                Java platform type 'List<Int!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  9:5..9:12     "list[0]"
+K46001    KPlatformTypeCoercion                Java platform type 'List<Int!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  10:5..10:12   "list[0]"

@@ -1,6 +1,6 @@
 //! tests: J11006 concrete-superclass-overrides-interface-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f86304fb7a7ef481
+//! verdict: javac 27.0.1.1 accept h=f86304fb7a7ef481
 import java.util.function.Consumer;
 
 class ConcreteSuperclassOverridesInterfaceDefault {

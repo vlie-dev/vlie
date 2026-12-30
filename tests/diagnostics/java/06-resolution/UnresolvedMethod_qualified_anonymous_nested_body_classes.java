@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=ff5d24a919403104 compiler.err.cant.resolve.args(-,kindname.method)@20:25 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@27:25
+//! verdict: javac 27.0.1.1 reject h=ff5d24a919403104 compiler.err.cant.resolve.args(-,kindname.method)@20:25 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@27:25
 // Local and anonymous classes nested inside a qualified Java anonymous
 // creation inherit members through supertypes inherited from the qualified
 // parent.

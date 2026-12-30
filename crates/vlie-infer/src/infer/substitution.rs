@@ -235,7 +235,7 @@ impl<'db> InferenceSession<'db> {
             Nullability::NotNull => with,
             Nullability::Nullable => with.or_null(db),
             Nullability::Unknown if matches!(with.kind(db), TypeKind::Never) => with,
-            Nullability::Unknown => with.with_top_nullability(db, Nullability::Unknown),
+            Nullability::Unknown => with.with_platform_occurrence(db),
         }
     }
 
@@ -527,6 +527,226 @@ mod tests {
                 Some(Type::new_error(db))
             ),
             expected
+        );
+    }
+
+    #[test]
+    fn rename_owner_type_params_preserves_nullability_and_captures() {
+        let db = TestDb::default();
+        let db = db.db();
+        let from_owner = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::new("".into(), Box::new(["From".into()])),
+        );
+        let to_owner = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::new("".into(), Box::new(["To".into()])),
+        );
+        for nullability in [
+            Nullability::NotNull,
+            Nullability::Nullable,
+            Nullability::Unknown,
+        ] {
+            let from_leaf = Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: from_owner,
+                    index: 0,
+                },
+                nullability,
+            );
+            let to_leaf = Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: to_owner,
+                    index: 0,
+                },
+                nullability,
+            );
+            assert_eq!(
+                crate::context::rename_owner_type_params(
+                    db, from_owner, to_owner, 1, from_leaf, None
+                ),
+                to_leaf,
+                "{nullability:?}"
+            );
+            for (ty, expected) in compounds(db, from_owner, from_leaf)
+                .into_iter()
+                .zip(compounds(db, from_owner, to_leaf))
+            {
+                assert_eq!(
+                    crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, ty, None),
+                    expected,
+                    "{nullability:?} in {:?}",
+                    ty.kind(db)
+                );
+            }
+        }
+        // Indices at or beyond `count` stay untouched under `on_missing = None`
+        // and map to `on_missing` when supplied.
+        let out_of_range = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 1,
+            },
+            Nullability::Unknown,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                out_of_range,
+                None
+            ),
+            out_of_range
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                out_of_range,
+                Some(Type::new_error(db))
+            ),
+            Type::new_error(db)
+        );
+        // Warning enhancements are renamed alongside the base type, preserving
+        // each side's nullability and the original enhancement origin,
+        // including when only the warning enhancement mentions a type parameter.
+        let from_platform = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 0,
+            },
+            Nullability::Unknown,
+        );
+        let to_platform = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: to_owner,
+                index: 0,
+            },
+            Nullability::Unknown,
+        );
+        let from_non_null = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        let to_non_null = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: to_owner,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        let base_and_enhanced = from_platform.with_warning_enhancement(
+            db,
+            from_non_null,
+            vlie_types::WarningEnhancementOrigin::JavaAnnotation,
+        );
+        let expected_base_and_enhanced = to_platform.with_warning_enhancement(
+            db,
+            to_non_null,
+            vlie_types::WarningEnhancementOrigin::JavaAnnotation,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                base_and_enhanced,
+                None
+            ),
+            expected_base_and_enhanced
+        );
+        let concrete_base = Type::new(
+            db,
+            TypeKind::Applied {
+                base: to_owner,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        let from_nullable = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 0,
+            },
+            Nullability::Nullable,
+        );
+        let to_nullable = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: to_owner,
+                index: 0,
+            },
+            Nullability::Nullable,
+        );
+        let enhancement_only = concrete_base.with_warning_enhancement(
+            db,
+            from_nullable,
+            vlie_types::WarningEnhancementOrigin::ExplicitTypeArgument,
+        );
+        let expected_enhancement_only = concrete_base.with_warning_enhancement(
+            db,
+            to_nullable,
+            vlie_types::WarningEnhancementOrigin::ExplicitTypeArgument,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                enhancement_only,
+                None
+            ),
+            expected_enhancement_only
+        );
+        // Capture self-placeholders keep their identity while inner bounds rename.
+        let self_param = Type::capture_self_placeholder(db, from_owner, 0);
+        let capture = Type::new(
+            db,
+            TypeKind::Captured {
+                owner: from_owner,
+                index: 0,
+                upper: self_param,
+                lower: Some(from_platform),
+                site: CaptureSite::Receiver,
+                siblings: Box::default(),
+            },
+            Nullability::NotNull,
+        );
+        let expected_capture = Type::new(
+            db,
+            TypeKind::Captured {
+                owner: from_owner,
+                index: 0,
+                upper: self_param,
+                lower: Some(to_platform),
+                site: CaptureSite::Receiver,
+                siblings: Box::default(),
+            },
+            Nullability::NotNull,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, capture, None),
+            expected_capture
         );
     }
 }

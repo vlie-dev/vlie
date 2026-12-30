@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun <T> function() where T : Any String {} //~ K01047
+class Holder<T, U> where T : Any String, U : Any //~ K01047
+
+fun independent() { val x: Int = "" } //~ K08001
+
+## Diagnostics
+  (count: 3)
+K01047    KUnexpectedInTypeConstraintList      This token is not valid in a 'where' clause. Constraints take the form 'T : TypeBound'; provide a valid type as the bound.  3:34..3:40    "String"
+K01047    KUnexpectedInTypeConstraintList      This token is not valid in a 'where' clause. Constraints take the form 'T : TypeBound'; provide a valid type as the bound.  4:34..4:40    "String"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:34..6:36    """"

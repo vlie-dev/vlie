@@ -34,6 +34,38 @@ fn qualified_binary_classifiers_and_implicit_receivers() {
 }
 
 #[test]
+fn shaded_relocated_kotlin_class_resolves_without_ambiguity() {
+    use std::{path::Path, sync::Arc};
+    use vlie_salsa::{ClasspathInput, JarEntry};
+
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    let library = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/shaded-kotlin-parser.jar");
+    let mut jars = vec![jdk.clone()];
+    for path in [stdlib, library] {
+        let hash = vlie_common::ContentHash::of_file(&path).expect("fixture classpath jar");
+        jars.push(JarEntry::new(path, *hash.as_bytes()));
+    }
+    let source = include_str!("../../vlie-stubs/tests/fixtures/shaded-kotlin-parser/Client.kt");
+    let (mut test_db, file) = TestDb::single_kotlin(source);
+    let classpath = ClasspathInput::new(test_db.db(), Arc::from(jars));
+    test_db.db_mut().set_classpath(classpath);
+    test_db.seal_workspace();
+    let diagnostics = vlie_infer::type_diagnostics(test_db.db(), file);
+    assert!(
+        diagnostics.is_empty(),
+        "shaded Kotlin class must not report K06008 or mapping errors: {diagnostics:?}"
+    );
+}
+
+#[test]
 fn package_qualified_call_selects_binary_factory() {
     use std::sync::Arc;
     use vlie_salsa::{ClasspathInput, DeclOrigin, JarEntry};

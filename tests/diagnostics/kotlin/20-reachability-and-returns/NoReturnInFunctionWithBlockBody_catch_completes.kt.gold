@@ -1,0 +1,14 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun parse(s: String): Int {
+    try {
+        return s.toInt()
+    } catch (e: NumberFormatException) {
+        println(s)
+    }
+} //~ K20001 catch-completes
+
+## Diagnostics
+  (count: 1)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'parse' return a 'Int'. Add a 'return' on the fall-through path.  9:1..9:2      "}"

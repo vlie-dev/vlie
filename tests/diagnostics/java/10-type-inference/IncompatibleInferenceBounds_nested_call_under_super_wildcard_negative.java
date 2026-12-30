@@ -1,6 +1,6 @@
 //! tests: J10002 nested-call-under-super-wildcard
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0627a99812e93102
+//! verdict: javac 27.0.1.1 accept h=0627a99812e93102
 // A generic call whose result meets `? super T` deeper than its own type
 // argument, hamcrest's `assertThat(items, containsInAnyOrder(a))`, joins the
 // enclosing inference: `T <: Iterable<? extends U>` with `T :> List<Item>`

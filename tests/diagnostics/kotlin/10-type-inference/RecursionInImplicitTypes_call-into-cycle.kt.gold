@@ -1,0 +1,93 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=d264fdc2b3ea1390 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@6:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@8:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@11:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@20:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@24:21 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@27:32 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@30:16 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@30:18 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@34:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@36:20 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@38:13 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@43:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@45:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@48:23 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@48:25 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@53:8 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@55:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@58:7 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@63:25
+//! tests: K10001 call-into-cycle
+//! tests: K10001 mutual-recursion
+package forms
+
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+open class Helper {
+    fun s() = a()
+           // ^^^ K10001 call-into-cycle
+}
+open class Base {
+    companion object {
+        fun inherited() = 1
+    }
+}
+class C : Base() {
+    fun d() = a()
+           // ^^^ K10001 call-into-cycle
+    fun ok() = 1
+    fun p() = ok()
+    fun methods() { d(); p() }
+                 // ^^^ K10001 call-into-cycle
+    companion object : Helper()
+    fun companions() { println(s()) }
+                            // ^^^ K10001 call-into-cycle
+}
+fun packaged() { forms.a() }
+              // ^^^^^^^^^ K10001 call-into-cycle
+            // ^ K10001 call-into-cycle
+fun locals(): Int {
+    fun first() = a()
+               // ^^^ K10001 call-into-cycle
+    fun second() = first()
+                // ^^^^^^^ K10001 call-into-cycle
+    println(second())
+         // ^^^^^^^^ K10001 call-into-cycle
+    return 1
+}
+fun blocks(flag: Boolean) {
+    if (flag) {
+           // ^ K10001 call-into-cycle
+        a()
+     // ^^^ K10001 call-into-cycle
+    }
+    val x = if (flag) { a() } else { 1 }
+                     // ^^^ K10001 call-into-cycle
+                   // ^ K10001 call-into-cycle
+}
+fun loops(flag: Boolean) {
+    do {
+    // ^ K10001 call-into-cycle
+        a()
+     // ^^^ K10001 call-into-cycle
+    } while (flag)
+    { a() }
+   // ^^^ K10001 call-into-cycle
+    println(1)
+}
+fun lambdas() {
+    listOf(1).forEach { a() }
+                     // ^^^ K10001 call-into-cycle
+    println(1)
+}
+fun acyclic() {
+    fun one() = 1
+    one()
+}
+
+## Diagnostics
+  (count: 19)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  6:9..6:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  8:9..8:14     "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  11:15..11:18  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  20:15..20:18  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'd' depends on itself. Declare an explicit return type.  24:21..24:24  "d()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 's' depends on itself. Declare an explicit return type.  27:32..27:35  "s()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  30:16..30:17  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  30:18..30:27  "forms.a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  34:19..34:22  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'first' depends on itself. Declare an explicit return type.  36:20..36:27  "first()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'second' depends on itself. Declare an explicit return type.  38:13..38:21  "second()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  43:15..43:16  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  45:9..45:12   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  48:23..48:24  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  48:25..48:28  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  53:8..53:9    "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  55:9..55:12   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  58:7..58:10   "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  63:25..63:28  "a()"

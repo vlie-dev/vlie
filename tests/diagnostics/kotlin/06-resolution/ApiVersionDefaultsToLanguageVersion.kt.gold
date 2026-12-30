@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=7ef38e1eedb94a22 UNRESOLVED_REFERENCE@3:39
+//! language-version: 2.0
+fun check(xs: IntArray): Boolean = xs.isSorted() //~ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'isSorted'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:36..3:49    "xs.isSorted()"

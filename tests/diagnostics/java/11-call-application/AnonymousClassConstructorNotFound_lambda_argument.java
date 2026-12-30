@@ -1,5 +1,5 @@
 //! tests: J11015 lambda-argument
-//! verdict: javac 25.0.5 reject h=885417ad637c6f09 compiler.err.cant.resolve.args(-,kindname.constructor)@10:9 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.lambda,-)@10:19
+//! verdict: javac 27.0.1.1 reject h=885417ad637c6f09 compiler.err.cant.resolve.args(-,kindname.constructor)@10:9 compiler.err.prob.found.req(compiler.misc.wrong.number.args.in.lambda,-)@10:19
 class Tasks {
     Tasks(Runnable task) {
     }

@@ -16,26 +16,44 @@ pub(crate) fn parse_compilation_unit(p: &mut Parser) {
 /// Parse what follows a unit's prologue: the top-level declarations of an
 /// ordinary compilation unit, or the members of a compact one.
 pub(crate) fn parse_unit_body(p: &mut Parser) {
+    parse_unit_declarations(p);
+    // javac reads an unclosed comment as a token of the unit and then finds
+    // the file ended where it expected the declaration.
+    if p.after_unclosed_comment() {
+        p.error_diagnostic(DiagnosticKind::JPrematureEOF);
+    }
+}
+
+fn parse_unit_declarations(p: &mut Parser) {
     // JLS 7.3: a compact compilation unit holds at least one top-level method
     // or field outside any explicit class declaration. Every top-level
     // declaration in the unit — methods, fields, and member types in any order
-    // — belongs to that one implicitly declared final class.
+    // — belongs to that one implicitly declared final class. The scan ahead
+    // counts braces, so it takes a member after a body whose `{` is missing
+    // for a top-level one. Only the parse finds where that class ends.
     if unit_has_implicit_class_member(p) {
         while p.at(SyntaxKind::SEMICOLON) {
             p.bump();
         }
         let class_m = p.start();
         let body_m = p.start();
+        let mut is_compact = false;
         while !p.at_end() {
             if p.at(SyntaxKind::SEMICOLON) {
                 p.bump();
                 continue;
             }
+            is_compact |= looks_like_implicit_class_member_at(p, 0);
             parse_class_member(p, BodyOwner::Other);
             recovery::resync_after_fault(p, recovery::ResyncStops::MEMBERS);
         }
-        body_m.complete(p, SyntaxKind::CLASS_BODY);
-        class_m.complete(p, SyntaxKind::CLASS_DECL);
+        if is_compact {
+            body_m.complete(p, SyntaxKind::CLASS_BODY);
+            class_m.complete(p, SyntaxKind::CLASS_DECL);
+        } else {
+            body_m.abandon(p);
+            class_m.abandon(p);
+        }
         return;
     }
 
@@ -273,7 +291,12 @@ pub(crate) fn parse_import_decl(p: &mut Parser) {
     p.eat(SyntaxKind::STATIC_KW);
     // Qualified name (possibly ending in .*) — each segment wrapped in NAME_REF.
     // A missing/invalid name here is distinct from a missing `import` keyword.
-    parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName);
+    let missing_name = p.start();
+    if parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName) {
+        missing_name.abandon(p);
+    } else {
+        missing_name.complete(p, SyntaxKind::ERROR);
+    }
     while p.at(SyntaxKind::DOT) {
         p.bump();
         if p.at(SyntaxKind::STAR) {

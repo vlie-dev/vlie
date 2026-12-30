@@ -1,5 +1,5 @@
 //! tests: J08045 ambiguous-static-and-instance-search
-//! verdict: javac 25.0.5 reject h=9f72f5f4b27bc65f compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@13:43 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:39
+//! verdict: javac 27.0.1.1 reject h=9f72f5f4b27bc65f compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@13:43 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:39
 import java.util.function.Function;
 
 class AmbiguousSearches {

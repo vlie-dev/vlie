@@ -1,0 +1,123 @@
+## Source
+//! tests: K12004 repeat-unknown-kind
+fun stdlibRun(x: String?): Int {
+    run { x!! }
+    return x.length //~ K12004 run-assertion
+}
+
+fun stdlibApply(y: String, x: String?): Int {
+    y.apply { requireNotNull(x) }
+    return x.length //~ K12004 apply-require-not-null
+}
+
+fun stdlibAlso(y: String, x: String?): Int {
+    y.also { checkNotNull(x) }
+    return x.length //~ K12004 also-check-not-null
+}
+
+fun stdlibLet(y: String, x: String?): Int {
+    y.let { x!! }
+    return x.length //~ K12004 let-assertion
+}
+
+fun stdlibWith(y: String, x: String?): Int {
+    with(y) { x!! }
+    return x.length //~ K12004 with-assertion
+}
+
+fun stdlibRunNonLocalReturn(x: String?): Int {
+    run { if (x == null) return 0 }
+    return x.length //~ K12004 run-non-local-return
+}
+
+fun safeLetDoesNotLeak(y: String?, x: String?) {
+    y?.let { x!! }
+    x.length //~ K12004 safe-let
+}
+
+fun repeatDoesNotLeak(n: Int, x: String?) {
+    repeat(n) { x!! }
+    x.length //~ K12004 repeat-unknown-kind
+}
+
+fun stdlibRunLabeledLocalReturn(x: String?) {
+    run { if (x == null) return@run }
+    x.length //~ K12004 run-labeled-local-return
+}
+
+fun stdlibRunExplicitLabelLocalReturn(x: String?) {
+    run lbl@{ if (x == null) return@lbl }
+    x.length //~ K12004 run-explicit-label-local-return
+}
+
+fun stdlibRunAnonFunLocalReturn(x: String?) {
+    run(fun() { if (x == null) return })
+    x.length //~ K12004 run-anon-fun-local-return
+}
+
+fun stdlibRunLabeledReturnDoesNotDivergeIfBranch(c: Boolean, x: String?): Int {
+    if (x == null) {
+        run {
+            if (c) return@run
+            return 0
+        }
+    }
+    return x.length //~ K12004 run-labeled-return-branch-completes
+}
+
+fun stdlibRunNarrowBeforeLabeledReturn(c: Boolean, x: String?): Int {
+    run {
+        x!!
+        if (c) return@run
+    }
+    return x.length //~ K12004 run-assertion-before-return
+}
+
+fun stdlibNestedLetReturnToOuterRun(y: String, x: String?): Int {
+    run {
+        y.let {
+            if (x == null) return@run
+        }
+        val innerLength = x.length //~ K12004 nested-let-exit
+    }
+    return x.length //~ K12004 nested-return-to-outer-run
+}
+
+fun stdlibWithReorderedNamedBlockDoesNotLeak(y: String, x: String?): Int {
+    with(block = { x!! }, receiver = y)
+    return x.length //~ K12004 with-named-block
+}
+
+fun stdlibWithReorderedNamedReceiverLambdaDoesNotLeak(x: String?) {
+    with(block = {}, receiver = { x!! })
+    x.length //~ K12004 with-named-receiver-lambda
+}
+
+fun stdlibRunKeepsEntryFacts(x: String?, y: String?): Int {
+    if (x == null) return 0
+    run {
+        y!!
+        x.length + y.length
+    }
+    return x.length
+}
+
+## Diagnostics
+  (count: 17)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  4:12..4:13    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  9:12..9:13    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  14:12..14:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  19:12..19:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  24:12..24:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  29:12..29:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  34:5..34:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  39:5..39:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  44:5..44:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  49:5..49:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  54:5..54:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  64:12..64:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  72:12..72:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  80:27..80:28  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  82:12..82:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  87:12..87:13  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  92:5..92:6    "x"

@@ -1,6 +1,6 @@
 //! tests: J25034 target-module-exists
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4ed0039fccbc0b26
+//! verdict: javac 27.0.1.1 accept h=4ed0039fccbc0b26
 // ===== file: m/p/A.java =====
 package p;
 

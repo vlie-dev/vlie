@@ -1,7 +1,7 @@
 //! tests: J02010 type-pattern-keyword
 //! tests: J02010 final-record-pattern
 //! tests: J02010 unnamed-pattern-keyword
-//! verdict: javac 25.0.5 reject h=492e894fc8ac4988 compiler.err.mod.not.allowed.here@9:36 compiler.err.mod.not.allowed.here@11:45 compiler.err.mod.not.allowed.here@13:47 compiler.err.mod.not.allowed.here@18:29 compiler.err.mod.not.allowed.here@20:37 compiler.err.mod.not.allowed.here@25:40 compiler.err.mod.not.allowed.here@31:18
+//! verdict: javac 27.0.1.1 reject h=492e894fc8ac4988 compiler.err.mod.not.allowed.here@9:36 compiler.err.mod.not.allowed.here@11:45 compiler.err.mod.not.allowed.here@13:47 compiler.err.mod.not.allowed.here@18:29 compiler.err.mod.not.allowed.here@20:37 compiler.err.mod.not.allowed.here@25:40 compiler.err.mod.not.allowed.here@31:18
 record Box(Object value) {}
 
 class Patterns {

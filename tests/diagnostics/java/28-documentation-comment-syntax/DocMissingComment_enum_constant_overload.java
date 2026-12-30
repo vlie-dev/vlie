@@ -1,6 +1,6 @@
 //! tests: J28019 overload-same-arity
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=366fd7b699084a62 compiler.warn.dc.missing.comment@11:21
+//! verdict: javac 27.0.1.1 accept h=366fd7b699084a62 compiler.warn.dc.missing.comment@11:21
 /** Modes. */
 enum Mode {
     /** Fast mode. */

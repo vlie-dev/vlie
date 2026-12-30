@@ -1,0 +1,32 @@
+## Source
+//! language-version: 1.9
+//! varies: the declared version, which below 2.0 is read as 2.0
+sealed interface Shape
+class Circle : Shape
+@JvmInline value class Id(val raw: Int)
+fun interface Callback { fun run() }
+data object Singleton
+fun <T> keep(x: T & Any): T & Any = x
+fun sum(a: Int, b: Int,): Int = a + b
+val numbers = 0..<10
+interface Api {
+    companion object {
+        @JvmStatic fun create(): Int = 1
+        @JvmField val LIMIT = 10
+    }
+}
+enum class Color { RED, }
+val colors = Color.entries
+const val HALF = (-7).floorDiv(2)
+fun describe(x: Any) = when (x) {
+    is String if x.length > 0 -> 1 //~ K27005 when-guard-without-opt-in
+    else -> 0
+}
+class Box {
+    typealias Name = String //~ K27009 nested-type-alias-without-opt-in
+}
+
+## Diagnostics
+  (count: 2)
+K27005    KWhenGuardBelowMinVersion            When guards require Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the branches using nested if-expressions.  21:15..21:30  "if x.length > 0"
+K27009    KNestedTypeAliasBelowMinVersion      A 'typealias' declared inside a class, interface, or object requires Kotlin 2.3+. Set 'languageVersion' to 2.3 or higher, or move the typealias to the top level.  25:5..25:28   "typealias Name = String"

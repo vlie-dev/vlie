@@ -1,6 +1,6 @@
 //! tests: J11003 nested-wildcard-callable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6a57a1831ca21a84
+//! verdict: javac 27.0.1.1 accept h=6a57a1831ca21a84
 import java.util.concurrent.Callable;
 
 interface Engine {

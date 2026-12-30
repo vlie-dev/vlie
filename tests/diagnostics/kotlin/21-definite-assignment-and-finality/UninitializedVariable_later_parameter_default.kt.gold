@@ -1,0 +1,8 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun forward(a: Int = b, b: Int = 1) = a + b //~ K21001 later-parameter-default
+
+## Diagnostics
+  (count: 1)
+K21001    KUninitializedVariable               Variable 'b' is read before it is assigned. Assign it on every path before this use.  3:22..3:23    "b"

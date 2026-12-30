@@ -16,6 +16,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,6 +26,7 @@ use rustc_hash::FxHashSet;
 
 use super::Extracted;
 use super::config::FailedBuild;
+use super::download;
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::tool;
 use crate::wrapper::BuildSystem;
@@ -73,15 +75,15 @@ struct BazelInfo {
 /// Returns [`SyncError::InvalidBazelTarget`] if any configured target pattern
 /// is syntactically invalid, [`SyncError::NoBazel`] if neither `bazel` nor
 /// `bazelisk` is on `PATH`, [`SyncError::Timeout`] if Bazel exceeds
-/// [`SyncOptions::timeout`], [`SyncError::NetworkUnavailable`] on network
-/// errors, or [`SyncError::BazelFailed`] if Bazel produces no usable targets.
+/// [`SyncOptions::timeout`], [`SyncError::Download`] on network errors, or
+/// [`SyncError::BazelFailed`] if Bazel produces no usable targets.
 pub(super) fn extract(
     root: &Path,
     options: &SyncOptions,
     hashes: &BTreeMap<String, String>,
 ) -> Result<Extracted, SyncError> {
     validate_target_patterns(&options.settings.bazel.targets)?;
-    let bazel = find_bazel()?;
+    let bazel = find_bazel(root, options)?;
     extract_snapshot(&bazel, root, options, hashes)
 }
 
@@ -274,7 +276,7 @@ fn extract_targets(
     }
 
     if !output.status.success() && targets.is_empty() {
-        if let Some(net_err) = tool::network_failure(&output, options.offline) {
+        if let Some(net_err) = download::failure(BuildTool::Bazel, &output, root, options) {
             return Err(net_err);
         }
         if delta.is_some() {
@@ -332,7 +334,7 @@ fn extract_targets(
         }
         let output = tool::run(&mut command, BuildTool::Bazel, options)?;
         if !output.status.success() {
-            if let Some(err) = tool::network_failure(&output, options.offline) {
+            if let Some(err) = download::failure(BuildTool::Bazel, &output, root, options) {
                 return Err(err);
             }
             let detail = tool::error_lines(BuildTool::Bazel, &output);
@@ -378,6 +380,7 @@ fn extract_targets(
             path: ".".to_owned(),
             error,
             unresolved_only: false,
+            downloads: Vec::new(),
         });
     }
     if !output.status.success() {
@@ -396,6 +399,7 @@ fn extract_targets(
             path: ".".to_owned(),
             error,
             unresolved_only: false,
+            downloads: download::failures(BuildTool::Bazel, &output, root, options),
         });
     }
 
@@ -413,8 +417,9 @@ fn extract_targets(
     })
 }
 
-fn find_bazel() -> Result<PathBuf, SyncError> {
-    tool::find_system_tool(BuildSystem::Bazel).ok_or(SyncError::NoBazel)
+fn find_bazel(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
+    tool::find_system_tool(BuildSystem::Bazel, options.sync_environment(), root)
+        .ok_or(SyncError::NoBazel)
 }
 
 fn query_bazel_info(
@@ -427,7 +432,7 @@ fn query_bazel_info(
         .args(["info", "release", "execution_root"]);
     let output = tool::run(&mut cmd, BuildTool::Bazel, options)?;
     if !output.status.success() {
-        if let Some(net_err) = tool::network_failure(&output, options.offline) {
+        if let Some(net_err) = download::failure(BuildTool::Bazel, &output, root, options) {
             return Err(net_err);
         }
         let detail = tool::error_lines(BuildTool::Bazel, &output);
@@ -545,20 +550,10 @@ fn write_if_changed(path: &Path, content: &str) -> std::io::Result<()> {
     {
         return Ok(());
     }
-    let tmp = path.with_extension(format!(
-        "tmp.{}.{}",
-        std::process::id(),
-        TEMP_DIR_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::write(&tmp, content)?;
-    if let Err(err) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        if fs::read_to_string(path).is_ok_and(|existing| existing == content) {
-            return Ok(());
-        }
-        return Err(err);
+    match vlie_common::fs::write_atomic(path, |file| file.write_all(content.as_bytes())) {
+        Err(_) if fs::read_to_string(path).is_ok_and(|existing| existing == content) => Ok(()),
+        result => result,
     }
-    Ok(())
 }
 
 /// One `bazel build` that runs the bundled aspect over a workspace.

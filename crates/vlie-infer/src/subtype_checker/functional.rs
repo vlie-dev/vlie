@@ -161,7 +161,7 @@ pub(crate) fn sam_arity<'db>(
         return SamArity::NotFunctional;
     }
     let mut methods: Vec<AbstractMethod<'_>> = Vec::new();
-    if abstract_signatures(db, view, base, base, 0, &mut methods).is_none() {
+    if abstract_signatures(db, view, base, &mut methods).is_none() {
         return SamArity::Unknown;
     }
     match methods.as_slice() {
@@ -209,7 +209,7 @@ pub(crate) fn functional_shape<'db>(
                 return Some(FunctionalShape::NotFunInterface);
             }
             let mut methods: Vec<AbstractMethod<'db>> = Vec::new();
-            abstract_signatures(db, view, base, base, 0, &mut methods)?;
+            abstract_signatures(db, view, base, &mut methods)?;
             Some(match methods.as_slice() {
                 [] => FunctionalShape::NoAbstracts,
                 [method] => FunctionalShape::Functional {
@@ -332,77 +332,139 @@ impl<'db> AbstractMethod<'db> {
     }
 }
 
-/// Adds to `out` every abstract method `base` declares or inherits through
-/// its superinterfaces, read as members of `root`, once each, less those
-/// `base` declares a default or static method of the same signature for.
-/// `None` when a member's arity is unknown, two same-name and same-arity
-/// methods have unreadable parameter erasures, or the hierarchy runs past
-/// `depth` 16, a cycle only broken code has.
+/// Adds to `out` every abstract method `root` declares or inherits through
+/// its superinterfaces, read as members of `root`, once each, after
+/// eliminating methods overridden by a declaration (abstract or default) in a
+/// strict subinterface (JLS 9.4.1, 9.8, 9.9). Static and private interface
+/// methods are neither inherited nor overriding. `None` when a member's arity
+/// is unknown, two same-name and same-arity methods have unreadable parameter
+/// erasures, or the superinterface hierarchy contains a cycle.
 fn abstract_signatures<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
     root: TypeId<'db>,
-    base: TypeId<'db>,
-    depth: u8,
     out: &mut Vec<AbstractMethod<'db>>,
 ) -> Option<()> {
-    if depth > 16 {
-        return None;
-    }
-    let decl = vlie_def::type_decl_in(db, view, base);
-    let mut own_abstract: Vec<AbstractMethod<'db>> = Vec::new();
-    let mut own_concrete: Vec<AbstractMethod<'db>> = Vec::new();
-    for m in decl.members(db).iter() {
-        if !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })
-            || redeclares_object_method(db, view, base, m.name.as_str(), m.member_index)
-        {
+    // 1. Walk the superinterface closure of `root`, recording direct edges so
+    //    we can detect cycles and answer strict-subinterface reachability.
+    let mut interfaces: Vec<TypeId<'db>> = Vec::new();
+    let mut direct_edges: Vec<Vec<usize>> = Vec::new();
+    let mut stack: Vec<TypeId<'db>> = vec![root];
+    while let Some(iface) = stack.pop() {
+        if interfaces.contains(&iface) {
             continue;
         }
-        let name = SmolStr::new(m.name.as_str());
-        let arity = decl.member_param_count(db, m.member_index);
-        if m.modifiers.contains(vlie_def::Modifiers::ABSTRACT) {
-            own_abstract.push(AbstractMethod {
-                name,
-                arity: arity?,
-                owner: base,
-                member_index: m.member_index,
-                merged: Vec::new(),
-            });
-        } else if let Some(arity) = arity {
-            own_concrete.push(AbstractMethod {
-                name,
-                arity,
-                owner: base,
-                member_index: m.member_index,
-                merged: Vec::new(),
+        interfaces.push(iface);
+        direct_edges.push(Vec::new());
+        for &sup in vlie_resolve::resolved_interfaces_in(db, view, iface).iter() {
+            stack.push(sup);
+        }
+    }
+    for (idx, &iface) in interfaces.iter().enumerate() {
+        for &sup in vlie_resolve::resolved_interfaces_in(db, view, iface).iter() {
+            if let Some(sup_idx) = interfaces.iter().position(|&t| t == sup)
+                && !direct_edges[idx].contains(&sup_idx)
+            {
+                direct_edges[idx].push(sup_idx);
+            }
+        }
+    }
+
+    // Transitive reachability: `reaches[a][b]` iff `b` is reachable from `a`
+    // in >= 1 hop along `direct_edges`. Any `reaches[a][a]` signals a cycle
+    // in the superinterface hierarchy, whose functional shape is unknown.
+    let n = interfaces.len();
+    let mut reaches = vec![vec![false; n]; n];
+    for start in 0..n {
+        let mut work: Vec<usize> = direct_edges[start].clone();
+        while let Some(cur) = work.pop() {
+            if cur == start {
+                return None;
+            }
+            if reaches[start][cur] {
+                continue;
+            }
+            reaches[start][cur] = true;
+            work.extend_from_slice(&direct_edges[cur]);
+        }
+    }
+
+    // 2. Collect every non-static, non-private, non-Object instance method
+    //    (both abstract and default/concrete) declared in the closure.
+    struct ClosureMethod<'db> {
+        method: AbstractMethod<'db>,
+        owner_idx: usize,
+        is_abstract: bool,
+    }
+    let mut all_methods: Vec<ClosureMethod<'db>> = Vec::new();
+    for (owner_idx, &iface) in interfaces.iter().enumerate() {
+        let decl = vlie_def::type_decl_in(db, view, iface);
+        for m in decl.members(db).iter() {
+            if !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })
+                || m.modifiers.contains(vlie_def::Modifiers::STATIC)
+                || m.visibility == vlie_def::Visibility::Private
+                || redeclares_object_method(db, view, iface, m.name.as_str(), m.member_index)
+            {
+                continue;
+            }
+            let name = SmolStr::new(m.name.as_str());
+            let arity = decl.member_param_count(db, m.member_index);
+            let is_abstract = m.modifiers.contains(vlie_def::Modifiers::ABSTRACT);
+            let arity = if is_abstract {
+                arity?
+            } else {
+                let Some(a) = arity else {
+                    continue;
+                };
+                a
+            };
+            all_methods.push(ClosureMethod {
+                method: AbstractMethod {
+                    name,
+                    arity,
+                    owner: iface,
+                    member_index: m.member_index,
+                    merged: Vec::new(),
+                },
+                owner_idx,
+                is_abstract,
             });
         }
     }
-    let mut inherited: Vec<AbstractMethod<'db>> = Vec::new();
-    // The first supertype a Kotlin interface writes counts when it resolves to
-    // a superinterface, including when a Java lambda targets the Kotlin
-    // declaration (JLS 9.8). `Object` is a superclass here, so it is excluded.
-    for iface in vlie_resolve::resolved_interfaces_in(db, view, base).iter() {
-        abstract_signatures(db, view, root, *iface, depth + 1, &mut inherited)?;
-    }
-    // A method `base` declares overrides the inherited ones of its
-    // signature, which are then no members of it; methods inherited from two
-    // superinterfaces are both members, so each is kept to be weighed
-    // (JLS 9.9).
-    let mut kept_inherited = Vec::with_capacity(inherited.len());
-    for k in inherited {
+
+    // 3. Eliminate every method overridden by a method (abstract or default)
+    //    declared in a strict subinterface within the closure (JLS 9.4.1, 9.8).
+    let mut surviving_abstracts: Vec<AbstractMethod<'db>> = Vec::new();
+    for (i, cand) in all_methods.iter().enumerate() {
+        if !cand.is_abstract {
+            continue;
+        }
         let mut overridden = false;
-        for c in own_concrete.iter().chain(&own_abstract) {
-            if c.same_method(db, view, root, &k, MethodComparison::Override)? {
+        for (j, other) in all_methods.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let strictly_below = reaches[other.owner_idx][cand.owner_idx];
+            if strictly_below
+                && other.method.same_method(
+                    db,
+                    view,
+                    root,
+                    &cand.method,
+                    MethodComparison::Override,
+                )?
+            {
                 overridden = true;
                 break;
             }
         }
         if !overridden {
-            kept_inherited.push(k);
+            surviving_abstracts.push(cand.method.clone());
         }
     }
-    for method in own_abstract.into_iter().chain(kept_inherited) {
+
+    // 4. Merge override-equivalent surviving abstract methods (JLS 9.9).
+    for method in surviving_abstracts {
         let mut found = None;
         for (i, o) in out.iter().enumerate() {
             if o.same_method(db, view, root, &method, MethodComparison::Inherited)? {

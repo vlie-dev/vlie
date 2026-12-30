@@ -19,7 +19,7 @@ use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
 use vlie_parser::AstNode;
-use vlie_parser::ast::java::{Block, ParamList};
+use vlie_parser::ast::java::{Block, ParamList, RecordDecl};
 
 use super::{
     LoweringCtx, child_node, declarator_initializer, lower_block, lower_block_inserting,
@@ -56,6 +56,9 @@ pub(crate) struct LoweredFieldInit<'db> {
     pub(crate) body: Option<ExprId<'db>>,
     pub(crate) fields: Vec<(BindingId<'db>, TextRange)>,
     pub(crate) delegates: bool,
+    /// Whether the constructor is a record's compact one, which assigns each
+    /// component's field its body leaves unassigned.
+    pub(crate) compact: bool,
     pub(crate) end: Option<TextRange>,
     /// The constructor's early construction context (JLS 8.8.7.1): its body
     /// from the opening brace to the end of its explicit invocation.
@@ -93,6 +96,45 @@ fn fields_of(class_body: &SyntaxNode, is_static: bool) -> impl Iterator<Item = S
 pub(crate) struct FieldInitOverrides<'a> {
     pub(crate) made_final: &'a FxHashSet<SmolStr>,
     pub(crate) skipped_initializers: &'a FxHashSet<SmolStr>,
+}
+
+/// Declares the blank `final` field `name` of the declarator or record
+/// component `decl` as a local without a value.
+fn declare_field<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    decl: &SyntaxNode,
+    name: SmolStr,
+    stmts: &mut Vec<StmtId<'db>>,
+) -> (BindingId<'db>, TextRange) {
+    let name_range = node_ident_range(decl);
+    let binding = ctx.alloc_binding(
+        Binding {
+            name: name.clone(),
+            is_mutable: false,
+            annotations: Box::new([]),
+        },
+        Some(ptr_of(decl)),
+        name_range,
+    );
+    let pat = ctx.alloc_pat_with_ptr(
+        Pat::Bind {
+            binding,
+            subpat: None,
+        },
+        decl,
+    );
+    stmts.push(ctx.alloc_stmt_with_ptr(
+        Stmt::Let {
+            pat,
+            type_ref: None,
+            initializer: None,
+            delegate: None,
+            is_mutable: false,
+        },
+        decl,
+    ));
+    ctx.this_fields.insert(name, binding);
+    (binding, name_range.unwrap_or_else(|| decl.text_range()))
 }
 
 /// Lower the initialization `kind` of the class whose body is `class_body`,
@@ -150,10 +192,28 @@ pub(crate) fn lower_field_init<'db>(
             TextRange::new(block.text_range().start(), stmt.syntax().text_range().end())
         });
 
+    // A record's fields are its components', blank and `final` (JLS 8.10.3).
+    // Only a constructor the source declares can leave one unassigned.
+    let components: Vec<SyntaxNode> = class_body
+        .parent()
+        .filter(|_| ctor.is_some())
+        .and_then(RecordDecl::cast)
+        .map(|record| record.components().collect())
+        .unwrap_or_default();
+    let ctor_params = ctor
+        .and_then(|c| child_node(c, SyntaxKind::PARAM_LIST))
+        .and_then(ParamList::cast);
+    let compact = ctor_params.is_none() && !components.is_empty();
+
     ctx.push_scope(ScopeKind::Block);
     let mut stmts: Vec<StmtId<'db>> = Vec::new();
     let mut fields: Vec<(BindingId<'db>, TextRange)> = Vec::new();
 
+    for component in &components {
+        if let Some(name) = node_ident_text(component) {
+            fields.push(declare_field(ctx, component, name, &mut stmts));
+        }
+    }
     for field in fields_of(class_body, is_static) {
         let written_final = has_modifier(&field, SyntaxKind::FINAL_KW);
         for decl in field
@@ -169,36 +229,7 @@ pub(crate) fn lower_field_init<'db>(
             if !written_final && !overrides.made_final.contains(&name) {
                 continue;
             }
-            let name_range = node_ident_range(&decl);
-            let range = name_range.unwrap_or_else(|| decl.text_range());
-            let binding = ctx.alloc_binding(
-                Binding {
-                    name: name.clone(),
-                    is_mutable: false,
-                    annotations: Box::new([]),
-                },
-                Some(ptr_of(&decl)),
-                name_range,
-            );
-            let pat = ctx.alloc_pat_with_ptr(
-                Pat::Bind {
-                    binding,
-                    subpat: None,
-                },
-                &decl,
-            );
-            stmts.push(ctx.alloc_stmt_with_ptr(
-                Stmt::Let {
-                    pat,
-                    type_ref: None,
-                    initializer: None,
-                    delegate: None,
-                    is_mutable: false,
-                },
-                &decl,
-            ));
-            ctx.this_fields.insert(name, binding);
-            fields.push((binding, range));
+            fields.push(declare_field(ctx, &decl, name, &mut stmts));
         }
     }
 
@@ -222,6 +253,7 @@ pub(crate) fn lower_field_init<'db>(
             body: None,
             fields,
             delegates,
+            compact,
             end: None,
             early,
             initializers,
@@ -307,27 +339,32 @@ pub(crate) fn lower_field_init<'db>(
         }
         end = Some(plugin.site.text_range());
     }
-    if let (Some(ctor), Some(block)) = (ctor, ctor_block.as_ref()) {
+    if let Some(block) = ctor_block.as_ref() {
         ctx.push_scope(ScopeKind::Block);
         let mut inner: Vec<StmtId<'db>> = Vec::new();
-        if let Some(params) = child_node(ctor, SyntaxKind::PARAM_LIST).and_then(ParamList::cast) {
-            for p in params
+        // A compact constructor's parameters are the record's components
+        // (JLS 8.10.4.2).
+        let params = match ctor_params {
+            Some(params) => params
                 .params()
-                .filter(|p| !vlie_def::decl_syntax::is_receiver_parameter(p.syntax()))
-            {
-                let pat = lower_param(ctx, p.syntax());
-                let value = ctx.absent_expr(p.syntax());
-                inner.push(ctx.alloc_stmt(
-                    Stmt::Let {
-                        pat,
-                        type_ref: None,
-                        initializer: Some(value),
-                        delegate: None,
-                        is_mutable: true,
-                    },
-                    None,
-                ));
-            }
+                .map(|p| p.syntax().clone())
+                .filter(|p| !vlie_def::decl_syntax::is_receiver_parameter(p))
+                .collect(),
+            None => components,
+        };
+        for param in &params {
+            let pat = lower_param(ctx, param);
+            let value = ctx.absent_expr(param);
+            inner.push(ctx.alloc_stmt(
+                Stmt::Let {
+                    pat,
+                    type_ref: None,
+                    initializer: Some(value),
+                    delegate: None,
+                    is_mutable: true,
+                },
+                None,
+            ));
         }
         let body = lower_block_inserting(ctx, block, at_invocation.as_ref());
         inner.push(ctx.alloc_stmt(Stmt::Expr(body), None));
@@ -358,6 +395,7 @@ pub(crate) fn lower_field_init<'db>(
         body: Some(body),
         fields,
         delegates,
+        compact,
         end,
         early,
         initializers,

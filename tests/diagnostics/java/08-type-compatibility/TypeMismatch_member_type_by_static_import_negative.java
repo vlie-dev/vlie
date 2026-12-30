@@ -1,6 +1,6 @@
 //! tests: J08001 member-type-by-static-import
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ec0192a34ca5b02e
+//! verdict: javac 27.0.1.1 accept h=ec0192a34ca5b02e
 // ===== file: io/Factory.java =====
 package io;
 

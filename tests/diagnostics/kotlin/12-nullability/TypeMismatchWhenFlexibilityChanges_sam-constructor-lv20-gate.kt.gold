@@ -1,0 +1,20 @@
+## Source
+//! tests: K12017 sam-constructor-lv20-gate
+//! verdict: kotlinc 2.4.20 accept h=44d7124d1e7d0004 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@13:42
+//! language-version: 2.0
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: usage.kt =====
+import java.util.function.Supplier
+
+fun maybe(): String? = null
+
+fun samFlexibilityLv20(): Int {
+    val s: Supplier<String> = Supplier { maybe() } //~ K12017 sam-constructor-lv20-gate
+    return s.get().length
+}
+
+## Diagnostics
+  (count: 1)
+K12017    KTypeMismatchWhenFlexibilityChanges  Argument type mismatch: actual type is 'String?', but 'String' was expected.  13:42..13:49  "maybe()"

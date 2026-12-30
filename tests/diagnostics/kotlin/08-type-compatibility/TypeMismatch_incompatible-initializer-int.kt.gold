@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=913c6a04581b75f6 INITIALIZER_TYPE_MISMATCH@4:16
+//! tests: K08001 incompatible-initializer
+fun f() {
+    val n: Int = "text"
+              // ^^^^^^ K08001
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  4:18..4:24    ""text""

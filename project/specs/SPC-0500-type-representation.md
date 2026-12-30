@@ -285,6 +285,10 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   `TypeFlags::HAS_ENHANCED_FOR_WARNING` is unset.
   `canonicalize_type_in_view` and `substitute_owner_type_params`
   propagate and transform `warning_enhancement` alongside the base type.
+  A platform type-variable occurrence changes the base flexibility
+  without narrowing its independent warning projection. Owner and
+  inference substitution use `Type::with_platform_occurrence` for that
+  operation.
 - **Inference variables in `Type`**:
   `TypeKind::InferVar { id: InferVarId, flavour: InferVarFlavour }`
   (`Invocation` or `BuilderReceiver`) allows unsolved inference
@@ -340,12 +344,20 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   of the siblings included, through `TypeKind::capture_bounds` and
   `TypeKind::map_capture_bounds`, so self-references remain acyclic and
   the captures of one cycle stay one group. Owner substitution preserves
-  capture self-placeholders and the platform nullability of a declared
-  type parameter when its replacement is an inference variable. The
-  placeholder replacement used by `Type::captured_upper` traverses alias
-  expansions and the bounds of captures of other classes, and leaves a
-  nested capture of the same class intact, since its placeholders name
-  its own group.
+  capture self-placeholders. A platform type parameter occurrence
+  retains its flexibility when substituted with a non-null type or an
+  inference variable. When the proper replacement is nullable, both
+  bounds coincide and the result is nullable (SPC-0510). Java signatures
+  that inherit Kotlin nullability or have predefined JDK qualifiers
+  receive those qualifiers before substitution (SPC-0530).
+  Declaration-variable renaming uses the same structural walk and
+  preserves the nullability of each occurrence, including occurrences
+  nested in bounds and warning enhancements. Variables with no
+  corresponding destination position retain their owner. The placeholder
+  replacement used by `Type::captured_upper` traverses alias expansions
+  and the bounds of captures of other classes, and leaves a nested
+  capture of the same class intact, since its placeholders name its own
+  group.
 - **Type flags**: `Type::new` computes `TypeFlags` by combining a kind's
   own flags with the flags of every direct child. `Type::has_infer_var`
   and `Type::has_error` answer structural presence without walking the

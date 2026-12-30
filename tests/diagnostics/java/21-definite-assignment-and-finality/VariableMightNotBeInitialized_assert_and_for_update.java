@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=4f9056e606f9750b compiler.err.var.might.not.have.been.initialized@9:16 compiler.err.var.might.not.have.been.initialized@19:34 compiler.err.var.might.not.have.been.initialized@23:37 compiler.err.var.might.be.assigned.in.loop@42:17 compiler.err.var.might.not.have.been.initialized@51:20 compiler.err.var.might.not.have.been.initialized@53:32
+//! verdict: javac 27.0.1.1 reject h=4f9056e606f9750b compiler.err.var.might.not.have.been.initialized@9:16 compiler.err.var.might.not.have.been.initialized@19:34 compiler.err.var.might.not.have.been.initialized@23:37 compiler.err.var.might.be.assigned.in.loop@42:17 compiler.err.var.might.not.have.been.initialized@51:20 compiler.err.var.might.not.have.been.initialized@53:32
 import java.io.Closeable;
 
 /** JLS 16.2.10 and 16.2.12: what an `assert` or a `continue` leaves out. */

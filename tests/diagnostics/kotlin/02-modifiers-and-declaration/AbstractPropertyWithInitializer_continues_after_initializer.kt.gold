@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=66ec375eee694328 ABSTRACT_PROPERTY_WITH_INITIALIZER@3:27
+abstract class Base {
+    abstract val x: Int = 1 //~ K02015 continues-after-initializer
+    val ok: Int = 2
+}
+
+## Diagnostics
+  (count: 1)
+K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.  3:5..3:28     "abstract val x: Int = 1"

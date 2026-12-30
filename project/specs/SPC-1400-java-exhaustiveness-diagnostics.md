@@ -96,8 +96,8 @@ combinations and constant/enum compatibility (`J22011`–`J22015`,
 
 | Code     | Name                                       | Level   | Stage           | javac ref                                                      |
 | -------- | ------------------------------------------ | ------- | --------------- | -------------------------------------------------------------- |
-| `J22001` | `NonExhaustiveSwitchExpression`            | `Error` | flow analysis   | `compiler.err.not.exhaustive`                                  |
-| `J22002` | `NonExhaustiveSwitchStatement`             | `Error` | flow analysis   | `compiler.err.not.exhaustive.statement`                        |
+| `J22001` | `NonExhaustiveSwitchExpression`            | `Error` | flow analysis   | `compiler.err.not.exhaustive.details`                          |
+| `J22002` | `NonExhaustiveSwitchStatement`             | `Error` | flow analysis   | `compiler.err.not.exhaustive.statement.details`                |
 | `J22003` | `PatternDominated`                         | `Error` | type inference  | `compiler.err.pattern.dominated`                               |
 | `J22004` | `DuplicateCaseLabel`                       | `Error` | type inference  | `compiler.err.duplicate.case.label`                            |
 | `J22005` | `DuplicateDefaultLabel`                    | `Error` | syntax analysis | `compiler.err.duplicate.default.label`                         |
@@ -132,10 +132,17 @@ Reads the selector's inferred type and checks domain coverage
   Enum constant keys, record types, and permitted subtype identities use
   the switching compilation's class view.
 - For a sealed abstract class or interface, the complete `permits`
-  closure expands to its applicable leaf subtypes. Parameterized
-  selectors exclude subtypes whose type arguments cannot match,
-  including conflicting constraints on a repeated type parameter. A
-  concrete sealed class itself requires coverage.
+  closure expands to its applicable leaf subtypes. Sealed expansion runs
+  only when `JavaFeature::SealedClasses.parsed_in` holds for the
+  switching file's target release; below it, no type is treated as
+  sealed. For each source-declared sealed type in the closure, the
+  declaring file's release decides whether its written `permits` clause
+  is read (`JavaFeature::SealedClasses.parsed_in`): where it is not
+  parsed, `item_tree` supplies the compilation unit's implied direct
+  subtypes instead. Parameterized selectors exclude subtypes whose type
+  arguments cannot match, including conflicting constraints on a
+  repeated type parameter. A concrete sealed class itself requires
+  coverage.
 - For record patterns, coverage follows JLS 14.11.1.1 componentwise.
   Pattern types come from body-scoped inference and component types from
   `InferenceResult::record_component_type`, including the record's
@@ -166,7 +173,7 @@ Reads the selector's inferred type and checks domain coverage
   proved leave the diagnostic suppressed.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
-- javac ref: `compiler.err.not.exhaustive`
+- javac ref: `compiler.err.not.exhaustive.details`
 - Message:
   `"This switch expression does not cover all possible values. Add the missing cases, or a 'default'."`
 
@@ -184,7 +191,7 @@ constants are read from the enum's declaration in source or bytecode,
 nested or top-level.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
-- javac ref: `compiler.err.not.exhaustive.statement`
+- javac ref: `compiler.err.not.exhaustive.statement.details`
 - Message:
   `"This switch statement does not cover all possible values. Add the missing cases, or a 'default'."`
 
@@ -232,7 +239,9 @@ by text. Enum labels compare by resolved `(enum, constant name)`, so
 
 A `default` label—alone or inside `case null, default`—following an
 earlier `default` in the same switch fires `J22005` at the later
-`default` (REQ-5381, JLS 14.11.1).
+`default` (REQ-5381, JLS 14.11.1). A `default` written inside a case
+label list contributes no label when pattern switch is unavailable at
+the target release; the feature gate reports that syntax instead.
 
 - Level: `Error` | Stage: syntax analysis (`vlie-parser`)
 - javac ref: `compiler.err.duplicate.default.label`
@@ -334,7 +343,9 @@ combination rules of its leading label (REQ-5387, JLS 14.11.1): after
 `null`, only `default` may follow (and nothing after `default`); after a
 constant, only constants; after a pattern, neither constants nor `null`.
 When a pattern case's second label already reports `J22010`, `J22011` is
-not also reported there.
+not also reported there. A case label list containing `default` is not
+attributed by this check when pattern switch is unavailable at the
+target release.
 
 - Level: `Error` | Stage: syntax analysis (`vlie-parser`)
 - javac ref: `compiler.err.invalid.case.label.combination`

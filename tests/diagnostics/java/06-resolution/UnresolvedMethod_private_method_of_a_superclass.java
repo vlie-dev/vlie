@@ -1,5 +1,5 @@
 //! tests: J06005 private-method-of-a-superclass
-//! verdict: javac 25.0.5 reject h=350dd242c7553f9a compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@19:18
+//! verdict: javac 27.0.1.1 reject h=350dd242c7553f9a compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@19:18
 // A superclass's private method is no member of its subclass (JLS 8.4.8),
 // so a call through the subclass from another class finds no method of the
 // name, as javac's `Symbol.isInheritedIn` decides, and is not reported for

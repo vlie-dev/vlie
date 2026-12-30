@@ -14,6 +14,8 @@ M.schema = {
   ['inlayHints.lambdaReturns'] = 'boolean',
   ['formatOnSave'] = 'boolean',
   ['captureBuildDiagnostics'] = 'boolean',
+  ['syncEnvironmentFile'] = 'string',
+  ['syncLoginShell'] = 'boolean',
 }
 
 M.client_schema = {

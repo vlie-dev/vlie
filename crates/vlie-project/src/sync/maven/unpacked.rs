@@ -107,7 +107,6 @@ fn materialize_filtered_jar(
             })
             .collect::<String>()
     };
-    std::fs::create_dir_all(cache_dir).ok()?;
     let file_name = format!(
         "{}__{}__{digest:016x}-{}.jar",
         safe(&item.jar.group),
@@ -115,17 +114,20 @@ fn materialize_filtered_jar(
         safe(&item.jar.version),
     );
     let dest = cache_dir.join(file_name);
-    let out_file = std::fs::File::create(&dest).ok()?;
-    let mut writer = zip::ZipWriter::new(out_file);
-    let options =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    for idx in kept_indices {
-        let mut entry = archive.by_index(idx).ok()?;
-        let name = entry.name().ok()?.trim_start_matches('/').to_string();
-        writer.start_file(name, options).ok()?;
-        std::io::copy(&mut entry, &mut writer).ok()?;
-    }
-    writer.finish().ok()?;
+    vlie_common::fs::write_atomic(&dest, |file| -> zip::result::ZipResult<()> {
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for idx in kept_indices {
+            let mut entry = archive.by_index(idx)?;
+            let name = entry.name()?.trim_start_matches('/').to_string();
+            writer.start_file(name, options)?;
+            std::io::copy(&mut entry, &mut writer)?;
+        }
+        writer.finish()?;
+        Ok(())
+    })
+    .ok()?;
     Some(dest.to_string_lossy().into_owned())
 }
 
@@ -148,7 +150,8 @@ mod tests {
         std::fs::create_dir_all(jar_path.parent().unwrap()).unwrap();
         {
             let mut zw = zip::ZipWriter::new(std::fs::File::create(&jar_path).unwrap());
-            let opts = zip::write::SimpleFileOptions::default();
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
             zw.start_file(
                 "org/springframework/boot/autoconfigure/data/redis/RedisAutoConfiguration.class",
                 opts,
@@ -246,6 +249,31 @@ mod tests {
                     "org/springframework/boot/autoconfigure/data/redis/RedisAutoConfiguration.class"
                 )
                 .is_ok()
+        );
+        drop(filtered);
+
+        // A corrupt source entry still opens, but fails its CRC check while
+        // being copied. The previously published classpath JAR must survive.
+        let previous = std::fs::read(&compile_jars[0]).unwrap();
+        let mut corrupt = std::fs::read(&jar_path).unwrap();
+        let payload = b"included-redis-class";
+        let offset = corrupt
+            .windows(payload.len())
+            .position(|w| w == payload)
+            .unwrap();
+        corrupt[offset] ^= 1;
+        std::fs::write(&jar_path, corrupt).unwrap();
+
+        let (compile, test) =
+            resolve_unpacked_archives(&unpacked, &local, &dir.path().join(".vlie/unpacked"));
+        assert!(compile.is_empty());
+        assert!(test.is_empty());
+        assert_eq!(std::fs::read(&compile_jars[0]).unwrap(), previous);
+        assert_eq!(
+            std::fs::read_dir(dir.path().join(".vlie/unpacked"))
+                .unwrap()
+                .count(),
+            1
         );
     }
 }

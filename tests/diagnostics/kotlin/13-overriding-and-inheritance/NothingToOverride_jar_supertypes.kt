@@ -1,6 +1,5 @@
 //! tests: K13003 jar-supertypes
-//! expect: none
-//! verdict: kotlinc 2.4.20 accept h=80dad8e19036ee83 REDUNDANT_PROJECTION@47:63 REDUNDANT_PROJECTION@56:72 PROPERTY_HIDES_JAVA_FIELD@137:18
+//! verdict: kotlinc 2.4.20 accept h=661db05fab5af4da REDUNDANT_PROJECTION@46:63 REDUNDANT_PROJECTION@55:72 PROPERTY_HIDES_JAVA_FIELD@136:18
 // Supertypes from the JDK and the standard library, overridden as kotlinc
 // accepts them.
 import java.io.OutputStream
@@ -44,7 +43,7 @@ interface Bus {
     fun String.decorate(): String
     suspend fun send(vararg values: Int)
     fun all(items: Array<String>, bytes: ByteArray)
-    fun nested(map: Map<String, List<Int?>>, sink: Comparable<in Int>)
+    fun nested(map: Map<String, List<Int?>>, sink: Comparable<in Int>) //~ K09018
 }
 
 class Local : Bus {
@@ -53,7 +52,7 @@ class Local : Bus {
     override fun String.decorate(): String = this
     override suspend fun send(vararg values: Int) {}
     override fun all(items: Array<String>, bytes: ByteArray) {}
-    override fun nested(map: Map<String, List<Int?>>, sink: Comparable<in Int>) {}
+    override fun nested(map: Map<String, List<Int?>>, sink: Comparable<in Int>) {} //~ K09018
 }
 
 class Sink : OutputStream() {

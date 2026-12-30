@@ -37,8 +37,8 @@ lint category when it does, because javac 25's
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules.java,
-  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_release_17_negative.java,
-  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_source_25_negative.java]
+  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_source_27_negative.java,
+  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_release_17_negative.java]
 
 When every compilation of a Java build module compiles at a level of 9
 or later against the platform of a build toolchain JDK other than the
@@ -239,8 +239,8 @@ serves a source level up to 8.
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules.java,
-  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_release_17_negative.java,
-  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_source_25_negative.java]
+  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_source_27_negative.java,
+  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_release_17_negative.java]
 
 When a compilation's Java level is at least 9 and below the compiling
 JDK's feature version, given as a source level and not by `--release`,
@@ -404,6 +404,7 @@ MUST report the warning J33016 AddOpensIgnored, in javac's lint category
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/33-compilation/BadModuleNameForOption.java,
+  tests/diagnostics/java/33-compilation/BadModuleNameForOption_type_error_in_a_file.java,
   tests/diagnostics/java/33-compilation/BadNameForOption_valid_negative.java]
 
 Each name in a compilation's `--add-modules` other than `ALL-SYSTEM`,

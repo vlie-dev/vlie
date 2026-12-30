@@ -1,6 +1,6 @@
 //! tests: J06007 member-type-inherited-by-an-anonymous-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=61f4a3ba1e6b0547
+//! verdict: javac 27.0.1.1 accept h=61f4a3ba1e6b0547
 import java.util.AbstractSet;
 import java.util.Collections;
 import java.util.Iterator;

@@ -370,7 +370,7 @@ fn try_compact_upsert(
     if let Some(last) = obj.properties.last() {
         let after_last = last.range.end;
         let tail = &doc[after_last..close_brace];
-        if let Some(comma_offset) = tail.find(',') {
+        if let Some(comma_offset) = find_separator_comma(tail) {
             let insert_at = after_last + comma_offset + 1;
             out.push_str(&doc[..insert_at]);
             out.push_str(comma_sep);
@@ -444,20 +444,32 @@ fn try_compact_remove(
     let close_brace = obj.range.end.saturating_sub(1);
     let (cut_start, cut_end) = if obj.properties.len() == 1 {
         let tail = &doc[prop.range.end..close_brace];
-        let end = tail
-            .find(',')
-            .map_or(prop.range.end, |comma| prop.range.end + comma + 1);
+        let end =
+            find_separator_comma(tail).map_or(prop.range.end, |comma| prop.range.end + comma + 1);
         (prop.range.start, end)
     } else if idx > 0 {
         let prev = &obj.properties[idx - 1];
+        let prev_gap = &doc[prev.range.end..prop.range.start];
+        let prev_comma = find_separator_comma(prev_gap);
         let tail = &doc[prop.range.end..close_brace];
-        let end = if idx + 1 == obj.properties.len() {
-            tail.find(',')
-                .map_or(prop.range.end, |comma| prop.range.end + comma + 1)
+        if idx + 1 == obj.properties.len() {
+            if let Some(comma) = find_separator_comma(tail) {
+                // Keep the previous property's trivia and its separator comma
+                // as the restored trailing comma.
+                let start = prev_comma.map_or(prev.range.end, |c| prev.range.end + c + 1);
+                (start, prop.range.end + comma + 1)
+            } else {
+                (prev.range.end, prop.range.end)
+            }
         } else {
-            prop.range.end
-        };
-        (prev.range.end, end)
+            let next = &obj.properties[idx + 1];
+            let next_gap = &doc[prop.range.end..next.range.start];
+            let next_comma = find_separator_comma(next_gap);
+            match (prev_comma, next_comma) {
+                (Some(pc), Some(nc)) => (prev.range.end + pc + 1, prop.range.end + nc + 1),
+                _ => (prev.range.end, prop.range.end),
+            }
+        }
     } else {
         let next = &obj.properties[idx + 1];
         (prop.range.start, next.range.start)
@@ -467,6 +479,28 @@ fn try_compact_remove(
     out.push_str(&doc[..cut_start]);
     out.push_str(&doc[cut_end..]);
     Ok(Some(out))
+}
+
+/// Finds the byte offset of the first `,` in a single-line JSON/JSONC gap
+/// outside any `/* ... */` block comment.
+fn find_separator_comma(gap: &str) -> Option<usize> {
+    let bytes = gap.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == b',' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 fn detect_compact_separators(doc: &str, obj: &ast::Object<'_>) -> (&'static str, &'static str) {

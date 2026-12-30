@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=9a906813aaa326a3 INAPPLICABLE_LATEINIT_MODIFIER@3:5
+class Holder {
+    lateinit var name: String = "a" //~ K02017 lateinit-var-with-initializer
+}
+
+## Diagnostics
+  (count: 1)
+K02017    KLateinitWithInitializer             A 'lateinit' property defers initialization and cannot have an initializer. Remove the initializer, or drop 'lateinit'.  3:5..3:36     "lateinit var name: String = "a""

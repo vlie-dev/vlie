@@ -1,0 +1,27 @@
+## Source
+//! tests: K04001 exposed-by-constructor
+//! verdict: kotlinc 2.4.20 reject h=89c5ebcbe96a1e8a EXPOSED_PARAMETER_TYPE@6:25 EXPOSED_PARAMETER_TYPE@7:23 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@9:58 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@12:21 EXPOSED_PARAMETER_TYPE@15:17
+private class Hidden
+internal class Module
+
+class PublicConstructor(hidden: Hidden) //~ K04001 public-constructor
+class PrivateProperty(private val hidden: Hidden) //~ K04001 the-parameter-is-public
+class PrivateConstructor private constructor(hidden: Hidden)
+class PrivateConstructorProperty private constructor(val hidden: Hidden) //~ K04001 the-property-is-public
+class PrivateEverything private constructor(private val hidden: Hidden)
+sealed class Sealed(hidden: Hidden, module: Module)
+enum class Mode(val module: Module?) { ON(null) } //~ K04001 enum-property
+
+class Secondary {
+    constructor(hidden: Hidden) //~ K04001 secondary-constructor
+    private constructor(hidden: Hidden, count: Int)
+}
+class PrivatePlainParameter private constructor(hidden: Hidden)
+
+## Diagnostics
+  (count: 5)
+K04001    KExposedVisibility                   'PublicConstructor' exposes the constructor parameter type 'Hidden', which is less visible than 'PublicConstructor' itself. Widen 'Hidden', or reduce the visibility of 'PublicConstructor'.  6:33..6:39    "Hidden"
+K04001    KExposedVisibility                   'PrivateProperty' exposes the constructor parameter type 'Hidden', which is less visible than 'PrivateProperty' itself. Widen 'Hidden', or reduce the visibility of 'PrivateProperty'.  7:43..7:49    "Hidden"
+K04001    KExposedVisibility                   'PrivateConstructorProperty' exposes the property type 'Hidden', which is less visible than 'PrivateConstructorProperty' itself. Widen 'Hidden', or reduce the visibility of 'PrivateConstructorProperty'.  9:66..9:72    "Hidden"
+K04001    KExposedVisibility                   'Mode' exposes the property type 'Module', which is less visible than 'Mode' itself. Widen 'Module', or reduce the visibility of 'Mode'.  12:29..12:35  "Module"
+K04001    KExposedVisibility                   'Secondary' exposes the constructor parameter type 'Hidden', which is less visible than 'Secondary' itself. Widen 'Hidden', or reduce the visibility of 'Secondary'.  15:25..15:31  "Hidden"

@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=da94cfa416b24794
+//! verdict: javac 27.0.1.1 accept h=da94cfa416b24794
 package test;
 
 interface Runnable {

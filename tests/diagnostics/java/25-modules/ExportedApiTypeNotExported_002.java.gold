@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25021 class-header
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=5d212c04983b913f compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@27:26 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@27:37 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@27:41 compiler.warn.leaks.not.accessible.unexported(-,kindname.interface)@27:55
+//! verdict: javac 27.0.1.1 accept h=5d212c04983b913f compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@27:26 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@27:37 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@27:41 compiler.warn.leaks.not.accessible.unexported(-,kindname.interface)@27:55
 // ===== file: m/module-info.java =====
 module m {
     exports m.api;

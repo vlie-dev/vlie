@@ -1,5 +1,5 @@
 //! tests: J11015 first-error-at-the-creation
-//! verdict: javac 25.0.5 reject h=9a7b144fe1d50a05 compiler.err.cant.apply.symbols(-,kindname.constructor)@41:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@43:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@45:9 compiler.err.cant.apply.symbols(-,kindname.constructor)@47:9 compiler.err.report.access@49:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@51:19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@53:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@55:13
+//! verdict: javac 27.0.1.1 reject h=9a7b144fe1d50a05 compiler.err.cant.apply.symbols(-,kindname.constructor)@41:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@43:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@45:9 compiler.err.cant.apply.symbols(-,kindname.constructor)@47:9 compiler.err.report.access@49:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@51:19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@53:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@55:13
 class Gauge {
     Gauge(int value) {
     }

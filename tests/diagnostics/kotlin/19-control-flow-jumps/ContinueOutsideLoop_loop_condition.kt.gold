@@ -1,0 +1,11 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun f(c: Boolean) {
+    while (run { if (c) continue; c }) {} //~ K19002 loop-condition
+}
+
+## Diagnostics
+  (count: 1)
+K19002    KContinueOutsideLoop                 A 'continue' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  5:25..5:33    "continue"

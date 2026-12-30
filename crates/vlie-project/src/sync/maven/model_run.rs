@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use super::super::download::{self, DownloadFailure};
 use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::tool;
 use super::build::ModelLifecycle;
@@ -16,6 +17,8 @@ use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, maven_run};
 pub(super) struct ModelRun {
     pub(super) reactor: Vec<ReactorProject>,
     pub(super) failure: Option<String>,
+    /// The downloads the run couldn't make.
+    pub(super) downloads: Vec<DownloadFailure>,
 }
 
 /// The reactor's modules, in reactor order, from the one Maven run at `root`
@@ -87,19 +90,23 @@ pub(super) fn run(
     let projects = xml.as_deref().map(parse_reactor).unwrap_or_default();
     if projects.is_empty() {
         return Err(
-            tool::network_failure(&output, options.offline).unwrap_or_else(|| {
+            download::failure(BuildTool::Maven, &output, root, options).unwrap_or_else(|| {
                 SyncError::MavenFailed(tool::error_lines(BuildTool::Maven, &output))
             }),
         );
     }
     let failure = tool::maven_failure(&output);
-    if failure.is_some()
-        && let Some(network) = tool::network_failure(&output, options.offline)
-    {
-        tracing::warn!(root = %root.display(), error = %network, "the build needed the network");
+    let downloads = if failure.is_some() {
+        download::failures(BuildTool::Maven, &output, root, options)
+    } else {
+        Vec::new()
+    };
+    for download in &downloads {
+        options.report_warn(&format!("Warning: {download}"));
     }
     Ok(ModelRun {
         reactor: projects,
         failure,
+        downloads,
     })
 }

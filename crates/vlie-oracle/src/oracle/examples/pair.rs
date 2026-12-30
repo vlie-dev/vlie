@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use super::Example;
 use crate::oracle::KeyMap;
+use crate::oracle::keymap::ToolCodes;
 use crate::oracle::parse::{Level, ToolDiagnostic};
 use crate::oracle::report::LevelVerdict;
 

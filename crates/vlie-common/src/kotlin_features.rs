@@ -50,6 +50,12 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         opt_in_flag: Some("-Xwhen-guards"),
     },
     KotlinFeature {
+        name: "DataFlowBasedExhaustiveness",
+        since: Some(KotlinVersion::V2_3),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xdata-flow-based-exhaustiveness"),
+    },
+    KotlinFeature {
         name: "NestedTypeAliases",
         since: Some(KotlinVersion::V2_3),
         kind: KotlinFeatureKind::Language,
@@ -74,16 +80,18 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         opt_in_flag: Some("-Xcontext-receivers"),
     },
     KotlinFeature {
-        name: "TrailingCommas",
-        since: Some(KotlinVersion::V1_4),
-        kind: KotlinFeatureKind::Language,
-        opt_in_flag: None,
-    },
-    KotlinFeature {
         name: "BreakContinueInInlineLambdas",
         since: Some(KotlinVersion::V2_2),
         kind: KotlinFeatureKind::Language,
         opt_in_flag: Some("-Xnon-local-break-continue"),
+    },
+    // LanguageFeature.UnstableSmartcastOnDelegatedProperties (KT-57417):
+    // before 2.3 kotlinc only warns about such a smart cast.
+    KotlinFeature {
+        name: "UnstableSmartcastOnDelegatedProperties",
+        since: Some(KotlinVersion::V2_3),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
     },
     // LanguageFeature.ExplicitBackingFields (sinceVersion = KOTLIN_2_4, KT-14663);
     // kotlinc opt-in flag `-Xexplicit-backing-fields`.
@@ -131,6 +139,13 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::BugFix,
         opt_in_flag: None,
     },
+    // LanguageFeature.ProhibitNothingAsCatchParameter (sinceVersion = KOTLIN_2_1).
+    KotlinFeature {
+        name: "ProhibitNothingAsCatchParameter",
+        since: Some(KotlinVersion::V2_1),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
     KotlinFeature {
         name: "IntrinsicConstEvaluation",
         since: Some(KotlinVersion::V2_5),
@@ -147,6 +162,24 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         name: "ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases",
         since: Some(KotlinVersion::V2_5),
         kind: KotlinFeatureKind::Language,
+        opt_in_flag: None,
+    },
+    KotlinFeature {
+        name: "ContextSensitiveResolutionUsingExpectedType",
+        since: None,
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xcontext-sensitive-resolution"),
+    },
+    KotlinFeature {
+        name: "ForbidGetSetValueWithTooManyParameters",
+        since: Some(KotlinVersion::V2_4),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
+    KotlinFeature {
+        name: "ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects",
+        since: Some(KotlinVersion::V2_5),
+        kind: KotlinFeatureKind::BugFix,
         opt_in_flag: None,
     },
 ];

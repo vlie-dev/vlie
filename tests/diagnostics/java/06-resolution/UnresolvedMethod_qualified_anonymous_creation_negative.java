@@ -1,6 +1,6 @@
 //! tests: J06005 qualified-anonymous-creation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=554bc8fd15c3e28f
+//! verdict: javac 27.0.1.1 accept h=554bc8fd15c3e28f
 class Owners {
     private static class From<K> {
         class To<V> {

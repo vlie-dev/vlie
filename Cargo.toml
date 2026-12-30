@@ -146,6 +146,11 @@ publish.workspace = true
 description = "Headless semantic platform for the JVM ecosystem — zero JVM at runtime"
 default-run = "vlie"
 
+# What the tests start: CI installs it in this crate's job only.
+[package.metadata.vlie]
+test-tools = ["gradle", "kotlinc", "maven"]
+test-binaries = ["vlied"]
+
 [[bin]]
 name = "vlie"
 path = "src/main.rs"
@@ -209,6 +214,7 @@ vlie-store = { path = "crates/vlie-store" }
 parking_lot = { workspace = true }
 pulldown-cmark = { workspace = true }
 # The IPC protocol test reads the message types out of the sources.
+proptest = "1"
 quote = "1"
 shlex = "2"
 syn = { version = "2", features = ["full"] }

@@ -1,7 +1,7 @@
 //! from: palatable-lambda/IterateT.java
 //! tests: J10002 nested-entry-callbacks
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5bcb7c89abe57ab8
+//! verdict: javac 27.0.1.1 accept h=5bcb7c89abe57ab8
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.function.BiFunction;

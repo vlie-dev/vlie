@@ -12,11 +12,14 @@
 //! `LanguageVersions::overrides` that bootstrap already populated.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::Arc;
 
-use vlie_common::TargetVersions;
+use smol_str::SmolStr;
+use vlie_common::{LevelTable, PathLints, PathOverride, TargetVersions};
 use vlie_project::{Config, RuleSetting};
 use vlie_salsa::{Baseline, Db, DiagnosticsConfig, LanguageVersions};
+use vlie_vfs::Vfs;
 
 /// Overrides `db`'s [`LanguageVersions`] default with `config`'s
 /// `[project].java_version`/`kotlin_version`, preserving whatever per-module
@@ -57,82 +60,120 @@ pub fn apply_refactor_options<D: Db>(db: &mut D, config: &Config) {
     db.set_extract_local_options(config.refactor.extract_local_variable.options());
 }
 
-/// Builds a [`DiagnosticsConfig`] from `config`'s `[lint]` table.
+/// Builds a [`DiagnosticsConfig`] from `config`'s `[lint]` table, for the
+/// project in the folder `project_dir`.
 ///
 /// `[lint.rules]`/`[lint.categories]` entries set to `"off"` become
 /// `disabled_rules`/`disabled_categories`; entries set to a severity become
 /// `severity_overrides`/`category_overrides`. `[lint.groups]` entries become
 /// `group_overrides` (`None` for `"off"`, `Some(severity)` for a level).
-/// Callers pass `min_severity`, the command line's `--min-severity` floor,
-/// and `baseline`, the loaded baseline matcher from `[lint].baseline` or
-/// `--baseline`.
+/// `[lint].exclude` and `[[lint.overrides]]` become `path_lints`
+/// ([`path_lints`]). Callers pass `min_severity`, the command line's
+/// `--min-severity` floor, and `baseline`, the loaded baseline matcher from
+/// `[lint].baseline` or `--baseline`.
 pub fn diagnostics_config<D: Db>(
     db: &D,
     config: &Config,
+    project_dir: &Path,
     min_severity: Option<vlie_common::Severity>,
     baseline: Option<Arc<Baseline>>,
 ) -> DiagnosticsConfig {
-    let mut disabled_rules = BTreeSet::new();
-    let mut severity_overrides = BTreeMap::new();
-    for (code, setting) in &config.lint.rules {
-        match setting {
-            RuleSetting::Off => {
-                disabled_rules.insert(code.clone());
-            }
-            RuleSetting::Severity(severity) => {
-                severity_overrides.insert(code.clone(), *severity);
-            }
-        }
-    }
-
-    let mut disabled_categories = BTreeSet::new();
-    let mut category_overrides = BTreeMap::new();
-    for (category, setting) in &config.lint.categories {
-        match setting {
-            RuleSetting::Off => {
-                disabled_categories.insert(category.clone());
-            }
-            RuleSetting::Severity(severity) => {
-                category_overrides.insert(category.clone(), *severity);
-            }
-        }
-    }
-
-    let group_overrides = config
-        .lint
-        .groups
-        .iter()
-        .map(|(&group, &setting)| {
-            let value = match setting {
-                RuleSetting::Off => None,
-                RuleSetting::Severity(severity) => Some(severity),
-            };
-            (group, value)
-        })
-        .collect();
-
+    let lint = &config.lint;
+    let (disabled_rules, severity_overrides) = split_settings(&lint.rules);
+    let (disabled_categories, category_overrides) = split_settings(&lint.categories);
     DiagnosticsConfig::builder(
         disabled_rules,
         disabled_categories,
         severity_overrides,
         category_overrides,
-        config
-            .lint
-            .enabled
+        lint.enabled
             .unwrap_or(vlie_common::config_defaults::LINT_ENABLED),
-        config.lint.severity,
+        lint.severity,
         min_severity,
     )
     .lint_generated(
-        config
-            .lint
-            .generated
+        lint.generated
             .unwrap_or(vlie_common::config_defaults::LINT_GENERATED),
     )
-    .rule_params(config.lint.rule_params.clone())
-    .group_overrides(group_overrides)
+    .rule_params(lint.rule_params.clone())
+    .group_overrides(levels(&lint.groups))
+    .path_lints(path_lints(config, project_dir))
     .baseline(baseline)
     .new(db)
+}
+
+/// The entries of `settings` that are `"off"`, and the levels of the others.
+fn split_settings<K: Ord + Clone>(
+    settings: &BTreeMap<K, RuleSetting>,
+) -> (BTreeSet<K>, BTreeMap<K, vlie_common::Severity>) {
+    let mut off = BTreeSet::new();
+    let mut overrides = BTreeMap::new();
+    for (key, setting) in settings {
+        match setting.level() {
+            None => {
+                off.insert(key.clone());
+            }
+            Some(severity) => {
+                overrides.insert(key.clone(), severity);
+            }
+        }
+    }
+    (off, overrides)
+}
+
+/// `settings` with each one as its level, `None` for `"off"`.
+fn levels<K: Ord + Clone>(
+    settings: &BTreeMap<K, RuleSetting>,
+) -> BTreeMap<K, Option<vlie_common::Severity>> {
+    settings
+        .iter()
+        .map(|(key, setting)| (key.clone(), setting.level()))
+        .collect()
+}
+
+/// The path-scoped settings of `config`'s `[lint]` table, with the folder
+/// their globs are relative to: the one that holds the `.vlie.toml`.
+///
+/// Source files are known by their canonical path. A configuration found above
+/// `project_dir` through a symlink has no such folder above them, so its globs
+/// match the path from its folder to `project_dir`, then the path below it.
+pub fn path_lints(config: &Config, project_dir: &Path) -> PathLints {
+    let canonical = |path: &Path| {
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            path
+        };
+        Vfs::canonical_path(path)
+    };
+    let folder = config.folder.as_deref().unwrap_or(project_dir);
+    let (mut root, mut prefix) = (canonical(folder), SmolStr::default());
+    let project = canonical(project_dir);
+    if !project.starts_with(&root)
+        && let Ok(below) = project_dir.strip_prefix(folder)
+    {
+        root = project;
+        prefix = vlie_common::logical_path(below);
+    }
+    let overrides = config
+        .lint
+        .overrides
+        .iter()
+        .map(|entry| PathOverride {
+            files: entry.files.clone(),
+            levels: Arc::new(LevelTable {
+                rules: levels(&entry.rules),
+                categories: levels(&entry.categories),
+                groups: levels(&entry.groups),
+            }),
+        })
+        .collect();
+    PathLints::new(
+        vlie_common::logical_path(&root),
+        prefix,
+        config.lint.exclude.clone(),
+        overrides,
+    )
 }
 
 #[cfg(test)]
@@ -162,6 +203,7 @@ mod tests {
         let config = Config {
             schema_version: None,
             daemon_ignored: false,
+            folder: None,
             sync: Default::default(),
             project: vlie_project::ProjectSection {
                 java_version: Some(vlie_common::JavaVersion(17)),
@@ -205,6 +247,7 @@ mod tests {
         let config = Config {
             schema_version: None,
             daemon_ignored: false,
+            folder: None,
             sync: Default::default(),
             project: vlie_project::ProjectSection {
                 java_version: Some(vlie_common::JavaVersion(11)),
@@ -295,7 +338,7 @@ mod tests {
             .categories
             .insert(Category::Nullability, RuleSetting::Severity(Severity::Hint));
 
-        let diag_config = diagnostics_config(&db, &config, None, None);
+        let diag_config = diagnostics_config(&db, &config, Path::new("/w"), None, None);
         let resolve =
             |kind: DiagnosticKind| diag_config.resolve_severity(&db, kind, kind.default_severity());
         assert!(resolve(DiagnosticKind::KDuplicateLabel).is_none());
@@ -315,9 +358,11 @@ mod tests {
         let mut config = Config::default();
         for (generated, expected) in [(None, None), (Some(false), None), (Some(true), Some(true))] {
             config.lint.generated = generated;
-            let diag_config = diagnostics_config(&db, &config, None, None);
+            let diag_config = diagnostics_config(&db, &config, Path::new("/w"), None, None);
             let resolve = |kind: DiagnosticKind| {
-                diag_config.resolve_severity_in(&db, kind, kind.default_severity(), Generated)
+                diag_config
+                    .project_wide()
+                    .resolve(&db, kind, kind.default_severity(), Generated)
             };
             assert_eq!(diag_config.lint_generated(&db), generated.unwrap_or(false));
             assert_eq!(resolve(lint), expected.map(|_| lint.default_severity()));
@@ -337,19 +382,25 @@ mod tests {
             .lint
             .categories
             .insert(Category::Nullability, RuleSetting::Off);
-        let off = diagnostics_config(&db, &config, None, None);
-        assert!(!off.runs(&db, kind, base, Default::default, || true));
+        let off = diagnostics_config(&db, &config, Path::new("/w"), None, None);
+        assert!(
+            !off.project_wide()
+                .runs(&db, kind, base, Default::default, || true)
+        );
 
         config.lint.rules.insert(
             kind.code().to_string(),
             RuleSetting::Severity(Severity::Warning),
         );
-        let on = diagnostics_config(&db, &config, None, None);
+        let on = diagnostics_config(&db, &config, Path::new("/w"), None, None);
         assert_eq!(
             on.resolve_severity(&db, kind, base),
             Some(Severity::Warning)
         );
-        assert!(on.runs(&db, kind, base, Default::default, || true));
+        assert!(
+            on.project_wide()
+                .runs(&db, kind, base, Default::default, || true)
+        );
     }
 
     #[test]
@@ -361,7 +412,7 @@ mod tests {
 
         // Turning a group off disables its default-on members.
         config.lint.groups.insert(unused, RuleSetting::Off);
-        let off = diagnostics_config(&db, &config, None, None);
+        let off = diagnostics_config(&db, &config, Path::new("/w"), None, None);
         assert!(
             off.resolve_severity(
                 &db,
@@ -370,7 +421,7 @@ mod tests {
             )
             .is_none()
         );
-        assert!(!off.runs(
+        assert!(!off.project_wide().runs(
             &db,
             DiagnosticKind::UnusedImport,
             DiagnosticKind::UnusedImport.default_severity(),
@@ -383,13 +434,13 @@ mod tests {
             .lint
             .groups
             .insert(java_unused, RuleSetting::Severity(Severity::Warning));
-        let java_on = diagnostics_config(&db, &config, None, None);
+        let java_on = diagnostics_config(&db, &config, Path::new("/w"), None, None);
         let default_off = DiagnosticKind::UnusedLocalVariable;
         assert_eq!(
             java_on.resolve_severity(&db, default_off, default_off.default_severity()),
             Some(Severity::Warning)
         );
-        assert!(java_on.runs(
+        assert!(java_on.project_wide().runs(
             &db,
             default_off,
             default_off.default_severity(),
@@ -412,7 +463,7 @@ mod tests {
             DiagnosticKind::UnusedImport.code().to_string(),
             RuleSetting::Severity(Severity::Error),
         );
-        let rule_override = diagnostics_config(&db, &config, None, None);
+        let rule_override = diagnostics_config(&db, &config, Path::new("/w"), None, None);
         assert_eq!(
             rule_override.resolve_severity(
                 &db,
@@ -423,13 +474,60 @@ mod tests {
         );
     }
 
+    /// `[lint].exclude` and `[[lint.overrides]]` reach the configuration with
+    /// globs relative to the folder of the `.vlie.toml`, which may lie above
+    /// the project, through a symlink too.
+    #[test]
+    fn path_lints_are_relative_to_the_configuration_folder() {
+        use vlie_common::PathSettings;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("real/app");
+        std::fs::create_dir_all(&app).unwrap();
+        let text = concat!(
+            "[lint]\nexclude = [\"app/gen/**\"]\n",
+            "[[lint.overrides]]\nfiles = [\"app/src/test/**\"]\n",
+            "[lint.overrides.rules]\nJ50001 = \"off\"\nK12012 = \"hint\"\n",
+            "[lint.overrides.categories]\nnullability = \"off\"\n",
+            "[lint.overrides.groups]\nstyle = \"off\"\n",
+        );
+        let check = |project: &Path| {
+            let config = vlie_project::load_from(project).unwrap();
+            let lints = path_lints(&config, project);
+            let at = |file: &str| {
+                let path = Vfs::canonical_path(&app.join(file));
+                lints.settings_for(&vlie_common::logical_path(&path))
+            };
+            assert_eq!(at("gen/A.java"), PathSettings::Excluded);
+            assert_eq!(at("src/main/A.java"), PathSettings::Unmatched);
+            let PathSettings::Overridden(entries) = at("src/test/A.java") else {
+                panic!("the entry matches");
+            };
+            let style = vlie_common::DiagnosticGroup::parse("style").unwrap();
+            assert_eq!(entries[0].rules["J50001"], None);
+            assert_eq!(entries[0].rules["K12012"], Some(Severity::Hint));
+            assert_eq!(entries[0].categories[&Category::Nullability], None);
+            assert_eq!(entries[0].groups[&style], None);
+        };
+        std::fs::write(tmp.path().join("real/.vlie.toml"), text).unwrap();
+        check(&app);
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(tmp.path().join("real/.vlie.toml")).unwrap();
+            let linked = tmp.path().join("linked");
+            std::fs::create_dir(&linked).unwrap();
+            std::os::unix::fs::symlink(&app, linked.join("app")).unwrap();
+            std::fs::write(linked.join(".vlie.toml"), text).unwrap();
+            check(&linked.join("app"));
+        }
+    }
+
     #[test]
     fn diagnostics_config_applies_global_tier() {
         let db = VlieDatabase::new();
         let mut config = Config::default();
         config.lint.enabled = Some(false);
 
-        let diag_config = diagnostics_config(&db, &config, None, None);
+        let diag_config = diagnostics_config(&db, &config, Path::new("/w"), None, None);
         let resolve =
             |kind: DiagnosticKind| diag_config.resolve_severity(&db, kind, kind.default_severity());
         assert!(resolve(DiagnosticKind::KPlatformTypeCoercion).is_none());
@@ -456,7 +554,7 @@ mod tests {
         )
         .unwrap();
 
-        let diag_config = diagnostics_config(&db, &config, None, None);
+        let diag_config = diagnostics_config(&db, &config, Path::new("/w"), None, None);
         db.set_diagnostics_config(diag_config);
 
         assert_eq!(
@@ -498,10 +596,16 @@ mod tests {
         let loaded = Arc::new(crate::read_baseline(&report, root.path()).unwrap());
 
         let db = VlieDatabase::new();
-        let diag_config = diagnostics_config(&db, &Config::default(), None, Some(loaded.clone()));
+        let diag_config = diagnostics_config(
+            &db,
+            &Config::default(),
+            Path::new("/w"),
+            None,
+            Some(loaded.clone()),
+        );
         assert_eq!(diag_config.baseline(&db), Some(loaded));
 
-        let empty = diagnostics_config(&db, &Config::default(), None, None);
+        let empty = diagnostics_config(&db, &Config::default(), Path::new("/w"), None, None);
         assert_eq!(empty.baseline(&db), None);
     }
 }

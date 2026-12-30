@@ -1,5 +1,5 @@
 //! tests: J06007 local-class-out-of-scope-past-its-switch-group
-//! verdict: javac 25.0.5 reject h=9dc086f489ce8965 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@21:36 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@28:28
+//! verdict: javac 27.0.1.1 reject h=9dc086f489ce8965 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@21:36 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@28:28
 // A local class declared in a switch block statement group is in scope to
 // the end of that group (JLS 6.3): a sibling declared in the next group or
 // after the switch names no such class, one declared later in the same

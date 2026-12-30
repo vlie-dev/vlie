@@ -1,6 +1,6 @@
 //! tests: J11003 poly-argument-takes-receiver-capture
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8a9bca93bd843aa4
+//! verdict: javac 27.0.1.1 accept h=8a9bca93bd843aa4
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 

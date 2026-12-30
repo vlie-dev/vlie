@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ee225f1edc594f9a
+//! verdict: javac 27.0.1.1 accept h=ee225f1edc594f9a
 class GenericEnclosingTypeSubstitutionIsClean {
     static class Outer<T> {
         class Inner {}

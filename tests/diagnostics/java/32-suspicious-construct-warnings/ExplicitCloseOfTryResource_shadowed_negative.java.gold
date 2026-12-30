@@ -2,7 +2,7 @@
 //! tests: J32003 shadowed-or-aliased-name
 //! expect: none
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=9c6f381d826c560c
+//! verdict: javac 27.0.1.1 accept h=9c6f381d826c560c
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.Reader;

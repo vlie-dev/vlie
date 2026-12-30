@@ -1,6 +1,6 @@
 //! tests: J15017 deprecated-on-catch-foreach-resource
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=08d523ea89287d89 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@8:51 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@12:40 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@16:75 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@18:40
+//! verdict: javac 27.0.1.1 accept h=08d523ea89287d89 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@8:51 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@12:40 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@16:75 compiler.warn.deprecated.annotation.has.no.effect(-,kindname.variable)@18:40
 import java.util.List;
 
 class Holder {

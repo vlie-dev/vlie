@@ -4,7 +4,8 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'foo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:15..2:18    "foo"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

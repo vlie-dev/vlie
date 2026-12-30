@@ -56,6 +56,7 @@ impl SemanticVisitor for AuxiliaryClassUseVisitor {
                 && node
                     .ancestors()
                     .any(|a| a.kind() == SyntaxKind::PACKAGE_DECL))
+            || super::in_unread_permits_clause(node, cx)
         {
             return;
         }
@@ -265,8 +266,9 @@ fn named_by_an_earlier_class<'db>(
         .filter(|d| TYPE_DECLS.contains(&d.kind()) && !is_local(d))
         .take_while(|d| d.text_range().start() < start)
         .collect();
+    let permits_parsed = super::permits_clause_parsed(cx);
     let named_by = |class: &SyntaxNode| -> Vec<vlie_salsa::TypeId<'db>> {
-        signature_names(class)
+        signature_names(class, permits_parsed)
             .into_iter()
             .filter_map(|d| {
                 if d.kind() == SyntaxKind::ANNOTATION {
@@ -289,7 +291,7 @@ fn named_by_an_earlier_class<'db>(
 /// The class types and annotations a class's header and its members'
 /// signatures name: the names `TypeEnter` attributes while it completes the
 /// class, before any body or initializer, and before any class nested in it.
-fn signature_names(class: &SyntaxNode) -> Vec<SyntaxNode> {
+fn signature_names(class: &SyntaxNode, permits_parsed: bool) -> Vec<SyntaxNode> {
     class
         .descendants()
         .filter(|d| matches!(d.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::ANNOTATION))
@@ -301,7 +303,6 @@ fn signature_names(class: &SyntaxNode) -> Vec<SyntaxNode> {
                         | SyntaxKind::SUPER_CLASS
                         | SyntaxKind::EXTENDS_LIST
                         | SyntaxKind::IMPLEMENTS_LIST
-                        | SyntaxKind::PERMITS_LIST
                         | SyntaxKind::TYPE_PARAM_LIST
                         | SyntaxKind::TYPE_PARAM
                         | SyntaxKind::TYPE_BOUND
@@ -318,7 +319,7 @@ fn signature_names(class: &SyntaxNode) -> Vec<SyntaxNode> {
                         | SyntaxKind::PARAM
                         | SyntaxKind::THROWS_LIST
                         | SyntaxKind::RECORD_COMPONENT
-                )
+                ) || (permits_parsed && a.kind() == SyntaxKind::PERMITS_LIST)
             })
         })
         .collect()

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J50001 configured-nested-source
 //! enable: J50002
-//! verdict: javac 25.0.5 accept h=c3bc418acde8e3c2
+//! verdict: javac 27.0.1.1 accept h=c3bc418acde8e3c2
 // ===== file: helpers/Helper.java =====
 package helpers;
 public class Helper {}

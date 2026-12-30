@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1a5236e3457078e7 compiler.err.cant.apply.symbols(-,kindname.method)@10:9 compiler.err.cant.apply.symbols(-,kindname.method)@15:9
+//! verdict: javac 27.0.1.1 reject h=1a5236e3457078e7 compiler.err.cant.apply.symbols(-,kindname.method)@10:9 compiler.err.cant.apply.symbols(-,kindname.method)@15:9
 import java.util.function.Function;
 import java.util.function.Supplier;
 

@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import { createServer as createSecureServer } from "node:https";
+import { connect, type Socket } from "node:net";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -428,5 +433,105 @@ describe("serverEnv", () => {
       VLIE_LOG: "debug",
     });
     expect(serverEnv({ A: "1" }, ["x"])).toEqual({ A: "1" });
+  });
+});
+
+/** A proxy that needs a password, in front of a server with `certificate`. */
+async function privateNetwork(certificate: { key: Buffer; cert: Buffer }) {
+  const server = createSecureServer(certificate, (request, response) => response.end(request.url));
+  const proxy = createServer();
+  const sockets: Socket[] = [];
+  proxy.on("connect", (request, client: Socket) => {
+    sockets.push(client);
+    client.on("error", () => client.destroy());
+    const login = `Basic ${Buffer.from("proxy-user:pr0xy-s3cret").toString("base64")}`;
+    if (request.headers["proxy-authorization"] !== login) {
+      client.end("HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    const upstream = connect(portOf(server), "127.0.0.1", () => {
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    sockets.push(upstream);
+    upstream.on("error", () => upstream.destroy());
+  });
+  for (const listener of [server, proxy]) {
+    await new Promise<void>((listening) => listener.listen(0, "127.0.0.1", listening));
+  }
+  return {
+    proxy: portOf(proxy),
+    close() {
+      sockets.forEach((socket) => socket.destroy());
+      server.closeAllConnections();
+      server.close();
+      proxy.close();
+    },
+  };
+}
+
+function portOf(server: { address(): unknown }) {
+  return (server.address() as { port: number }).port;
+}
+
+/** Runs `body` with `variables` over this process's environment. */
+async function withEnvironment(variables: Record<string, string>, body: () => Promise<void>) {
+  const before = { ...process.env };
+  Object.assign(process.env, variables);
+  try {
+    await body();
+  } finally {
+    for (const name of Object.keys(variables)) {
+      const value = before[name];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+describe.skipIf(process.platform === "win32")("the release download", () => {
+  it("goes through a proxy with a password, trusting the certificate store", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coc-vlie-tls-"));
+    const run = promisify(execFile);
+    await run("openssl", [
+      ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
+      ...["-subj", "/CN=release.vlie.test", "-addext", "subjectAltName=DNS:release.vlie.test"],
+      ...["-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")],
+    ]);
+    const network = await privateNetwork({
+      key: await readFile(join(dir, "key.pem")),
+      cert: await readFile(join(dir, "cert.pem")),
+    });
+    const url = "https://release.vlie.test/archive";
+    const proxy = (password: string) => `http://proxy-user:${password}@127.0.0.1:${network.proxy}`;
+    const store = join(dir, "cert.pem");
+    try {
+      await withEnvironment(
+        { https_proxy: proxy("pr0xy-s3cret"), no_proxy: "", CURL_CA_BUNDLE: store },
+        async () => {
+          const bytes = await realEffects.download(url);
+          expect(new TextDecoder().decode(bytes)).toBe("/archive");
+        },
+      );
+      // Without the authority in the store, and with a wrong password.
+      const rejected: Record<string, string>[] = [
+        { https_proxy: proxy("pr0xy-s3cret"), no_proxy: "" },
+        { https_proxy: proxy("wr0ng-s3cret"), no_proxy: "", CURL_CA_BUNDLE: store },
+      ];
+      for (const variables of rejected) {
+        await withEnvironment(variables, async () => {
+          const error = await realEffects.download(url).then(
+            () => "",
+            (reason: unknown) => String(reason),
+          );
+          expect(error).toContain("curl");
+          expect(error).not.toContain("s3cret");
+        });
+      }
+    } finally {
+      network.close();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

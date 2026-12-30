@@ -1,6 +1,6 @@
 //! tests: J06007 type-variable-of-enclosing-inner-method-or-local-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=175af444205594d1
+//! verdict: javac 27.0.1.1 accept h=175af444205594d1
 import java.util.HashSet;
 import java.util.Set;
 

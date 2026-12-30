@@ -13,12 +13,15 @@ use crate::parser::diagnostic::DiagnosticKind;
 /// starts a constructor; a name, `@` or `<` otherwise is a constant before
 /// the `;` that ends the constants and a member after it; anything else is a
 /// member. A member before that `;` reports `J01038` once, and a constant
-/// after it reports `J01100` once.
-pub(crate) fn parse_enum_body(p: &mut Parser, enum_name: Option<&str>) {
+/// after it reports `J01100` once. `brace_reported` tells that the header
+/// already reported the `{` missing.
+pub(crate) fn parse_enum_body(p: &mut Parser, enum_name: Option<&str>, brace_reported: bool) {
     let m = p.start();
     // A missing `{` leaves the constants and members to read, as javac reads
     // them, unlike a class body's.
-    p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
+    if !brace_reported {
+        p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
+    }
 
     // A leading comma is allowed: `enum E { , }`.
     p.eat(SyntaxKind::COMMA);

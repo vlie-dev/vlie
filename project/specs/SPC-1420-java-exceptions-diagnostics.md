@@ -2,7 +2,7 @@
 id: SPC-1420
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-29
 states:
   [
     REQ-5812,
@@ -99,7 +99,7 @@ disjointness, and try-with-resources rules across 10 implemented codes
 | `J23007` | `MethodReferenceThrowsIncompatible`     | `Error`   | type inference (`stage = Flow`)    | `compiler.err.incompatible.thrown.types.in.mref`                       |
 | `J23008` | `MultiCatchAlternativesRelated`         | `Error`   | type inference                     | `compiler.err.multicatch.types.must.be.disjoint`                       |
 | `J23009` | `InvalidTryResourceExpression`          | `Error`   | syntax analysis (`stage = Parser`) | `compiler.err.try.with.resources.expr.needs.var`                       |
-| `J23010` | `TryResourceCloseMayBeInterrupted`      | `Warning` | semantic / inference (lint `try`)  | `compiler.warn.try.resource.throws.interrupted.exc`                    |
+| `J23010` | `TryResourceCloseMayBeInterrupted`      | `Warning` | semantic / inference (lint `try`)  | `compiler.warn.try.resource.throws.interrupted.exc`, `…can.throw…`     |
 
 ### Class instance creation and initializers
 
@@ -154,7 +154,10 @@ selecting `Runnable` over throwing `Callable` overloads where applicable
 `try` statement, never its own `try`'s `catch` clauses (REQ-5109).
 Precise rethrow of a `Throwable` or multi-catch parameter accounts for
 nested handlers and earlier `catch` clauses (REQ-5713, JLS 11.2.2). The
-pass is skipped when `java.lang.Throwable` cannot be resolved.
+pass is skipped when `java.lang.Throwable` cannot be resolved. A
+`throw`, a call or a creation whose operand recovery left missing has an
+Error value and raises nothing (`REQ-5352`), and every other raise site
+of a body that failed to parse is judged as in a complete one.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
 - javac ref: `compiler.err.unreported.exception.need.to.catch.or.throw`
@@ -316,7 +319,8 @@ variable (REQ-5111).
 
 - Level: `Warning` | Lint: `try` (default off) | Stage: semantic
   analysis (`vlie-analysis`) and type inference (`vlie-infer`)
-- javac ref: `compiler.warn.try.resource.throws.interrupted.exc`
+- javac ref: `compiler.warn.try.resource.throws.interrupted.exc` and
+  `compiler.warn.try.resource.can.throw.interrupted.exc`
 - Message:
   `"The 'close' of resource type '{0}' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close' that doesn't throw it."`
 

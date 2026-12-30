@@ -1,7 +1,7 @@
 //! tests: J31010 expected-exceptions
 //! expect: none
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=fa45030c9e2aeac4
+//! verdict: javac 27.0.1.1 accept h=fa45030c9e2aeac4
 import java.io.*;
 class T implements Serializable {
     private static final long serialVersionUID = 42;

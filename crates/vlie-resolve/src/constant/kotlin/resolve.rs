@@ -110,9 +110,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         receiver: &Constant,
         argument: &Constant,
     ) -> Option<Constant> {
-        if self.has_floor_div_mod()
-            && let Some(canonical) =
-                self.resolve_stdlib_extension(at, written_name, &["kotlin"], true)
+        if let Some(canonical) = self.resolve_stdlib_extension(at, written_name, &["kotlin"], true)
         {
             match canonical.as_str() {
                 "floorDiv" => return floor_div(receiver, argument),

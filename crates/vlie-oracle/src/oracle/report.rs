@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::keymap::KeyMap;
+use super::keymap::{KeyMap, ToolCodes};
 use super::parse::{Level, ToolDiagnostic};
 
 /// What both tools say about one file. A file is accepted when the tool
@@ -169,7 +169,10 @@ pub(crate) fn compare(
 ) -> Report {
     let (vlie_only, vlie): (Vec<&ToolDiagnostic>, Vec<&ToolDiagnostic>) =
         vlie.iter().partition(|d| key_map.is_vlie_only(&d.key));
-    let compiler: Vec<&ToolDiagnostic> = compiler.iter().collect();
+    let compiler: Vec<&ToolDiagnostic> = compiler
+        .iter()
+        .filter(|d| KeyMap::outside_comparison(&d.key).is_none())
+        .collect();
     let located = related_answers(&compiler, &vlie, key_map);
 
     let compiler_lines = by_line(&compiler);
@@ -547,6 +550,21 @@ mod tests {
         assert_eq!(report.lines[0].code, Some("unmapped"));
         assert_eq!(report.summary.code_match, 0);
         assert_eq!(report.summary.code_differ, 0);
+    }
+
+    #[test]
+    fn a_key_outside_the_comparison_enters_no_figure() {
+        let compiler = [error("A.java", 0, "compiler.warn.incubating.modules")];
+        let report = compare(
+            &files(&["A.java"]),
+            &compiler,
+            &[],
+            &key_map(),
+            BTreeMap::new(),
+        );
+
+        assert!(report.lines.is_empty());
+        assert!(report.unmapped_keys.is_empty());
     }
 
     #[test]

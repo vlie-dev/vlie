@@ -1,8 +1,9 @@
 ## Source
+//! release: 25
 //! tests: J33046 package-name-operand-that-names-a-package
 //! options: -processor p.Any -proc:only -XDprocess.packages java.util
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d3798f25c903fe65
+//! verdict: javac 25.0.5 accept h=caf6274b635c9110
 // ===== file: classpath/procs/p/Any.java =====
 package p;
 

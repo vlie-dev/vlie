@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=727cd0f5f33db17f compiler.err.ref.ambiguous@33:13
+//! verdict: javac 27.0.1.1 reject h=727cd0f5f33db17f compiler.err.ref.ambiguous@33:13
 // ===== file: classpath/lib/lib/JSeq.java =====
 package lib;
 

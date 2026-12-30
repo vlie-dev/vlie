@@ -1,6 +1,6 @@
 ## Source
 //! tests: J05016 class-file-superclass
-//! verdict: javac 25.0.5 reject h=55fff92695e152d3 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@25:5
+//! verdict: javac 27.0.1.1 reject h=55fff92695e152d3 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@25:5
 // ===== file: classpath/lib/p/Outer.java =====
 package p;
 

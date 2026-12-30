@@ -1,6 +1,6 @@
 //! tests: J21001 pattern-after-exhaustive-switch-in-field-init
 //! expect: none
-//! verdict: javac 25.0.5 accept h=504517f6610a0ad4
+//! verdict: javac 27.0.1.1 accept h=504517f6610a0ad4
 // JLS 6.3.2, 14.11.2, 14.22, 16.9: in a constructor or initializer, an
 // enhanced switch over a sealed interface both introduces a pattern variable
 // that shadows a blank `final` field of the same name and completes only

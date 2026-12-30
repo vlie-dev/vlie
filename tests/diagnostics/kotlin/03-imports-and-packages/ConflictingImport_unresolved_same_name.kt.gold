@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=35499271ef0f83e4 UNRESOLVED_IMPORT@3:8 UNRESOLVED_IMPORT@5:8
+//! tests: K03005 unresolved-same-name
+import a.Missing
+//~^ K03001
+import b.Missing
+//~^ K03001
+
+## Diagnostics
+  (count: 2)
+K03001    KUnresolvedImport                    Unresolved import 'a.Missing': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  3:1..3:17     "import a.Missing"
+K03001    KUnresolvedImport                    Unresolved import 'b.Missing': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  5:1..5:17     "import b.Missing"

@@ -1,0 +1,16 @@
+## Source
+//! tests: K17005 unresolved-type
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun read(start: Missing?) { //~ K06001
+    var value = start
+    val clear = { value = null }
+    if (value != null) consume(value)
+    clear()
+}
+
+fun consume(value: Any) = value
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  4:17..4:24    "Missing"

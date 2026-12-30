@@ -35,3 +35,29 @@ pub(super) fn output() -> io::Result<(Output, PipeWriter)> {
     let reader = tokio::fs::File::from_std(std::os::windows::io::OwnedHandle::from(reader).into());
     Ok((Box::new(reader), writer))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read as _, Write as _};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    #[tokio::test]
+    async fn pipes_transfer_binary_data_and_end_at_eof() {
+        let (mut output, mut writer) = output().unwrap();
+        let payload = [0, 1, 255, 10];
+        writer.write_all(&payload).unwrap();
+        drop(writer);
+        let mut received = Vec::new();
+        output.read_to_end(&mut received).await.unwrap();
+        assert_eq!(received, payload);
+
+        let (mut input, mut reader) = input().unwrap();
+        input.write_all(&payload).await.unwrap();
+        input.flush().await.unwrap();
+        drop(input);
+        received.clear();
+        reader.read_to_end(&mut received).unwrap();
+        assert_eq!(received, payload);
+    }
+}

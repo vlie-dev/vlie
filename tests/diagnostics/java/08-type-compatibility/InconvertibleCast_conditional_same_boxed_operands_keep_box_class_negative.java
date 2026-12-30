@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: J08007 conditional-same-boxed-operands-keep-box-class
-//! verdict: javac 25.0.5 accept h=4c043dfd1114790d
+//! verdict: javac 27.0.1.1 accept h=4c043dfd1114790d
 // A conditional whose operands are the same wrapper class has that wrapper
 // type (JLS 15.25 Tables A and B), so casting it to a type variable is legal.
 class Cond {

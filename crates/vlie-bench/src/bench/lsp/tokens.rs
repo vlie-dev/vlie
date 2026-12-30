@@ -197,14 +197,14 @@ impl Document<'_> {
         let took = |message: &Value| {
             let message = message["params"]["message"].as_str()?;
             let (_, took) = message.split_once(&line)?;
-            took.strip_suffix(" us")?.parse::<u32>().ok()
+            took.strip_suffix(" us")?.parse::<u64>().ok()
         };
         let logged = self
             .client
             .wait_notification(LOG_TIMEOUT, |m| took(m).is_some())
             .with_context(|| format!("no computation time for the tokens of {}", self.uri))?;
         match took(&logged.value) {
-            Some(micros) => Ok(f64::from(micros) / 1e6),
+            Some(micros) => Ok(micros as f64 / 1e6),
             None => bail!("no computation time for the tokens of {}", self.uri),
         }
     }
@@ -480,5 +480,26 @@ mod tests {
         ] {
             assert!(run("java", fault, 1).0.is_err());
         }
+    }
+
+    #[test]
+    fn computation_parses_durations_above_u32_max_microseconds() {
+        use crate::lsp_client::tests::{connected, frame};
+
+        let (mut client, mut server) = connected();
+        let note = json!({
+            "jsonrpc": "2.0",
+            "method": "$/logTrace",
+            "params": {"message": "DEBUG semantic tokens 7 computed in 5000000000 us"}
+        });
+        server.write_all(&frame(&note)).unwrap();
+        let mut document = Document {
+            client: &mut client,
+            uri: "file:///A.java".to_string(),
+            line: 0,
+            edited: false,
+        };
+        let seconds = document.computation("7").unwrap();
+        assert_eq!(seconds, 5000.0);
     }
 }

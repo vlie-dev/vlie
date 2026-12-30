@@ -49,7 +49,14 @@ so building, checking, and releasing Vlie requires only the Rust,
 JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
 (and no Python toolchain). Unless no Rust test reads what changed, they
 also get Clippy, the API documentation, and the tests that
-`cargo xtask verify --fast` picks for the change. A pull request that
+`cargo xtask verify --fast` picks for the change. Each crate with a
+selected test gets a job named after it, and so does each topic of the
+gold tests; the merge queue and the nightly run get a job for every
+crate and topic. `cargo xtask test-jobs` lists the jobs from the tests
+in the built binaries and the fixture folders, so a new crate or topic
+needs no change to a workflow. If a crate's tests start a tool, such as
+Gradle or `kotlinc`, name it under `[package.metadata.vlie]` in the
+crate's manifest: only that crate's job installs it. A pull request that
 changes an editor package also runs the VS Code and thin-client checks,
 and the Vim or Zed checks if it changes theirs. Merge Queue runs every
 test on the synthetic merge commit, including applicable dependency,
@@ -59,9 +66,10 @@ on Linux. `ci.yml` selects what a change can affect and calls one
 workflow per area: `policies.yml`, `code-checks.yml`,
 `build-and-test.yml`, `grammars.yml`, `editors.yml`, and `guide.yml`.
 `binaries.yml` builds `vlie`, `vlied`, and the tests once for the whole
-run, and the other jobs download them. CodeQL code scanning is off: its
-analyses held the runners the merge queue needs. Use `workflow_dispatch`
-of `ci.yml` for a full main verification run before tagging.
+run, and the other jobs download what they run: a crate's test job gets
+the archive of its crate. CodeQL code scanning is off: its analyses held
+the runners the merge queue needs. Use `workflow_dispatch` of `ci.yml`
+for a full main verification run before tagging.
 
 The merge queue merges up to eight pull requests as one batch. Each
 entry holds the changes ahead of it, so a new entry cancels the run of
@@ -165,8 +173,8 @@ resulting message on `main` when testing a rule or template change.
 
 ## Dependency updates
 
-[Dependabot](.github/dependabot.yml) checks Cargo, editor npm packages,
-and GitHub Actions every Monday at 09:00 UTC. It groups minor and patch
+[Dependabot](.github/dependabot.yml) checks Cargo, npm packages, and
+GitHub Actions every Monday at 09:00 UTC. It groups minor and patch
 version updates by ecosystem. Keep GitHub's Grouped security updates
 setting disabled so security fixes arrive individually.
 

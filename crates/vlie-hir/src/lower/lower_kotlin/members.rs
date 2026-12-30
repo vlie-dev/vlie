@@ -17,7 +17,7 @@ use super::{
 };
 use crate::lower::annotations;
 use crate::lower::class_init::class_init_parts;
-use crate::{Binding, Expr, ExprId, LocalClassInfo, PatId, Stmt, StmtId};
+use crate::{Binding, Expr, ExprId, LocalClassInfo, Pat, PatId, Stmt, StmtId};
 
 /// The parameters of the primary constructor of the class `class_node`,
 /// lowered as the parameters of the body under lowering. Empty for a class
@@ -32,7 +32,16 @@ pub(crate) fn lower_primary_constructor_params<'db>(
         .into_iter()
         .flat_map(|list| list.children())
         .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM)
-        .map(|param| lower_param(ctx, &param))
+        .map(|param| {
+            let pat = lower_param(ctx, &param);
+            let declares_property = param
+                .children_with_tokens()
+                .any(|child| matches!(child.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW));
+            if declares_property && let Pat::Bind { binding, .. } = ctx.pats[pat] {
+                ctx.constructor_properties.push(binding);
+            }
+            pat
+        })
         .collect()
 }
 
@@ -55,8 +64,7 @@ pub(crate) fn lower_class_init<'db>(
     for part in &parts {
         match part.kind() {
             SyntaxKind::KT_DELEGATION_SPECIFIER => {
-                let run = lower_supertype_initializer(ctx, part);
-                stmts.extend(run.map(|run| ctx.alloc_stmt_with_ptr(Stmt::Expr(run), part)));
+                stmts.extend(lower_supertype_initializer(ctx, part));
             }
             // A property is a member, which name lookup finds in the class,
             // so no scope publishes the binding it is given here:
@@ -88,25 +96,36 @@ pub(crate) fn lower_class_init<'db>(
 }
 
 /// Lower what the supertype `specifier` runs: the call of its constructor,
-/// or the expression it delegates to.
+/// or the storing of the object it delegates to. As in `kotlinc`, that object
+/// is the value of an unnamed field of the interface's type, which the
+/// expression is inferred for and checked against.
 fn lower_supertype_initializer<'db>(
     ctx: &mut LoweringCtx<'db>,
     specifier: &SyntaxNode,
-) -> Option<ExprId<'db>> {
+) -> Option<StmtId<'db>> {
+    let supertype = specifier
+        .children()
+        .find(|c| kind::is_kt_type(c.kind()))
+        .map(|supertype| kind::kt_type_ref(&supertype));
     let Some(args) = child_node(specifier, SyntaxKind::KT_VALUE_ARG_LIST) else {
         let delegate = specifier
             .children_with_tokens()
             .skip_while(|c| c.kind() != SyntaxKind::IDENT)
             .find_map(|c| c.into_node())?;
-        return Some(expr::lower_expr(ctx, &delegate));
+        let initializer = Some(expr::lower_expr(ctx, &delegate));
+        let pat = ctx.alloc_pat(Pat::Wild, None);
+        let store = Stmt::Let {
+            pat,
+            type_ref: supertype,
+            initializer,
+            delegate: None,
+            is_mutable: false,
+        };
+        return Some(ctx.alloc_stmt_with_ptr(store, specifier));
     };
-    let class = specifier
-        .children()
-        .find(|c| kind::is_kt_type(c.kind()))
-        .map(|class| kind::kt_type_ref(&class))?;
-    let call = constructor_delegation(ctx, &class, Some(&args), specifier);
+    let call = constructor_delegation(ctx, &supertype?, Some(&args), specifier);
     expr::record_supertype_name(ctx, call, specifier);
-    Some(call)
+    Some(ctx.alloc_stmt_with_ptr(Stmt::Expr(call), specifier))
 }
 
 /// Whether creating an instance has to give the member property `decl` a
@@ -204,15 +223,19 @@ pub(crate) fn lower_accessor<'db>(
     accessor: &SyntaxNode,
 ) -> (Box<[PatId<'db>]>, Option<ExprId<'db>>) {
     if child_node(decl, SyntaxKind::KT_RECEIVER_TYPE).is_none() && names_field(accessor) {
-        ctx.backing_field = Some(ctx.alloc_binding(
-            Binding {
-                name: SmolStr::new_inline("field"),
-                is_mutable: true,
-                annotations: Box::new([]),
-            },
-            None,
-            None,
-        ));
+        ctx.backing_field = Some(
+            ctx.alloc_binding(
+                Binding {
+                    name: SmolStr::new_inline("field"),
+                    is_mutable: decl
+                        .children_with_tokens()
+                        .any(|c| c.kind() == SyntaxKind::KT_VAR_KW),
+                    annotations: Box::new([]),
+                },
+                None,
+                None,
+            ),
+        );
     }
     let params = lower_params(ctx, accessor);
     let has_expression_body = accessor

@@ -133,7 +133,10 @@ async fn several_changes_in_one_notification_reparse_one_body() {
         std::fs::write(&file, text).unwrap();
         // A workspace pull, which reports each document's version, covers a
         // project model's sources.
-        let model = json!({"version": 2, "modules": [{
+        let model = json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".", "dependencies": [],
             "source_roots": [{"path": "src", "kind": "source", "language": language}]
         }]});

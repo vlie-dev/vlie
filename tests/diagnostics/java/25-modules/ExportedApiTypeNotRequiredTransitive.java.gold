@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25023 plain-requires
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=f1bbb79bae5914f9 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@23:12 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@25:24
+//! verdict: javac 27.0.1.1 accept h=f1bbb79bae5914f9 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@23:12 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@25:24
 // ===== file: lib/module-info.java =====
 module lib {
     exports lib.pub;

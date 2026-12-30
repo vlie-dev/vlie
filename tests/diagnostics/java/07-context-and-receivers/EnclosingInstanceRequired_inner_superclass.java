@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=1d19be8189a6c96c compiler.err.encl.class.required@6:1 compiler.err.encl.class.required@10:23 compiler.err.encl.class.required@15:19
+//! verdict: javac 27.0.1.1 reject h=1d19be8189a6c96c compiler.err.encl.class.required@6:1 compiler.err.encl.class.required@10:23 compiler.err.encl.class.required@15:19
 class Base {
     class Nested { }
 }

@@ -66,6 +66,17 @@
     "summary": "Model is stale.",
     "writer_version": "0.0.2"
   },
+  "network": {
+    "hint": null,
+    "proxy": null,
+    "proxy_source": null,
+    "proxy_variable": null,
+    "proxy_variable_name": null,
+    "settings_file": "$ROOT/home/.m2/settings.xml",
+    "settings_file_exists": false,
+    "status": "ok",
+    "summary": "No proxy configured."
+  },
   "sync_jdk": {
     "hint": "Set JAVA_HOME to a JDK with a launchable Java executable.",
     "launcher": null,

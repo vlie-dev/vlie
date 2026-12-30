@@ -17,6 +17,7 @@ updates:
 
   - package-ecosystem: npm
     directories:
+      - "/.github/actions/upload-files"
       - "/editors/sublime"
       - "/editors/vim/coc-vlie"
       - "/editors/vscode"
@@ -36,7 +37,9 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/upload-files"
     schedule:
       interval: weekly
       day: monday

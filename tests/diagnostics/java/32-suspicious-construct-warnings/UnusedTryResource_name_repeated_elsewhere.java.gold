@@ -1,7 +1,7 @@
 ## Source
 //! tests: J32004 name-repeated-elsewhere
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=58b4db4a7a9113a7 compiler.warn.try.resource.not.referenced@16:27 compiler.warn.try.resource.not.referenced@25:27 compiler.warn.try.resource.not.referenced@33:32 compiler.warn.try.resource.not.referenced@39:28 compiler.warn.try.resource.not.referenced@47:27 compiler.warn.try.resource.not.referenced@54:27 compiler.warn.try.resource.not.referenced@64:28 compiler.warn.try.resource.not.referenced@72:32
+//! verdict: javac 27.0.1.1 accept h=58b4db4a7a9113a7 compiler.warn.try.resource.not.referenced@16:27 compiler.warn.try.resource.not.referenced@25:27 compiler.warn.try.resource.not.referenced@33:32 compiler.warn.try.resource.not.referenced@39:28 compiler.warn.try.resource.not.referenced@47:27 compiler.warn.try.resource.not.referenced@54:27 compiler.warn.try.resource.not.referenced@64:28 compiler.warn.try.resource.not.referenced@72:32
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.StringReader;

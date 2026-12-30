@@ -1,6 +1,6 @@
 //! tests: J06003 inaccessible-member-type-beside-java-lang
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bf3d0a27cd911c7e
+//! verdict: javac 27.0.1.1 accept h=bf3d0a27cd911c7e
 // ===== file: lib/Holder.java =====
 package lib;
 

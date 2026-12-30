@@ -1,6 +1,6 @@
 //! tests: J07001 outer-field-named-like-an-inner-class-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f53a0c9a4413f365
+//! verdict: javac 27.0.1.1 accept h=f53a0c9a4413f365
 class Outer {
     static int size = 3;
 

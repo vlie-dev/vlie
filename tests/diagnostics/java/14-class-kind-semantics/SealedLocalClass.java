@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=189d9f266825ae84 compiler.err.sealed.or.non.sealed.local.classes.not.allowed@4:9 compiler.err.sealed.or.non.sealed.local.classes.not.allowed@6:9
+//! verdict: javac 27.0.1.1 reject h=189d9f266825ae84 compiler.err.sealed.or.non.sealed.local.classes.not.allowed@4:9 compiler.err.sealed.or.non.sealed.local.classes.not.allowed@6:9
 class Outer {
     void build() {
         sealed class Shape { }

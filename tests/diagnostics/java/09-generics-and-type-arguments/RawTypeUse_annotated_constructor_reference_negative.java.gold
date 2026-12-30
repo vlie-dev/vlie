@@ -2,7 +2,7 @@
 //! tests: J09010 annotated-constructor-reference
 //! expect: none
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=16a27655b1015ffd
+//! verdict: javac 27.0.1.1 accept h=16a27655b1015ffd
 // A constructor reference's qualifier infers its type arguments as a diamond
 // does (JLS 15.13.1), annotated or not, so `@CJ WeakReference::new` uses no
 // raw type (checkstyle's `InputUnusedImportsFromStaticMethodRef`).

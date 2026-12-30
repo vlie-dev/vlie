@@ -5,7 +5,7 @@ fun f() {
 
 ## Diagnostics
   (count: 1)
-K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  2:18..2:24    "@outer"
+K19001    KBreakOutsideLoop                    A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  2:13..2:24    "break@outer"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

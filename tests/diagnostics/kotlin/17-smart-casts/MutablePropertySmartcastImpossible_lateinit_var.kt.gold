@@ -1,0 +1,16 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class Holder {
+    lateinit var value: Any
+
+    fun length(): Int {
+        if (value is String) return value.length
+                                 // ^^^^^ K17001 lateinit-var
+        return 0
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  7:37..7:42    "value"

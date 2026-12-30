@@ -282,6 +282,35 @@ impl<'db> Candidate<'db> {
         Some(Self::from_declared(ctx, name, Site::Declared, declared))
     }
 
+    /// The extension function `name` that is a member of a class of type
+    /// `dispatch` or of one of its supertypes, with its receiver as the
+    /// first parameter.
+    pub(super) fn member_extension_function(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+        dispatch: Type<'db>,
+    ) -> Option<Self> {
+        let ResolvedName::Member {
+            owner,
+            member_index,
+        } = *name
+        else {
+            return None;
+        };
+        let (receiver, _) = super::call::declared_extension_receiver(ctx, name)?;
+        let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
+        let site = super::receivers::class_with_members_of(ctx, dispatch, owner)
+            .map(|ty| {
+                Site::Receiver(Receiver {
+                    ty,
+                    whole: dispatch,
+                    written: Some(dispatch),
+                })
+            })
+            .unwrap_or(Site::Declared);
+        Some(Self::from_declared(ctx, name, site, declared))
+    }
+
     /// The extension property `name` as a function of its receiver, the
     /// candidate's one parameter, that gives the property's type. `None` for
     /// anything else.
@@ -457,23 +486,8 @@ impl<'db> Candidate<'db> {
             }),
             Site::Declared => None,
         });
-        // Kotlin reads Java's `@NotNull T` as `T & Any`, whatever `T` is.
-        let definite = |declared: Type<'db>, read: Type<'db>| {
-            let excludes_null = !java
-                && matches!(declared.kind(ctx.db), TypeKind::TypeParam { .. })
-                && declared.nullability(ctx.db) == Nullability::NotNull
-                && owner.is_some_and(|owner| super::call::owner_is_java(ctx, owner));
-            if excludes_null {
-                crate::kotlin_view::non_null(ctx.db, ctx.view, read)
-            } else {
-                read
-            }
-        };
         let substitute = |t: Type<'db>| match &cls_subst {
-            Some((owner, solved)) => definite(
-                t,
-                super::call::substitute_type_params(ctx, *owner, t, solved),
-            ),
+            Some((owner, solved)) => super::call::substitute_type_params(ctx, *owner, t, solved),
             None => t,
         };
         // A parameter, a type parameter's bound or a thrown type that names an
@@ -517,9 +531,9 @@ impl<'db> Candidate<'db> {
             ..own
         });
         let result = match (owner, site) {
-            (Some(owner), Site::Receiver(r)) => declared
-                .result
-                .map(|t| definite(t, receiver_result(ctx, owner, t, r))),
+            (Some(owner), Site::Receiver(r)) => {
+                declared.result.map(|t| receiver_result(ctx, owner, t, r))
+            }
             _ => declared.result.map(substitute),
         };
         Candidate {
@@ -606,6 +620,29 @@ impl<'db> Candidate<'db> {
             } => matches!(owner.origin(ctx.db), DeclOrigin::Bytecode),
             _ => false,
         }
+    }
+
+    /// Whether a class-file signature lacks its Kotlin declaration types.
+    /// A JVM signature alone can erase information Kotlin inference needs.
+    pub(super) fn has_erased_generic_signature(&self, ctx: &InferenceContext<'db>) -> bool {
+        let (owner, member_index) = match &self.name {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => (*owner, *member_index),
+            _ => return false,
+        };
+        if !matches!(owner.origin(ctx.db), DeclOrigin::Bytecode) {
+            return false;
+        }
+        let decl = ctx.type_decl(owner);
+        decl.kotlin_type_parameters(member_index).is_none()
+            || decl.kotlin_value_parameters(member_index).is_none()
+            || decl.kotlin_return_type(member_index).is_none()
     }
 
     /// The owner of its own type parameters and how many it declares.
@@ -798,7 +835,20 @@ impl<'db> Declared<'db> {
         member_index: u32,
     ) -> Option<CandidateResult<'db>> {
         Self::with_member_scope(ctx, owner, member_index, None, |signature, _, _, result| {
-            (!signature.constructor).then_some(result)
+            if signature.constructor {
+                return None;
+            }
+            let mut enhanced = signature.ret.is_some().then_some(result.probe());
+            crate::java_nullability::enhance_java_member_signature(
+                ctx,
+                owner,
+                member_index,
+                &signature.params,
+                signature.ret.as_ref(),
+                &mut [],
+                &mut enhanced,
+            );
+            Some(enhanced.map_or(result, CandidateResult::declared))
         })
         .flatten()
     }

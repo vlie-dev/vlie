@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13005 same-name-other-signature
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bcfb1d8235242f46
+//! verdict: javac 27.0.1.1 accept h=bcfb1d8235242f46
 class Outer {
   public interface Nested {
     void m();

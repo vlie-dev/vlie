@@ -15,7 +15,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
-use super::is_value_required;
+use super::{is_used_as_expression, is_value_required};
 use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::ast::kotlin::KtType;
 use crate::parser::{AstNode, SyntaxNode};
@@ -237,8 +237,26 @@ fn is_simple_assignment(node: &SyntaxNode) -> bool {
     node.kind() == SyntaxKind::KT_ASSIGNMENT_STMT && has_token(node, SyntaxKind::EQ)
 }
 
-/// K21003 — the left-hand side of a simple assignment (`=`) is not an
-/// assignable variable.
+/// The operand of a `++` or `--` whose shape can never be a variable. A
+/// `!!` or another unary operator around a variable is left alone.
+fn incremented_value(node: &SyntaxNode) -> Option<SyntaxNode> {
+    if !matches!(
+        node.kind(),
+        SyntaxKind::KT_UNARY_EXPR | SyntaxKind::KT_POSTFIX_EXPR
+    ) || !(has_token(node, SyntaxKind::PLUS_PLUS) || has_token(node, SyntaxKind::MINUS_MINUS))
+    {
+        return None;
+    }
+    node.children().next().filter(|operand| {
+        !matches!(
+            operand.kind(),
+            SyntaxKind::KT_UNARY_EXPR | SyntaxKind::KT_POSTFIX_EXPR
+        ) && is_definitely_not_lvalue(operand.kind())
+    })
+}
+
+/// K21003 — the left-hand side of a simple assignment (`=`), or the operand
+/// of an increment or decrement, is not an assignable variable.
 ///
 /// This is the syntax-only sound subset: a left-hand side of `=` whose shape
 /// can never be an lvalue (a literal, a call result, an arithmetic expression,
@@ -272,6 +290,12 @@ impl SyntaxCheck for VariableExpected {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
+        if let Some(operand) = incremented_value(node) {
+            out.push(Diagnostic::new(
+                DiagnosticKind::KVariableExpected,
+                operand.text_range(),
+            ));
+        }
         if !is_simple_assignment(node) {
             return;
         }
@@ -317,10 +341,7 @@ impl SyntaxCheck for InvalidIfAsExpression {
         if has_token(node, SyntaxKind::KT_ELSE_KW) {
             return;
         }
-        let Some(parent) = node.parent() else {
-            return;
-        };
-        if is_value_required(node, &parent) {
+        if is_used_as_expression(node) {
             out.push(Diagnostic::new(
                 DiagnosticKind::KInvalidIfAsExpression,
                 node.text_range(),
@@ -350,10 +371,8 @@ fn is_return_frame_boundary(kind: SyntaxKind) -> bool {
 
 /// K19007 — more than one label on a single statement (`a@ b@ for (...) {}`).
 ///
-/// Labels nest as `KT_LABELED_EXPR` around their target, so a labeled expression
-/// whose target is itself a labeled expression carries two or more labels. Only
-/// the outermost such node (its parent is not a labeled expression) is flagged,
-/// so one diagnostic is reported per over-labeled statement.
+/// Labels nest as `KT_LABELED_EXPR` around their target. kotlinc reports each
+/// label that another label follows, at that label, so `a@ b@ c@` gives two.
 pub(super) struct MultipleLabelsForbidden;
 
 impl SyntaxCheck for MultipleLabelsForbidden {
@@ -377,23 +396,17 @@ impl SyntaxCheck for MultipleLabelsForbidden {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if node.kind() != SyntaxKind::KT_LABELED_EXPR {
+        if node.kind() != SyntaxKind::KT_LABELED_EXPR
+            || !node
+                .children()
+                .any(|c| c.kind() == SyntaxKind::KT_LABELED_EXPR)
+        {
             return;
         }
-        if node.parent().map(|p| p.kind()) == Some(SyntaxKind::KT_LABELED_EXPR) {
-            return;
-        }
-        let Some(inner) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_LABELED_EXPR)
-        else {
-            return;
-        };
-        let range = inner
+        let range = node
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_NAME)
-            .map(|n| n.text_range())
-            .unwrap_or_else(|| inner.text_range());
+            .map_or_else(|| node.text_range(), |n| n.text_range());
         out.push(Diagnostic::new(
             DiagnosticKind::KMultipleLabelsForbidden,
             range,
@@ -404,11 +417,13 @@ impl SyntaxCheck for MultipleLabelsForbidden {
 /// K20002 — an explicit `return` inside an expression-body function
 /// (`fun f() = return x`).
 ///
-/// An expression-body function with a written return type permits a return
+/// Named and anonymous functions, getters and setters are checked. One with a
+/// written return type, a setter included, permits a return
 /// when the feature allowing it is enabled or the return is in a local property.
 /// With an implicit return type, local-property returns become errors only when
 /// both return-in-expression-body features are enabled. The walk stops at nested
-/// return frames and ignores labeled returns.
+/// return frames and ignores returns to another label. Returns that leave
+/// through a lambda need to know whether it is inline, and are flow analysis's.
 pub(super) struct ReturnInFunctionWithExpressionBody;
 
 impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
@@ -451,13 +466,24 @@ impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if node.kind() != SyntaxKind::KT_FUN_DECL {
+        if !matches!(
+            node.kind(),
+            SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                | SyntaxKind::KT_GETTER
+                | SyntaxKind::KT_SETTER
+        ) {
             return;
         }
         let versions = context.target_versions();
         let allow_explicit_type =
             versions.kotlin_feature_enabled("AllowReturnInExpressionBodyWithExplicitType");
-        let has_explicit_type = node.children().any(|child| KtType::can_cast(child.kind()));
+        // A getter takes the type its property writes, and a setter's return
+        // type is always known.
+        let has_explicit_type = node.kind() == SyntaxKind::KT_SETTER
+            || writes_type(node)
+            || (node.kind() == SyntaxKind::KT_GETTER
+                && node.parent().is_some_and(|property| writes_type(&property)));
         if allow_explicit_type && has_explicit_type {
             return;
         }
@@ -485,25 +511,64 @@ impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
         if is_return_frame_boundary(body.kind()) {
             return;
         }
-        collect_returns(&body, allow_local_property_returns, out);
+        collect_returns(
+            &body,
+            function_label(node).as_deref(),
+            allow_local_property_returns,
+            out,
+        );
     }
 }
 
-/// Returns true if `node` is an unlabeled `return` jump.
-fn is_unlabeled_return(node: &SyntaxNode) -> bool {
+/// Whether `node` writes a type of its own, as a return or property type.
+fn writes_type(node: &SyntaxNode) -> bool {
+    node.children().any(|child| KtType::can_cast(child.kind()))
+}
+
+/// The label a `return` names the function `node` by: a named function's
+/// name, or the label written on an anonymous function.
+fn function_label(node: &SyntaxNode) -> Option<String> {
+    let labeled = match node.kind() {
+        SyntaxKind::KT_FUN_DECL => node.clone(),
+        SyntaxKind::KT_ANONYMOUS_FUN_EXPR => node
+            .parent()
+            .filter(|parent| parent.kind() == SyntaxKind::KT_LABELED_EXPR)?,
+        _ => return None,
+    };
+    labeled
+        .children()
+        .find(|child| matches!(child.kind(), SyntaxKind::KT_NAME | SyntaxKind::KT_LABEL))
+        .map(|name| label_name(&name))
+}
+
+/// The name a `KT_NAME` or `KT_LABEL` node writes, without `@` or backticks.
+fn label_name(node: &SyntaxNode) -> String {
+    node.text()
+        .to_string()
+        .trim_matches(|c: char| c == '@' || c == '`' || c.is_whitespace())
+        .to_owned()
+}
+
+/// Whether `node` is a `return` from the function labeled `function`: an
+/// unlabeled one, or one that names the label.
+fn is_return_to(node: &SyntaxNode, function: Option<&str>) -> bool {
     node.kind() == SyntaxKind::KT_JUMP_EXPR
         && node.children_with_tokens().any(|e| {
             e.as_token()
                 .map(|t| t.kind() == SyntaxKind::KT_RETURN_KW)
                 .unwrap_or(false)
         })
-        && !node.children().any(|c| c.kind() == SyntaxKind::KT_LABEL)
+        && node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::KT_LABEL)
+            .is_none_or(|label| function == Some(label_name(&label).as_str()))
 }
 
 /// Visit returns in the current function frame. A local property (including a
 /// when-subject variable) admits the compatibility exception for its initializer.
 fn collect_returns(
     node: &SyntaxNode,
+    function: Option<&str>,
     allow_local_property_returns: bool,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -518,7 +583,7 @@ fn collect_returns(
             walk.skip_subtree();
             continue;
         }
-        if is_unlabeled_return(&node) {
+        if is_return_to(&node, function) {
             out.push(Diagnostic::new(
                 DiagnosticKind::KReturnInFunctionWithExpressionBody,
                 node.text_range(),

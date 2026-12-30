@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b61eb1101920465d UNRESOLVED_REFERENCE@6:10 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@9:5
+fun f() {
+    a@ while (true) { a@ while (true) { break@a }; break@a }
+//                    ^ K19008 beside-errors
+}
+fun g(b: Missing) {}
+//       ^ K06001
+fun h(): Int {
+    }
+//  ^ K20001
+
+## Diagnostics
+  (count: 3)
+K19008    KDuplicateLabel                      duplicate label                                     3:23..3:24    "a"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  6:10..6:17    "Missing"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'h' return a 'Int'. Add a 'return' on the fall-through path.  9:5..9:6      "}"

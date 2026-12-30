@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b5292d0212395749
+//! verdict: javac 27.0.1.1 accept h=b5292d0212395749
 package test;
 
 class MyType {

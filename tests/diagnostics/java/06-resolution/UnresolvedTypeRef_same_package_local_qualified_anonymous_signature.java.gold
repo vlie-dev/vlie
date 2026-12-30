@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=936a715f8a1390b4 compiler.err.cant.resolve(-,kindname.class)@16:13
+//! verdict: javac 27.0.1.1 reject h=936a715f8a1390b4 compiler.err.cant.resolve(-,kindname.class)@16:13
 // A qualified anonymous creation of a local class in a named package sees
 // package-private member types declared in the same package.
 package p;

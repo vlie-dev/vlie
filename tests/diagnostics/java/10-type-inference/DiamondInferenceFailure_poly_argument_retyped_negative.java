@@ -1,6 +1,6 @@
 //! tests: J10001 poly-argument-retyped-against-class-parameters
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a6c85fa149072101
+//! verdict: javac 27.0.1.1 accept h=a6c85fa149072101
 // A generic method call passed to a diamond, alone or as an arm of a
 // conditional, is typed against the constructor's parameter with the class
 // type parameters the other arguments solve, not on its own.

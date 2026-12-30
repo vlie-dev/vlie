@@ -1,0 +1,10 @@
+{
+  "name": "upload-files",
+  "description": "Uploads each file of a folder as an artifact of its own",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@actions/artifact": "6.3.1"
+  }
+}

@@ -50,8 +50,13 @@ pub(super) fn lex_char_literal(
     // Expect closing quote
     if cursor.first() == '\'' {
         cursor.advance();
+    } else if diag.is_none() {
+        // javac ends the literal after its one character, so what follows,
+        // the closing quote of `'ab'` included, reads as tokens of its own.
+        diag = Some(DiagnosticKind::JUnterminatedString);
     } else {
-        // Unterminated — consume to closing quote or EOL
+        // A character already reported: the rest up to the closing quote or
+        // the end of the line belongs to it.
         while !cursor.is_eof()
             && cursor.first() != '\''
             && cursor.first() != '\n'
@@ -61,9 +66,6 @@ pub(super) fn lex_char_literal(
         }
         if cursor.first() == '\'' {
             cursor.advance();
-        }
-        if diag.is_none() {
-            diag = Some(DiagnosticKind::JUnterminatedString);
         }
     }
 

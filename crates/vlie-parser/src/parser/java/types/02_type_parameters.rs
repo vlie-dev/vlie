@@ -26,17 +26,15 @@ pub(crate) fn parse_type_param(p: &mut Parser) {
 
     // Optional annotations on type parameter: `@A T`
     // If annotations appear without a following IDENT (the name), that's J01030.
+    // They still annotate the parameter, as javac attributes them.
     if p.at(SyntaxKind::AT) {
-        let em = p.start();
         while p.at(SyntaxKind::AT) {
             parse_type_annotation(p);
         }
-        if p.at(SyntaxKind::IDENT) {
-            em.abandon(p);
-            // fall through to eat IDENT below
-        } else {
-            p.error_diagnostic(DiagnosticKind::JUnexpectedInType);
-            em.complete(p, SyntaxKind::ERROR);
+        if !p.at(SyntaxKind::IDENT) {
+            let missing_name = p.start();
+            p.error_after_previous(DiagnosticKind::JUnexpectedInType);
+            missing_name.complete(p, SyntaxKind::ERROR);
             m.complete(p, SyntaxKind::TYPE_PARAM);
             return;
         }

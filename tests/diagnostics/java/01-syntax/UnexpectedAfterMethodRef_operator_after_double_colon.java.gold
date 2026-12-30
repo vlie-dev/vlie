@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=6a16a31a44c7a473 compiler.err.unexpected.mref@2:26 compiler.err.expected@2:31
+class Foo { Runnable r = Baz::++; }
+                           // ^^ J01034 operator-after-double-colon
+//                       ^ J10006
+
+## Diagnostics
+  (count: 2)
+J10006    UnexpectedMethodReference            A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first.  2:26..2:31    "Baz::"
+J01034    JUnexpectedAfterMethodRef            This token cannot appear after '::' in a method reference. Provide a valid method name.  2:31..2:33    "++"

@@ -11,7 +11,8 @@ use std::sync::Arc;
 use vlie_common::counters::check_executions;
 use vlie_common::{DiagnosticGroup, DiagnosticKind, JavaVersion, Language, TargetVersions, Tier};
 use vlie_salsa::{
-    CompilerOptions, DiagnosticsConfig, LanguageVersions, ModuleAssignments, TestDb, VlieDatabase,
+    CheckedFiles, CompilerOptions, DiagnosticsConfig, LanguageVersions, ModuleAssignments, TestDb,
+    VlieDatabase,
 };
 
 /// REQ-9944, REQ-3915: a disabled Java or Kotlin check runs zero times in
@@ -119,24 +120,29 @@ fn folder_configuration_controls_stage_execution_and_survives_rebuild() {
         (roots[2].into(), off),
     ]);
 
-    // A module without a descriptor can still locate its source files, and
-    // class-file checks can pass the source that represents their compilation.
+    // A module without a descriptor has the configuration of the folder its
+    // files are in, and so do files no project model names a compilation of.
     for (index, module) in modules.into_iter().enumerate() {
+        let level = (index == 0).then(|| compilation.default_severity());
         let descriptorless = format!("descriptorless-{module}").into();
         assert_eq!(
-            vlie_salsa::check_enabled_by(db.db(), Some(&descriptorless), compilation, || true),
-            index == 0
+            vlie_salsa::compilation_level_by(
+                db.db(),
+                CheckedFiles::Module(&descriptorless),
+                compilation,
+                || true
+            ),
+            level
         );
         assert_eq!(
-            vlie_salsa::check_enabled_in_compilation(
+            vlie_salsa::compilation_level(
                 db.db(),
-                None,
-                Some(files[index].0),
+                CheckedFiles::Files(&[files[index].0]),
                 compilation,
                 &vlie_salsa::JavacOptions::default(),
                 &TargetVersions::default(),
             ),
-            index == 0
+            level
         );
     }
 

@@ -2,16 +2,24 @@
 # (ADR-0401). `cargo xtask verdict` refuses another version, and the
 # diagnostics harness fails a fixture whose verdict names another one.
 [javac]
-version = "25.0.5"
+version = "27.0.1.1"
 
-# Explicit targets newer than the default use their own reference javac.
+# Explicit targets that only their own javac judges, as its preview features
+# or the diagnostics a later javac changed, use
+# that javac.
 [javac.releases]
+25 = "25.0.5"
 26 = "26.0.2.1"
-27 = "27.0.1.1"
 
 # The processor each bundled extension stands in for, by extension id, as
 # the Maven coordinate of the archive a fixture's `//! processors:` puts on
 # the verdict's processor path (ADR-0686). The verdict reads it from the
 # local Maven repository or Gradle's module cache.
 [processors]
+lombok = "org.projectlombok:lombok:1.18.48"
+
+# The processor a release's verdicts use in place of the one above: Lombok
+# 1.18.46, which javac 25 runs and javac 27 doesn't, makes the getters
+# `lombok.accessors.makeFinal` covers final, as 1.18.48 doesn't.
+[processors.releases.25]
 lombok = "org.projectlombok:lombok:1.18.46"

@@ -1,6 +1,6 @@
 ## Source
 //! kotlin-module-name: core-lib
-//! verdict: javac 25.0.5 reject h=34dff0a3966e8b50 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@14:10
+//! verdict: javac 27.0.1.1 reject h=34dff0a3966e8b50 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@14:10
 // ===== file: Base.kt =====
 open class Base {
     open var size: Int = 0

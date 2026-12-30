@@ -1,6 +1,6 @@
 //! tests: J05016 early-construction-capture
-//! verdict: javac 25.0.5 accept h=48cc162d727f3eaa
 //! expect: none
+//! verdict: javac 27.0.1.1 accept h=48cc162d727f3eaa
 class Outer {
     int field;
     static class Holder { Outer this$0; Holder(Object o) {} }

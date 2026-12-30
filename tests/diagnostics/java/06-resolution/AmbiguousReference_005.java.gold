@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=8b9d48c4152b652b compiler.err.ref.ambiguous@8:42
+//! verdict: javac 27.0.1.1 reject h=8b9d48c4152b652b compiler.err.ref.ambiguous@8:42
 // ===== file: q/String.java =====
 package q;
 public class String {}

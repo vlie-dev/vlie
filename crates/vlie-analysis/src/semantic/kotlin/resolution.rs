@@ -27,16 +27,21 @@
 //! - the simple name is non-empty (error nodes are skipped);
 //! - a bare (unqualified) name is **not** an in-scope type parameter (`T`, `R`, …)
 //!   gathered from every enclosing function/class/type-alias type-parameter list;
-//! - a bare name is **not** a type declared anywhere in the same file (top-level
-//!   or nested class, or `typealias`) — these can resolve by simple name even when
-//!   the classpath-first resolver does not reach a nested declaration;
-//! - `resolve_type_ref_to_id` returns `None` (source + classpath both miss).
+//! - lexical scope contains no declaration recognized by the syntax fallback
+//!   for local or recovery declarations, or a modeled member alias is on a
+//!   cycle that the name is a part of;
+//! - lexical class resolution returns `None` (source and classpath both miss),
+//!   and the name denotes no declared alias.
+//!
+//! A name that several declarations of one scope share, as two star imports
+//! bring in, is no unresolved one: [`KotlinAmbiguousClassifierCheck`] reports it
+//! as K06008.
 
 use rustc_hash::FxHashSet;
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{DeclKind, Item, MemberDeclKind, Name, TypeRef};
+use vlie_def::{ClassifierLookup, DeclKind, MemberDeclKind, Name, TypeAliasLoc, TypeRef};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_types::Nullability;
 
@@ -59,8 +64,9 @@ const TYPE_POSITION_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_PROPERTY_DECL,
     // `class C : Base(), Iface`, `object : T {}` — each supertype.
     SyntaxKind::KT_DELEGATION_SPECIFIER,
-    // `<T : Bound>` — type-parameter bound.
+    // `<T : Bound>` and `where T : Bound` — type-parameter bounds.
     SyntaxKind::KT_TYPE_PARAM,
+    SyntaxKind::KT_TYPE_CONSTRAINT,
     // `x as T` / `x as? T` — the cast target type (independent of `x`'s type).
     SyntaxKind::KT_AS_EXPR,
     // `x is T` — the checked type (independent of `x`'s type).
@@ -75,7 +81,7 @@ const TYPE_POSITION_KINDS: &[SyntaxKind] = &[
 
 /// Kotlin type-node kinds. A `KT_USER_TYPE` is the only *named* form; the rest
 /// are wrappers we descend into to reach the named heads inside them.
-fn is_type_node(kind: SyntaxKind) -> bool {
+pub(crate) fn is_type_node(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::KT_USER_TYPE
@@ -202,16 +208,11 @@ impl SemanticCheck for KotlinUnresolvedTypeRefCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinUnresolvedTypeRefVisitor::default())
+        Box::new(KotlinUnresolvedTypeRefVisitor)
     }
 }
 
-#[derive(Default)]
-struct KotlinUnresolvedTypeRefVisitor {
-    /// Simple names of every type declared in this file (classes incl. nested,
-    /// and type aliases). Computed lazily on first `visit`.
-    file_types: Option<FxHashSet<String>>,
-}
+struct KotlinUnresolvedTypeRefVisitor;
 
 impl SemanticVisitor for KotlinUnresolvedTypeRefVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -219,9 +220,6 @@ impl SemanticVisitor for KotlinUnresolvedTypeRefVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        if self.file_types.is_none() {
-            self.file_types = Some(collect_file_type_names(cx));
-        }
         let type_params = in_scope_type_param_names(node);
         for child in node.children() {
             if is_type_node(child.kind()) {
@@ -282,7 +280,8 @@ impl KotlinUnresolvedTypeRefVisitor {
         }
     }
 
-    /// Resolve the named head of a `KT_USER_TYPE`; emit if it binds to nothing.
+    /// Report the named head of a `KT_USER_TYPE` that binds to nothing, unless
+    /// it is a tested name that only the type of the tested value can resolve.
     fn check_named_head(
         &self,
         user_type: &SyntaxNode,
@@ -290,78 +289,251 @@ impl KotlinUnresolvedTypeRefVisitor {
         type_params: &FxHashSet<String>,
         out: &mut Vec<Diagnostic>,
     ) {
-        let type_ref = vlie_def::kotlin_type_ref(user_type);
-        let TypeRef::Named {
-            qualifier, name, ..
-        } = &type_ref
-        else {
-            return;
-        };
-        let name_str = name.as_str();
-        if name_str.is_empty() {
+        if tested_bare_name(user_type).is_some() && context_sensitive_names_enabled(cx) {
             return;
         }
-        // A bare name may be an in-scope type parameter or a same-file type; a
-        // qualified name (`a.b.C`) is neither.
-        if qualifier.is_empty() {
-            if type_params.contains(name_str) {
-                return;
-            }
-            if self
-                .file_types
-                .as_ref()
-                .is_some_and(|t| t.contains(name_str))
-            {
-                return;
-            }
-        }
-        if cx.resolve_type_ref_at(user_type, &type_ref).is_some() {
-            return;
-        }
-        // Recovery contract for bounded typealias expansion: a declared alias
-        // that resolved cleanly or hit the expansion limit (not unresolved and
-        // not cyclic) must not trigger a spurious K06001 diagnostic when its
-        // TypeRef projection recovers to Error.
-        if let Some(alias_loc) = cx.type_alias_loc_at(user_type, &type_ref)
-            && let Some(expanded) =
-                vlie_def::expanded_alias_decl(cx.db(), cx.file().file_id(cx.db()), alias_loc)
-            && !matches!(
-                expanded.body.error_kind(),
-                Some(vlie_def::AliasError::Unresolved | vlie_def::AliasError::Recursive)
-            )
+        out.extend(unresolved_head(cx, user_type, type_params));
+    }
+}
+
+/// Whether a bare name may resolve to a classifier nested in the type its
+/// position expects.
+pub(crate) fn context_sensitive_names_enabled(cx: &SemanticContext<'_>) -> bool {
+    vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()))
+        .kotlin_feature_enabled("ContextSensitiveResolutionUsingExpectedType")
+}
+
+/// The `is` check or `is` condition that tests a value against `user_type`,
+/// when that is a bare name with no type arguments. The HIR tier reports such a
+/// name where context-sensitive resolution is enabled, since the type of the
+/// tested value may resolve it.
+pub(crate) fn tested_bare_name(user_type: &SyntaxNode) -> Option<SyntaxNode> {
+    let test = user_type
+        .ancestors()
+        .skip(1)
+        .find(|node| !is_type_node(node.kind()))?;
+    if !matches!(
+        test.kind(),
+        SyntaxKind::KT_IS_EXPR | SyntaxKind::KT_WHEN_CONDITION
+    ) {
+        return None;
+    }
+    let TypeRef::Named {
+        qualifier,
+        type_args,
+        ..
+    } = vlie_def::kotlin_type_ref(user_type)
+    else {
+        return None;
+    };
+    (qualifier.is_empty() && type_args.is_empty()).then_some(test)
+}
+
+/// The diagnostic for the named head of a `KT_USER_TYPE` that binds to
+/// nothing.
+pub(crate) fn unresolved_head(
+    cx: &SemanticContext<'_>,
+    user_type: &SyntaxNode,
+    type_params: &FxHashSet<String>,
+) -> Option<Diagnostic> {
+    let type_ref = vlie_def::kotlin_type_ref(user_type);
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = &type_ref
+    else {
+        return None;
+    };
+    let name_str = name.as_str();
+    if name_str.is_empty() {
+        return None;
+    }
+    // A bare name may be an in-scope type parameter; a qualified name
+    // (`a.b.C`) is not.
+    if qualifier.is_empty() && type_params.contains(name_str) {
+        return None;
+    }
+    if cx.resolve_type_ref_at(user_type, &type_ref).is_some() {
+        return None;
+    }
+    let classifier = cx.classifier_at(user_type, &type_ref);
+    if classifier == Some(ClassifierLookup::Ambiguous) {
+        return None;
+    }
+    // The name binds to a declared alias. What keeps the alias from standing
+    // for a class is reported where the alias is written, or is no error, as a
+    // function type and an expansion past the limit.
+    if let Some(ClassifierLookup::Alias(alias)) = classifier
+        && !closes_alias_cycle(cx, user_type, alias)
+    {
+        return None;
+    }
+    let head = qualifier.first().unwrap_or(name);
+    if let Some(scope) = declaring_scope(cx, user_type, head.as_str(), qualifier.is_empty()) {
+        // A local declaration shadows the enclosing declaration model.
+        if scope.kind() == SyntaxKind::KT_BLOCK || crate::semantic::common::is_kotlin_local(&scope)
         {
-            return;
+            return None;
         }
-        let head = qualifier.first().unwrap_or(name);
-        // A typealias gives no access to the classes nested in what it names,
-        // so a local one is known only by its bare name.
-        if class_in_enclosing_body(cx, user_type, head.as_str())
-            || (qualifier.is_empty() && alias_in_enclosing_block(user_type, name_str))
-        {
-            return;
+        // The syntax fallback is needed for local and recovery
+        // declarations. A modeled member alias already has a binding,
+        // which here is on a cycle.
+        if !matches!(
+            classifier,
+            Some(ClassifierLookup::Alias(TypeAliasLoc::Member { .. }))
+        ) {
+            return None;
         }
-        let range = user_type_name_token(user_type)
-            .map(|t| t.text_range())
-            .unwrap_or_else(|| user_type.text_range());
-        // K06003 — a qualified head that binds to nothing may be an enum entry
-        // used as a type (`Color.RED`): the prefix resolves to an enum whose
-        // entries include the final segment. That is a wrong-kind reference, not
-        // an unresolved one, so it owns the node.
-        if !qualifier.is_empty()
-            && let Some(enum_name) = enum_entry_as_type(cx, qualifier, name)
-        {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KEnumEntryAsType,
-                range,
-                [enum_name],
-            ));
-            return;
-        }
-        out.push(Diagnostic::with_args(
-            DiagnosticKind::KUnresolvedTypeRef,
+    }
+    let range = user_type_name_token(user_type)
+        .map(|t| t.text_range())
+        .unwrap_or_else(|| user_type.text_range());
+    // K06003 — a qualified head that binds to nothing may be an enum entry
+    // used as a type (`Color.RED`): the prefix resolves to an enum whose
+    // entries include the final segment. That is a wrong-kind reference, not
+    // an unresolved one, so it owns the node.
+    if !qualifier.is_empty()
+        && let Some(enum_name) = enum_entry_as_type(cx, qualifier, name)
+    {
+        return Some(Diagnostic::with_args(
+            DiagnosticKind::KEnumEntryAsType,
             range,
-            [SmolStr::new(name_str)],
+            [enum_name],
         ));
+    }
+    Some(Diagnostic::with_args(
+        DiagnosticKind::KUnresolvedTypeRef,
+        range,
+        [SmolStr::new(name_str)],
+    ))
+}
+
+/// K06008 for the type or annotation name `written` at `node`, when it denotes
+/// several declarations. The report stands at the first segment, which is what
+/// they share.
+fn ambiguous_name(
+    cx: &SemanticContext<'_>,
+    node: &SyntaxNode,
+    written: &TypeRef,
+) -> Option<Diagnostic> {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = written
+    else {
+        return None;
+    };
+    // Star imports alone put several declarations of a name in one scope with
+    // no report of its own at the import.
+    let imports = cx.import_map();
+    if imports.first_implicit < 2 {
+        return None;
+    }
+    let head = qualifier.first().unwrap_or(name);
+    if cx.classifier_at(node, written) != Some(ClassifierLookup::Ambiguous)
+        || declaring_scope(cx, node, head.as_str(), qualifier.is_empty()).is_some()
+    {
+        return None;
+    }
+    let token = node
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| token.kind() == SyntaxKind::IDENT)?;
+    imports.ambiguous_classifier(head.as_str(), token.text_range())
+}
+
+/// K06008 — the name of a type or an annotation denotes several declarations.
+/// That holds for a tested name too, which the type of the tested value resolves
+/// only where nothing else has the name. A name in value position is type
+/// inference's.
+pub struct KotlinAmbiguousClassifierCheck;
+
+impl SemanticCheck for KotlinAmbiguousClassifierCheck {
+    fn name(&self) -> &'static str {
+        "KotlinAmbiguousClassifierCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KOverloadResolutionAmbiguity]
+    }
+
+    fn visitor(&self) -> Box<dyn SemanticVisitor> {
+        Box::new(KotlinAmbiguousClassifierVisitor)
+    }
+}
+
+struct KotlinAmbiguousClassifierVisitor;
+
+impl SemanticVisitor for KotlinAmbiguousClassifierVisitor {
+    fn interested_kinds(&self) -> &'static [SyntaxKind] {
+        &[SyntaxKind::KT_ANNOTATION_ENTRY, SyntaxKind::KT_USER_TYPE]
+    }
+
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if node.kind() == SyntaxKind::KT_ANNOTATION_ENTRY {
+            out.extend(
+                annotation_name(node).and_then(|written| ambiguous_name(cx, node, &written)),
+            );
+            return;
+        }
+        // The prefix of a qualified type is a part of the name around it.
+        let is_prefix = node
+            .parent()
+            .is_some_and(|parent| parent.kind() == SyntaxKind::KT_USER_TYPE);
+        if !is_prefix {
+            out.extend(ambiguous_name(cx, node, &vlie_def::kotlin_type_ref(node)));
+        }
+    }
+}
+
+/// The name that the `KT_ANNOTATION_ENTRY` `entry` writes.
+fn annotation_name(entry: &SyntaxNode) -> Option<TypeRef> {
+    let mut segments: Vec<Name> = entry
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::KT_NAME_REF)
+        .filter_map(|child| {
+            child
+                .children_with_tokens()
+                .filter_map(|element| element.into_token())
+                .find(|token| token.kind() == SyntaxKind::IDENT)
+        })
+        .map(|token| Name::new(vlie_parser::identifier_name(token.text())))
+        .collect();
+    let name = segments.pop()?;
+    Some(TypeRef::named(segments, name))
+}
+
+/// Whether the name of `alias` at `node` is a part of the cycle `alias` is on:
+/// it stands in the type of an alias on a cycle, or in the header of a class,
+/// whose supertypes the cycle can pass through. Any other use names a declared
+/// alias, and kotlinc reports the cycle at its declarations alone.
+fn closes_alias_cycle<'db>(
+    cx: &SemanticContext<'db>,
+    node: &SyntaxNode,
+    alias: TypeAliasLoc<'db>,
+) -> bool {
+    if !vlie_def::alias_on_cycle(cx.db(), alias) {
+        return false;
+    }
+    let Some(position) = node.ancestors().find(|ancestor| {
+        matches!(
+            ancestor.kind(),
+            SyntaxKind::KT_TYPEALIAS_DECL
+                | SyntaxKind::KT_DELEGATION_SPECIFIER
+                | SyntaxKind::KT_CLASS_BODY
+                | SyntaxKind::KT_BLOCK
+        )
+    }) else {
+        return false;
+    };
+    match position.kind() {
+        SyntaxKind::KT_DELEGATION_SPECIFIER => true,
+        SyntaxKind::KT_TYPEALIAS_DECL if !crate::semantic::common::is_kotlin_local(&position) => {
+            super::receivers::decl_name(&position)
+                .and_then(|name| {
+                    cx.type_alias_loc_at(&position, &TypeRef::named([], Name::new(name)))
+                })
+                .is_some_and(|written| vlie_def::alias_on_cycle(cx.db(), written))
+        }
+        _ => false,
     }
 }
 
@@ -419,7 +591,7 @@ fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
 /// `KT_TYPE_PARAM_LIST` (function, class, and outer classes for nested types, and
 /// `typealias`). A bare named type equal to one of these is a type-variable use,
 /// never an unresolved reference.
-pub(super) fn in_scope_type_param_names(node: &SyntaxNode) -> FxHashSet<String> {
+pub(crate) fn in_scope_type_param_names(node: &SyntaxNode) -> FxHashSet<String> {
     let mut names = FxHashSet::default();
     for (ancestor, _) in crate::semantic::type_param_owners(node) {
         for list in ancestor
@@ -451,84 +623,68 @@ fn kt_name_ident(name: &SyntaxNode) -> Option<String> {
         .map(|t| t.text().to_string())
 }
 
-/// Whether a block around `node` declares a typealias named `name` before it.
-/// The type of an alias can't name the alias.
-fn alias_in_enclosing_block(node: &SyntaxNode, name: &str) -> bool {
-    node.ancestors()
-        .filter(|scope| scope.kind() == SyntaxKind::KT_BLOCK)
-        .flat_map(|block| block.children())
-        .any(|c| {
-            c.kind() == SyntaxKind::KT_TYPEALIAS_DECL
-                && c.text_range().end() <= node.text_range().start()
-                && super::receivers::decl_name(&c).as_deref() == Some(name)
-        })
-}
-
-/// Whether a class named `name` is in scope at `node` that no item tree has:
-/// one a block around it declares before it, or one a class around it
-/// declares or inherits when that class is itself declared in a body.
-fn class_in_enclosing_body(cx: &SemanticContext<'_>, node: &SyntaxNode, name: &str) -> bool {
-    let declares = |scope: &SyntaxNode, before: Option<rowan::TextSize>| {
+/// The first scope around `node` that puts a classifier named `name` in
+/// scope that class resolution does not reach: a local class or typealias of
+/// a block, or a classifier of a body around `node`, of its companion object
+/// or of its supertypes. A `bare` name, one without a qualifier, can also be a
+/// typealias, which gives no access to the classes nested in what it names,
+/// or a top-level declaration of the file. A declaration's header is outside
+/// its body, so its own classifiers are not in scope there.
+fn declaring_scope(
+    cx: &SemanticContext<'_>,
+    node: &SyntaxNode,
+    name: &str,
+    bare: bool,
+) -> Option<SyntaxNode> {
+    let start = node.text_range().start();
+    let declares = |scope: &SyntaxNode, block: bool| {
         scope.children().any(|c| {
-            matches!(
-                c.kind(),
-                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
-            ) && before.is_none_or(|before| c.text_range().start() <= before)
-                && super::receivers::decl_name(&c).as_deref() == Some(name)
+            let in_order = match c.kind() {
+                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL => {
+                    !block || c.text_range().start() <= start
+                }
+                // The type of a local alias can't name the alias.
+                SyntaxKind::KT_TYPEALIAS_DECL => bare && (!block || c.text_range().end() <= start),
+                _ => false,
+            };
+            in_order && super::receivers::decl_name(&c).as_deref() == Some(name)
         })
     };
-    node.ancestors().any(|scope| match scope.kind() {
-        SyntaxKind::KT_BLOCK => declares(&scope, Some(node.text_range().start())),
-        SyntaxKind::KT_CLASS_BODY => {
-            declares(&scope, None)
-                || scope.parent().is_some_and(|class| {
-                    super::receivers::direct_supertype_nodes(&class)
-                        .into_iter()
-                        .filter(|supertype| {
-                            !supertype.text_range().contains_range(node.text_range())
-                        })
-                        .filter_map(|supertype| {
-                            cx.resolve_type_ref_at(&class, &vlie_def::kotlin_type_ref(&supertype))
-                        })
-                        .any(|class| {
-                            vlie_resolve::resolve_nested_type_in(cx.db(), cx.view(), class, name)
-                                .type_id()
-                                .is_some()
-                        })
-                })
+    let inherits = |class: &SyntaxNode| {
+        super::receivers::direct_supertype_nodes(class)
+            .into_iter()
+            .filter(|supertype| !supertype.text_range().contains_range(node.text_range()))
+            .filter_map(|supertype| {
+                cx.resolve_type_ref_at(&supertype, &vlie_def::kotlin_type_ref(&supertype))
+            })
+            .any(|class| {
+                vlie_resolve::resolve_nested_type_in(cx.db(), cx.view(), class, name)
+                    .type_id()
+                    .is_some()
+            })
+    };
+    crate::semantic::scope_ancestors(node).find(|scope| match scope.kind() {
+        SyntaxKind::KT_BLOCK => declares(scope, true),
+        SyntaxKind::KT_SOURCE_FILE => bare && declares(scope, false),
+        kind if super::receivers::is_class_like(kind) => {
+            let in_body = scope
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)
+                .any(|body| {
+                    declares(&body, false)
+                        || body
+                            .children()
+                            .filter(|c| {
+                                c.kind() == SyntaxKind::KT_OBJECT_DECL
+                                    && super::modifiers::has_modifier(c, "companion")
+                            })
+                            .flat_map(|companion| companion.children())
+                            .any(|c| c.kind() == SyntaxKind::KT_CLASS_BODY && declares(&c, false))
+                });
+            in_body || inherits(scope)
         }
         _ => false,
     })
-}
-
-/// Simple names of every type declared in the file: classes (recursively, to
-/// include nested types) and top-level type aliases.
-fn collect_file_type_names(cx: &SemanticContext<'_>) -> FxHashSet<String> {
-    use vlie_def::queries::item_tree;
-
-    fn add_class(cls: &vlie_def::ClassItem, out: &mut FxHashSet<String>) {
-        if let Some(name) = &cls.name {
-            out.insert(name.as_str().to_string());
-        }
-        for member in cls.members.iter() {
-            if let vlie_def::MemberItem::Nested(nested) = member {
-                add_class(nested, out);
-            }
-        }
-    }
-
-    let mut names = FxHashSet::default();
-    let tree = item_tree(cx.db(), cx.file());
-    for item in tree.items.iter() {
-        match item {
-            Item::Class(cls) => add_class(cls, &mut names),
-            Item::TypeAlias(alias) => {
-                names.insert(alias.name.as_str().to_string());
-            }
-            _ => {}
-        }
-    }
-    names
 }
 
 #[cfg(test)]

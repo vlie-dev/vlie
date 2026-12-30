@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2c8ceea7ffe13209 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@35:16
+//! verdict: javac 27.0.1.1 reject h=2c8ceea7ffe13209 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@35:16
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 import java.lang.annotation.Annotation;

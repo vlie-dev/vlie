@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ec2a6b65e7ac78cd
+//! verdict: javac 27.0.1.1 accept h=ec2a6b65e7ac78cd
 class ControlFlow {
     int max(int x, int y) {
         if (x > y) {

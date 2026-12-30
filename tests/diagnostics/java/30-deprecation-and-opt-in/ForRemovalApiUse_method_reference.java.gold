@@ -1,6 +1,6 @@
 ## Source
 //! tests: J30001 method-reference-to-member-for-removal
-//! verdict: javac 25.0.5 accept h=7b9454a72ceafcc1 compiler.warn.has.been.deprecated.for.removal@46:52 compiler.warn.has.been.deprecated.for.removal@48:29 compiler.warn.has.been.deprecated.for.removal@50:38
+//! verdict: javac 27.0.1.1 accept h=7b9454a72ceafcc1 compiler.warn.has.been.deprecated.for.removal@46:52 compiler.warn.has.been.deprecated.for.removal@48:29 compiler.warn.has.been.deprecated.for.removal@50:38
 import java.io.IOException;
 import java.util.function.Supplier;
 

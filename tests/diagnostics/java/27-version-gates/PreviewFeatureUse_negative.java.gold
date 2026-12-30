@@ -3,7 +3,7 @@
 //! preview: true
 //! xlint: preview
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d98a750b03a77a79
+//! verdict: javac 27.0.1.1 accept h=d98a750b03a77a79
 class Flags {
     int pick(int n, String s, Object o) {
         if (o instanceof String t) {

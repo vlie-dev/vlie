@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=5da238862c1ebf4f compiler.err.missing.ret.stmt@10:5
+//! verdict: javac 27.0.1.1 reject h=5da238862c1ebf4f compiler.err.missing.ret.stmt@10:5
 class S {
     enum Color { RED, GREEN }
 

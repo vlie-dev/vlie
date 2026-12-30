@@ -1,7 +1,7 @@
 //! tests: J28022 overriding-method
 //! expect: none
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=1152d86cd8ecfb94
+//! verdict: javac 27.0.1.1 accept h=1152d86cd8ecfb94
 /**
  * Base.
  * @param <T> element type

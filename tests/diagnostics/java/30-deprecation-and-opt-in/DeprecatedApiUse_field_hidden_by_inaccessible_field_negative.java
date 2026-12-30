@@ -1,7 +1,7 @@
 //! tests: J30002 field-hidden-by-an-inaccessible-field
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=04ef666c0e80f628
+//! verdict: javac 27.0.1.1 accept h=04ef666c0e80f628
 // A superclass's private field hides the deprecated field of the same name
 // its own superclass declares, so a subclass inherits neither, and a
 // simple name resolves to the enclosing class's field, as javac's

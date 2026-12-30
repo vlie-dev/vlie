@@ -4,7 +4,7 @@
 //! tests: J08001 platform-class-over-foreign-stub
 //! tests: J11002 platform-class-over-foreign-stub
 //! from: netty/common/src/main/java/io/netty/util/internal/CleanerJava6.java
-//! verdict: javac 25.0.5 accept h=4adefeef8d850d22 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.option.obsolete.target@0:0
+//! verdict: javac 27.0.1.1 accept h=4adefeef8d850d22 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.option.obsolete.target@0:0
 // ===== file: stub/java/lang/invoke/MethodHandle.java =====
 // MODULE: :stub ->
 package java.lang.invoke;

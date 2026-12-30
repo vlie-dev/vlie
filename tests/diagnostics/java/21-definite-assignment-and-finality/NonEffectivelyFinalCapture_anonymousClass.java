@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=fa7cfb4c9d941a49 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.inner.cls,-)@10:21 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.inner.cls,-)@20:17
+//! verdict: javac 27.0.1.1 reject h=fa7cfb4c9d941a49 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.inner.cls,-)@10:21 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.inner.cls,-)@20:17
 class N {
     void use(int i) {}
 

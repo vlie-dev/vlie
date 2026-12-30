@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f05918d1f1901551 ABSTRACT_SUPER_CALL@9:15
+//! tests: K07005 direct-abstract-member
+abstract class A {
+    abstract fun f()
+}
+
+class B : A() {
+    override fun f() {
+        super.f()
+     // ^^^^^^^^^ K07005
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K07005    KAbstractMemberAccessedDirectly      Abstract member 'f' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead.  9:9..9:18     "super.f()"

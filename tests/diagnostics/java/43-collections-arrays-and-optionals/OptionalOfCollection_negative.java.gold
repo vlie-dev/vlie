@@ -2,7 +2,7 @@
 //! tests: J43003 optional-of-other-type
 //! expect: none
 //! enable: J43003
-//! verdict: javac 25.0.5 accept h=a1c4340fa09ae59c
+//! verdict: javac 27.0.1.1 accept h=a1c4340fa09ae59c
 import java.util.List;
 import java.util.Optional;
 

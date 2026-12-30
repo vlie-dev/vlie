@@ -15,8 +15,8 @@ use crate::import_map::FileImportMap;
 use crate::types::{Namespace, ResolvedName, StarImport, StarImportSource};
 
 use super::{
-    is_method_member, is_resolved_name_visible, is_static_imported_member,
-    members_over_type_closure_impl, shared,
+    is_kotlin_callable_available_at, is_method_member, is_resolved_name_visible,
+    is_static_imported_member, members_over_type_closure_impl, shared,
 };
 
 type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
@@ -31,12 +31,15 @@ pub(super) struct KotlinScopes<'a, 'db> {
     pub(super) enforce_visibility: bool,
     /// Whether the default imports are scopes of the lookup.
     pub(super) default_imports: bool,
+    /// Which Kotlin API-version bounds apply to the use site.
+    pub(super) use_site: vlie_def::KotlinApiUseSite,
 }
 
 /// What one scope declares under a name.
 #[derive(Default)]
 struct Level<'db> {
-    /// The class of the name. The first of several wins.
+    /// The class of the name. The first of several wins, except among the star
+    /// imports the file writes ([`KotlinScopes::written_stars`]).
     class: Option<ResolvedName<'db>>,
     /// The functions, properties and enum entries of the name.
     values: Names<'db>,
@@ -53,10 +56,10 @@ impl<'db> KotlinScopes<'_, 'db> {
         let (written, implicit) = self.map.on_demand.split_at(self.map.first_implicit);
         let implicit = if self.default_imports { implicit } else { &[] };
         let own = || self.package(name);
-        let stars = |stars: &[StarImport<'db>]| self.stars(stars, name);
         let named = || self.default_named(name);
-        let levels: [&dyn Fn() -> Level<'db>; 4] =
-            [&own, &named, &|| stars(written), &|| stars(implicit)];
+        let written = || self.written_stars(written, name);
+        let implicit = || self.stars(implicit, name);
+        let levels: [&dyn Fn() -> Level<'db>; 4] = [&own, &named, &written, &implicit];
         levels
             .into_iter()
             .map(|level| keep(self.candidates(level())))
@@ -86,7 +89,14 @@ impl<'db> KotlinScopes<'_, 'db> {
         let mut level = Level::default();
         if self.ns != Namespace::Type {
             own_file_top_level_names(self.db, self.from_file, |declared, target| {
-                if declared == name {
+                if declared == name
+                    && is_kotlin_callable_available_at(
+                        self.db,
+                        &target,
+                        self.from_file,
+                        self.use_site,
+                    )
+                {
                     level.values.push(target);
                 }
             });
@@ -120,6 +130,38 @@ impl<'db> KotlinScopes<'_, 'db> {
         }
     }
 
+    /// The scope of the star imports the file writes. None hides another, so
+    /// a name that several of them give a class has no class there.
+    fn written_stars(&self, stars: &[StarImport<'db>], name: &str) -> Level<'db> {
+        let mut level = self.stars(stars, name);
+        if level.class.is_none() {
+            return level;
+        }
+        level.class = match vlie_def::star_imported_classifier(self.db, self.from_file, name) {
+            vlie_def::ClassifierLookup::Class { type_id, .. } => {
+                Some(ResolvedName::Type(type_id)).filter(|class| self.is_visible(class))
+            }
+            vlie_def::ClassifierLookup::Alias(alias) => self.class_of_alias(alias),
+            vlie_def::ClassifierLookup::Ambiguous => None,
+            _ => level.class,
+        };
+        level
+    }
+
+    /// The class a use of the typealias `alias` means, `None` where the file's
+    /// Kotlin API version doesn't have the alias for a call.
+    fn class_of_alias(&self, alias: TypeAliasLoc<'db>) -> Option<ResolvedName<'db>> {
+        let available = self.ns == Namespace::Type
+            || vlie_def::type_alias_api_availability(self.db, self.from_file, alias).available_at(
+                vlie_salsa::kotlin_api_version(self.db, self.from_file),
+                vlie_def::KotlinApiUseSite::Read,
+            );
+        available
+            .then(|| aliased_class(self.db, self.from_file, alias))
+            .flatten()
+            .map(ResolvedName::Type)
+    }
+
     /// The scope a run of star imports makes.
     fn stars(&self, stars: &[StarImport<'db>], name: &str) -> Level<'db> {
         let mut level = Level::default();
@@ -142,18 +184,30 @@ impl<'db> KotlinScopes<'_, 'db> {
                     for member in members {
                         if matches!(member, ResolvedName::Type(_)) {
                             level.class.get_or_insert(member);
-                        } else if is_static_imported_member(self.db, self.from_file, &member) {
+                        } else if is_static_imported_member(self.db, self.from_file, &member)
+                            && is_kotlin_callable_available_at(
+                                self.db,
+                                &member,
+                                self.from_file,
+                                self.use_site,
+                            )
+                        {
                             level.values.push(member);
                         }
                     }
                     let view = vlie_def::ClassViewKey::of_file(self.db, self.from_file);
+                    if self.ns != Namespace::Value && level.class.is_none() {
+                        level.class =
+                            vlie_def::declared_nested_type_id_in(self.db, view, *class, name)
+                                .map(ResolvedName::Type)
+                                .filter(|class| self.is_visible(class));
+                    }
                     if self.ns != Namespace::Value
                         && level.class.is_none()
                         && let Some(alias) =
                             vlie_def::declared_type_alias(self.db, view, *class, name)
                     {
-                        level.class =
-                            aliased_class(self.db, self.from_file, alias).map(ResolvedName::Type);
+                        level.class = self.class_of_alias(alias);
                     }
                 }
             }
@@ -178,8 +232,8 @@ impl<'db> KotlinScopes<'_, 'db> {
                         .filter(|class| self.is_visible(class))
                 })
                 .or_else(|| {
-                    let alias = vlie_def::package_type_alias(db, self.from_file, package, name)?;
-                    aliased_class(db, self.from_file, alias).map(ResolvedName::Type)
+                    vlie_def::package_type_alias(db, self.from_file, package, name)
+                        .and_then(|alias| self.class_of_alias(alias))
                 });
         }
         if self.ns == Namespace::Type {
@@ -204,18 +258,23 @@ impl<'db> KotlinScopes<'_, 'db> {
                     }
                 }
             })
-            .filter(|found| self.is_visible(found));
+            .filter(|found| {
+                is_kotlin_callable_available_at(db, found, self.from_file, self.use_site)
+                    && self.is_visible(found)
+            });
         level.values.extend(source);
         // The members of the library's file facades. An ordinary Java class's
         // static method isn't in its package's scope.
         let view = vlie_def::ClassViewKey::of_file(db, self.from_file);
         level.values.extend(
-            vlie_def::classpath_package_members(db, view, package, name).map(
-                |(owner, member_index)| ResolvedName::Member {
+            vlie_def::classpath_package_members(db, view, package, name)
+                .map(|(owner, member_index)| ResolvedName::Member {
                     owner,
                     member_index,
-                },
-            ),
+                })
+                .filter(|found| {
+                    is_kotlin_callable_available_at(db, found, self.from_file, self.use_site)
+                }),
         );
     }
 
@@ -251,21 +310,40 @@ pub fn package_class<'db>(
     })
 }
 
+/// Like [`package_class`], for Kotlin constructor call position: skips a
+/// package typealias whose `@SinceKotlin` requirement exceeds `from`'s
+/// effective Kotlin API version.
+pub fn package_callable_class<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    package: &str,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    vlie_def::resolve_type_id_from(db, from, package, name).or_else(|| {
+        let kotlin = db.lookup_file(from)?.language(db).is_kotlin();
+        if !kotlin {
+            return None;
+        }
+        let alias = vlie_def::package_type_alias(db, from, package, name)?;
+        let api = vlie_salsa::kotlin_api_version(db, from);
+        if !vlie_def::type_alias_api_availability(db, from, alias)
+            .available_at(api, vlie_def::KotlinApiUseSite::Read)
+        {
+            return None;
+        }
+        aliased_class(db, from, alias)
+    })
+}
+
 /// The class the typealias `alias` stands for, `None` for a function type.
 pub(super) fn aliased_class<'db>(
     db: &'db dyn Db,
     from: FileId,
     alias: TypeAliasLoc<'db>,
 ) -> Option<TypeId<'db>> {
-    let expanded = vlie_def::expanded_alias_decl(db, from, alias)?;
-    let mut current = expanded.body.as_ref();
-    while let vlie_def::ExpandedAliasType::DefinitelyNonNull(inner) = current {
-        current = inner.as_ref();
-    }
-    match current {
-        vlie_def::ExpandedAliasType::Class { type_id, .. } => Some(*type_id),
-        _ => None,
-    }
+    vlie_def::expanded_alias_decl(db, from, alias)?
+        .body
+        .class_id()
 }
 
 /// A resolution to a member of a Kotlin source facade, in the form the rest

@@ -1,0 +1,70 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a4b5b3d4d7a932ea UNRESOLVED_REFERENCE_WRONG_RECEIVER@62:10
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: classpath/lib/p/Node.java =====
+package p;
+
+public abstract class Node implements Cloneable {
+    @Override
+    public Node clone() { return this; }
+    public Node shallowClone() { return this; }
+}
+
+// ===== file: classpath/lib/p/Element.java =====
+package p;
+
+public class Element extends Node {
+    @Override
+    public Element clone() { return this; }
+    @Override
+    public Element shallowClone() { return this; }
+}
+
+// ===== file: classpath/lib/p/Document.java =====
+package p;
+
+public class Document extends Element {
+    @Override
+    public Document clone() { return this; }
+    @Override
+    public Document shallowClone() { return this; }
+}
+
+// ===== file: q/Rendered.kt =====
+package q
+
+import p.Document
+
+internal val Document.rendered: String get() = ""
+
+// ===== file: q/Use.kt =====
+package q
+
+import p.Document
+import p.Element
+
+fun launch(block: () -> Unit) {}
+
+fun cloned(document: Document) {
+    val copy = document.clone()
+    launch {
+        copy.rendered
+    }
+}
+
+fun shallow(document: Document) {
+    document.shallowClone().rendered //~ K46001
+}
+
+fun nearMiss(element: Element) {
+    val copy = element.clone()
+    copy.rendered
+//  ^ K06011
+}
+
+## Diagnostics
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Document!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  57:5..57:37   "document.shallowClone().rendered"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'rendered' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  62:5..62:18   "copy.rendered"

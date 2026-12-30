@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=346c0ad07237f518 UNRESOLVED_REFERENCE@6:18
+//! options: -Xcontext-sensitive-resolution
+//! tests: K06016 unknown-subject
+fun choose(): Int {
+    val A = 1
+    return when (missing()) { //~ K06004
+        A -> 1
+        else -> 0
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:18..6:27    "missing()"

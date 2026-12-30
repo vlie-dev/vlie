@@ -37,7 +37,7 @@ pub enum ConventionSiteKind {
     Unnamed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub struct CstPtr {
     pub range: TextRange,
     pub kind: SyntaxKind,
@@ -105,6 +105,9 @@ pub struct BodySourceMap<'db> {
     /// Kotlin `Expr::Call` nodes whose last argument was written as a trailing lambda
     /// outside parentheses (`f { ... }`, `f(a) { ... }`).
     pub trailing_lambda_calls: FxHashSet<ExprId<'db>>,
+    /// Kotlin `Expr::Lambda` nodes that a `fun` in a body lowers to, whose
+    /// result is a value, unlike the last statement of a lambda literal.
+    pub local_funs: FxHashSet<ExprId<'db>>,
     /// Kotlin `Expr::Lambda` nodes of a `fun` written with an expression body
     /// and no return type, whose type the body gives it, each with the end of
     /// its parameter list, where that type would be written.
@@ -128,7 +131,8 @@ pub struct BodySourceMap<'db> {
     /// The keyword that opens a Java statement a diagnostic is reported at,
     /// such as `synchronized`, keyed by the statement's expression, and the
     /// `case` or `default` that opens a colon-form switch group, keyed by the
-    /// group's body.
+    /// group's body. Also the `when` of each Kotlin `when`, keyed by its
+    /// `Expr::Match`, whose node starts at its leading trivia.
     pub statement_keywords: FxHashMap<ExprId<'db>, TextRange>,
     /// The first label of the case that holds a Java colon-form group's
     /// statements, keyed by the group's body, when that label is a pattern
@@ -137,8 +141,8 @@ pub struct BodySourceMap<'db> {
     /// reports a pattern control falls into there (JLS 14.11.1).
     pub binding_pattern_heads: FxHashMap<ExprId<'db>, (TextRange, bool)>,
     /// The identifier naming the member of a Java method call or field
-    /// access, or what a Kotlin call or access selects, keyed by the call or
-    /// access.
+    /// access, or what a Kotlin call, access, or callable reference selects,
+    /// keyed by the expression.
     pub member_names: FxHashMap<ExprId<'db>, TextRange>,
     /// Each name two operands of one Java `&&`, `||` or `?:` both introduce
     /// a pattern variable of where neither sees the other's, at the
@@ -214,6 +218,17 @@ pub struct JavacSite {
     pub range: TextRange,
     /// Where javac's tree for the construct stands.
     pub at: TextSize,
+}
+
+/// The syntax of a cast to an intersection type `(A & B)` a diagnostic
+/// reports at, keyed in [`JavaSites::intersection_casts`] by the cast.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntersectionCastSite {
+    /// Where the opening parenthesis stands, as javac's tree for the
+    /// intersection does.
+    pub open: TextSize,
+    /// The components, in source order.
+    pub components: Box<[JavacSite]>,
 }
 
 /// The syntax of a Java class instance creation `new T(...)` a diagnostic
@@ -357,6 +372,14 @@ pub struct JavaSites<'db> {
     /// Where javac reports about each argument of a call or a creation,
     /// with the parentheses around it, which the body drops.
     pub argument_sites: FxHashMap<ExprId<'db>, JavacSite>,
+    /// Where javac's tree for the value of each `return` that has one
+    /// stands, keyed by the `return`: the parentheses around the value,
+    /// which the body drops, count, and a value the parser couldn't read
+    /// stands at the token found in its place.
+    pub return_value_positions: FxHashMap<ExprId<'db>, TextSize>,
+    /// Where each `throw` statement stands, at which javac reports an
+    /// operand that is no `Throwable`, keyed by the `throw`.
+    pub throw_positions: FxHashMap<ExprId<'db>, TextSize>,
     /// The explicit type arguments of a call, a creation or a method
     /// reference, for one that writes some.
     pub explicit_type_arguments: FxHashMap<ExprId<'db>, Box<[ExplicitTypeArgument]>>,
@@ -368,6 +391,10 @@ pub struct JavaSites<'db> {
     /// The local variables declared with a type and an initializer whose
     /// declaration declares them alone, without brackets after the name.
     pub sole_declarators: FxHashSet<PatId<'db>>,
+    /// The variables a `var` declaration declares after its first. javac
+    /// infers each from its initializer, whatever brackets are written with
+    /// it, while brackets on the first make it an array.
+    pub later_var_declarators: FxHashSet<PatId<'db>>,
     /// Each variable whose declaration names no type.
     pub implicit_variables: FxHashMap<BindingId<'db>, ImplicitVariable>,
     /// The variables javac gives a type tree made from their inferred type,
@@ -377,6 +404,8 @@ pub struct JavaSites<'db> {
     /// local `var` with an initializer gets its tree only after its
     /// declaration is checked (`Attr.visitVarDef`), so it isn't one.
     pub inferred_type_variables: Box<[(BindingId<'db>, TextRange)]>,
+    /// The type of each cast to an intersection type.
+    pub intersection_casts: FxHashMap<ExprId<'db>, IntersectionCastSite>,
     /// Each cast whose type is annotated.
     pub annotated_casts: FxHashSet<ExprId<'db>>,
     /// The selection of the last name of each class literal, `.Old` in
@@ -415,12 +444,12 @@ pub struct JavaSites<'db> {
 /// The Kotlin syntax the inference walk reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KotlinSites<'db> {
-    /// The simple names written as the receiver of a `.`, the callee of a
-    /// call or the left side of a callable reference, the only places a
-    /// class name stands as a qualifier and not a value.
+    /// The names and selections written as the receiver of a `.`, the
+    /// callee of a call or the left side of a callable reference, the
+    /// places a class name stands as a qualifier.
     pub qualifier_names: FxHashSet<ExprId<'db>>,
-    /// Each name `it`, and each bare call `it(..)`, with the innermost lambda
-    /// around it that is written without a parameter list, whose implicit
+    /// Each name `it` and call of `it`, with the innermost lambda around it
+    /// that is written without a parameter list, whose implicit
     /// parameter it can name. An `it` with no such lambda around it isn't
     /// listed.
     pub implicit_it: FxHashMap<ExprId<'db>, ParameterlessLambda<'db>>,

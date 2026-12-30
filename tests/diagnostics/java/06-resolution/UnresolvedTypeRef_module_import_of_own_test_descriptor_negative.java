@@ -1,7 +1,7 @@
 //! tests: J06007 module-import-of-own-test-descriptor-export
 //! expect: none
 //! test-modules: :a-test
-//! verdict: javac 25.0.5 accept h=00b9f699de3c1232
+//! verdict: javac 27.0.1.1 accept h=00b9f699de3c1232
 // ===== file: a/module-info.java =====
 // MODULE: :a ->
 module a {

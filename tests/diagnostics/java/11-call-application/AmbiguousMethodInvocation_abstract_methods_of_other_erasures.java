@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=03043863999384c7 compiler.err.ref.ambiguous@34:10
+//! verdict: javac 27.0.1.1 reject h=03043863999384c7 compiler.err.ref.ambiguous@34:10
 // `K` inherits the abstract `m(T)` of `I<String>` and `m(String)` of `J`. For
 // `K` both take a `String` and are override-equivalent, so neither is more
 // specific than the other, but javac merges abstract methods only when their

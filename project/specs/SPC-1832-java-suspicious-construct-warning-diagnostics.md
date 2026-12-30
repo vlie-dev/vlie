@@ -32,11 +32,11 @@ states:
 - `vlie-parser` (`DanglingDocComment` in
   `crates/vlie-parser/src/analysis/java/dangling.rs` for `J32005`).
 - `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`;
-  `crates/vlie-infer/src/walk/divzero.rs` for `J32002`;
   `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
 - `vlie-cfg` (`crates/vlie-cfg/src/try_resources.rs` for `J32003` and
   `J32004`).
-- `vlie-analysis` (`RequiresIdentityTypeCheck` in
+- `vlie-analysis` (`crates/vlie-analysis/src/hir/divzero.rs` for
+  `J32002`; `RequiresIdentityTypeCheck` in
   `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
 
 ## Scope

@@ -1,8 +1,18 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=4f99c29f51f15d51 compiler.err.expected@2:12 compiler.err.enum.constant.expected@2:13 compiler.err.cant.resolve(-,kindname.class)@2:30 compiler.err.expected@2:37 compiler.err.expected@2:51 compiler.err.premature.eof@2:53
+//! verdict: javac 27.0.1.1 reject h=19ec5f9620cf126b compiler.err.expected@2:12 compiler.err.enum.constant.expected@2:13 compiler.err.cant.resolve(-,kindname.class)@2:30 compiler.err.expected@2:37 compiler.err.expected@2:51 compiler.err.premature.eof@2:53
 enum Planet extends Object { MERCURY, VENUS, EARTH }
          // ^^^^^^^^^^^^^^ J14001 extends-class
+//         ^ J01021
+//                           ^ J06007
+//                                  ^ J01019
+//                                                ^ J01001
+//                                                  ^ J01004
 
 ## Diagnostics
-  (count: 1)
+  (count: 6)
+J01021    JExpectedLBrace                      An opening brace '{' is required here to start a block or body. Add '{'.  2:12..2:12    ""
 J14001    JEnumWithExtendsClause               enum types may not be subclassed                    2:13..2:27    "extends Object"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'MERCURY'. Import it, add the dependency, or correct the name.  2:30..2:37    "MERCURY"
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  2:37..2:37    ""
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  2:51..2:51    ""
+J01004    JExpectedRBrace                      A closing brace '}' is required to close this block. Add '}'.  2:53..2:53    ""

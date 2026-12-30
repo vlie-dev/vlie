@@ -324,6 +324,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             self.scopes,
             self.constants,
             self.expected_exhaustive,
+            self.uncovered_groups,
             self.locals.clone(),
         );
         inner.root = Some(body);
@@ -331,8 +332,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         inner.lambda_body = true;
         inner.enclosing_lambda = Some(lambda);
         inner.kotlin = self.kotlin.as_ref().map(|flow| super::KotlinFlow {
+            source_map: flow.source_map,
             finallys: Vec::new(),
-            compound_assign_rebinds: flow.compound_assign_rebinds,
+            assignment_rebinds: flow.assignment_rebinds,
             called_in_place: flow.called_in_place,
             nonlocal_loop_jumps: flow.nonlocal_loop_jumps,
             nothing_calls: flow.nothing_calls,

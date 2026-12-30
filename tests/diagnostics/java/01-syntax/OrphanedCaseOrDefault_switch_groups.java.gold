@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=8607d7cf07496aa0 compiler.err.orphaned@5:9
+//! verdict: javac 27.0.1.1 reject h=8607d7cf07496aa0 compiler.err.orphaned@5:9
 class Foo {
     void f() {
         int x = 0;

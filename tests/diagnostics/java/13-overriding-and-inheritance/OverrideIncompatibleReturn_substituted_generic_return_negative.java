@@ -1,6 +1,6 @@
 //! tests: J13004 substituted-generic-return
 //! expect: none
-//! verdict: javac 25.0.5 accept h=945b57a1e432cb89
+//! verdict: javac 27.0.1.1 accept h=945b57a1e432cb89
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

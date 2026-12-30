@@ -1,5 +1,5 @@
 //! tests: J23001 inner-class-member-throws-the-outer-variable
-//! verdict: javac 25.0.5 reject h=acc6090094d03f1f compiler.err.unreported.exception.need.to.catch.or.throw@26:17 compiler.err.unreported.exception.need.to.catch.or.throw@27:18 compiler.err.unreported.exception.need.to.catch.or.throw@28:19 compiler.err.unreported.exception.need.to.catch.or.throw@44:16 compiler.err.unreported.exception.need.to.catch.or.throw@45:17
+//! verdict: javac 27.0.1.1 reject h=acc6090094d03f1f compiler.err.unreported.exception.need.to.catch.or.throw@26:17 compiler.err.unreported.exception.need.to.catch.or.throw@27:18 compiler.err.unreported.exception.need.to.catch.or.throw@28:19 compiler.err.unreported.exception.need.to.catch.or.throw@44:16 compiler.err.unreported.exception.need.to.catch.or.throw@45:17
 // ===== file: classpath/lib/lib/Task.java =====
 package lib;
 

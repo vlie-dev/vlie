@@ -1,4 +1,5 @@
-//! verdict: javac 25.0.5 reject h=c41a056fdebeafba compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@36:22 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@40:22 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@44:21 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@48:22
+//! release: 25
+//! verdict: javac 25.0.5 reject h=72d9fe39904fce25 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@37:22 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@41:22 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@45:21 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@49:22
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;

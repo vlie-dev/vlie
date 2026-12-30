@@ -1,6 +1,6 @@
 //! tests: J11003 bound-reference-substitutes-the-receiver
 //! expect: none
-//! verdict: javac 25.0.5 accept h=80b18de43c82532d
+//! verdict: javac 27.0.1.1 accept h=80b18de43c82532d
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;

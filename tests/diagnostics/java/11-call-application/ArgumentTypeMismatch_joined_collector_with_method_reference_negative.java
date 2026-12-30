@@ -1,6 +1,6 @@
 //! tests: J11003 joined-collector-with-method-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bf65d00f73969d4a
+//! verdict: javac 27.0.1.1 accept h=bf65d00f73969d4a
 // A collector call joined with `collect`, whose own nested `identity()` joins
 // it in turn, takes its value type from the method reference's result once
 // the reference's echoed parameters are dropped, so the map is a

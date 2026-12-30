@@ -1,7 +1,8 @@
 ## Source
+//! release: 25
 //! tests: J30002 inferred-variable-type
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=d8f5f93b72a149f6 compiler.warn.has.been.deprecated@39:38 compiler.warn.has.been.deprecated@42:14 compiler.warn.has.been.deprecated@44:31 compiler.warn.has.been.deprecated@46:33 compiler.warn.has.been.deprecated@48:33 compiler.warn.has.been.deprecated@50:14
+//! verdict: javac 25.0.5 accept h=157f5672c7d796f0 compiler.warn.has.been.deprecated@40:38 compiler.warn.has.been.deprecated@43:14 compiler.warn.has.been.deprecated@45:31 compiler.warn.has.been.deprecated@47:33 compiler.warn.has.been.deprecated@49:33 compiler.warn.has.been.deprecated@51:14
 // ===== file: lib/Codec.java =====
 package lib;
 
@@ -61,9 +62,9 @@ class Use {
 
 ## Diagnostics
   (count: 6)
-J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  39:38..39:43  "codec"
-J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  42:14..42:17  "var"
-J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  44:31..44:34  "var"
-J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  46:33..46:37  "list"
-J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  48:33..48:38  "array"
-J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  50:14..50:17  "var"
+J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  40:38..40:43  "codec"
+J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  43:14..43:17  "var"
+J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  45:31..45:34  "var"
+J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  47:33..47:37  "list"
+J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  49:33..49:38  "array"
+J30002    DeprecatedApiUse                     'lib.Codec' in 'lib' is deprecated. Move to its replacement.  51:14..51:17  "var"

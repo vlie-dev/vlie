@@ -1,5 +1,5 @@
 //! options: -Xdiags:verbose
-//! verdict: javac 25.0.5 reject h=52b17fd483cc292d compiler.err.cant.apply.symbols(-,kindname.method)@19:16
+//! verdict: javac 27.0.1.1 reject h=52b17fd483cc292d compiler.err.cant.apply.symbols(-,kindname.method)@19:16
 // In the verbose form javac names every candidate, so an inaccessible
 // applicable method beside one of another arity is `cant.apply.symbols`
 // too (JDK-8255968).

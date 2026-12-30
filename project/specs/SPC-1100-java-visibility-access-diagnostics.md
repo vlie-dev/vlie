@@ -2,7 +2,7 @@
 id: SPC-1100
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2326,
@@ -42,15 +42,14 @@ states:
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted; 11 with gold fixtures, and unit-tested `J04005`)                                                                                                                                                                                                 |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                         |
 | Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                               |
 | Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
 `crates/vlie-common/src/diagnostics/kind.rs` carry `Counterpart::Javac`
-mappings and have requirements in force. Eleven (`J04001`–`J04004`,
-`J04006`–`J04012`) have gold fixtures under
-`tests/diagnostics/java/04-visibility-and-access/`.
+mappings and have requirements in force. All 12 (`J04001`–`J04012`) have
+gold fixtures under `tests/diagnostics/java/04-visibility-and-access/`.
 
 ## Scope
 
@@ -135,7 +134,7 @@ unreadable class files, non-public service implementations, and javac's
   Because `module_graph` lives above name resolution in `vlie-analysis`,
   `module_diagnostics` owns all cross-module visibility codes (`J04002`,
   `J04003`, `J04009`–`J04012`).
-- `vlie-resolve` emits `J04005` during `file_import_map`
+- `vlie-resolve` emits `J04005` and `J04006` during `file_import_map`
   (`import_map.rs`); `file_import_map` deliberately emits neither
   `J04002` nor `J04003`.
 - **Related themes**: An unresolved field or name belongs to theme `06`
@@ -152,10 +151,14 @@ unreadable class files, non-public service implementations, and javac's
 
 ## Behaviour
 
-A Java file reads a Kotlin member's visibility from its JVM projection
-(`vlie_def::jvm_projection`), where `internal` projects as `public` and
-an `override` without a written visibility modifier inherits the
-overridden member's visibility:
+A Java file reads a Kotlin declaration's visibility from its JVM
+projection (`vlie_def::jvm_projection`), where `internal` projects as
+`public`, top-level Kotlin `private` declarations (classes, enums,
+objects, interfaces) project as `package-private` so same-package Java
+callers access them while cross-package Java type uses report `J04006`
+(matching package-private Java top-level classes; single-type imports do
+not emit `J04006` separately), and an `override` without a written
+visibility modifier inherits the overridden member's visibility:
 
 - The Kotlin collector marks an `override` function or property with no
   written visibility keyword using `Modifiers::INHERITED_VISIBILITY`
@@ -322,43 +325,93 @@ way (JLS §10.7). Checked for Java source and bytecode enclosing types
 
 ### J04005 CannotAccessClassFile
 
-During import resolution (`crates/vlie-resolve/src/import_map.rs`), a
-single-type import resolves through the classpath via
-`classpath_type_id_from`, while `classpath_class_corrupt` finds that
-`parse_class_from_bytes` fails (`lookup_class_stub` returns `None`) for
-the copy of the class the importing compilation reads
-(`class_copy_from`), such as one release's entry of a multi-release
-archive, so another compilation's copy decides nothing (`REQ-4304`).
-Parseable class files with an unsupported major version report
-`J06009 ClassFileUnreadable` via `class_file_unreadable`
-(`REQ-6040, REQ-6042`), not `J04005`. `ClassFileAccessCheck`
-(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`) reports
-`J04005` at each type reference (`CLASS_TYPE`) to a corrupt bytecode
-class—qualified or simple via package/import—skipping type parameters
-and enclosing member types (`REQ-6040, REQ-6042`). Stub loading is
-Salsa-memoized and disk-cached. Its descriptor maps to
-`Counterpart::Javac(&["cant.access"])` in `kind.rs` (javac ref:
-`compiler.err.cant.access`) and is verified by unit tests
-(`corrupt_classpath_class_imported_emits_ej0405`,
-`ej0405_span_points_at_the_import`, and
-`absent_classpath_class_is_unresolved_not_ej0405` in
-`crates/vlie-resolve/src/import_map.rs`) with synthetic corrupt JARs
-rather than gold fixtures, because the diagnostics gold harness is
-source-only and cannot express binary corrupt `.class` inputs; revisit
-if the gold harness supports binary or corrupt fixture JARs. Message:
+javac's `cant.access` for a class whose class file it can't load
+(`REQ-4304`). `vlie_def::classpath_class_unloadable` decides it for the
+copy of the class the reading compilation takes (`class_copy_from`),
+such as one release's entry of a multi-release archive, in three cases:
+
+- **Missing.** A class file's `InnerClasses` attribute declares a member
+  class whose own class file no archive the reader takes holds. javac
+  enters the member class and then finds no class file for it, so a Java
+  reader resolves the name to that class (`ClassStub::member_classes`,
+  `ClassViewKey::of_file`). A Kotlin reader resolves a member class by
+  its class file alone, so the name is unresolved there, as kotlinc
+  reports it.
+- **Unreadable.** The archive lists the entry but its data can't be
+  read.
+- **Corrupt.** The bytes don't parse as a class file, such as a wrong
+  magic number or a truncated header, or hold another class than the one
+  the file's path names. A parse failure has a named stub with its
+  decoding error, but no declaration facts are exposed to analysis.
+
+A class file that parses but that javac rejects, such as one with an
+unsupported major version, is `J06009 ClassFileUnreadable` through
+`class_file_unreadable` (`REQ-6040, REQ-6042`), not `J04005`. A missing
+supertype or signature type of a class file is not `J04005` either.
+
+javac reads a qualified name left to right and reports the first class
+it can't complete, and nothing else about the name.
+`vlie_resolve::uncompletable_prefix` is that rule, and each reader of a
+qualified name gives it its own way to resolve a prefix. The report is
+at the `.` that selects the class's name:
+
+- `file_import_map` (`crates/vlie-resolve/src/import_map.rs`) checks
+  every Java import form: single-type, single-static, on-demand and
+  static on-demand. A static import from such a class also reports
+  `J03006`.
+- `ClassFileAccessCheck`
+  (`crates/vlie-analysis/src/semantic/java/class_file_access.rs`)
+  reports each type reference (`CLASS_TYPE`), skipping type parameters
+  and enclosing member types.
+- An expression that names such a class (`walk/resolve.rs`) is typed as
+  an error, so no member selected from it reports, and
+  `walk/deprecation.rs` reports `J04005` at the name.
+- The `J06007` reporters of qualified type names (`resolution.rs`,
+  `java_body_class_signature.rs`) report nothing about a name the rule
+  claims.
+
+The descriptor maps to `cant.access`, alone and with the reasons
+`class.file.not.found` and `bad.class.file.header`, in `kind.rs` (javac
+ref: `compiler.err.cant.access`). Message:
 `"Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path."`
 
 ### J04006 InaccessibleType
 
-Three sites report `J04006`: `resolve_name_as_type_id` (bare
-single-segment name via `vlie_resolve::resolve_type_ref_to_id`),
-`classify_qualifier` (each non-leading segment of a dotted qualifier
-chain, spanning `.` and the segment), and `InaccessibleTypeUseCheck`
-(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`, for
-package-qualified references `p.C` to a non-public top-level source or
-bytecode class from another package). Each checks the type's own
-`Visibility` via `is_visible` without double-reporting (`REQ-4305`).
-javac ref: `compiler.err.not.def.public.cant.access`. Message:
+Four sites report `J04006`: `inaccessible_import`
+(`crates/vlie-resolve/src/import_map.rs`, at each kind of import),
+`resolve_name_as_type_id` (bare single-segment name via
+`vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier` (each
+non-leading segment of a dotted qualifier chain, spanning `.` and the
+segment), and `InaccessibleTypeUseCheck`
+(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`, for a
+type written `p.C` that names a non-public top-level source or bytecode
+class of another package, and for a type written as the simple name of a
+class a single-type import binds, which the place of the reference can't
+use). Each checks the type's own `Visibility` without double-reporting
+(`REQ-4305`).
+
+javac reads an import from outside every class, so an import reports the
+first class of its path that is `private`, even in its own file, or that
+is `protected` or package-private in another package. The range is the
+import, and the recorded position is the `.` before the class. For an
+import that isn't static, a top-level class that isn't `public` is no
+class to another package, whose name reads as a package, so the class
+selected from it is reported in its place, and an on-demand import from
+it reports `J03002` instead. What the import binds follows javac's
+recovery:
+
+- A single-type import binds the class it names, also when that class or
+  its top-level class is the one reported, and each use reports on its
+  own. A class inside a member class that is reported is not found, so
+  its uses report `J06007`.
+- An on-demand or static import through a reported class binds nothing.
+  A single-static one reports `J03006` as well.
+- A single-static import finds a member type only when the whole
+  importing package can use it, and otherwise reports `J03001`.
+
+javac ref: `compiler.err.not.def.public.cant.access`,
+`compiler.err.report.access`,
+`compiler.err.not.def.access.class.intf.cant.access`. Message:
 `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package."`,
 where `{0}` is the type name and `{1}` the access word.
 
@@ -389,11 +442,14 @@ it into that earlier `TypeEnter` round); transitive supertype chains
 from earlier classes are not followed. Same-compilation imports
 (`TypeEnter.ImportsPhase`, before any class header) never report
 `J04007`—only imports of auxiliary classes from another compilation or
-build module do. Type arguments, bounds, `permits` clauses, member
-signatures and annotations, bodies, and auxiliary classes from another
-compilation or build module always report
-(`REQ-6033, REQ-6034, REQ-6035`). Nested classes of an auxiliary class
-and class-file types are not flagged. javac ref:
+build module do. Type arguments, bounds, parsed `permits` clauses (where
+`JavaFeature::SealedClasses.parsed_in` holds for the file's release),
+member signatures and annotations, bodies, and auxiliary classes from
+another compilation or build module always report
+(`REQ-6033, REQ-6034, REQ-6035`). Unread `permits` clauses neither
+report `J04007` nor count in an earlier class's signature names. Nested
+classes of an auxiliary class and class-file types are not flagged.
+javac ref:
 `compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file`.
 Message:
 `"Class '{0}' is declared in '{1}', a file of another name, so a compiler looking for it by name can't find it. Move it to its own file."`
@@ -547,8 +603,16 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04004` | `package-private-nested-class-from-another-package`                       | a member is reached through a package-private nested class from another package                                                                                                                                                                                                                                                                          |
 | `J04004` | `public-nested-class`                                                     | near miss: the nested class is public                                                                                                                                                                                                                                                                                                                    |
 | `J04004` | `annotation-interface-member-types`                                       | near miss: members are reached through the implicitly public member types of an annotation interface                                                                                                                                                                                                                                                     |
+| `J04005` | `missing-class-file`                                                      | a member class a class file declares has no class file, reached by a qualified name, an inherited simple name, a creation and a single-type import                                                                                                                                                                                                       |
+| `J04005` | `unreadable-class-file`                                                   | a JAR lists a class whose compressed data no reader can decompress                                                                                                                                                                                                                                                                                       |
+| `J04005` | `corrupt-header`                                                          | a class file has a wrong magic number, ends after its version, has a truncated constant pool, or holds another class; a corrupt member class is imported                                                                                                                                                                                                 |
+| `J04005` | `unreferenced-class-file`                                                 | near miss: a corrupt class file on the class path that no source names                                                                                                                                                                                                                                                                                   |
 | `J04006` | `package-private-type-by-simple-name`                                     | a package-private type of another package is used by its simple name                                                                                                                                                                                                                                                                                     |
 | `J04006` | `package-private-type-by-qualified-name`                                  | a creation and a field name a package-private class of another package by its qualified name                                                                                                                                                                                                                                                             |
+| `J04006` | `import-of-a-package-private-type`                                        | a single-type import names a package-private class of another package, reported beside its use                                                                                                                                                                                                                                                           |
+| `J04006` | `import-through-a-hidden-class`                                           | an import names a member class that is private, or protected or package-private in another package, or a class inside one; a class inside one is then not found where it is used                                                                                                                                                                         |
+| `J04006` | `imported-type-out-of-reach`                                              | a field, a local variable and a cast use such an imported class by its simple name; near miss: inside its own top-level class, in its package, or in a subclass that inherits it                                                                                                                                                                         |
+| `J04006` | `on-demand-or-static-import-through-a-hidden-class`                       | an import on demand or a static import goes through such a class                                                                                                                                                                                                                                                                                         |
 | `J04006` | `private-member-type-of-superclass-not-inherited`                         | near miss: `Entry` in a `Properties` subclass importing `Map.Entry`, where `Hashtable` declares a private `Entry`, and a private member class of a superclass beside a top-level class of its name (JLS 8.5, REQ-9308)                                                                                                                                   |
 | `J04006` | `public-or-same-package-type-by-qualified-name`                           | near miss: qualified names of a public class, and of a package-private class from its own package                                                                                                                                                                                                                                                        |
 | `J04004` | `array-of-inaccessible-element-class`                                     | `cart.lines.length` where `lines` is an array of a package-private member class of another package                                                                                                                                                                                                                                                       |
@@ -565,22 +629,24 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04007` | `auxiliary-class-imported-from-another-compilation`                       | with `-Xlint:auxiliaryclass`, `import p.Helper.Inner;` and `import p.Helper.*;` of a `Helper` another build module declares, and the first class's raw supertype from that module                                                                                                                                                                        |
 | `J04007` | `auxiliary-class-imported-in-its-compilation`                             | near miss: the same imports of a `Helper` of the same compilation, which javac warns on only when the auxiliary class's file comes first, left out                                                                                                                                                                                                       |
 | `J04007` | `annotation-in-its-own-file-or-own-file-named`                            | near miss: an annotation interface named for its file used on a class and a parameter, and an auxiliary one used in its own file                                                                                                                                                                                                                         |
+| `J04007` | `auxiliary-class-in-permits-clause`                                       | at release 17 with `-Xlint:auxiliaryclass`, a sealed class's `permits` clause naming an auxiliary class of another file reports `J04007` and counts as an earlier naming for a later class's header                                                                                                                                                      |
+| `J04007` | `auxiliary-class-in-permits-clause-below-17`                              | near miss: at release 16 with `-Xlint:auxiliaryclass`, an unread `permits` clause naming an auxiliary class reports no `J04007` and does not count as an earlier naming for a later class's header                                                                                                                                                       |
 | `J04008` | `package-private-implementation`                                          | a module provides a service with a package-private class that has a public constructor                                                                                                                                                                                                                                                                   |
 | `J04009` | `module-path-module-not-added`                                            | an unnamed-module field names a type of a module-path module no `--add-modules` names                                                                                                                                                                                                                                                                    |
 | `J04009` | `module-path-module-added`                                                | near miss: `--add-modules` names the module, which exports the package                                                                                                                                                                                                                                                                                   |
 | `J04009` | `module-required-by-added-module`                                         | near miss: the module is required by a module-path module `--add-modules` names                                                                                                                                                                                                                                                                          |
 | `J04009` | `platform-module-not-read`                                                | with `--limit-modules java.base`, an unnamed-module import, star import, and class literal name `java.sql.Connection`                                                                                                                                                                                                                                    |
-| `J04009` | `incubator-module-not-read`                                               | at `source: 25`, an unnamed-module import names `jdk.incubator.vector.IntVector` from an incubator module marked `DO_NOT_RESOLVE_BY_DEFAULT`                                                                                                                                                                                                             |
+| `J04009` | `incubator-module-not-read`                                               | at `source: 27`, an unnamed-module import names `jdk.incubator.vector.IntVector` from an incubator module marked `DO_NOT_RESOLVE_BY_DEFAULT`                                                                                                                                                                                                             |
 | `J04009` | `incubator-module-not-read-at-release`                                    | at `release: 21`, an unnamed-module import names `jdk.incubator.vector.IntVector`, whose `ct.sym` descriptor at that release marks the module `DO_NOT_RESOLVE_BY_DEFAULT`                                                                                                                                                                                |
-| `J04009` | `incubator-module-resolved-at-release-25`                                 | near miss: at `release: 25`, whose `ct.sym` descriptor of `jdk.incubator.vector` carries no `ModuleResolution` attribute, the unnamed module reads the module the import names                                                                                                                                                                           |
+| `J04009` | `incubator-module-resolved-at-release-27`                                 | near miss: at `release: 27`, whose `ct.sym` descriptor of `jdk.incubator.vector` carries no `ModuleResolution` attribute, the unnamed module reads the module the import names                                                                                                                                                                           |
 | `J04009` | `platform-module-not-read-at-release`                                     | at `release: 10`, an unnamed-module import names `javax.xml.bind.JAXBContext` of `java.xml.bind`, a `java.*` module `java.se` doesn't require, which that release's descriptors hold and its default roots leave out                                                                                                                                     |
 | `J04009` | `platform-module-added-at-release`                                        | near miss: at `release: 10`, `--add-modules java.xml.bind` adds the module the import names                                                                                                                                                                                                                                                              |
 | `J04010` | `package-not-exported`                                                    | `--add-modules` names a module-path module that exports nothing, and an unnamed-module field names its type                                                                                                                                                                                                                                              |
 | `J04010` | `package-exported-to-another-module`                                      | an unnamed-module import names a type whose package its module exports only to another module                                                                                                                                                                                                                                                            |
 | `J04010` | `package-exported-to-all`                                                 | near miss: an import and a qualified name of a type whose package is exported to all modules                                                                                                                                                                                                                                                             |
 | `J04010` | `package-exported-by-add-exports`                                         | near miss: `--add-exports api/api=ALL-UNNAMED` exports the package to the unnamed module                                                                                                                                                                                                                                                                 |
-| `J04010` | `platform-package-not-exported`                                           | at `source: 25`, unnamed-module single-type, package-star, and static-star imports, a qualified annotation, a class literal, a static method call, a static field read, and a method reference name unexported `java.base` packages                                                                                                                      |
-| `J04010` | `platform-package-exported-by-add-exports`                                | near miss: at `source: 25`, `--add-exports java.base/sun.nio.ch=ALL-UNNAMED` exports `sun.nio.ch` to the unnamed module                                                                                                                                                                                                                                  |
+| `J04010` | `platform-package-not-exported`                                           | at `source: 27`, unnamed-module single-type, package-star, and static-star imports, a qualified annotation, a class literal, a static method call, a static field read, and a method reference name unexported `java.base` packages                                                                                                                      |
+| `J04010` | `platform-package-exported-by-add-exports`                                | near miss: at `source: 27`, `--add-exports java.base/sun.nio.ch=ALL-UNNAMED` exports `sun.nio.ch` to the unnamed module                                                                                                                                                                                                                                  |
 | `J04011` | `member-through-class-of-unread-module`                                   | `impl` requires `apib` alone and calls a method and reads a field of the `api1.Api` that `api2.Api.get()` returns, from `apia`                                                                                                                                                                                                                           |
 | `J04011` | `member-through-class-of-unread-jdk-module`                               | `impl` calls `close()` on the `java.sql.Connection` a method of `apib` returns, without requiring `java.sql`                                                                                                                                                                                                                                             |
 | `J04011` | `member-through-class-of-read-module`                                     | near miss: `apib` requires `apia` transitively, so `impl` reads it                                                                                                                                                                                                                                                                                       |
@@ -592,20 +658,20 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04003` | `all-unnamed-unresolved-system-module`                                    | `--add-reads app=ALL-UNNAMED` leaves `java.sql` unresolved when `app` has no dependencies                                                                                                                                                                                                                                                                |
 | `J04003` | `all-unnamed-resolved-system-module`                                      | `--add-modules java.sql` lets `app` read `java.sql` through its `ALL-UNNAMED` edge                                                                                                                                                                                                                                                                       |
 | `J04003` | `add-reads-of-another-module`                                             | `--add-reads b=c` makes `b` read `c`, not `a`, which owns the type its import names                                                                                                                                                                                                                                                                      |
-| `J04003` | `source-compiled-into-patched-module`                                     | at `source: 25`, a source beside one patched into `java.base` compiles into `java.base`, which doesn't read `java.sql`, and names `java.sql.Connection`                                                                                                                                                                                                  |
-| `J04010` | `source-compiled-into-patched-module`                                     | near miss: at `source: 25`, a source beside one patched into `java.base` compiles into `java.base` and names its own `sun.nio.ch.DirectBuffer`                                                                                                                                                                                                           |
+| `J04003` | `source-compiled-into-patched-module`                                     | at `source: 27`, a source beside one patched into `java.base` compiles into `java.base`, which doesn't read `java.sql`, and names `java.sql.Connection`                                                                                                                                                                                                  |
+| `J04010` | `source-compiled-into-patched-module`                                     | near miss: at `source: 27`, a source beside one patched into `java.base` compiles into `java.base` and names its own `sun.nio.ch.DirectBuffer`                                                                                                                                                                                                           |
 | `J04010` | `source-compiled-into-patched-module-with-add-exports`                    | near miss: the same, with `--add-exports java.base/sun.nio.ch=ALL-UNNAMED`, which reaches no source of the compilation                                                                                                                                                                                                                                   |
-| `J04010` | `type-patched-by-another-compilation`                                     | near miss: at `source: 25`, build module `:lib` patches a public class into `java.base`'s unexported `sun.nio.ch`, and `:app`, compiled apart in the unnamed module with `:lib` on its class path, imports it                                                                                                                                            |
-| `J04010` | `package-name-obscured-by-a-variable`                                     | near miss: at `source: 25`, a method reference and a call through `sun.nio.ch.DirectBuffer`, where a parameter named `sun` obscures the package (JLS 6.4.2)                                                                                                                                                                                              |
+| `J04010` | `type-patched-by-another-compilation`                                     | near miss: at `source: 27`, build module `:lib` patches a public class into `java.base`'s unexported `sun.nio.ch`, and `:app`, compiled apart in the unnamed module with `:lib` on its class path, imports it                                                                                                                                            |
+| `J04010` | `package-name-obscured-by-a-variable`                                     | near miss: at `source: 27`, a method reference and a call through `sun.nio.ch.DirectBuffer`, where a parameter named `sun` obscures the package (JLS 6.4.2)                                                                                                                                                                                              |
 | `J04010` | `source-below-java-9`                                                     | near miss: at `source: 8`, below the module system's gate, an unnamed-module import of `jdk.internal.misc.Unsafe`                                                                                                                                                                                                                                        |
 | `J04010` | `source-at-java-9`                                                        | at `source: 9`, the gate's level, the same import                                                                                                                                                                                                                                                                                                        |
-| `J04012` | `unexported-jdk-class-named-by-class-path-signature`                      | at `source: 25`, the unnamed module calls `address()` on the `sun.nio.ch.DirectBuffer` that a class-path method returns, at the call's `(`                                                                                                                                                                                                               |
-| `J04012` | `unread-jdk-class-named-by-class-path-signature`                          | at `source: 25`, the unnamed module calls `length()` on the `jdk.incubator.vector.IntVector` that a class-path method returns, at the call's `(`                                                                                                                                                                                                         |
+| `J04012` | `unexported-jdk-class-named-by-class-path-signature`                      | at `source: 27`, the unnamed module calls `address()` on the `sun.nio.ch.DirectBuffer` that a class-path method returns, at the call's `(`                                                                                                                                                                                                               |
+| `J04012` | `unread-jdk-class-named-by-class-path-signature`                          | at `source: 27`, the unnamed module calls `length()` on the `jdk.incubator.vector.IntVector` that a class-path method returns, at the call's `(`                                                                                                                                                                                                         |
 | `J04012` | `class-path-signature-class-visible`                                      | near miss: both build modules pass `--add-exports java.base/sun.nio.ch=ALL-UNNAMED`, so the unnamed module sees the class the class-path signature names                                                                                                                                                                                                 |
-| `J04002` | `member-through-class-of-package-a-patch-archive-adds`                    | at `source: 25`, with `--add-exports java.base/sun.nio.ch=ALL-UNNAMED`, the unnamed module calls `m()` and reads `size` on the `newpkg.Extra` that a patch archive's `sun.nio.ch.Added` returns, where the archive adds `newpkg` to `java.base` without exporting it                                                                                     |
+| `J04002` | `member-through-class-of-package-a-patch-archive-adds`                    | at `source: 27`, with `--add-exports java.base/sun.nio.ch=ALL-UNNAMED`, the unnamed module calls `m()` and reads `size` on the `newpkg.Extra` that a patch archive's `sun.nio.ch.Added` returns, where the archive adds `newpkg` to `java.base` without exporting it                                                                                     |
 | `J04002` | `member-through-class-of-package-a-patch-archive-adds-exported`           | near miss: the options also export `newpkg` to the unnamed module                                                                                                                                                                                                                                                                                        |
 | `J04002` | `member-through-a-local-of-a-module-path-signature-from-unnamed`          | with `--add-modules lib`, the unnamed module calls `m()` through a local that module-path module `lib`'s signature initializes with an `hid.internal.H`                                                                                                                                                                                                  |
-| `J04002` | `package-a-patch-archive-adds-to-a-module-read`                           | at `source: 25`, module `m` imports a type of `newpkg`, which a patch archive adds to `java.base` without exporting it                                                                                                                                                                                                                                   |
+| `J04002` | `package-a-patch-archive-adds-to-a-module-read`                           | at `source: 27`, module `m` imports a type of `newpkg`, which a patch archive adds to `java.base` without exporting it                                                                                                                                                                                                                                   |
 | `J04002` | `package-a-patch-archive-adds-exported-by-add-exports`                    | near miss: `--add-exports java.base/newpkg=m` exports the patched package to `m`                                                                                                                                                                                                                                                                         |
 | `J04002` | `qualified-service-of-package-not-exported`                               | module `m`'s `uses` names `sun.nio.ch.DirectBuffer` by its qualified name                                                                                                                                                                                                                                                                                |
 | `J04002` | `module-path-owner-read-by-add-reads-exports-not-the-package`             | `--add-reads app=api` makes `app` read module-path module `api`, which exports `api` and not the `secret` package its import names                                                                                                                                                                                                                       |
@@ -619,13 +685,13 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04009` | `star-import-of-module-path-package-not-read`                             | the unnamed module star-imports `p`, which only unresolved module-path module `lib` holds                                                                                                                                                                                                                                                                |
 | `J04009` | `star-import-of-package-the-class-path-holds`                             | near miss: a class-path JAR also holds `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                                    |
 | `J04009` | `star-import-of-package-the-unnamed-module-declares`                      | near miss: the compilation's own sources declare `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                          |
-| `J04010` | `package-a-patch-archive-adds-to-a-module`                                | at `source: 25`, the unnamed module imports, star-imports and names by its qualified name a type of `newpkg`, which a patch archive adds to `java.base` without exporting it                                                                                                                                                                             |
+| `J04010` | `package-a-patch-archive-adds-to-a-module`                                | at `source: 27`, the unnamed module imports, star-imports and names by its qualified name a type of `newpkg`, which a patch archive adds to `java.base` without exporting it                                                                                                                                                                             |
 | `J04010` | `package-a-patch-archive-adds-exported-by-add-exports`                    | near miss: `--add-exports java.base/newpkg=ALL-UNNAMED` exports the patched package to the unnamed module                                                                                                                                                                                                                                                |
 | `J04010` | `star-import-of-package-the-unnamed-module-declares`                      | near miss: the unnamed module's own sources declare `sun.nio.ch`, so `import sun.nio.ch.*` names its own package                                                                                                                                                                                                                                         |
-| `J04012` | `class-path-signature-class-read-through-a-local`                         | at `source: 25`, a local takes the `sun.nio.ch.DirectBuffer` a class-path method returns: `J04012` at the call's `(`, and nothing at the member the local's `address()` reaches                                                                                                                                                                          |
-| `J04012` | `class-path-field-signature-class-not-visible`                            | at `source: 25`, the unnamed module calls `address()` on a class-path field whose type is `sun.nio.ch.DirectBuffer`, at the `.` of `.address`                                                                                                                                                                                                            |
-| `J04012` | `class-path-field-signature-class-checked-against-its-context`            | at `source: 25`, the unnamed module assigns a class-path field whose type is `sun.nio.ch.DirectBuffer` to an `Object` local, at the field read's own `.`                                                                                                                                                                                                 |
-| `J04012` | `class-path-signature-class-reported-once-per-class`                      | at `source: 25`, two class-path methods return `sun.nio.ch.DirectBuffer`; only the first call reports                                                                                                                                                                                                                                                    |
+| `J04012` | `class-path-signature-class-read-through-a-local`                         | at `source: 27`, a local takes the `sun.nio.ch.DirectBuffer` a class-path method returns: `J04012` at the call's `(`, and nothing at the member the local's `address()` reaches                                                                                                                                                                          |
+| `J04012` | `class-path-field-signature-class-not-visible`                            | at `source: 27`, the unnamed module calls `address()` on a class-path field whose type is `sun.nio.ch.DirectBuffer`, at the `.` of `.address`                                                                                                                                                                                                            |
+| `J04012` | `class-path-field-signature-class-checked-against-its-context`            | at `source: 27`, the unnamed module assigns a class-path field whose type is `sun.nio.ch.DirectBuffer` to an `Object` local, at the field read's own `.`                                                                                                                                                                                                 |
+| `J04012` | `class-path-signature-class-reported-once-per-class`                      | at `source: 27`, two class-path methods return `sun.nio.ch.DirectBuffer`; only the first call reports                                                                                                                                                                                                                                                    |
 
 ## Failure paths
 

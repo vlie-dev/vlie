@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=d3df6da09b2db635 compiler.err.var.might.not.have.been.initialized@7:32 compiler.err.var.might.not.have.been.initialized@12:41 compiler.err.var.might.not.have.been.initialized@18:53
+//! verdict: javac 27.0.1.1 reject h=d3df6da09b2db635 compiler.err.var.might.not.have.been.initialized@7:32 compiler.err.var.might.not.have.been.initialized@12:41 compiler.err.var.might.not.have.been.initialized@18:53
 class N {
     void use(int i) {}
 

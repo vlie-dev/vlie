@@ -226,13 +226,14 @@ fn reformat(source: &str) -> Result<String> {
         .spawn()
         .context("spawning rustfmt to format generated source")?;
 
-    child
+    let written = child
         .stdin
         .take()
         .expect("rustfmt stdin is piped")
-        .write_all(source.as_bytes())
-        .context("writing generated source to rustfmt stdin")?;
+        .write_all(source.as_bytes());
 
+    // A rustfmt that fails before it reads the source breaks the pipe, and its
+    // own message says why.
     let out = child
         .wait_with_output()
         .context("waiting for rustfmt to finish")?;
@@ -242,6 +243,7 @@ fn reformat(source: &str) -> Result<String> {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+    written.context("writing generated source to rustfmt stdin")?;
     String::from_utf8(out.stdout).context("rustfmt produced non-UTF-8 output")
 }
 
@@ -287,6 +289,13 @@ mod tests {
         if let Err(e) = run(Mode::Check) {
             panic!("{e:#}");
         }
+    }
+
+    #[test]
+    fn a_rejected_source_gives_the_message_of_rustfmt() {
+        let error = reformat("fn (").expect_err("no Rust source").to_string();
+        assert!(error.contains("rustfmt failed to format"), "{error}");
+        assert!(error.contains("<stdin>:1:5"), "{error}");
     }
 
     // ── Token map: prose doc lines must not steal a lexeme (C1) ───────────

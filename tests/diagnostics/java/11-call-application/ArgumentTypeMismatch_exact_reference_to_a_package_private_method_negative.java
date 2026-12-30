@@ -1,6 +1,6 @@
 //! tests: J11003 exact-reference-to-a-package-private-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ce6ed08105130c28
+//! verdict: javac 27.0.1.1 accept h=ce6ed08105130c28
 package p;
 
 class PackagePrivateReference {

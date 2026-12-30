@@ -3,7 +3,7 @@
 //! tests: J20003 ends-in-throw
 //! tests: J20003 if-else-both-return
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f23fb93113a24556
+//! verdict: javac 27.0.1.1 accept h=f23fb93113a24556
 class T {
   int a() { while (true) {} }
   int b(boolean x) { if (x) return 1; else return 2; }

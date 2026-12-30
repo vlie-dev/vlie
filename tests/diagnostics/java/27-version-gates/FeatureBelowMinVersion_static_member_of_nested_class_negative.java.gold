@@ -2,7 +2,7 @@
 //! release: 15
 //! tests: J27014 static-member-of-static-nested-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9cb399db0dcdf9f5
+//! verdict: javac 27.0.1.1 accept h=9cb399db0dcdf9f5
 // A static nested class, a class in an interface and an inner class's
 // constant variable may have static members below release 16.
 class Outer {

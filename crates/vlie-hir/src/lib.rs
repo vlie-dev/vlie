@@ -72,11 +72,11 @@ pub use expr::{
     MISSING_NAME, Path, UnaryOp,
 };
 pub use inference::{
-    CompoundAssignOperator, ExprTypeMap, ImplicitParam, ImplicitReturnRead, InferenceExtras,
-    InferenceResult, LambdaReceiverEntry, LoopJump, NonLocalLoopJump, SolvedTypeArgs, TypeName,
-    TypeRefSource,
+    CapturedIt, ClassImplicitParams, CompoundAssignOperator, ExprTypeMap, ImplicitParam,
+    ImplicitReturnRead, InferenceExtras, InferenceResult, LambdaReceiverEntry, LoopJump,
+    NonLocalLoopJump, SolvedTypeArgs, TypeName, TypeRefSource,
 };
-pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver};
+pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver, WhenCase};
 pub use pat::Pat;
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, IntroductionRule, PatternIntroduction,
@@ -84,9 +84,9 @@ pub use scopes::{
 };
 pub use source_map::{
     BodySites, BodySourceMap, CaseLabelSite, CatchSite, ConventionSite, ConventionSiteKind,
-    CreationSite, CstPtr, ExplicitTypeArgument, IMPLICIT_PARAMETER, ImplicitVariable, JavaSites,
-    JavacSite, KotlinSites, LocalClassSite, MethodRefSite, ParameterlessLambda, ResourceClose,
-    SafeVarargsParameter, SwitchCaseSite,
+    CreationSite, CstPtr, ExplicitTypeArgument, IMPLICIT_PARAMETER, ImplicitVariable,
+    IntersectionCastSite, JavaSites, JavacSite, KotlinSites, LocalClassSite, MethodRefSite,
+    ParameterlessLambda, ResourceClose, SafeVarargsParameter, SwitchCaseSite,
 };
 pub use sparse::{SparseKey, SparseMap, SparseSet};
 pub use stmt::Stmt;
@@ -454,6 +454,9 @@ pub struct Body<'db> {
     /// one name in declaration order, so a lookup is a binary search rather
     /// than a scan for each name the initialization reads.
     pub properties: Box<[BindingId<'db>]>,
+    /// The primary constructor's parameters that declare a property of the
+    /// class, in source order, in a body that binds them.
+    pub constructor_properties: Box<[BindingId<'db>]>,
     /// The `lateinit` locals of a Kotlin body, in source order. A read of one
     /// before it is assigned throws at run time, so no flow analysis has to
     /// show that it is assigned.

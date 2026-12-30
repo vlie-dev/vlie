@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-annotations
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Annotations requirements
@@ -10,9 +10,12 @@ revised: 2026-12-28
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/hir/kotlin/optin.rs,
+  tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
+  tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInSuppressesUsage.kt,
+  tests/diagnostics/kotlin/15-annotations/InheritedPublicMemberFromExperimentalSuperclassIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_bare_property.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_classpath_marker.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_constant_level_property.kt,
@@ -26,6 +29,8 @@ revised: 2026-12-28
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_propagated_marker.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_top_level_call.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_unresolved_call.kt,
+  tests/diagnostics/kotlin/15-annotations/PropertyUseSiteTargetOptInBoundary.kt,
+  tests/diagnostics/kotlin/15-annotations/PropertyDelegateAndInitializerOptInIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_warning_level.kt]
 
 When a resolved Kotlin call or property read reaches a source or

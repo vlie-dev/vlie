@@ -13,16 +13,16 @@ revised: 2026-12-28
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/LabeledLoopJumpsStayInTheFunction.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ExhaustiveWhenReturns.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsClean.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsFlagged.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ObjectExpressionFunctionMissingReturnIsFlagged.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ConcreteJavaSealedWhenLeavesLocalUnassigned.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/JumpToNoLoopNeverCompletes.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ArmsAfterMisplacedElseAreReachable.kt]
+  [tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_if_without_else.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_labeled_loop_jump.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_break_in_when.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_exhaustive_when_return.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_nothing_call.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_one_branch_diverges.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_object_expression_function.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_java_sealed_not_covered.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_break_leaves_the_loop.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_arm_after_else_completes.kt]
 
 When a reachable path of a Kotlin block-body function declared to return
 a type other than Unit or Nothing reaches the closing brace without
@@ -36,13 +36,13 @@ NoReturnInFunctionWithBlockBody.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInExpressionBody.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitReturnTypeExpressionBody.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/LocalPropertyReturnBeforeFeatureIsClean.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnBeforeForbidIsClean.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnAfterForbid.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInsideObjectPropertyGetterInExprBodyIsClean.kt,
+  [tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_explicit_type_gate.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_explicit_type_gate_accepted.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_type.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_local_property_initializer.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_local_property_before_forbid.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_local_property.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_object_property_getter.kt,
   crates/vlie-parser/src/analysis/kotlin/syntax_shape/cf_tests.rs]
 
 When an unlabeled explicit return targets an expression-body Kotlin
@@ -64,14 +64,14 @@ local-property returns without an error-level K20002 (REQ-9716).
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterReturnIsFlagged.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ExhaustiveWhenReturns.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterForLoopIsReachable.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterNothingCallIsFlagged.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/UnknownReceiverDoesNotEndFlow.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallWithNonLocalLoopJumpIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt]
+  [tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_return.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_exhaustive_when_return.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_code_after_for_loop.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_nothing_call.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_unresolved_receiver.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_nothing_call_with_non_local_loop_jump.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt]
 
 When a Kotlin function's control-flow graph has expressions with no path
 from entry, the flow analysis MUST report the warning K20003

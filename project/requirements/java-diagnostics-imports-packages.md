@@ -29,10 +29,11 @@ only instance fields or methods of the imported name.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/03-imports-and-packages/PackageDoesNotExist.java]
+  [tests/diagnostics/java/03-imports-and-packages/PackageDoesNotExist.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java]
 
 When a star import `p.*` names a package in which neither workspace
 source nor the classpath declares any type in `p` or a subpackage, the
@@ -75,14 +76,15 @@ fully-qualified name, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/03-imports-and-packages/StaticImportNotFromClassOrInterface.java]
+  [tests/diagnostics/java/03-imports-and-packages/StaticImportNotFromClassOrInterface.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java]
 
 When a static star import's owner does not resolve to a type but names
 an existing package, or a single-static import's owner resolves to no
-type, the import-map builder MUST report J03006
+type the file can use, the import-map builder MUST report J03006
 StaticImportNotFromClassOrInterface, because javac 25 reports
 `compiler.err.static.imp.only.classes.and.interfaces` there (JLS 7.5.3).
 

@@ -7,6 +7,7 @@ use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
+use vlie_types::Nullability;
 
 use super::super::super::{
     LoweringCtx, child_node, child_nodes, node_ident_range, node_ident_text, ptr_of,
@@ -388,11 +389,21 @@ fn generic_type_operand(node: &SyntaxNode) -> Option<TypeRef> {
     if node.kind() != SyntaxKind::KT_CALL_EXPR || is_call {
         return None;
     }
-    let mut path = Vec::new();
-    let mut callee = node.children().next()?;
+    let callee = node.children().next()?;
     if callee.kind() == SyntaxKind::KT_CALL_EXPR {
         return generic_type_operand(&callee);
     }
+    let mut named = named_type_operand(&callee)?;
+    if let TypeRef::Named { type_args, .. } = &mut named {
+        *type_args = kt_type_args(node).into_boxed_slice();
+    }
+    Some(named)
+}
+
+/// A name or qualified name in an expression-shaped type operand.
+fn named_type_operand(node: &SyntaxNode) -> Option<TypeRef> {
+    let mut path = Vec::new();
+    let mut callee = node.clone();
     while callee.kind() == SyntaxKind::KT_DOT_EXPR {
         path.push(node_ident_text(&callee)?);
         callee = callee.children().next()?;
@@ -403,11 +414,7 @@ fn generic_type_operand(node: &SyntaxNode) -> Option<TypeRef> {
     path.push(node_ident_text(&callee)?);
     let mut path = path.iter().rev().map(|n| vlie_def::Name::new(n.as_str()));
     let name = path.next_back()?;
-    let mut named = TypeRef::named(path.collect::<Box<[_]>>(), name);
-    if let TypeRef::Named { type_args, .. } = &mut named {
-        *type_args = kt_type_args(node).into_boxed_slice();
-    }
-    Some(named)
+    Some(TypeRef::named(path.collect::<Box<[_]>>(), name))
 }
 
 pub(super) fn lower_kt_callable_ref<'db>(
@@ -435,7 +442,21 @@ pub(super) fn lower_kt_callable_ref<'db>(
         .next()
         .filter(|c| !matches!(c.kind(), SyntaxKind::KT_NAME | SyntaxKind::KT_NAME_REF));
     let (receiver, type_ref) = if let Some(first) = first {
-        if is_kt_type(first.kind()) {
+        // A question mark before `::` makes the qualifier a type even
+        // when its name also denotes a singleton object or other value.
+        let nullable = node
+            .children_with_tokens()
+            .any(|child| child.kind() == SyntaxKind::QUESTION);
+        if nullable {
+            let ty = if is_kt_type(first.kind()) {
+                kt_type_ref(&first)
+            } else {
+                generic_type_operand(&first)
+                    .or_else(|| named_type_operand(&first))
+                    .unwrap_or(TypeRef::Error)
+            };
+            (None, Some(ty.or_nullable(Nullability::Nullable)))
+        } else if is_kt_type(first.kind()) {
             (None, Some(kt_type_ref(&first)))
         } else if let Some(type_ref) = generic_type_operand(&first) {
             (None, Some(type_ref))
@@ -446,7 +467,7 @@ pub(super) fn lower_kt_callable_ref<'db>(
         (None, None)
     };
     let method_name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("ref"));
-    ctx.alloc_expr_with_ptr(
+    let expression = ctx.alloc_expr_with_ptr(
         Expr::MethodRef {
             receiver,
             type_ref,
@@ -454,7 +475,11 @@ pub(super) fn lower_kt_callable_ref<'db>(
             type_args: Box::default(),
         },
         node,
-    )
+    );
+    if let Some(name) = node_ident_range(node) {
+        ctx.source_map.member_names.insert(expression, name);
+    }
+    expression
 }
 
 pub(super) fn lower_kt_string_template<'db>(

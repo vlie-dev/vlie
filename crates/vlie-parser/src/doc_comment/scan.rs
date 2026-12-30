@@ -18,7 +18,7 @@ use vlie_common::DiagnosticKind;
 
 use super::DocProblem;
 use super::markdown::Blocks;
-use super::reference::{Mode, parse_reference};
+use super::reference::{Mode, ParsedReference, parse_reference};
 use super::text::CommentText;
 use super::tree::{BlockTag, DocNode, DocParamType, DocReference};
 use crate::lexer::java::{
@@ -38,6 +38,13 @@ pub(super) enum Phase {
     Inline,
 }
 
+/// How far the records of a scan reached when a construct began.
+#[derive(Copy, Clone, Debug)]
+pub(super) struct Mark {
+    problems: usize,
+    links: usize,
+}
+
 /// A problem that ends the construct being read: its code and the index
 /// javac reports it at, or `None` for the last character the construct read.
 pub(super) type Failure = (DiagnosticKind, Option<usize>);
@@ -47,6 +54,7 @@ pub(super) struct Scanned {
     pub(super) problems: Vec<DocProblem>,
     pub(super) main_description: Vec<DocNode>,
     pub(super) block_tags: Vec<BlockTag>,
+    pub(super) markdown_links: Vec<DocReference>,
 }
 
 /// How a comment's text reads, as javac's `DocTree.Kind` of its text.
@@ -71,13 +79,26 @@ pub(super) fn scan(text: &CommentText, style: Style) -> Scanned {
         last_non_white: -1,
         problems: Vec::new(),
         markdown: (style == Style::Markdown).then(Blocks::default),
+        links: Vec::new(),
+        defined: Vec::new(),
+        paragraph_text: false,
+        label_at: None,
     };
     let (main_description, _) = s.content(Phase::Body);
     let mut block_tags = Vec::new();
     while s.more() && s.ch == '@' {
         block_tags.push(s.block_tag());
     }
+    // A link definition holds for the whole comment, before it too.
+    let defined = s.defined;
+    let markdown_links = s
+        .links
+        .into_iter()
+        .filter(|(label, _)| !defined.contains(label))
+        .map(|(_, reference)| reference)
+        .collect();
     Scanned {
+        markdown_links,
         problems: s.problems,
         main_description,
         block_tags,
@@ -99,6 +120,39 @@ pub(super) struct Scanner<'a> {
     pub(super) problems: Vec<DocProblem>,
     /// The block state of a Markdown comment, `None` for a `/** */` one.
     pub(super) markdown: Option<Blocks>,
+    /// The references of Markdown reference links, each with its label.
+    links: Vec<(String, DocReference)>,
+    /// The labels a Markdown comment defines a link for, in lower case.
+    defined: Vec<String>,
+    /// Whether the open paragraph holds text already, after which a line
+    /// can define no link.
+    pub(super) paragraph_text: bool,
+    /// The `[` of the label of the reference link read last.
+    label_at: Option<usize>,
+}
+
+/// The `]` that closes the `[` at `open` with no other bracket between
+/// them, an escaped one aside, as a link's label has none.
+fn closing_bracket(chars: &[char], open: usize) -> Option<usize> {
+    let mut i = open + 1;
+    while let Some(&c) = chars.get(i) {
+        match c {
+            '\\' => i += 1,
+            '[' => return None,
+            ']' => return Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// A link label as a definition and a use of it compare: in lower case,
+/// with each run of white space one space.
+fn normalized_label(label: &[char]) -> String {
+    let text: String = label.iter().collect();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase()
 }
 
 pub(super) fn is_white(c: char) -> bool {
@@ -186,12 +240,16 @@ impl Scanner<'_> {
         }
     }
 
-    pub(super) fn mark(&self) -> usize {
-        self.problems.len()
+    pub(super) fn mark(&self) -> Mark {
+        Mark {
+            problems: self.problems.len(),
+            links: self.links.len(),
+        }
     }
 
-    pub(super) fn discard(&mut self, mark: usize) {
-        self.problems.truncate(mark);
+    pub(super) fn discard(&mut self, mark: Mark) {
+        self.problems.truncate(mark.problems);
+        self.links.truncate(mark.links);
     }
 
     pub(super) fn skip_white(&mut self) {
@@ -295,6 +353,10 @@ impl Scanner<'_> {
                     self.plain();
                 }
                 '`' | '~' if markdown => self.code(&mut nodes),
+                '[' if markdown => {
+                    self.reference_link();
+                    self.plain();
+                }
                 '&' => {
                     self.entity_node(&mut nodes);
                 }
@@ -478,9 +540,21 @@ impl Scanner<'_> {
         let signature: Vec<char> = self.chars[pos..end].to_vec();
         let parsed = parse_reference(&signature, mode)
             .map_err(|(kind, at)| (kind, Some((pos as isize + at).max(0) as usize)))?;
-        let part = |span: Option<(usize, usize)>| {
-            span.map(|(a, b)| (self.slice(pos + a, pos + b), self.range(pos + a, pos + b)))
-        };
+        let at: Vec<usize> = (pos..=end).collect();
+        Ok(Some(self.doc_reference(&signature, &at, parsed)))
+    }
+
+    /// The reference `parsed` from `signature`, whose `i`th character stands
+    /// at the index `at[i]` of the text; `at` holds its end too.
+    fn doc_reference(
+        &self,
+        signature: &[char],
+        at: &[usize],
+        parsed: ParsedReference,
+    ) -> DocReference {
+        let text = |a: usize, b: usize| signature[a..b].iter().copied().collect::<SmolStr>();
+        let range = |a: usize, b: usize| self.range(at[a], at[b]);
+        let part = |span: Option<(usize, usize)>| span.map(|(a, b)| (text(a, b), range(a, b)));
         let (module, module_range) = part(parsed.module).unzip();
         let (type_text, type_range) = part(parsed.type_span).unzip();
         let (member, member_range) = part(parsed.member).unzip();
@@ -489,16 +563,16 @@ impl Scanner<'_> {
             list.into_iter()
                 .map(|p| DocParamType {
                     type_text: SmolStr::new(p.type_text),
-                    type_range: self.range(pos + p.type_start, pos + p.type_end),
+                    type_range: range(p.type_start, p.type_end),
                     name: p.name.map(SmolStr::new),
-                    name_range: p.name_span.map(|(a, b)| self.range(pos + a, pos + b)),
-                    range: self.range(pos + p.start, pos + p.end),
+                    name_range: p.name_span.map(|(a, b)| range(a, b)),
+                    range: range(p.start, p.end),
                 })
                 .collect()
         });
-        Ok(Some(DocReference {
-            text: self.slice(pos, end),
-            range: self.range(pos, end),
+        DocReference {
+            text: text(0, signature.len()),
+            range: range(0, signature.len()),
             module,
             module_range,
             type_text,
@@ -508,7 +582,79 @@ impl Scanner<'_> {
             fragment,
             fragment_range,
             params,
-        }))
+        }
+    }
+
+    /// Records the reference a Markdown reference link at the current `[`
+    /// names, as javac's `MarkdownTransformer` does: `[ref]`, `[ref][]` or
+    /// `[text][ref]`, where the label reads as a reference. A link
+    /// definition of the comment takes it back.
+    fn reference_link(&mut self) {
+        let open = self.bp;
+        if self.label_at == Some(open) {
+            return;
+        }
+        let Some(close) = closing_bracket(self.chars, open) else {
+            return;
+        };
+        let (open, close) = match self.at(close + 1) {
+            // `[text](url)` is an inline link.
+            '(' => return,
+            '[' => match closing_bracket(self.chars, close + 1) {
+                Some(end) => {
+                    self.label_at = Some(close + 1);
+                    if end == close + 2 {
+                        (open, close)
+                    } else {
+                        (close + 1, end)
+                    }
+                }
+                None => (open, close),
+            },
+            _ => (open, close),
+        };
+        let label = normalized_label(&self.chars[open + 1..close]);
+        // A label escapes the brackets of an array type.
+        let mut signature = Vec::new();
+        let mut at = Vec::new();
+        for i in open + 1..close {
+            let c = self.chars[i];
+            if c == '\n' || c == '\r' {
+                return;
+            }
+            if c == '\\' && matches!(self.at(i + 1), '[' | ']') {
+                continue;
+            }
+            signature.push(c);
+            at.push(i);
+        }
+        at.push(close);
+        if let Ok(parsed) = parse_reference(&signature, Mode::TypeOrMember) {
+            let reference = self.doc_reference(&signature, &at, parsed);
+            self.links.push((label, reference));
+        }
+    }
+
+    /// Records the link definition `[label]: destination` the current line
+    /// of a paragraph holds, or that the paragraph holds text: a definition
+    /// can't interrupt one.
+    pub(super) fn link_definition(&mut self) {
+        let mut open = self.bp;
+        while matches!(self.at(open), ' ' | '\t' | '>') {
+            open += 1;
+        }
+        let close = (self.at(open) == '[')
+            .then(|| closing_bracket(self.chars, open))
+            .flatten()
+            .filter(|close| self.at(close + 1) == ':');
+        match close {
+            Some(close) => {
+                self.defined
+                    .push(normalized_label(&self.chars[open + 1..close]));
+                self.label_at = Some(open);
+            }
+            None => self.paragraph_text = true,
+        }
     }
 
     pub(super) fn identifier(&mut self) -> Result<(String, usize, usize), Failure> {

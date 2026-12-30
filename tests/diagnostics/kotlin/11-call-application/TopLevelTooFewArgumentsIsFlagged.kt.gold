@@ -1,9 +1,0 @@
-## Source
-fun g(x: Int) {}
-
-fun f() { g() }
-       // ^^^ K11002
-
-## Diagnostics
-  (count: 1)
-K11002    KInvalidArgumentCount                'g' expects a value for parameter 'x', but none was supplied. Add or remove arguments to match 'g'.  3:11..3:14    "g()"

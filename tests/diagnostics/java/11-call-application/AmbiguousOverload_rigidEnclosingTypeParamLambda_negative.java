@@ -1,6 +1,6 @@
 //! tests: J11006 rigid-enclosing-type-param-functional-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b40b3ca92f31aa97
+//! verdict: javac 27.0.1.1 accept h=b40b3ca92f31aa97
 interface Scalar<T> {
     T value();
 }

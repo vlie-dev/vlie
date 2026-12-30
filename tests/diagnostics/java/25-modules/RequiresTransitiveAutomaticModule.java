@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 accept h=84a5abec063c0f69 compiler.warn.requires.transitive.automatic@8:25
+//! verdict: javac 27.0.1.1 accept h=84a5abec063c0f69 compiler.warn.requires.transitive.automatic@8:25
 // ===== file: modulepath/auto/pa/A.java =====
 package pa;
 

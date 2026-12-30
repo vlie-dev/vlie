@@ -1,6 +1,6 @@
 ## Source
 //! tests: J13010 unresolved-supertype
-//! verdict: javac 25.0.5 reject h=f3047dff3fe80313 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@5:1 compiler.err.cant.resolve(-,kindname.class)@5:17
+//! verdict: javac 27.0.1.1 reject h=f3047dff3fe80313 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@5:1 compiler.err.cant.resolve(-,kindname.class)@5:17
 interface A { default void run() {} }
 interface B { default void run() {} }
 class T extends Missing implements A, B {} //~ J06007
@@ -8,3 +8,6 @@ class T extends Missing implements A, B {} //~ J06007
 ## Diagnostics
   (count: 1)
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  5:17..5:24    "Missing"
+
+## Withheld from the javac verdict
+  compiler.err.types.incompatible@5:1 REQ-4759

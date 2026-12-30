@@ -1,0 +1,50 @@
+## Source
+//! tests: K11002 hidden-receiver-property-getter-sibling-near-miss
+//! verdict: kotlinc 2.4.20 reject h=b082982e40c6c746 INVISIBLE_REFERENCE@16:37 INVISIBLE_REFERENCE@17:39 INVISIBLE_REFERENCE@19:26 TOO_MANY_ARGUMENTS@24:44 NO_VALUE_FOR_PARAMETER@25:40 INVISIBLE_REFERENCE@30:35 INVISIBLE_REFERENCE@35:28 INVISIBLE_REFERENCE@38:29
+// ===== file: api/ProtectedBuilder.kt =====
+package api
+open class ProtectedBuilder(protected val label: String)
+// ===== file: HiddenTop.kt =====
+private val secret: String = "hidden"
+// ===== file: Use.kt =====
+import api.ProtectedBuilder
+
+interface Value<T> { fun get(): T }
+class PrivateBuilder(private val label: String)
+class VisibleBuilder(val label: String)
+open class Base(private val label: String)
+
+fun PrivateBuilder.only(): String = label //~ K04002
+fun ProtectedBuilder.only(): String = label //~ K04002
+class Child : Base("inner") {
+    fun only(): String = label //~ K04002
+}
+
+abstract class Owner {
+    abstract val label: Value<String>
+    fun PrivateBuilder.wrong() = label.get(0) //~ K11002
+    fun VisibleBuilder.wrong() = label.get() //~ K11002
+}
+
+fun localOnly(): String {
+    class Local(private val label: String)
+    return with(Local("inner")) { label } //~ K04002
+}
+
+fun anonymousOnly(): String {
+    val builder = object { private val label: String = "inner" }
+    return with(builder) { label } //~ K04002
+}
+
+fun lexicalOnly(): String = secret //~ K04002
+
+## Diagnostics
+  (count: 8)
+K04002    KInvisibleReference                  Cannot access 'label': it is private in 'PrivateBuilder'. Widen its visibility, or move the access into scope.  16:37..16:42  "label"
+K04002    KInvisibleReference                  Cannot access 'label': it is protected in 'ProtectedBuilder'. Widen its visibility, or move the access into scope.  17:39..17:44  "label"
+K04002    KInvisibleReference                  Cannot access 'label': it is private in 'Base'. Widen its visibility, or move the access into scope.  19:26..19:31  "label"
+K11002    KInvalidArgumentCount                'get' expects 0 arguments, but 1 was supplied. Add or remove arguments to match 'get'.  24:34..24:46  "label.get(0)"
+K11002    KInvalidArgumentCount                'get' expects a value for parameter 'index', but none was supplied. Add or remove arguments to match 'get'.  25:34..25:45  "label.get()"
+K04002    KInvisibleReference                  Cannot access 'label': it is private in 'Local'. Widen its visibility, or move the access into scope.  30:35..30:40  "label"
+K04002    KInvisibleReference                  Cannot access 'label': it is private in '<anonymous>'. Widen its visibility, or move the access into scope.  35:28..35:33  "label"
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'HiddenTop.kt'. Widen its visibility, or move the access into scope.  38:29..38:35  "secret"

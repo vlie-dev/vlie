@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11004 generic-call-as-variable-arity-element
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2c3a0dd4716bcb58
+//! verdict: javac 27.0.1.1 accept h=2c3a0dd4716bcb58
 // A generic call passed in a variable-arity position is no array, so it is
 // typed against the element type (JLS 15.12.2.4): `List.of(1, 2, 3)` for
 // `assertResult(T...)` with `T` a `List<Object>` is a `List<Object>`, alone

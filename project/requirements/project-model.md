@@ -30,16 +30,21 @@ workspace-trust refusal from diagnostic findings and other errors.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/vlie-project/src/sync/hashes.rs,
   crates/vlie-project/src/sync/inputs.rs,
+  crates/vlie-project/src/sync/inspection.rs,
   crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-project/tests/it/snapshot.rs,
+  crates/vlied/src/daemon/host.rs,
   crates/vlie-project/tests/it/concurrency.rs,
   crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/trust_cli.rs,
   tests/it/sync_cli.rs, tests/it/smoke.rs, tests/it/daemon/mcp.rs]
 
 When a trusted workspace's build files have changed since its last sync,
-a CLI or MCP call MUST synchronize the project model before answering,
-unless the caller explicitly requests skipping the sync.
+or its model lacks hashes or has a lower model feature level than the
+running sync, a CLI or MCP call MUST synchronize the project model
+before answering, unless the caller explicitly requests skipping the
+sync. A stale model without a selectable build tool MUST retain the
+stale notice and be used without starting a sync worker.
 
 For a Maven or Gradle project with a build descriptor and no model,
 `vlie check` MUST attempt the first sync if the workspace is trusted.
@@ -85,23 +90,25 @@ and editors that do not provide their own workspace-trust prompt.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/vlie-project/tests/it/trust_gate.rs,
+  tests/it/script_cli.rs, tests/it/smoke.rs,
   crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs, tests/it/trust_cli.rs]
 
 When a call needs a sync in a workspace the user has not trusted, Vlie
-MUST refuse it immediately with a message that names both the command
-granting trust and the option that proceeds without a sync.
+MUST refuse it immediately with a message that names what grants trust
+to that caller and, where the call has one, the option that proceeds
+without a sync. It MUST NOT name an option the caller lacks.
 
 Refusing immediately across both CLI and MCP rather than blocking on an
 interactive prompt or MCP `input_required` ensures non-interactive
-callers never hang and learn both paths forward directly from the
-refusal; on the CLI, this refusal exits with code 2.
+callers never hang and learn every path forward they have directly from
+the refusal; on the CLI, this refusal exits with code 2.
 
 ## REQ-0758
 
@@ -182,14 +189,19 @@ NOT run `vlie sync` automatically after a build file changes.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-project/src/sync/config.rs,
+- tests: [crates/vlie-project/src/sync/bazel/incremental_tests.rs,
+  crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
+  crates/vlie-project/src/sync/run.rs,
+  crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 The `.vlie/project.json` schema MUST carry a `version` field and stay
-forward-compatible.
+forward-compatible. Each successful sync MUST record the writer release
+and a model feature level that increases when sync records new fields.
+An absent level means zero.
 
 A model that fails the validation the reader applies MUST NOT be
 written: the write fails naming the broken rule and the module, so a
@@ -266,8 +278,9 @@ later or a `JAVA_HOME` setting.
   crates/vlie-project/tests/bazel_sync.rs, tests/it/trust_cli.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
-When a build file changes after the last sync, Vlie MUST report the info
-diagnostic "Project model is stale. Run `vlie sync`."
+When a build file changes after the last sync or a model lacks current
+sync information, Vlie MUST report the info diagnostic "Project model is
+stale. Run `vlie sync`."
 
 ## REQ-1134
 
@@ -325,14 +338,17 @@ executable bit, warn, and retry.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
+  crates/vlie-project/src/sync/redact.rs,
   crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-project/src/config/sync.rs, tests/it/sync_cli.rs,
-  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/tests/it/private_network.rs,
+  crates/vlie-project/src/config/sync.rs,
+  crates/vlie-project/src/sync/download.rs, tests/it/sync_cli.rs,
+  crates/vlie-lsp/tests/it/session.rs, tests/it/private_network.rs,
   crates/vlie-project/tests/it/template.rs]
 
 When the network is unavailable during sync, `vlie sync` MUST suggest
@@ -340,6 +356,11 @@ When the network is unavailable during sync, `vlie sync` MUST suggest
 automatic syncs MUST use workspace `[sync]` offline mode and build
 arguments, with per-run flag overrides. Changing the table MUST make the
 model stale.
+
+A failed download MUST be reported with its host, whether the proxy, the
+credentials, the certificate, or a missing artifact failed it, and the
+settings file that applies. No message, record, or log of a sync may
+contain a credential.
 
 ## REQ-1141
 
@@ -465,7 +486,7 @@ error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java,
-  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_kotlin_expression_body_negative.java]
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_kotlin_expression_body_negative.java]
 
 Where several archives or Java Development Kit (JDK) platforms hold a
 class, the members, supertypes, annotations and module of the class that
@@ -667,7 +688,7 @@ through project dependency edges.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/it/smoke.rs, tests/it/daemon/upgrade.rs]
 
@@ -738,11 +759,10 @@ dependency recovery.
 - tests: [crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-project/tests/it/freshness.rs, tests/it/trust_cli.rs]
 
-When a synced workspace's build files have not changed (or the caller
-passes `--no-sync`, or `.vlie/project.json` carries no recorded
-build-file hashes and no build file is newer than its `synced_at`),
-project loads MUST read the cached `.vlie/project.json` without invoking
-the build tool again.
+When a synced workspace's recorded build-file hashes match and its model
+feature level is at least the running level (or the caller passes
+`--no-sync`), project loads MUST read the cached `.vlie/project.json`
+without invoking the build tool again.
 
 ## REQ-8723
 
@@ -956,7 +976,7 @@ element.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/incremental.rs,
   crates/vlie-project/src/sync/bazel/incremental_tests.rs,
@@ -985,7 +1005,7 @@ be established reliably.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/tests.rs,
   crates/vlie-project/tests/bazel_kotlin_sync.rs,
@@ -1005,7 +1025,7 @@ code, and compiler flags that the build itself compiles with.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-config/src/sync.rs,
   crates/vlie-project/src/config/sync.rs,
@@ -1023,7 +1043,7 @@ model size bounded to the targets being worked on.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/actions.rs,
   crates/vlie-project/src/sync/bazel/tests.rs,
@@ -1082,3 +1102,20 @@ process environment from the current sync.
 
 The opt-in permits a daemon to remain alive between syncs and may use a
 Maven version different from the project's wrapper.
+
+## REQ-1145
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/environment.rs,
+  crates/vlie-project/tests/it/private_network.rs, tests/it/daemon.rs,
+  tests/it/private_network.rs]
+
+A sync MUST run with the environment of the client that asked for it,
+limited to the allowed variables and those `[sync] environment` names,
+and MUST work behind a proxy, against a private repository, and with a
+private certificate authority that the build tool's settings declare. An
+editor MUST be able to add an environment file or its login shell's
+environment.

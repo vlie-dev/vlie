@@ -1,6 +1,6 @@
 //! tests: J08001 nested-call-of-class-file-varargs-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b4e4ee0484355827
+//! verdict: javac 27.0.1.1 accept h=b4e4ee0484355827
 // A class file's variable-arity `concat` and its fixed-arity sibling
 // `concat(Pub<? extends Pub<? extends T>>, int)` disagree at the second
 // argument, so `Flux.error(...)` there gets no target before selection and

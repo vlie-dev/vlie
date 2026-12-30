@@ -54,6 +54,13 @@ pub fn valid_property(name: &str, value: &str) -> bool {
         && !value.contains('\0')
 }
 
+/// Validate the name of an environment variable.
+pub fn valid_variable(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains('=')
+        && !name.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 /// Validate a workspace-relative Gradle init script file.
 ///
 /// # Errors

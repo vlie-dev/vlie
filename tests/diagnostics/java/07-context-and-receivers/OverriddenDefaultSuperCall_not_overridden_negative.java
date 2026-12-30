@@ -1,6 +1,6 @@
 //! tests: J07019 method-not-overridden-elsewhere
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a47dec80d28d44d9
+//! verdict: javac 27.0.1.1 accept h=a47dec80d28d44d9
 interface Base {
     default void run() { }
     default void stop() { }

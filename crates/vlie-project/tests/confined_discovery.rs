@@ -15,7 +15,7 @@ fn discovery_ignores_outside_descriptors_modules_and_source_roots() {
     let outside = outside.path().canonicalize().unwrap();
     fs::write(
         outside.join("build.gradle"),
-        "sourceCompatibility = '8'\nkotlinOptions.languageVersion = '1.9'",
+        "sourceCompatibility = '8'\nkotlinOptions.languageVersion = '2.1'",
     )
     .unwrap();
     fs::create_dir_all(outside.join("src/main/java")).unwrap();

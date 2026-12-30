@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=3491c888291ab957 UNRESOLVED_REFERENCE@4:23 ABSTRACT_SUPER_CALL@7:30
+//! tests: K07005 unresolved-supertype
+interface I { fun f() }
+abstract class Base : Missing(), I { //~ K06001
+}
+class D : Base() {
+    override fun f() { super.f() }
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  4:23..4:30    "Missing"

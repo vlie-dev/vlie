@@ -1,5 +1,5 @@
 //! tests: J08001 diamond-argument-joins-enclosing-call
-//! verdict: javac 25.0.5 reject h=57b32b031b4a00dd compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:26
+//! verdict: javac 27.0.1.1 reject h=57b32b031b4a00dd compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:26
 // A diamond passed to a generic method is solved in that method's bound set
 // (JLS 15.9.3, 18.5.2): `new TypeFilter<>(Call.class)` bounds its `T` only
 // from above, and `getElements`'s `E` meets it, so the call is a

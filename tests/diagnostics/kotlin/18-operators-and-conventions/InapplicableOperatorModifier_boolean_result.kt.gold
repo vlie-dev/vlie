@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class V {
+    operator fun contains(o: V): Int = 0 //~ K18002 boolean-result
+    operator fun hasNext(): Boolean? = true //~ K18002 boolean-result
+}
+
+## Diagnostics
+  (count: 2)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'contains' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'hasNext' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  6:5..6:13     "operator"

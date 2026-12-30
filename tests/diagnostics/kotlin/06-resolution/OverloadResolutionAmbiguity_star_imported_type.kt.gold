@@ -1,0 +1,85 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fd41e601375a9c7d OVERLOAD_RESOLUTION_AMBIGUITY@31:19 OVERLOAD_RESOLUTION_AMBIGUITY@33:22 OVERLOAD_RESOLUTION_AMBIGUITY@34:15 OVERLOAD_RESOLUTION_AMBIGUITY@35:16 OVERLOAD_RESOLUTION_AMBIGUITY@36:34 OVERLOAD_RESOLUTION_AMBIGUITY@37:10 OVERLOAD_RESOLUTION_AMBIGUITY@38:5 OVERLOAD_RESOLUTION_AMBIGUITY@39:19 OVERLOAD_RESOLUTION_AMBIGUITY@40:18 OVERLOAD_RESOLUTION_AMBIGUITY@41:22 OVERLOAD_RESOLUTION_AMBIGUITY@45:8 OVERLOAD_RESOLUTION_AMBIGUITY@46:22 OVERLOAD_RESOLUTION_AMBIGUITY@50:23 OVERLOAD_RESOLUTION_AMBIGUITY@51:16 OVERLOAD_RESOLUTION_AMBIGUITY@54:15 OVERLOAD_RESOLUTION_AMBIGUITY@56:26 OVERLOAD_RESOLUTION_AMBIGUITY@58:2 OVERLOAD_RESOLUTION_AMBIGUITY@61:21
+// Two star imports declare the names, so each use in a type is ambiguous. One
+// report stands at the name, or at the first name of a qualified type whose
+// nested class both have. The alias of an ambiguous name is declared all the
+// same.
+// ===== file: a.kt =====
+package a
+
+open class Shared {
+    class Both
+}
+class Box<T>
+annotation class Marker
+typealias Text = String
+// ===== file: b.kt =====
+package b
+
+open class Shared {
+    class Both
+}
+class Box<T>
+annotation class Marker
+typealias Text = String
+// ===== file: main.kt =====
+package app
+
+import a.*
+import b.*
+import java.util.*
+
+typealias Named = Shared //~ K06008 star-imported-type
+
+fun parameter(value: Shared) {} //~ K06008 star-imported-type
+fun result(): Shared? = null //~ K06008 star-imported-type
+fun box(value: Box<String>) {} //~ K06008 star-imported-type
+fun argument(values: Map<String, Shared>) {} //~ K06008 star-imported-type
+fun <T : Shared> bound(value: T) {} //~ K06008 star-imported-type
+fun Shared.extension() {} //~ K06008 star-imported-type
+fun nested(value: Shared.Both) {} //~ K06008 star-imported-type
+fun alias(value: Text) {} //~ K06008 star-imported-type
+fun function(value: (Shared) -> Unit) {} //~ K06008 star-imported-type
+fun aliased(value: Named) {}
+
+fun tested(value: Any): Any = when (value) {
+    is Shared -> 1 //~ K06008 star-imported-type
+    else -> value as Shared //~ K06008 star-imported-type
+}
+
+fun called() {
+    val list = listOf<Shared>() //~ K06008 star-imported-type
+    val local: Shared? = null //~ K06008 star-imported-type
+}
+
+class Child : Shared() //~ K06008 star-imported-type
+
+val anonymous = object : Shared() {} //~ K06008 star-imported-type
+
+@Marker //~ K06008 star-imported-type
+fun marked() {}
+
+class Holder(@field:Marker val value: Int) //~ K06008 star-imported-type
+
+val repaired: a.Shared = a.Shared()
+
+## Diagnostics
+  (count: 18)
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  31:19..31:25  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  33:22..33:28  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  34:15..34:21  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Box' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  35:16..35:19  "Box"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  36:34..36:40  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  37:10..37:16  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  38:5..38:11   "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  39:19..39:25  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Text' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  40:18..40:22  "Text"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  41:22..41:28  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  45:8..45:14   "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  46:22..46:28  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  50:23..50:29  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  51:16..51:22  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  54:15..54:21  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  56:26..56:32  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Marker' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  58:2..58:8    "Marker"
+K06008    KOverloadResolutionAmbiguity         'Marker' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  61:21..61:27  "Marker"

@@ -171,6 +171,16 @@
           "default": "ask",
           "description": "When a build file changes, or a Maven or Gradle folder that was never synced opens or is added: \"ask\" asks before running the build tool to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" only for a workspace you trust, because a sync runs its build."
         },
+        "vlie.syncEnvironmentFile": {
+          "type": "string",
+          "default": "",
+          "description": "A file of NAME=value lines that a project sync adds to the editor's environment, such as proxy settings or JAVA_HOME. A relative path starts at the workspace root. Only the variables that pass to a build tool take effect."
+        },
+        "vlie.syncLoginShell": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add the environment of your login shell to a project sync, for an editor started from the desktop, which doesn't have it. Not available on Windows."
+        },
         "vlie.telemetry": {
           "type": "boolean",
           "default": false,

@@ -305,10 +305,17 @@ impl ServerState {
             .project_configs
             .get(index)
             .map(|(_, config)| config);
-        let same_severity = previous.is_some_and(|old| old.lint.same_severity_config(&config.lint));
+        let path_lints = vlie_workspace::path_lints(&config, &root);
+        let path_lints_changed =
+            existing.is_some_and(|handle| handle.path_lints(&self.workspace.db) != &path_lints);
         let rule_params_changed =
             previous.is_some_and(|old| old.lint.rule_params != config.lint.rule_params);
-        let db_lint_changed = !same_severity || rule_params_changed || baseline_changed;
+        // The project-wide levels stay, so the installed configuration takes
+        // what else changed.
+        let in_place = existing
+            .filter(|_| previous.is_some_and(|old| old.lint.same_severity_config(&config.lint)));
+        let db_lint_changed =
+            in_place.is_none() || path_lints_changed || rule_params_changed || baseline_changed;
         let trusted = index == 0 && self.is_folder_trusted(&root);
         let workspace_changed = index == 0
             && (previous.is_none_or(|old| {
@@ -346,24 +353,33 @@ impl ServerState {
             }
         }
         if db_lint_changed {
-            // Update rule parameters and baseline in place when no severity or
-            // enablement field changed so the existing DiagnosticsConfig handle
-            // stays identical and check_enabled / all_diagnostics callers do
-            // not re-execute.
-            if let (true, Some(handle)) = (same_severity, existing) {
+            // Update rule parameters, path settings and baseline in place when
+            // no project-wide severity or enablement field changed, so the
+            // DiagnosticsConfig handle stays identical and check_enabled /
+            // all_diagnostics callers re-execute only in files whose settings
+            // changed.
+            if let Some(handle) = in_place {
                 use salsa::Setter as _;
                 if rule_params_changed {
                     handle
                         .set_rule_params(&mut self.workspace.db)
                         .to(config.lint.rule_params.clone());
                 }
+                if path_lints_changed {
+                    handle.set_path_lints(&mut self.workspace.db).to(path_lints);
+                }
                 if baseline_changed {
                     handle.set_baseline(&mut self.workspace.db).to(baseline);
                 }
             } else {
                 // An editor shows every level; the client filters.
-                let diagnostics =
-                    vlie_workspace::diagnostics_config(&self.workspace.db, &config, None, baseline);
+                let diagnostics = vlie_workspace::diagnostics_config(
+                    &self.workspace.db,
+                    &config,
+                    &root,
+                    None,
+                    baseline,
+                );
                 let mut configs = self.workspace.db.diagnostics_configs().to_vec();
                 if let Some((_, entry)) = configs.get_mut(index) {
                     *entry = diagnostics;
@@ -421,6 +437,66 @@ mod tests {
     #[salsa::tracked(returns(copy))]
     fn probe_only_check_enabled(db: &dyn Db, source: SourceFile) -> bool {
         check_enabled(db, source.file_id(db), DiagnosticKind::UnusedImport)
+    }
+
+    /// REQ-6227: a reload that changes only settings by path keeps the
+    /// configuration's handle and re-executes checks only in the files whose
+    /// settings changed.
+    #[test]
+    fn a_path_only_live_reload_reruns_checks_only_where_settings_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let config_path = root.path().join(".vlie.toml");
+        let write = |exclude: &str, level: &str| {
+            let text = format!(
+                "[lint]\nexclude = [{exclude}]\n[[lint.overrides]]\nfiles = [\"a/**\"]\n\
+                 [lint.overrides.rules]\nJ50001 = \"{level}\"\n"
+            );
+            std::fs::write(&config_path, text).unwrap();
+        };
+        write("", "off");
+        let logs = Arc::new(Mutex::new(Some(Vec::new())));
+        let mut state = ServerState::for_test();
+        state.workspace.db = VlieDatabase::with_logs(Arc::clone(&logs));
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+        let sources = ["a/A.java", "b/B.java"].map(|path| {
+            let file_id = FileId::new(if path.starts_with('a') { 0 } else { 1 });
+            let path = Vfs::canonical_path(&root.path().join(path));
+            let source = SourceFile::new(
+                &state.workspace.db,
+                file_id,
+                vlie_salsa::SourceText::from("class A {}"),
+                ContentHash::of("class A {}"),
+                Language::Java,
+                vlie_common::logical_path(&path),
+            );
+            state.workspace.db.insert_file(file_id, source);
+            source
+        });
+        let handle = state.workspace.db.diagnostics_configs()[0].1;
+        let probe = |state: &ServerState| {
+            *logs.lock() = Some(Vec::new());
+            let on = sources.map(|source| probe_only_check_enabled(&state.workspace.db, source));
+            let ran = logs.lock().take().unwrap();
+            let count = ran
+                .iter()
+                .filter(|event| event.contains("probe_only_check_enabled"))
+                .count();
+            (on, count)
+        };
+        assert_eq!(probe(&state), ([false, true], 2));
+        for (exclude, level, expected) in [
+            ("", "hint", ([true, true], 1)),
+            ("\"b/**\"", "hint", ([true, false], 1)),
+            ("\"b/**\", \"z/**\"", "hint", ([true, false], 0)),
+        ] {
+            write(exclude, level);
+            assert!(state.reload_project_configs(|_| true));
+            assert_eq!(probe(&state), expected, "exclude = [{exclude}], {level}");
+            assert!(state.workspace.db.diagnostics_configs()[0].1 == handle);
+        }
+        // An unchanged file changes nothing.
+        assert!(!state.reload_project_configs(|_| true));
     }
 
     #[test]

@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0908fb42e20967ce UNRESOLVED_REFERENCE@5:24
+//! tests: K06004 unresolved-member-access
+class Box
+
+fun f(b: Box): Int = b.missing
+                  // ^^^^^^^^^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:22..5:31    "b.missing"

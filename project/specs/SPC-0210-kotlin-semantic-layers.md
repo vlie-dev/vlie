@@ -2,7 +2,7 @@
 id: SPC-0210
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-1220, REQ-1221, REQ-1222, REQ-1112]
 ---
 
@@ -38,29 +38,34 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 
 ### Front-end layer inventory (L1–L8)
 
-| Layer                               | Current entry points                                                                                                                                | Current implementation state                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| L1: Name and member resolution      | `vlie-resolve::resolve` (`resolve_name_in_body`, `resolve_path`), `vlie-infer::walk::{resolve, delegate, convention}`                               | Resolves locals, parameters, implicit receivers, class members, top-level items, and imports; emits `K06004`–`K06017` including convention calls (`K06015`), `when` enum/sealed shorthand (`K06016`), and context parameters (`K06017`)                                                                                                                                                             |
-| L2: Stdlib and library metadata     | `vlie_stubs::detect_kotlin_stdlib`, `vlie-stubs::{kotlin_metadata, kotlin_builtins}`, `vlie-def::KotlinBuiltinDecl`                                 | Stdlib JAR auto-detection (`$KOTLIN_STDLIB`, `$KOTLIN_HOME`, `kotlinc` on `$PATH`, common roots) and `MemberKind::Property` bytecode mapping (`REQ-9890`) are live, alongside partial `@Metadata` and `.kotlin_builtins` decoding                                                                                                                                                                   |
-| L3: Type inference                  | `vlie_infer::infer::kotlin::KotlinPolicy`, `vlie-infer::walk::{kotlin_call, call, expr, flow, delegate}`                                            | Drives themes 08–12, 18, and 23; supports builder inference via `TypeKind::InferVar` (`InferVarFlavour::BuilderReceiver`), `InferenceContext::lambda_receiver_scopes`, and delegated properties (`K16006`, `K16007`, `K16014`–`K16017`); `KotlinPolicy` owns its reduction and resolution in `infer/kotlin.rs`, using the neutral `infer/constraints/` module                                       |
-| L4: Visibility                      | `vlie_resolve::is_visible`, `vlie_infer::walk::{resolve, setter_access}`, `vlie_resolve::import_map`, `vlie_analysis::semantic::kotlin::visibility` | Checks declaration-header exposure (`K04001`) and hidden types in declarations (`K04004`) in semantic analysis, use-site access (`K04002`, `K04003`, `K04004`) during inference, and imports of private declarations (`K04002`) in the import map                                                                                                                                                   |
-| L5: CFG and dataflow                | `vlie-cfg::{cfg, definite_assignment, final_write_violations, flow_diagnostics}`                                                                    | Provides reachability, definite assignment, reassignment of a `val` local or a parameter (`K21001`, `K21002`), missing/disallowed returns (`K20001`, `K19009`), non-local jumps (`K19010`, `K19011`), and `tailrec` in `try` (`KTailRecursionInTry`); smart casts and writes to a Java property without a setter (`K21002`, `walk/setter_access.rs`) run in L3 (`vlie-infer`)                       |
-| L6: Inheritance and overrides       | `vlie_analysis::semantic::kotlin::inheritance`, `vlie_analysis::semantic::kotlin::expansive_inheritance`                                            | Implements `K13001`–`K13010` and theme 14 class-kind checks (`K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`) over the override table of source and class-file supertypes (`SPC-1640`)                                                                                                                                                                                         |
-| L7: Constant evaluation             | `vlie-def::AnnotationArgument` (`enum_constant`), `vlie-resolve::constant` (`constant/kotlin.rs`)                                                   | Reads enum constants for `K15001` from source annotation bodies and binary annotation values; evaluates literals, `const val` properties, built-in operators and members, numeric limits, unsigned arithmetic, comparisons, bitwise functions, and explicit conversions.                                                                                                                            |
-| L8: Multiplatform `expect`/`actual` | `vlie_def::expect_actual::workspace_expect_actual_index`, `vlie_common::kmp::classify_source_set`                                                   | Indexes each shared file once under its declaring source set and matches declarations by package, enclosing classes and signature across transitive source-set edges, including actual type aliases and the members they fulfill. Navigation uses the same match after normalizing imports and type annotations. Synthetic enum members do not participate. Paths supply source-set classification. |
+| Layer                               | Current entry points                                                                                                                                | Current implementation state                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1: Name and member resolution      | `vlie-resolve::resolve` (`resolve_name_in_body`, `resolve_path`), `vlie-infer::walk::{resolve, delegate, convention}`                               | Resolves locals, parameters, implicit receivers, class members, top-level items, and imports; emits `K06004`–`K06017` including convention calls (`K06015`), `when` enum/sealed shorthand (`K06016`), and context parameters (`K06017`)                                                                                                                                                               |
+| L2: Stdlib and library metadata     | `vlie_stubs::detect_kotlin_stdlib`, `vlie-stubs::{kotlin_metadata, kotlin_builtins}`, `vlie-def::KotlinBuiltinDecl`                                 | Stdlib JAR auto-detection (`$KOTLIN_STDLIB`, `$KOTLIN_HOME`, `kotlinc` on `$PATH`, common roots) and `MemberKind::Property` bytecode mapping (`REQ-9890`) are live, alongside partial `@Metadata` and `.kotlin_builtins` decoding                                                                                                                                                                     |
+| L3: Type inference                  | `vlie_infer::infer::kotlin::KotlinPolicy`, `vlie-infer::walk::{kotlin_call, call, expr, flow, delegate}`                                            | Drives themes 08–12, 18, and 23; supports builder inference via `TypeKind::InferVar` (`InferVarFlavour::BuilderReceiver`), `InferenceContext::lambda_receiver_scopes`, and delegated properties (`K16006`, `K16007`, `K16014`–`K16017`); `KotlinPolicy` owns its reduction and resolution in `infer/kotlin.rs`, using the neutral `infer/constraints/` module                                         |
+| L4: Visibility                      | `vlie_resolve::is_visible`, `vlie_infer::walk::{resolve, setter_access}`, `vlie_resolve::import_map`, `vlie_analysis::semantic::kotlin::visibility` | Checks declaration-header exposure (`K04001`) and hidden types in declarations (`K04004`) in semantic analysis, use-site access (`K04002`, `K04003`, `K04004`) during inference, and imports of private declarations (`K04002`) in the import map                                                                                                                                                     |
+| L5: CFG and dataflow                | `vlie-cfg::{cfg, definite_assignment, final_write_violations, flow_diagnostics}`                                                                    | Provides reachability, definite assignment, reassignment of a `val` local or a parameter (`K21001`, `K21002`), missing/disallowed returns (`K20001`, `K19009`), non-local jumps (`K19010`, `K19011`), and `tailrec` in `try` (`KTailRecursionInTry`); smart casts and writes to a read-only property, field, enum entry or implicit `it` (`K21002`, `walk/setter_access.rs`) run in L3 (`vlie-infer`) |
+| L6: Inheritance and overrides       | `vlie_analysis::semantic::kotlin::inheritance`, `vlie_analysis::semantic::kotlin::expansive_inheritance`                                            | Implements `K13001`–`K13010` and theme 14 class-kind checks (`K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`) over the override table of source and class-file supertypes (`SPC-1640`)                                                                                                                                                                                           |
+| L7: Constant evaluation             | `vlie-def::AnnotationArgument` (`enum_constant`), `vlie-resolve::constant` (`constant/kotlin.rs`)                                                   | Reads enum constants for `K15001` from source annotation bodies and binary annotation values; evaluates literals, `const val` properties, built-in operators and members, numeric limits, unsigned arithmetic, comparisons, bitwise functions, and explicit conversions.                                                                                                                              |
+| L8: Multiplatform `expect`/`actual` | `vlie_def::expect_actual::workspace_expect_actual_index`, `vlie_common::kmp::classify_source_set`                                                   | Indexes each shared file once under its declaring source set and matches declarations by package, enclosing classes and signature across transitive source-set edges, including actual type aliases and the members they fulfill. Navigation uses the same match after normalizing imports and type annotations. Synthetic enum members do not participate. Paths supply source-set classification.   |
 
 ### Implemented layer capabilities
 
 - Kotlin library extension calls use the implicit receivers in tower
   order when no receiver is written. Kotlin call selection compares
   applicable candidates in the first viable scope level, using the
-  Kotlin candidate model in `walk/kotlin_call` (SPC-0550). The candidate
-  must accept the arguments, accounting for defaults and varargs. For a
+  Kotlin candidate model in `walk/kotlin_call` (SPC-0550). A level is
+  viable when a candidate takes the arguments' declared types. Only when
+  no level is does selection search the levels again with the types that
+  unstable smart casts give the arguments (SPC-1680). The candidate must
+  accept the arguments, accounting for defaults and varargs. For a
   library candidate, metadata supplies parameter names, default flags,
   and vararg positions. The value-parameter mapping aligns positional
   and named arguments with the types checked for applicability and
   allows omitted defaulted parameters. Explicit and implicit receivers
-  match using the target platform's type mapping.
+  match using the target platform's type mapping. Binary top-level
+  library callables are filtered by the reading file's Kotlin API
+  version during package lookup (`SPC-0720`).
 - **Convention operators (L1)**: `lookup_operator`
   (`crates/vlie-infer/src/walk/delegate.rs`) resolves `getValue`,
   `setValue`, and `provideDelegate` over the receiver's member closure
@@ -69,10 +74,14 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   `crates/vlie-infer/src/walk/convention.rs` reuses `lookup_operator`
   for `for`-loop (`iterator`/`hasNext`/`next`) and destructuring
   (`componentN`) conventions.
-- **Context-sensitive `when` resolution (L1)**: `when` arms resolve bare
-  enum constants and singleton object leaves through transitive sealed
-  subtype edges against the subject's expected type (`K06016`,
-  REQ-8525).
+- **Context-sensitive `when` resolution (L1)**: with
+  `ContextSensitiveResolutionUsingExpectedType` enabled, `when` arms
+  resolve bare enum constants and singleton object leaves through
+  transitive sealed subtype edges against the subject's expected type.
+  An ordinary value already compatible with that type wins (`K06016`,
+  REQ-8525). A bare name after `is`, or on the right of `==`, that
+  ordinary resolution doesn't find resolves the same way against the
+  operand's type.
 - **Context parameters (L1)**: `FunctionItem` and `PropertyItem` retain
   `context_params` collected from `KT_CONTEXT_RECEIVER_LIST`;
   `check_ambiguous_context_argument` inspects the enclosing function's
@@ -82,7 +91,7 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   (canonically `NotNull` and absorbing until solved). Builder lambdas
   bind their receiver `this` through
   `InferenceContext::lambda_receiver_scopes`, and method lookup records
-  constraints solved by LUB (`K10007`, `K10008`, `K10009`).
+  constraints solved by LUB (`K10003`–`K10005`).
 - **Member delegated-property contract (L3)**: the initialization body
   of a class (`function_body` at `FunctionLoc::class_init`) declares
   each delegated property as a `Stmt::Let` with its delegate, so
@@ -110,13 +119,10 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   gold `// MODULE: <id>` markers, `REQ-7904`, `REQ-1111`).
 - **Version gates**:
   `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` implements
-  `K27001` through `K27009`, `K27012`, and `K27018` (`SealedInterface`,
-  `ValueClass`, `FunInterface`, `DataObject`, `WhenGuard`,
-  `ContextReceiver`, `DefinitelyNonNullType`, `RangeUntilOperator`,
-  `NestedTypeAlias`, `JvmAnnotationInInterfaceCompanion`, and
-  `NameBasedDestructuring`), and `feature_gates.rs` implements `K27010`,
-  `K27011` and `K27014`–`K27017` (`TrailingComma`,
-  `MultiDollarInterpolation`, `ExplicitBackingField`, `LocalTypeAlias`,
+  `K27005`, `K27006`, `K27009` and `K27018` (`WhenGuard`,
+  `ContextReceiver`, `NestedTypeAlias`, and `NameBasedDestructuring`),
+  and `feature_gates.rs` implements `K27011` and `K27014`–`K27017`
+  (`MultiDollarInterpolation`, `ExplicitBackingField`, `LocalTypeAlias`,
   `CollectionLiteral`, `ContractSyntax`). `vlie-cfg` implements `K27013`
   (`BreakContinueInInlineLambda`).
 
@@ -128,7 +134,7 @@ a sound structural or receiver-less use-site subset, that subset ships
 first while unmodeled facets stay silent (`REQ-1221`). Every shipped
 sound-subset diagnostic must carry clean-negative gold fixtures proving
 skipped or unmodeled forms stay silent (for example,
-`tests/diagnostics/kotlin/12-nullability/MemberValGuardedIsClean.kt`),
+`tests/diagnostics/kotlin/12-nullability/UnsafeCall_member-val-guarded.kt`),
 and regenerating the full gold suite after adding a check must produce
 zero collateral changes. Revisit this policy if users report that silent
 false-negative gaps in shipped sound-subset diagnostics cost more than

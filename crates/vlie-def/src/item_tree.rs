@@ -885,6 +885,17 @@ pub enum MemberItem {
 pub const CONSTRUCTOR_NAME: &str = "<init>";
 
 impl MemberItem {
+    /// Whether the member is a value of its class and not of an instance: a
+    /// `static` field or an enum entry. Kotlin reads one through the class,
+    /// never through an instance receiver.
+    pub fn is_static_value(&self) -> bool {
+        match self {
+            Self::Field(f) => f.modifiers.contains(Modifiers::STATIC),
+            Self::EnumConstant(_) => true,
+            _ => false,
+        }
+    }
+
     /// A compiler-supplied member with no body in the source.
     pub fn is_generated(&self) -> bool {
         match self {
@@ -1010,6 +1021,16 @@ impl TypeRef {
         let mut ty = self;
         while let TypeRef::Annotated { inner, .. } = ty {
             ty = inner;
+        }
+        ty
+    }
+
+    /// The type the innermost array holds, or the type itself for no array,
+    /// beneath any type-use annotations.
+    pub fn innermost_element(&self) -> &Self {
+        let mut ty = self.unannotated();
+        while let TypeRef::Array { element, .. } = ty {
+            ty = element.unannotated();
         }
         ty
     }

@@ -18,7 +18,7 @@ mise run hooks
 ```
 
 `mise install` provisions the pinned contributor toolchain: Rust (via
-`rust-toolchain.toml`), Java 25, Kotlin 2.4, Node.js, Gradle, Maven,
+`rust-toolchain.toml`), Java 27, Kotlin 2.4, Node.js, Gradle, Maven,
 `cargo-nextest`, `actionlint`, `shellcheck`, `cargo-about`,
 `cargo-deny`, the Markdown formatters and linters, `mdBook`, `lychee`,
 and `cargo-fuzz`. No Python toolchain is required to build, check, or
@@ -56,8 +56,13 @@ signing enabled, or `git commit -S -s`.
 
 See the
 [corpus specification](project/specs/SPC-0820-check-corpus-harness.md)
-for corpus preparation and measurements. Use `mise tasks ls` to find
-runnable checks.
+for corpus preparation and measurements. The `check-corpus` report
+starts with the delta against each project's last comparable run and
+collapses unchanged projects. Explicit `--jobs` is capped at the
+available cores. With `--detach`, the log ends with
+`check-corpus exit: <code>`. Baselines and downloaded snapshots resolve
+under the workspace root, and `--list` prints absolute snapshot paths.
+Use `mise tasks ls` to find runnable checks.
 
 ## Editing Agent Skills
 

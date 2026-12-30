@@ -21,7 +21,7 @@ use vlie_salsa::{ClasspathInput, Db, InternedPath, JarId};
 
 use crate::automatic_module::JarModule;
 use crate::class_references::ClassReferences;
-use crate::class_stub::ClassStub;
+use crate::class_stub::{ClassStub, UnreadableClass};
 use crate::disk_cache::{self, default_cache_dir};
 use crate::jar::{JarClassIndex, JarReadError, JarReader, KotlinFacades};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
@@ -34,7 +34,8 @@ use crate::symbol_cache::ArchiveValue;
 ///
 /// 1. Checks the disk cache (read-only, pure function of JAR contents).
 /// 2. If miss: reads raw `.class` bytes from the JAR/JDK and parses via `cafebabe`.
-/// 3. Returns `None` if the class is not found or unparseable.
+/// 3. Keeps a named unreadable stub if present bytes fail to parse. Returns
+///    `None` if the entry cannot be read or contains the wrong class.
 ///
 /// A parsed stub goes to the cache writer, which commits it off the query's
 /// thread, so the query reads the disk and never writes it (REQ-3114). An
@@ -109,8 +110,9 @@ enum Decoding {
 
 /// [`load_class_stub_cached`] reading through `reader`, which a caller that
 /// loads many classes of one archive opens once. `Ok(None)` is a class that
-/// does not parse; `Err` is a class that could not be read, which a caller
-/// that stores what it builds from stubs must not take for an empty class.
+/// contains a different class; `Err` is a class that could not be read,
+/// which a caller that stores what it builds from stubs must not take for
+/// an empty class.
 fn load_class_stub_through(
     reader: &mut ClassReader<'_>,
     jar_hash: [u8; 16],
@@ -183,6 +185,59 @@ fn decode_class_stub(
     }))
 }
 
+/// Whether the entry `entry` of the archive at `archive` is where the class
+/// `fqn` belongs: its path, after the directories that kind of archive puts
+/// before a package, is `fqn` exactly, as javac's `ClassReader` requires.
+fn path_names_class(archive: &Path, entry: &str, fqn: &str) -> bool {
+    let stem = entry.rsplit_once('.').map_or(entry, |(stem, _)| stem);
+    let after_first = |path| str::split_once(path, '/').map_or(path, |(_, rest)| rest);
+    let name = if is_jimage_path(archive) {
+        // `/<module>/`
+        after_first(stem.strip_prefix('/').unwrap_or(stem))
+    } else if crate::jar::is_ct_sym_path(archive) {
+        // `<releases>/`, then `<module>/` from release 9 on. Every JDK
+        // module's name is dotted, which no package directory is.
+        let rest = after_first(stem);
+        match rest.split_once('/') {
+            Some((module, class)) if module.contains('.') => class,
+            _ => rest,
+        }
+    } else {
+        // A multi-release JAR's `META-INF/versions/<N>/`
+        stem.strip_prefix("META-INF/versions/")
+            .map_or(stem, after_first)
+    };
+    name.split('/').eq(fqn.split('.'))
+}
+
+/// The binary name an entry path gives a class whose bytes cannot be decoded.
+fn archive_entry_binary_name(archive: &Path, path_str: &str) -> SmolStr {
+    let class_path = path_str
+        .strip_prefix("META-INF/versions/")
+        .and_then(|path| path.split_once('/').map(|(_, class)| class))
+        .unwrap_or(path_str);
+    let class_path = if is_jimage_path(archive) && class_path.starts_with('/') {
+        class_path
+            .trim_start_matches('/')
+            .split_once('/')
+            .map_or(class_path, |(_, class)| class)
+    } else if crate::jar::is_ct_sym_path(archive) && class_path.ends_with(".sig") {
+        let class = class_path
+            .split_once('/')
+            .map_or(class_path, |(_, class)| class);
+        match class.split_once('/') {
+            Some((module, tail)) if module.contains('.') => tail,
+            _ => class,
+        }
+    } else {
+        class_path
+    };
+    let stem = class_path
+        .rsplit_once('.')
+        .map_or(class_path, |(stem, _)| stem);
+    SmolStr::from(stem.replace('/', "."))
+}
+
 fn read_stub(
     reader: &mut ClassReader<'_>,
     path_str: &str,
@@ -193,6 +248,12 @@ fn read_stub(
 
     // 3. Parse, then write back to the disk cache (best-effort).
     match crate::class_parser::parse_class_from_bytes(&bytes) {
+        // javac rejects a class file holding another class than its path
+        // names (`class.file.wrong.class`), so it supplies neither.
+        Ok(stub) if !path_names_class(reader.path, path_str, &stub.fqn) => {
+            tracing::debug!("{path_str} holds the class {}", stub.fqn);
+            Ok(None)
+        }
         Ok(mut stub) => {
             // `ct.sym` holds synthetic `.sig` files stamped with the host
             // JDK's own class-file version (e.g. 69.0 in JDK 25) for every
@@ -208,7 +269,11 @@ fn read_stub(
         }
         Err(e) => {
             tracing::debug!("failed to parse class: {}", e);
-            Ok(None)
+            let mut stub = ClassStub::new(archive_entry_binary_name(reader.path, path_str));
+            stub.unreadable = Some(UnreadableClass::ParseFailed(smol_str::format_smolstr!(
+                "{e}"
+            )));
+            Ok(Some(Arc::new(stub)))
         }
     }
 }
@@ -844,6 +909,7 @@ fn build_archive_symbols(
                 }
             },
         };
+        let stub = stub.filter(|stub| !stub.parse_failed());
         crate::library_symbols::class_entries(&name, stub.as_deref(), &mut entries);
         // Name resolution finds a facade through its archive's module file
         // when there is one, so the table lists no facade the file lacks. A
@@ -1647,6 +1713,49 @@ pub(crate) mod tests {
     use tempfile::TempDir;
     use vlie_salsa::{JarEntry, VlieDatabase};
 
+    #[test]
+    fn a_class_file_belongs_where_its_path_names_it_exactly() {
+        let names = |archive: &str, entry, fqn| path_names_class(Path::new(archive), entry, fqn);
+        for (archive, entry, fqn) in [
+            ("a.jar", "p/Good.class", "p.Good"),
+            ("a.jar", "Good.class", "Good"),
+            ("a.jar", "p/Outer$Inner.class", "p.Outer$Inner"),
+            ("a.jar", "META-INF/versions/11/p/Good.class", "p.Good"),
+            (
+                "lib/modules",
+                "/java.base/java/lang/Object.class",
+                "java.lang.Object",
+            ),
+            (
+                "lib/ct.sym",
+                "MNOP/java.base/java/lang/Object.sig",
+                "java.lang.Object",
+            ),
+            ("lib/ct.sym", "678/java/io/File.sig", "java.io.File"),
+        ] {
+            assert!(names(archive, entry, fqn), "{archive}!{entry} holds {fqn}");
+        }
+        for (archive, entry, fqn) in [
+            ("a.jar", "p/Other.class", "p.Good"),
+            // The unnamed package's class under a package directory.
+            ("a.jar", "p/Other.class", "Other"),
+            // A package whose name ends as the path does.
+            ("a.jar", "a/p/Good.class", "p.Good"),
+            ("a.jar", "p/Good.class", "a.p.Good"),
+            ("a.jar", "META-INF/versions/11/a/p/Good.class", "p.Good"),
+            (
+                "lib/modules",
+                "/java.base/java/lang/Object.class",
+                "lang.Object",
+            ),
+        ] {
+            assert!(
+                !names(archive, entry, fqn),
+                "{archive}!{entry} holds no {fqn}"
+            );
+        }
+    }
+
     /// Eviction takes an archive only when nothing has read any of its
     /// classes, in whichever shard, for the given time.
     /// A class file of the binary name `name` that holds nothing else, so
@@ -1746,11 +1855,12 @@ pub(crate) mod tests {
     #[test]
     fn untouched_class_entries_are_never_parsed() {
         use crate::class_parser::parse_counts::of as parses;
+        // Parses are counted by content, so no other test may hold these names.
         let classes: Vec<(String, Vec<u8>)> = ["A", "B", "C"]
             .iter()
             .map(|name| {
                 (
-                    format!("lazy/{name}.class"),
+                    format!("lazy/Counted{name}.class"),
                     minimal_class(&format!("lazy/Counted{name}")),
                 )
             })
@@ -1771,13 +1881,13 @@ pub(crate) mod tests {
         let db = VlieDatabase::new();
         let jar = JarEntry::new(path, hash).jar_id(&db);
         let index = jar_class_index(&db, jar);
-        assert!(index.contains("lazy.A") && index.contains("lazy.C"));
+        assert!(index.contains("lazy.CountedA") && index.contains("lazy.CountedC"));
         assert_eq!(total(&classes), 0);
 
         let looked_up = lookup_class_stub(
             &db,
             jar,
-            InternedPath::new(&db, SmolStr::from("lazy/B.class")),
+            InternedPath::new(&db, SmolStr::from("lazy/CountedB.class")),
         );
         assert!(looked_up.is_some());
         assert_eq!(parses(&classes[1].1), 1);
@@ -2193,12 +2303,14 @@ pub(crate) mod tests {
         .jar_id(&db);
         let class_path = InternedPath::new(&db, SmolStr::from("Test.class"));
 
-        // This will fail to parse because the class file is incomplete,
-        // but it should at least attempt to read from the JAR.
-        let result = lookup_class_stub(&db, jar, class_path);
+        let result = lookup_class_stub(&db, jar, class_path)
+            .expect("an incomplete class file has a named unreadable stub");
+        assert_eq!(result.fqn, "Test");
+        assert!(result.parse_failed());
         assert!(
-            result.is_none(),
-            "Expected parse failure for incomplete class file"
+            result
+                .rejected_at(&vlie_common::TargetVersions::default())
+                .is_some()
         );
     }
 
@@ -2348,6 +2460,39 @@ pub(crate) mod tests {
         assert!(!is_jimage_path(Path::new(
             "/usr/lib/jvm/java/jre/lib/rt.jar"
         )));
+    }
+
+    #[test]
+    fn archive_entry_binary_names_preserve_class_identity() {
+        for (archive, entry, name) in [
+            ("lib.jar", "pkg/Broken.class", "pkg.Broken"),
+            ("lib.jar", "Broken.class", "Broken"),
+            ("lib.jar", "pkg/Outer$Broken.class", "pkg.Outer$Broken"),
+            (
+                "lib.jar",
+                "META-INF/versions/17/pkg/Broken.class",
+                "pkg.Broken",
+            ),
+            (
+                "lib/modules",
+                "/java.base/java/lang/Broken.class",
+                "java.lang.Broken",
+            ),
+            (
+                "lib/ct.sym",
+                "89/java.base/java/lang/Broken.sig",
+                "java.lang.Broken",
+            ),
+            (
+                "lib/ct.sym",
+                "8/java/lang/Outer$Broken.sig",
+                "java.lang.Outer$Broken",
+            ),
+            ("classes/modules", "pkg/Broken.class", "pkg.Broken"),
+            ("classes/ct.sym", "pkg/Broken.class", "pkg.Broken"),
+        ] {
+            assert_eq!(archive_entry_binary_name(Path::new(archive), entry), name);
+        }
     }
 
     /// Verifies that changing `ClasspathInput` (via Salsa setter) triggers

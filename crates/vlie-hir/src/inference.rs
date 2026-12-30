@@ -128,6 +128,9 @@ pub struct InferenceExtras<'db> {
     /// A Kotlin untyped integer constant's concrete contextual type, when
     /// it differs from the constant's default standalone type.
     pub contextual_integer_types: SparseMap<ExprId<'db>, Type<'db>>,
+    /// The selected dispatch receiver type for Kotlin non-static member calls,
+    /// property/field accesses, and member extensions (explicit or implicit).
+    pub dispatch_receiver_types: SparseMap<ExprId<'db>, Type<'db>>,
     /// The type arguments inferred for each generic call, with the owner of
     /// the type parameters they instantiate.
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
@@ -188,7 +191,9 @@ pub struct InferenceExtras<'db> {
     /// a call, operator, callable reference, property read, or propagated local read.
     pub implicit_return_calls: SparseMap<ExprId<'db>, ImplicitReturnRead<'db>>,
     /// The operator each Kotlin compound assignment selects, keyed by the
-    /// assignment, for one whose selection is decided.
+    /// assignment, for one whose selection is decided. A plain assignment
+    /// that a compiler plugin turns into a call of its assignment operator is
+    /// here too.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
     /// Grounded types stored by candidate capturing writes and writes in
     /// Kotlin member bodies.
@@ -201,6 +206,10 @@ pub struct InferenceExtras<'db> {
     pub capture_in_place_closures: SparseSet<ExprId<'db>>,
     /// The body has candidate writes from a closure to one of its locals.
     pub has_capture_candidates: bool,
+    /// What data flow rules out for the subject of each Kotlin `when`, keyed
+    /// by the `when`: the types its tests excluded and the values it
+    /// compared unequal to before the first entry.
+    pub ruled_out: SparseMap<ExprId<'db>, Box<[crate::Narrowing<'db>]>>,
     /// The function each Kotlin operator calls whose result isn't the
     /// expression's type: the `compareTo` of a comparison, the `inc` or `dec`
     /// of an increment or a decrement, the function a compound assignment
@@ -241,10 +250,9 @@ pub struct InferenceExtras<'db> {
     /// The smart casts in force where a Kotlin body declares each of its
     /// classes that has any, which its members' bodies start from.
     pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
-    /// What `it` names where a Kotlin body declares each of its classes that
-    /// a lambda without a parameter list surrounds, and so what an `it` in
-    /// the class's members names.
-    pub class_implicit_params: Box<[(InnerClass, ImplicitParam<'db>)]>,
+    /// The implicit name-read result and ordered dotted-call candidates
+    /// at each Kotlin class declaration surrounded by a parameterless lambda.
+    pub class_implicit_params: Box<[(InnerClass, ClassImplicitParams<'db>)]>,
 }
 
 /// The implicit parameter `it` of the Kotlin lambdas written without a
@@ -258,6 +266,37 @@ pub enum ImplicitParam<'db> {
     Absent,
     /// The target of a lambda isn't known, so `it` may be its parameter.
     Unknown,
+}
+
+/// A lexical candidate of `it` captured at a class declaration. Binding
+/// identities refer to their declaring bodies; implicit types are narrowed
+/// at the capture site.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum CapturedIt<'db> {
+    /// A declared local or parameter.
+    Binding {
+        /// The body declaring the local.
+        owner: FunctionLoc<'db>,
+        /// The binding ID in that body.
+        binding: BindingId<'db>,
+    },
+    /// An implicit parameter, with whether ordinary name reads select it.
+    Parameter {
+        /// The parameter's type at the capture site.
+        param: ImplicitParam<'db>,
+        /// Whether a simple name read selects this parameter.
+        read: bool,
+    },
+}
+
+/// The name-read result and ordered dotted-call candidates visible where a
+/// class is declared. Each implicit parameter owns its captured type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassImplicitParams<'db> {
+    /// The implicit parameter visible to a simple name read, if any.
+    pub read: ImplicitParam<'db>,
+    /// All lexical candidates for dotted calls, nearest first.
+    pub calls: Box<[CapturedIt<'db>]>,
 }
 
 /// The solved receiver type and effective label of one Kotlin function literal.
@@ -285,6 +324,7 @@ impl<'db> InferenceExtras<'db> {
     /// Returns `true` when there are no rare tables or capture candidates.
     pub fn is_empty(&self) -> bool {
         self.contextual_integer_types.is_empty()
+            && self.dispatch_receiver_types.is_empty()
             && self.method_type_args.is_empty()
             && self.call_candidates.is_empty()
             && self.method_ref_resolutions.is_empty()
@@ -307,6 +347,7 @@ impl<'db> InferenceExtras<'db> {
             && self.capture_value_types.is_empty()
             && self.capture_in_place_closures.is_empty()
             && !self.has_capture_candidates
+            && self.ruled_out.is_empty()
             && self.operator_resolutions.is_empty()
             && self.update_setters.is_empty()
             && self.java_property_calls.is_empty()
@@ -387,6 +428,16 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()?
             .contextual_integer_types
+            .get(expr)
+            .copied()
+    }
+
+    /// The selected dispatch receiver type for a Kotlin instance member call,
+    /// property/field access, or member extension.
+    pub fn dispatch_receiver_type(&self, expr: ExprId<'db>) -> Option<Type<'db>> {
+        self.extras
+            .as_deref()?
+            .dispatch_receiver_types
             .get(expr)
             .copied()
     }
@@ -512,16 +563,14 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |(_, facts)| facts)
     }
 
-    /// What `it` names where the body declares `class`, narrowed by the smart
-    /// casts in force there. Unknown for a class the walk never reached.
-    pub fn class_implicit_param(&self, class: InnerClass) -> ImplicitParam<'db> {
+    /// The name-read and dotted-call facts for `it` captured by `class`.
+    pub fn class_implicit_params(&self, class: InnerClass) -> Option<&ClassImplicitParams<'db>> {
         self.extras
-            .as_deref()
-            .and_then(|extras| {
-                let mut recorded = extras.class_implicit_params.iter();
-                recorded.find(|(of, _)| *of == class)
-            })
-            .map_or(ImplicitParam::Unknown, |&(_, param)| param)
+            .as_deref()?
+            .class_implicit_params
+            .iter()
+            .find(|(of, _)| *of == class)
+            .map(|(_, params)| params)
     }
 
     /// Returns the inferred supertype of anonymous class `anon_idx`, if any.
@@ -673,6 +722,16 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .and_then(|extras| extras.compound_assign_operators.get(expr).copied())
+    }
+
+    /// What data flow rules out for the subject of the `when` `expr` (see
+    /// [`InferenceExtras::ruled_out`]).
+    #[inline]
+    pub fn ruled_out(&self, expr: ExprId<'db>) -> &[crate::Narrowing<'db>] {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.ruled_out.get(expr))
+            .map_or(&[], |facts| facts.as_ref())
     }
 
     /// Whether the Kotlin lambda `lambda` gives no value (see

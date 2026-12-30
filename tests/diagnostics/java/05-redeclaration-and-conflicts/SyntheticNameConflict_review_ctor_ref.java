@@ -1,5 +1,5 @@
 //! tests: J05016 constructor-reference-capture
-//! verdict: javac 25.0.5 reject h=c57c5f97e470a462 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:5
+//! verdict: javac 27.0.1.1 reject h=c57c5f97e470a462 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:5
 import java.util.function.Supplier;
 class Outer {
     class A {}

@@ -1,6 +1,6 @@
 //! enable: J54001
 //! release: 11
-//! verdict: javac 25.0.5 accept h=3280630399528757
+//! verdict: javac 27.0.1.1 accept h=3280630399528757
 class TemporaryObjectOnStringParse {
     int integer(String s) {
         return Integer.valueOf(s).intValue(); //~ J54001 string-parse

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25012 project-and-jar-module-import
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3e116d34018646b1
+//! verdict: javac 27.0.1.1 accept h=3e116d34018646b1
 // ===== file: core/module-info.java =====
 module core {
     exports core.api;

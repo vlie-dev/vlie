@@ -14,6 +14,9 @@ mod crate_layering;
 mod crate_testing_docs;
 mod fixpoint_queries_never_evict;
 mod gold_sidecars;
+#[path = "../gold_trials/mod.rs"]
+mod gold_trials;
+mod gold_trials_checks;
 mod markdown;
 mod projects;
 mod requirements;

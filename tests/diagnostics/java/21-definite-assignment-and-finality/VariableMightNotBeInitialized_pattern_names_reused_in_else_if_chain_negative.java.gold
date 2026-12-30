@@ -1,7 +1,7 @@
 ## Source
 //! tests: J21001 pattern-names-reused-in-else-if-chain
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0cc70ce9d21cbf20
+//! verdict: javac 27.0.1.1 accept h=0cc70ce9d21cbf20
 // JLS 6.3.2.2: each branch of an `else if` chain sees its own condition's
 // bindings, so a name every branch binds reads the binding its own test
 // assigned.

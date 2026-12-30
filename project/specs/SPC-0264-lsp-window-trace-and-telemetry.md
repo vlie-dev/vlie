@@ -201,23 +201,23 @@ progress from a lost daemon connection before replaying the editor state
   job. For an untrusted folder (either
   `initializationOptions.trusted: false` or omitted and absent from
   `trust.toml`), the server logs the refusal via `window/logMessage`
-  (`Error`) and neither prompts nor spawns a build process. For a
-  trusted folder, when a watched build file changes on disk and
-  `vlie.sync` is `"ask"` (default), `window::ask_to_sync` prompts once
-  per `(path, ContentHash)`; accepting `"Sync"` emits
-  `SyncAccepted(root)`, while declining or ignoring leaves the hash
-  recorded so the server does not re-prompt until the file changes
-  again. When `vlie.sync` is `"automatic"` in a trusted folder,
-  `workspace.rs` emits `SyncAccepted(root)` immediately. Whatever the
-  user answers, and in an untrusted folder, the changed build file
-  carries the stale-model diagnostic until a sync (`SPC-0262`,
-  `REQ-1132`). `sync.rs` forwards `ServerState::client_trust` into
-  `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the
-  same trust gate before running Gradle, Maven, or Bazel. All sync
-  requests read the workspace `[sync]` settings (`SPC-0770`), including
-  offline mode and the build timeout. Bazel re-sync uses the shared
-  incremental extraction mechanism in `SPC-0160` when the published
-  model and changed build files permit it.
+  (`Error`), with its remedy (`SPC-0160`), and neither prompts nor
+  spawns a build process. For a trusted folder, when a watched build
+  file changes on disk and `vlie.sync` is `"ask"` (default),
+  `window::ask_to_sync` prompts once per `(path, ContentHash)`;
+  accepting `"Sync"` emits `SyncAccepted(root)`, while declining or
+  ignoring leaves the hash recorded so the server does not re-prompt
+  until the file changes again. When `vlie.sync` is `"automatic"` in a
+  trusted folder, `workspace.rs` emits `SyncAccepted(root)` immediately.
+  Whatever the user answers, and in an untrusted folder, the changed
+  build file carries the stale-model diagnostic until a sync
+  (`SPC-0262`, `REQ-1132`). `sync.rs` forwards
+  `ServerState::client_trust` into `SyncOptions::with_trust_policy` so
+  `vlie_project::sync` enforces the same trust gate before running
+  Gradle, Maven, or Bazel. All sync requests read the workspace `[sync]`
+  settings (`SPC-0770`), including offline mode and the build timeout.
+  Bazel re-sync uses the shared incremental extraction mechanism in
+  `SPC-0160` when the published model and changed build files permit it.
 - **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders
   of the session at `initialized`, and each folder
   `workspace/didChangeWorkspaceFolders` adds, are checked as they join,

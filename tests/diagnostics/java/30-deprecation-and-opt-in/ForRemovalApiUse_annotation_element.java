@@ -1,5 +1,5 @@
 //! tests: J30001 use-of-an-annotation-element-for-removal
-//! verdict: javac 25.0.5 accept h=ecf0474e4d6da5e3 compiler.warn.has.been.deprecated.for.removal@18:10 compiler.warn.has.been.deprecated.for.removal@23:10
+//! verdict: javac 27.0.1.1 accept h=ecf0474e4d6da5e3 compiler.warn.has.been.deprecated.for.removal@18:10 compiler.warn.has.been.deprecated.for.removal@23:10
 // An annotation element deprecated for removal is reported where it is
 // named, inside a deprecated declaration too.
 // ===== file: p/Ann.java =====

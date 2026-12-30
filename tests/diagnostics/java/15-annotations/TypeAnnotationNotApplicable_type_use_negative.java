@@ -1,6 +1,6 @@
 //! tests: J15040 type-use-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a5f2c5abe033a2d7
+//! verdict: javac 27.0.1.1 accept h=a5f2c5abe033a2d7
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.List;

@@ -135,14 +135,23 @@ Emitted by `vlie-infer` (`walk/call.rs`, `walk/expr.rs`) and
   selection and applicability inference (REQ-5545) and fires when an
   inferred class type argument is non-denotable (a capture or an
   intersection, such as `new Box<>(flag ? 1 : "s") {}`, REQ-5633,
-  REQ-5642), matching javac's `Check.checkDiamondDenotable`.
+  REQ-5642), matching javac's `Check.checkDiamondDenotable`. A creation
+  that applies only by an unchecked conversion has the erased class as
+  its type, so no argument is checked and the anonymous class extends
+  the raw class (JLS 15.12.2.6, 18.5.2.1).
 
 ### J10002 IncompatibleInferenceBounds
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.cant.apply.symbol`,
-  `compiler.err.prob.found.req` (fragment
-  `compiler.misc.incompatible.bounds`)
+  `compiler.err.cant.apply.symbol` with
+  `compiler.misc.infer.no.conforming.assignment.exists`, and
+  `compiler.err.prob.found.req` with
+  `compiler.misc.incompatible.bounds`,
+  `compiler.misc.incompatible.eq.bounds`,
+  `compiler.misc.incompatible.upper.bounds`, or
+  `compiler.misc.invalid.mref` where the inferred type is a method
+  reference's receiver
 - **Message**:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 
@@ -166,7 +175,14 @@ occurs checks), and reports inconsistent bound sets (REQ-4601):
   `("s", List.of(1))`, REQ-5849), attributed as an incorporated bound
   conflict (`incompatible.bounds`) rather than `J10003`.
 
-Calls with unknown or `Error` argument types are skipped.
+Calls with unknown or `Error` argument types are skipped. An invocation
+whose overload diagnosis has already reported that no candidate applies
+is typed through a recovery candidate. Inference of that candidate
+reports no additional bound failure, and a contradictory recovery
+solution carries an erroneous result to its consumers (JLS 15.12.2,
+18.5.2.1, SPC-0550). For example, when a release-8 stream's mapper calls
+an unavailable method, javac reports the missing method and the
+inapplicable collector without an additional inference error.
 
 ### J10003 InferredTypeViolatesBounds
 
@@ -206,7 +222,11 @@ declaration whose initializer has no denotable standalone type — `null`,
 a lambda, a method reference, a bare array initializer `{}`, or a `void`
 invocation — or whose initializer references the declared variable
 itself outside a lambda or class body (`var x = m(x);`, javac's
-`compiler.misc.local.self.ref`) (REQ-4603).
+`compiler.misc.local.self.ref`) (REQ-4603). A variable after the first
+of a `var` declaration is inferred from its initializer with brackets
+too, so `var h = 1, i[] = {2};` reports `i`, while brackets on the first
+make it an array. The range covers the declaration's header, and
+`reported_at` holds the variable's name, where javac reports it.
 
 ### J10005 UnexpectedLambda
 
@@ -315,6 +335,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10001` | `poly-argument-retyped-against-class-parameters`               | near miss: `Optional.empty()` as an arm of a conditional passed to a diamond's `Optional<Loader<K, V>>` parameter, and a generic call taking a lambda as a diamond's only argument                                                                                                         |
 | `J10001` | `anonymous-poly-conditional-denotable`                         | near miss: arms of one class, and a `Box<Object>` target, infer a type a program can write                                                                                                                                                                                                 |
 | `J10001` | `anonymous-denotable-arguments`                                | near miss: anonymous classes' diamonds inferring classes, wildcard-parameterized types, from wildcard targets and for interfaces                                                                                                                                                           |
+| `J10001` | `anonymous-unchecked-argument`                                 | near miss: an anonymous class's diamond passed a raw argument beside a captured one, with and without a target, has the erased class as its type (REQ-5633)                                                                                                                                |
 | `J10001` | `captured-argument`                                            | near miss: diamonds whose constructor names a class type parameter as a type argument of a parameter take a `CompletionStage<?>`, a `CompletionStage<? extends Number>` and a `Publisher<? extends Source>` beside `identity()`, returned, assigned and passed on (REQ-5688)               |
 | `J10001` | `capture-bound-names-another-capture`                          | near miss: `new PublisherPartBuilder<>(name, entity)` with a `PublisherEntity<?, ?>` for `<T, P extends Publisher<T>>`: `P`'s capture is bounded by `Publisher<CAP of T>` (JLS 5.1.10, REQ-5738)                                                                                           |
 | `J10002` | `conflicting-equality-bounds`                                  | invariant `Box<X>` arguments force `X` to two different classes                                                                                                                                                                                                                            |
@@ -357,6 +378,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10002` | `capture-meets-an-unrelated-variable`                          | near miss: `upstream.head()` returned as `B` and `upstream.flatMap(f)` for `Stream<? extends B>` with an unbounded `B` and `Stream<T extends Node>`: the capture is bounded by `B & Node`, since neither bound is a subtype of the other (JLS 5.1.10)                                      |
 | `J10002` | `distinct-caller-variables-in-an-equality`                     | `same(x, y)` for `<A> void same(Box<A>, Box<A>)` with a `Box<Cursor<X>>` and a `Box<Cursor<Y>>`: two distinct caller type variables give `A` incompatible equality bounds (JLS 18.2.4); near miss: `same(x, again)` with two `Box<Cursor<X>>`                                              |
 | `J10002` | `joined-call-beside-unknown-argument`                          | near miss: micronaut's `traceBeanCollection(type, qualifier, registrations.stream().map(BeanRegistration::getBean).collect(Collectors.toList()))`: a nested call whose own argument is unknown still joins, and what it doesn't know bounds nothing                                        |
+| `J10002` | `rejected-overload-recovery`                                   | near miss: A receiver call whose generic overload set is rejected reports J11002 without an additional bound error or a type mismatch from a contradictory recovery solution.                                                                                                              |
 | `J10002` | `conflict-through-a-variable-bound`                            | `m("s", li)` for `<T, U extends T> m(U, List<T>)` and a `List<Integer>`: the bounds conflict only through `U <: T`, javac's `incompatible.bounds` (JLS 18.3.1, REQ-5849); near miss: a `List<Object>`                                                                                      |
 | `J10002` | `nested-call-resolved-eagerly`                                 | near miss: `take(pick(a, b))` with an `ArrayList<String>` and an `ArrayList<Integer>`, whose lower bounds JLS 18.5.2.1 resolves before `take` meets them, and `long x = pick(1, 2)` (REQ-5845)                                                                                             |
 | `J10002` | `captured-method-reference-result`                             | from Java 26, a method reference returning `List<?>` bounds `T` by its capture, which contradicts the target `Set<O>` or `List<String>` (JLS 18.2.1, 18.5.2.1)                                                                                                                             |
@@ -376,6 +398,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10004` | `null-initializer`                                             | `var x = null;` has no type to infer                                                                                                                                                                                                                                                       |
 | `J10004` | `lambda-initializer`                                           | `var y = () -> 1;` has no target type for the lambda                                                                                                                                                                                                                                       |
 | `J10004` | `array-initializer`                                            | `var z = {};` has no target type for the array initializer                                                                                                                                                                                                                                 |
+| `J10004` | `array-initializer-after-a-later-var-name`                     | `var h = 1, i[] = {2};` infers `i` from its initializer, beside `J02001`                                                                                                                                                                                                                   |
 | `J10004` | `method-reference-initializer`                                 | `var m = T::v;` has no target type for the method reference                                                                                                                                                                                                                                |
 | `J10004` | `void-call-initializer`                                        | `var c = v();` initializes from a `void` call                                                                                                                                                                                                                                              |
 | `J10004` | `cast-initializer`                                             | near miss: a cast gives a lambda and `null` a type to infer                                                                                                                                                                                                                                |

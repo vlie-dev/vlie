@@ -1,6 +1,6 @@
 //! from: commonmark/commonmark-java@eca6b4ff commonmark-ext-autolink/AutolinkPostProcessor.java
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f706ab994dbb2cc8
+//! verdict: javac 27.0.1.1 accept h=f706ab994dbb2cc8
 // ===== file: library/link/Extractor.java =====
 // MODULE: :library ->
 package link;

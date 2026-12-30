@@ -1,6 +1,6 @@
 //! tests: J08010 declarations-found
 //! expect: none
-//! verdict: javac 25.0.5 accept h=617f54556391e72f
+//! verdict: javac 27.0.1.1 accept h=617f54556391e72f
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 lub-of-a-raw-operand-is-raw
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e3c567a0b9120eac
+//! verdict: javac 27.0.1.1 accept h=e3c567a0b9120eac
 // A raw type is a supertype of its class's parameterizations and no subtype of
 // them (JLS 4.10.2), and all its supertypes are erased (JLS 4.8), so each least
 // upper bound is raw and meets `Scale<O>` by unchecked conversion.

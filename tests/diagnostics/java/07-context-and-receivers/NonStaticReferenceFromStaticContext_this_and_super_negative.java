@@ -1,6 +1,6 @@
 //! tests: J07001 instance-receivers
 //! expect: none
-//! verdict: javac 25.0.5 accept h=11e06b0ddb38b7e3
+//! verdict: javac 27.0.1.1 accept h=11e06b0ddb38b7e3
 interface I {
     default Object self() { return this; }
 }

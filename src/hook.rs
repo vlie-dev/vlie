@@ -282,6 +282,7 @@ pub(crate) fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
     loop {
         if start.elapsed() >= timeout {
             let _ = child.kill();
+            let _ = child.wait();
             return 0;
         }
         match child.try_wait() {
@@ -303,6 +304,7 @@ pub(crate) fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(_) => {
                 let _ = child.kill();
+                let _ = child.wait();
                 return 0;
             }
         }

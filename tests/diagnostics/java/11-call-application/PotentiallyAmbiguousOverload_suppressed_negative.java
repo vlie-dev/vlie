@@ -1,7 +1,7 @@
 //! tests: J11009 suppressed
 //! expect: none
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=14537cd7c1dc28d2
+//! verdict: javac 27.0.1.1 accept h=14537cd7c1dc28d2
 import java.util.function.Consumer;
 import java.util.function.Function;
 

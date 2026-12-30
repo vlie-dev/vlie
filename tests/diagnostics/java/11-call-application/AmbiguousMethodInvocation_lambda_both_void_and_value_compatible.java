@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=fe304bf93b24ccc1 compiler.err.ref.ambiguous@20:9
+//! verdict: javac 27.0.1.1 reject h=fe304bf93b24ccc1 compiler.err.ref.ambiguous@20:9
 // `s -> s.length()` has a statement expression for its body, so it is both
 // void- and value-compatible and potentially compatible with `Function` and
 // `Consumer` alike (JLS 15.12.2.1); being implicitly typed it is compared by

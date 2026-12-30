@@ -1,6 +1,6 @@
 //! tests: J06005 method-inherited-from-generic-local-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ccfabcee103a0525
+//! verdict: javac 27.0.1.1 accept h=ccfabcee103a0525
 // A method a local class inherits from a generic local class is typed with
 // the type arguments its `extends` clause gives (JLS 8.4.8, 4.5.2), as one
 // inherited from a top-level class is: `get()` of `B<T>` through

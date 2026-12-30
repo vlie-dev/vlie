@@ -27,8 +27,9 @@ the facts it needs, never from a dedicated lint pass or query.
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-workspace/src/config.rs]
 
-Diagnostic configuration MUST resolve a code's severity from
-`[lint.rules]` first, then `[lint.categories]`, then `[lint.groups]`
+Diagnostic configuration MUST resolve a code's severity from the
+`[[lint.overrides]]` entries that match the file, then from
+`[lint.rules]`, then `[lint.categories]`, then `[lint.groups]`
 (language-scoped or `xlint:` group > tier group > broad group, with the
 more severe level winning on same-tier overlap and `"off"` losing to any
 level), then `[lint]`; a `[lint.rules]` entry, a level or `off`, decides
@@ -166,22 +167,29 @@ produce mandatory warnings.
 
 Where `.vlie.toml` names neither a doclint diagnostic's code nor turns
 it or its category off, the analysis MUST report a doclint diagnostic of
-the `syntax` group (J28001 to J28018) or the `missing` group (J28019 to
-J28022) in a file exactly where the javac arguments of the file's
-compilation enable that group for declarations of every access level,
-and none elsewhere, because javac 25 runs doclint only under `-Xdoclint`
-or an `-Xdoclint:` other than `none` alone (`Arguments.getDocLintOpts`),
-and doclint's `Messages.Options.isEnabled` decides each group and access
-level from `all`, a group, or a `-group`, each at `private` unless an
-`/access` suffix or a leading `-` narrows it, while Vlie's doclint
-checks read every declaration's comment whatever its access.
+the `syntax` group (J28001 to J28018), the `missing` group (J28019 to
+J28022) or the `reference` group (J28023 to J28033) in a file exactly
+where the javac arguments of the file's compilation enable that group
+for declarations of every access level, and none elsewhere, because
+javac 25 runs doclint only under `-Xdoclint` or an `-Xdoclint:` other
+than `none` alone (`Arguments.getDocLintOpts`), and doclint's
+`Messages.Options.isEnabled` decides each group and access level from
+`all`, a group, or a `-group`, each at `private` unless an `/access`
+suffix or a leading `-` narrows it, while Vlie's doclint checks read
+every declaration's comment whatever its access.
 
 ## REQ-6227
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
+  crates/vlie-common/src/diagnostics/tests.rs,
+  crates/vlie-project/src/config/lint.rs,
+  crates/vlie-salsa/src/lint_scope.rs,
+  crates/vlie-service/src/diagnostics.rs, crates/vlied/src/lib.rs,
+  crates/vlie-lsp/src/server/project_config.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
 and setting severities for diagnostics by named groups (including broad

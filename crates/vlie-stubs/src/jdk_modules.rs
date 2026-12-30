@@ -407,7 +407,8 @@ mod tests {
     }
 
     /// The run-time image keeps an incubator module out of the default
-    /// roots through `ModuleResolution`, which `ct.sym` drops, and both mark
+    /// roots through `ModuleResolution`, which `ct.sym` drops for its JDK's
+    /// own release and keeps for older ones, and `ct.sym` marks
     /// `jdk.jsobject` deprecated for removal at release 25.
     #[test]
     fn descriptors_keep_resolution_flags_and_deprecation() {
@@ -427,8 +428,14 @@ mod tests {
             return;
         };
         let at_25 = read_ct_sym_descriptors(&ct_sym, 25);
-        if let Some(vector) = find(&at_25, "jdk.incubator.vector") {
-            assert!(!vector.not_resolved_by_default);
+        if let Some(ct_sym) = crate::jdk_release_view(&path, 27) {
+            let at_27 = read_ct_sym_descriptors(&ct_sym, 27);
+            if let Some(vector) = find(&at_27, "jdk.incubator.vector") {
+                assert!(!vector.not_resolved_by_default);
+            }
+            if let Some(vector) = find(&at_25, "jdk.incubator.vector") {
+                assert!(vector.not_resolved_by_default);
+            }
         }
         let jsobject = find(&at_25, "jdk.jsobject").expect("jdk.jsobject at release 25");
         assert_eq!(jsobject.deprecation, crate::Deprecation::ForRemoval);
@@ -756,7 +763,8 @@ mod tests {
         assert!(d8.is_empty(), "Java 8 has no JPMS modules");
 
         // Runtime image retains `DO_NOT_RESOLVE_BY_DEFAULT` on incubator
-        // modules, whereas `ct.sym` drops `ModuleResolution`.
+        // modules, whereas `ct.sym` drops `ModuleResolution` for its own
+        // release.
         if let Some(vec_img) = d_img.iter().find(|m| m.name == "jdk.incubator.vector") {
             assert!(vec_img.not_resolved_by_default);
         }

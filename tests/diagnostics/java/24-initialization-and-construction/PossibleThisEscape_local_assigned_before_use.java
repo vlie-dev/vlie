@@ -1,6 +1,6 @@
 //! tests: J24011 local-assigned-before-use
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=03abea49e6b11a55 compiler.warn.possible.this.escape@19:22 compiler.warn.possible.this.escape@28:26 compiler.warn.possible.this.escape@36:26 compiler.warn.possible.this.escape@46:26 compiler.warn.possible.this.escape@60:26 compiler.warn.possible.this.escape@69:22
+//! verdict: javac 27.0.1.1 accept h=03abea49e6b11a55 compiler.warn.possible.this.escape@19:22 compiler.warn.possible.this.escape@28:26 compiler.warn.possible.this.escape@36:26 compiler.warn.possible.this.escape@46:26 compiler.warn.possible.this.escape@60:26 compiler.warn.possible.this.escape@69:22
 // ===== file: p/Registry.java =====
 package p;
 

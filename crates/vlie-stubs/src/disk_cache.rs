@@ -119,7 +119,24 @@ use crate::jdk_modules::ModuleDescriptor;
 // 71: Kotlin property metadata includes the getter contract.
 // 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
 // 73: Kotlin enum stubs include the generated entries property.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 73;
+// 74: `ClassStub.nullability_default_annotation` retains `@NullUnmarked` FQNs.
+// 75: `ClassStub.enclosing_class` records lexical enclosing class FQNs from
+//     `InnerClasses` / `EnclosingMethod` metadata.
+// 76: Kotlin accessors carry annotations and declarations record hidden API_VERSION requirements.
+// 77: Kotlin hidden API_VERSION requirements retain patch versions and decode klib accessor annotations.
+// 78: a class stub holds the member classes its `InnerClasses` declares
+//     (`member_classes`).
+// 79: unreadable stubs distinguish parse failures from rejected declarations.
+// 80: a class stub holds the names of its class file's annotations
+//     (`class_annotations`).
+// 81: discarded deprecated methods are kept as `kotlin_only` members, which
+//     `MemberStub` records.
+// 82: Kotlin metadata reconciliation pairs relocated bytecode descriptors via
+//     erased Kotlin types and package-prefix relocation without duplicating
+//     metadata-only methods.
+// 83: read notes leave out the JDK's own markers under `jdk.internal`, which
+//     a stub decoded at 82 still names as annotations.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 83;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -499,8 +516,36 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (73, 58, 6_219_366_150_813_927_696)
+            (83, 58, 15_271_243_012_232_652_587)
         );
+    }
+
+    #[test]
+    fn unreadable_class_stubs_round_trip() {
+        use crate::class_stub::UnreadableClass;
+
+        let tmp = TempDir::new().unwrap();
+        let jar_hash = [1; 16];
+        for (fqn, path, unreadable) in [
+            (
+                "pkg.Broken",
+                "pkg/Broken.class",
+                UnreadableClass::ParseFailed("class file too small".into()),
+            ),
+            (
+                "pkg.Rejected",
+                "pkg/Rejected.class",
+                UnreadableClass::Rejected("default method found in version 51.0 classfile".into()),
+            ),
+        ] {
+            let mut stub = ClassStub::new(fqn.into());
+            stub.unreadable = Some(unreadable);
+            write_class_stub_to_cache(jar_hash, path, &stub, tmp.path()).unwrap();
+            assert_eq!(
+                read_class_stub_from_cache(jar_hash, path, tmp.path()).unwrap(),
+                Some(stub)
+            );
+        }
     }
 
     /// REQ-3526: an index stored by a build with another index schema or
@@ -627,13 +672,23 @@ mod tests {
         let cache_dir = tmp.path();
         let jar_hash = [1u8; 16];
 
-        let stub = ClassStub::new(SmolStr::from("java.lang.String"));
+        let mut stub = ClassStub::new(SmolStr::from("java.lang.String"));
+        stub.members.push(crate::class_stub::MemberStub {
+            name: "jvmMember".into(),
+            ..Default::default()
+        });
+        stub.members.push(crate::class_stub::MemberStub {
+            name: "kotlinMember".into(),
+            kotlin_only: true,
+            ..Default::default()
+        });
         write_class_stub_to_cache(jar_hash, "java.lang.String", &stub, cache_dir).unwrap();
 
         let found = read_class_stub_from_cache(jar_hash, "java.lang.String", cache_dir)
             .unwrap()
             .unwrap();
         assert_eq!(found.fqn, "java.lang.String");
+        assert_eq!(found.members, stub.members);
     }
 
     #[test]

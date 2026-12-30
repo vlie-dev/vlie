@@ -1,6 +1,6 @@
 //! tests: J10002 nested-calls-meet-at-an-intersection
 //! expect: none
-//! verdict: javac 25.0.5 accept h=632a3e4f2198cb56
+//! verdict: javac 27.0.1.1 accept h=632a3e4f2198cb56
 // Two nested generic calls whose own variables reach the enclosing `T` from
 // below: `T` is the least upper bound of two enums sharing an interface,
 // `Enum<?> & Impl`, a type with no nullness, so each nested variable meets

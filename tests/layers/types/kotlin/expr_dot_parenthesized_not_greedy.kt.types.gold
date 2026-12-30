@@ -7,7 +7,7 @@ fun f() {
   21..23      " 1"                  Literal             Int
   32..34      " 1"                  Literal             Int
   25..34      "fun() = 1"           Lambda              () -> Int
-  21..37      " 1.(fun() = 1)()"    Call                <error>
+  21..37      " 1.(fun() = 1)()"    Call                Int
   40..42      " 2"                  Literal             Int
   21..42      " 1.(fun() = 1)() != 2"  BinaryOp            Boolean
   7..44       " {"                  Block               Unit

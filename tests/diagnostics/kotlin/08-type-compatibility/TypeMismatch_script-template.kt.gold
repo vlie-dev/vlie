@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=916196af3576a287 INITIALIZER_TYPE_MISMATCH@4:17
+// ===== file: shout.kts =====
+fun shout() {
+    val c: Char = "x${1}" //~ K08001 script-template
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Char', actual 'String'. Convert the value, or change the declared type.  4:19..4:26    ""x${1}""

@@ -1,7 +1,7 @@
 //! tests: J09012 side-cast-through-shared-interface
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=f86cc5ba66f6e935
+//! verdict: javac 27.0.1.1 accept h=f86cc5ba66f6e935
 // A cast between two unrelated interfaces is checked when, at every
 // interface the target extends that the operand's class implements, the
 // operand's arguments imply the target's (javac's `sideCast`): micronaut's

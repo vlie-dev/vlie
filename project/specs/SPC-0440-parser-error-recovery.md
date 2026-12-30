@@ -2,7 +2,7 @@
 id: SPC-0440
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-30
 states:
   [
     REQ-0402,
@@ -64,11 +64,13 @@ children. Recovery is deterministic: identical malformed input always
 produces identical green trees and diagnostics (`REQ-0402`). Every
 parser diagnostic code carries a clear, actionable message (`REQ-8088`).
 
-A Kotlin parameter list has no parameter node, and a Java declaration no
-declarator, where recovery consumed no token for one, so no later stage
-finds an empty place to report at. A recovery step that skips any token
-does nothing at the end of the input, which recovery past the recursion
-budget can reach at once.
+A Kotlin parameter list has no parameter node where recovery consumed no
+token for one, so no later stage finds an empty place to report at. A
+Java declaration likewise has no declarator there. Where javac declares
+a variable without a name beside a comma, the comma stands for it, and
+the checks of the declaration read it there. A recovery step that skips
+any token does nothing at the end of the input, which recovery past the
+recursion budget can reach at once.
 
 ## Behavior
 
@@ -103,10 +105,13 @@ budget can reach at once.
   contiguous run of complete annotations and modifiers leading to that
   keyword so those tokens belong to the following member. The parser
   reports `JExpectedRBrace` at the access modifier. A modifier run
-  without an access modifier is part of the body. The full parser treats
-  the recovery boundary as the end of its token view while reading the
-  body so statement and expression recovery cannot consume the next
-  member.
+  without an access modifier is part of the body, except that `static`
+  before a type declaration at a statement's start ends it as well
+  (`J01028`). A body whose `{` is missing ends where its statements do,
+  and a diet parse reads them once to find that end and keeps a
+  `BLOCK_STUB`. The full parser treats the recovery boundary as the end
+  of its token view while reading the body so statement and expression
+  recovery cannot consume the next member.
 - **Kotlin**: grammar rules set and restore `p.context_error_code`, emit
   single-token recovery via `error_and_bump_context_diagnostic`, or use
   local loop-skip helpers (for example, in lambda parameters and
@@ -141,7 +146,11 @@ budget can reach at once.
   it, and those of the bounds a `where` gives it, in `ERROR` nodes that
   have no child node, so no type, parameter or name inside them is
   resolved. `val (a, b) name` is a destructuring declaration, not an
-  extension property, because a receiver is one type. Speculative
+  extension property, because a receiver is one type. A `{` where a file
+  or a class body is due a declaration opens the body of a function with
+  no `fun` and no name, as in kotlinc: the `{` has the one error, and
+  `parse_top_level_or_member_declaration` parses the block up to its
+  `}`. In a statement such a `{` starts a lambda. Speculative
   backtracking over soft keywords through `checkpoint` and `rollback`
   discards speculative events and restores error bookkeeping so it
   leaves no recovery diagnostic (`REQ-8124`).
@@ -159,15 +168,21 @@ budget can reach at once.
   budget sets silent recovery: the tokens left belong to the same fault,
   so no parser error is emitted for them until the parser bumps a `;`,
   `{`, or `}` or another skip reaches its recovery point, and one fault
-  yields one diagnostic however long it runs (`REQ-8087`). Every list,
-  constraint, type-argument, index, lambda-parameter, destructuring,
-  import, record-component, annotation-argument, `for`, case-label,
-  `package` with no name, module-info `import`, module-body, trailing
-  module-descriptor, statement-position `package`, missing Kotlin
-  statement separator, string interpolation, and `contract [...]` skip,
-  and `java::recovery::resync_after_fault`, runs through them. Where the
-  end of the fault is known to be near (the `}` of an interpolation, or
-  the `]`, brace, `=`, or `;` that ends a `contract` clause), the rule
+  yields one diagnostic however long it runs (`REQ-8087`). A rule
+  reports its fault before it skips, because a report after a stop at
+  the budget is silenced: Kotlin's type argument, type parameter,
+  function type parameter and index lists report the missing closing
+  token through `ListEnd::recover` (`parser/kotlin/lists.rs`), and a
+  `where` clause reports the first token that neither goes on with it
+  nor ends it. Every list, constraint, type-argument, index,
+  lambda-parameter, destructuring, import, record-component,
+  annotation-argument, `for`, case-label, `package` with no name,
+  module-info `import`, module-body, trailing module-descriptor,
+  statement-position `package`, missing Kotlin statement separator,
+  string interpolation, and `contract [...]` skip, and
+  `java::recovery::resync_after_fault`, runs through them. Where the end
+  of the fault is known to be near (the `}` of an interpolation, or the
+  `]`, brace, `=`, or `;` that ends a `contract` clause), the rule
   repeats the skip after a budget stop, so the tokens left go into
   further `ERROR` nodes and the code after them keeps its structure.
   Single-token recoveries (`error_and_bump_*`) wrap the token in an
@@ -199,7 +214,11 @@ in `ERROR` nodes so fuel exhaustion never drops input bytes.
 - **Java `ErrorFrontier`**: records the furthest fault anchor,
   `error_end`, and sorted lexer faults (`LexerFault`), suppressing
   downstream parser errors anchored at or before the frontier or inside
-  lexer-faulted tokens.
+  lexer-faulted tokens. A fault that loses its token (`token_lost`)
+  reads as javac's error token, and one inside a usable literal or a
+  closed comment doesn't. Where javac moves its error mark back, after
+  an annotation before no value, `move_error_mark_back` records the
+  place (`MovedMark`), and the next token missing there is reported.
 
 ### Core recovery diagnostics
 

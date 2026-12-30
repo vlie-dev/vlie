@@ -1,6 +1,6 @@
 //! tests: J10002 upper-bounds-with-a-glb
 //! expect: none
-//! verdict: javac 25.0.5 accept h=254819e876433ba6
+//! verdict: javac 27.0.1.1 accept h=254819e876433ba6
 import java.io.Serializable;
 import java.util.List;
 

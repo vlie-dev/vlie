@@ -299,13 +299,90 @@ impl Scope {
     }
 }
 
-/// What decoding one message needs: its names, type table and type
-/// parameter scope.
+/// A message's `VersionRequirementTable`: for each entry, the `(major, minor)`
+/// API version required when the entry has `version_kind == API_VERSION` and
+/// `level == HIDDEN`, or `None` otherwise.
+#[derive(Clone, Default)]
+pub(crate) struct VersionRequirementTable {
+    hidden_api_versions: Vec<Option<(u8, u8, u16)>>,
+}
+
+impl VersionRequirementTable {
+    pub(crate) fn parse(msg: &[u8]) -> Result<Self, ProtoError> {
+        let mut hidden_api_versions = Vec::new();
+        let mut r = Reader::new(msg);
+        while !r.at_end() {
+            let (field, wire) = r.tag()?;
+            match field {
+                1 => hidden_api_versions.push(parse_version_requirement(r.message(field, wire)?)?),
+                _ => r.skip(wire)?,
+            }
+        }
+        Ok(Self {
+            hidden_api_versions,
+        })
+    }
+
+    fn hidden_api_since(&self, ids: &[u32]) -> Option<(u8, u8, u16)> {
+        ids.iter()
+            .filter_map(|&id| {
+                usize::try_from(id)
+                    .ok()
+                    .and_then(|i| self.hidden_api_versions.get(i).copied().flatten())
+            })
+            .max()
+    }
+}
+
+/// Decode one `ProtoBuf.VersionRequirement`, returning
+/// `Some((major, minor, patch))` when `version_kind == API_VERSION` (2) and
+/// `level == HIDDEN` (2).
+fn parse_version_requirement(msg: &[u8]) -> Result<Option<(u8, u8, u16)>, ProtoError> {
+    let mut version: Option<u32> = None;
+    let mut version_full: Option<u32> = None;
+    // Default level in metadata.proto is ERROR (1); default kind is LANGUAGE_VERSION (0).
+    let mut level: u64 = 1;
+    let mut kind: u64 = 0;
+    let mut r = Reader::new(msg);
+    while !r.at_end() {
+        let (field, wire) = r.tag()?;
+        match field {
+            1 => version = Some(r.int32_field(field, wire)? as u32),
+            2 => version_full = Some(r.int32_field(field, wire)? as u32),
+            3 => level = r.varint_field(field, wire)?,
+            6 => kind = r.varint_field(field, wire)?,
+            _ => r.skip(wire)?,
+        }
+    }
+    if level != 2 || kind != 2 {
+        return Ok(None);
+    }
+    let decoded = if let Some(full) = version_full {
+        Some((
+            (full & 0xff) as u8,
+            ((full >> 8) & 0xff) as u8,
+            ((full >> 16) & 0xff) as u16,
+        ))
+    } else {
+        version.map(|v| {
+            (
+                (v & 0x7) as u8,
+                ((v >> 3) & 0xf) as u8,
+                ((v >> 7) & 0x7f) as u16,
+            )
+        })
+    };
+    Ok(decoded)
+}
+
+/// What decoding one message needs: its names, type table, version
+/// requirements, and type parameter scope.
 #[derive(Clone)]
 pub(crate) struct Ctx<'n, 'a> {
     pub(crate) names: &'n dyn NameTable,
     pub(crate) flavor: Flavor,
     pub(crate) types: TypeTable<'a>,
+    pub(crate) version_reqs: VersionRequirementTable,
     pub(crate) scope: Scope,
     remaining_types: Rc<Cell<usize>>,
 }
@@ -316,6 +393,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             names,
             flavor,
             types: TypeTable::default(),
+            version_reqs: VersionRequirementTable::default(),
             scope: Scope::default(),
             remaining_types: Rc::new(Cell::new(MAX_TYPES)),
         }
@@ -337,14 +415,31 @@ impl<'n, 'a> Ctx<'n, 'a> {
     where
         'a: 'm,
     {
+        self.with_tables(table, None)
+    }
+
+    /// This context with optional type and version-requirement tables replaced.
+    fn with_tables<'m>(
+        &self,
+        table: Option<&'m [u8]>,
+        version_reqs: Option<&'m [u8]>,
+    ) -> Result<Ctx<'n, 'm>, ProtoError>
+    where
+        'a: 'm,
+    {
         let types: TypeTable<'m> = match table {
             Some(table) => TypeTable::parse(table)?,
             None => self.types.clone(),
+        };
+        let version_reqs = match version_reqs {
+            Some(reqs) => VersionRequirementTable::parse(reqs)?,
+            None => self.version_reqs.clone(),
         };
         Ok(Ctx {
             names: self.names,
             flavor: self.flavor,
             types,
+            version_reqs,
             scope: self.scope.clone(),
             remaining_types: Rc::clone(&self.remaining_types),
         })
@@ -975,6 +1070,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let mut ctx_params: Vec<&[u8]> = Vec::new();
         let mut params: Vec<&[u8]> = Vec::new();
         let mut table = None;
+        let mut version_reqs: Vec<u32> = Vec::new();
         let mut contract = None;
         let mut annotations: Vec<&[u8]> = Vec::new();
         let mut signature = None;
@@ -995,6 +1091,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 13 => ctx_params.push(r.message(field, wire)?),
                 6 => params.push(r.message(field, wire)?),
                 30 => table = Some(r.message(field, wire)?),
+                31 => r.repeated_index(wire, &mut version_reqs)?,
                 32 => contract = Some(r.message(field, wire)?),
                 12 => annotations.push(r.message(field, wire)?),
                 100 if self.flavor == Flavor::Jvm => signature = Some(r.message(field, wire)?),
@@ -1068,6 +1165,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             contract: contract.map(|c| ctx.decode_contract(c)).transpose()?,
             jvm_signature,
             annotations: decoded_annotations,
+            hidden_api_since: ctx.version_reqs.hidden_api_since(&version_reqs),
         })
     }
 
@@ -1084,6 +1182,9 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let mut setter_param = None;
         let (mut getter_flags, mut setter_flags) = (None, None);
         let mut annotations: Vec<&[u8]> = Vec::new();
+        let mut getter_annotations: Vec<&[u8]> = Vec::new();
+        let mut setter_annotations: Vec<&[u8]> = Vec::new();
+        let mut version_reqs: Vec<u32> = Vec::new();
         let mut signature = None;
         let mut getter_contract = None;
         let mut r = Reader::new(msg);
@@ -1105,8 +1206,23 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 7 => getter_flags = Some(int_flags(r.varint_field(field, wire)?)),
                 8 => setter_flags = Some(int_flags(r.varint_field(field, wire)?)),
                 14 => annotations.push(r.message(field, wire)?),
+                15 => getter_annotations.push(r.message(field, wire)?),
+                16 => setter_annotations.push(r.message(field, wire)?),
+                31 => r.repeated_index(wire, &mut version_reqs)?,
                 40 => getter_contract = Some(r.message(field, wire)?),
                 100 if self.flavor == Flavor::Jvm => signature = Some(r.message(field, wire)?),
+                152 if self.flavor == Flavor::Builtins => {
+                    getter_annotations.push(r.message(field, wire)?);
+                }
+                153 if self.flavor == Flavor::Builtins => {
+                    setter_annotations.push(r.message(field, wire)?);
+                }
+                177 if self.flavor == Flavor::Klib => {
+                    getter_annotations.push(r.message(field, wire)?);
+                }
+                178 if self.flavor == Flavor::Klib => {
+                    setter_annotations.push(r.message(field, wire)?);
+                }
                 f if self.flavor.annotation_extension() == Some(f) => {
                     annotations.push(r.message(field, wire)?);
                 }
@@ -1132,9 +1248,17 @@ impl<'n, 'a> Ctx<'n, 'a> {
             .either_type(ret, ret_id, 0)?
             .ok_or(ProtoError::Missing("property type"))?;
         let name = ctx.string(name.ok_or(ProtoError::Missing("property name"))?);
+        let mut decoded_getter_annotations = Vec::new();
+        for a in getter_annotations {
+            decoded_getter_annotations.push(ctx.decode_annotation(a, 0)?);
+        }
+        let mut decoded_setter_annotations = Vec::new();
+        for a in setter_annotations {
+            decoded_setter_annotations.push(ctx.decode_annotation(a, 0)?);
+        }
         // An accessor with no flags of its own takes the property's
         // annotations bit, visibility and modality (`Flags.getAccessorFlags`).
-        let accessor = |own: Option<u32>| {
+        let accessor = |own: Option<u32>, accessor_annotations: Vec<KotlinAnnotation>| {
             let f = own.unwrap_or(flags & 0x3f);
             KotlinAccessor {
                 visibility: visibility(f),
@@ -1142,6 +1266,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 is_not_default: bit(f, 6),
                 is_external: bit(f, 7),
                 is_inline: bit(f, 8),
+                annotations: accessor_annotations,
             }
         };
         let has_getter = bit(flags, 9);
@@ -1174,16 +1299,17 @@ impl<'n, 'a> Ctx<'n, 'a> {
             context_receivers,
             context_parameters,
             return_type,
-            getter: has_getter.then(|| accessor(getter_flags)),
+            getter: has_getter.then(|| accessor(getter_flags, decoded_getter_annotations)),
             getter_contract: getter_contract
                 .map(|c| ctx.decode_contract(c))
                 .transpose()?,
-            setter: has_setter.then(|| accessor(setter_flags)),
+            setter: has_setter.then(|| accessor(setter_flags, decoded_setter_annotations)),
             setter_parameter: setter_param
                 .map(|p| ctx.decode_value_param(p))
                 .transpose()?,
             jvm,
             annotations: decoded_annotations,
+            hidden_api_since: ctx.version_reqs.hidden_api_since(&version_reqs),
         })
     }
 
@@ -1231,6 +1357,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let mut flags = 6u32;
         let mut params: Vec<&[u8]> = Vec::new();
         let mut annotations: Vec<&[u8]> = Vec::new();
+        let mut version_reqs: Vec<u32> = Vec::new();
         let mut signature = None;
         let mut r = Reader::new(msg);
         while !r.at_end() {
@@ -1239,6 +1366,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 1 => flags = int_flags(r.varint_field(field, wire)?),
                 2 => params.push(r.message(field, wire)?),
                 3 => annotations.push(r.message(field, wire)?),
+                31 => r.repeated_index(wire, &mut version_reqs)?,
                 100 if self.flavor == Flavor::Jvm => signature = Some(r.message(field, wire)?),
                 f if self.flavor.annotation_extension() == Some(f) => {
                     annotations.push(r.message(field, wire)?);
@@ -1267,6 +1395,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             value_parameters,
             jvm_signature,
             annotations: decoded_annotations,
+            hidden_api_since: self.version_reqs.hidden_api_since(&version_reqs),
         })
     }
 
@@ -1277,6 +1406,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let (mut under, mut under_id) = (None, None);
         let (mut expanded, mut expanded_id) = (None, None);
         let mut annotations: Vec<&[u8]> = Vec::new();
+        let mut version_reqs: Vec<u32> = Vec::new();
         let mut r = Reader::new(msg);
         while !r.at_end() {
             let (field, wire) = r.tag()?;
@@ -1289,6 +1419,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 6 => expanded = Some(r.message(field, wire)?),
                 7 => expanded_id = Some(r.index_field(field, wire)?),
                 8 => annotations.push(r.message(field, wire)?),
+                31 => r.repeated_index(wire, &mut version_reqs)?,
                 _ => r.skip(wire)?,
             }
         }
@@ -1304,6 +1435,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             underlying_type: ctx.either_type(under, under_id, 0)?,
             expanded_type: ctx.either_type(expanded, expanded_id, 0)?,
             annotations: decoded_annotations,
+            hidden_api_since: ctx.version_reqs.hidden_api_since(&version_reqs),
         })
     }
 }
@@ -1327,6 +1459,7 @@ pub(crate) struct DecodedClass {
     pub(crate) value_class_property: Option<SmolStr>,
     pub(crate) value_class_type: Option<KotlinType>,
     pub(crate) annotations: Vec<KotlinAnnotation>,
+    pub(crate) hidden_api_since: Option<(u8, u8, u16)>,
     pub(crate) module_name: Option<SmolStr>,
 }
 
@@ -1363,6 +1496,8 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let (mut value_ty, mut value_ty_id) = (None, None);
         let mut annotations: Vec<&[u8]> = Vec::new();
         let mut table = None;
+        let mut version_reqs: Vec<u32> = Vec::new();
+        let mut version_req_table = None;
         let mut module_name = None;
         let mut r = Reader::new(msg);
         while !r.at_end() {
@@ -1388,6 +1523,8 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 19 => value_ty_id = Some(r.index_field(field, wire)?),
                 25 => annotations.push(r.message(field, wire)?),
                 30 => table = Some(r.message(field, wire)?),
+                31 => r.repeated_index(wire, &mut version_reqs)?,
+                32 => version_req_table = Some(r.message(field, wire)?),
                 101 if self.flavor == Flavor::Jvm => {
                     module_name = Some(r.index_field(field, wire)?);
                 }
@@ -1397,7 +1534,9 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 _ => r.skip(wire)?,
             }
         }
-        let (ctx, type_parameters) = self.with_table(table)?.enter_type_params(&type_params)?;
+        let (ctx, type_parameters) = self
+            .with_tables(table, version_req_table)?
+            .enter_type_params(&type_params)?;
         let mut decoded_supertypes = Vec::new();
         for s in supertypes {
             decoded_supertypes.push(ctx.decode_type(s, 0)?);
@@ -1459,6 +1598,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             value_class_property: value_prop.map(|i| ctx.string(i)),
             value_class_type: ctx.either_type(value_ty, value_ty_id, 0)?,
             annotations: decoded_annotations,
+            hidden_api_since: ctx.version_reqs.hidden_api_since(&version_reqs),
             module_name: module_name.map(|i| ctx.string(i)),
         })
     }
@@ -1469,6 +1609,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let mut properties: Vec<&[u8]> = Vec::new();
         let mut aliases: Vec<&[u8]> = Vec::new();
         let mut table = None;
+        let mut version_req_table = None;
         let mut module_name = None;
         let mut fq_name = None;
         let mut r = Reader::new(msg);
@@ -1479,6 +1620,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 4 => properties.push(r.message(field, wire)?),
                 5 => aliases.push(r.message(field, wire)?),
                 30 => table = Some(r.message(field, wire)?),
+                32 => version_req_table = Some(r.message(field, wire)?),
                 101 if self.flavor == Flavor::Jvm => {
                     module_name = Some(r.index_field(field, wire)?);
                 }
@@ -1489,7 +1631,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 _ => r.skip(wire)?,
             }
         }
-        let ctx = self.with_table(table)?;
+        let ctx = self.with_tables(table, version_req_table)?;
         Ok(DecodedPackage {
             functions: functions
                 .into_iter()
@@ -1960,5 +2102,143 @@ mod tests {
             ctx.decode_effect(&reversed).unwrap().kind,
             KotlinEffectKind::Other(1)
         );
+    }
+
+    /// Hidden `API_VERSION` entries in `VersionRequirementTable` decode on
+    /// classes, functions, properties, constructors, and type aliases
+    /// (preserving patch versions), while non-hidden or non-`API_VERSION`
+    /// entries are ignored.
+    #[test]
+    fn hidden_api_version_requirements_decode_from_table() {
+        let names = Names(vec![
+            "kotlin.Unit",
+            "newFn",
+            "otherFn",
+            "newProp",
+            "NewAlias",
+            "p/MyClass",
+        ]);
+        // Entry 0: compact version 2.0.20 (2 | (0 << 3) | (20 << 7)), HIDDEN (2), API_VERSION (2).
+        let mut req_compact_patch = Vec::new();
+        field_varint(1, 2 | (20 << 7), &mut req_compact_patch);
+        field_varint(3, 2, &mut req_compact_patch);
+        field_varint(6, 2, &mut req_compact_patch);
+        // Entry 1: ERROR (1), API_VERSION (2) — not hidden.
+        let mut req_error_api = Vec::new();
+        field_varint(1, (2 << 3) | 2, &mut req_error_api);
+        field_varint(3, 1, &mut req_error_api);
+        field_varint(6, 2, &mut req_error_api);
+        // Entry 2: full version 2.4.1 (2 | (4 << 8) | (1 << 16)), HIDDEN (2), API_VERSION (2).
+        let mut req_full_patch = Vec::new();
+        field_varint(2, 2 | (4 << 8) | (1 << 16), &mut req_full_patch);
+        field_varint(3, 2, &mut req_full_patch);
+        field_varint(6, 2, &mut req_full_patch);
+
+        let mut req_table = Vec::new();
+        field_msg(1, &req_compact_patch, &mut req_table);
+        field_msg(1, &req_error_api, &mut req_table);
+        field_msg(1, &req_full_patch, &mut req_table);
+
+        let mut ret = Vec::new();
+        field_varint(6, 0, &mut ret);
+        let mut fn_new = Vec::new();
+        field_varint(2, 1, &mut fn_new);
+        field_msg(3, &ret, &mut fn_new);
+        field_varint(31, 0, &mut fn_new);
+        field_varint(31, 2, &mut fn_new);
+        let mut fn_other = Vec::new();
+        field_varint(2, 2, &mut fn_other);
+        field_msg(3, &ret, &mut fn_other);
+        field_varint(31, 1, &mut fn_other);
+
+        let mut prop_new = Vec::new();
+        field_varint(2, 3, &mut prop_new);
+        field_msg(3, &ret, &mut prop_new);
+        field_varint(31, 0, &mut prop_new);
+
+        let mut alias_new = Vec::new();
+        field_varint(2, 4, &mut alias_new);
+        field_msg(4, &ret, &mut alias_new);
+        field_msg(6, &ret, &mut alias_new);
+        field_varint(31, 2, &mut alias_new);
+
+        let mut pkg = Vec::new();
+        field_msg(3, &fn_new, &mut pkg);
+        field_msg(3, &fn_other, &mut pkg);
+        field_msg(4, &prop_new, &mut pkg);
+        field_msg(5, &alias_new, &mut pkg);
+        field_msg(32, &req_table, &mut pkg);
+
+        let decoded = Ctx::new(&names, Flavor::Jvm).decode_package(&pkg).unwrap();
+        assert_eq!(decoded.functions[0].hidden_api_since, Some((2, 4, 1)));
+        assert_eq!(decoded.functions[1].hidden_api_since, None);
+        assert_eq!(decoded.properties[0].hidden_api_since, Some((2, 0, 20)));
+        assert_eq!(decoded.type_aliases[0].hidden_api_since, Some((2, 4, 1)));
+
+        // Class and constructor `version_requirement` fields.
+        let mut ctor = Vec::new();
+        field_varint(31, 0, &mut ctor);
+        let mut cls = Vec::new();
+        field_varint(3, 5, &mut cls);
+        field_msg(8, &ctor, &mut cls);
+        field_varint(31, 2, &mut cls);
+        field_msg(32, &req_table, &mut cls);
+        let decoded_cls = Ctx::new(&names, Flavor::Jvm).decode_class(&cls).unwrap();
+        assert_eq!(decoded_cls.hidden_api_since, Some((2, 4, 1)));
+        assert_eq!(
+            decoded_cls.constructors[0].hidden_api_since,
+            Some((2, 0, 20))
+        );
+    }
+
+    /// Property getter and setter annotations decode across JVM core fields
+    /// (15/16), Builtins extensions (152/153), and Klib extensions (177/178).
+    #[test]
+    fn property_accessor_annotations_decode_across_flavors() {
+        let names = Names(vec![
+            "kotlin.Int",
+            "prop",
+            "kotlin.SinceKotlin",
+            "version",
+            "2.1",
+        ]);
+        let mut val_msg = Vec::new();
+        field_varint(1, 8, &mut val_msg); // STRING
+        field_varint(5, 4, &mut val_msg); // "2.1"
+        let mut arg_msg = Vec::new();
+        field_varint(1, 3, &mut arg_msg); // "version"
+        field_msg(2, &val_msg, &mut arg_msg);
+        let mut ann = Vec::new();
+        field_varint(1, 2, &mut ann); // "kotlin/SinceKotlin"
+        field_msg(2, &arg_msg, &mut ann);
+
+        let mut ret = Vec::new();
+        field_varint(6, 0, &mut ret);
+
+        for (flavor, getter_field, setter_field) in [
+            (Flavor::Jvm, 15, 16),
+            (Flavor::Builtins, 152, 153),
+            (Flavor::Klib, 177, 178),
+        ] {
+            let mut prop = Vec::new();
+            // Modern Property flags (field 11): IS_VAR (bit 8) | HAS_GETTER (bit 9) | HAS_SETTER (bit 10).
+            field_varint(11, (1 << 8) | (1 << 9) | (1 << 10), &mut prop);
+            field_varint(2, 1, &mut prop);
+            field_msg(3, &ret, &mut prop);
+            field_msg(getter_field, &ann, &mut prop);
+            field_msg(setter_field, &ann, &mut prop);
+
+            let mut pkg = Vec::new();
+            field_msg(4, &prop, &mut pkg);
+
+            let decoded = Ctx::new(&names, flavor).decode_package(&pkg).unwrap();
+            let p = &decoded.properties[0];
+            let getter = p.getter.as_ref().unwrap();
+            let setter = p.setter.as_ref().unwrap();
+            assert_eq!(getter.annotations.len(), 1, "{flavor:?}");
+            assert_eq!(getter.annotations[0].class, "kotlin.SinceKotlin");
+            assert_eq!(setter.annotations.len(), 1, "{flavor:?}");
+            assert_eq!(setter.annotations[0].class, "kotlin.SinceKotlin");
+        }
     }
 }

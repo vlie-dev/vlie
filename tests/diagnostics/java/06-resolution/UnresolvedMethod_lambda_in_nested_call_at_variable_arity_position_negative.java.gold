@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06005 lambda-in-nested-call-at-variable-arity-position
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b541eb0eb68af170
+//! verdict: javac 27.0.1.1 accept h=b541eb0eb68af170
 // A nested generic call holding an implicitly typed lambda sits at a
 // variable-arity position, or in a diamond's argument: its `T` is inferred
 // with the enclosing call, so `it` is an `S` and `o` an `Entry`, never

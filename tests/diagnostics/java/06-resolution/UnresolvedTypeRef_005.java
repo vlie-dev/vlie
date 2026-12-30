@@ -1,5 +1,5 @@
 //! varies: minimal two-module default-package layout
-//! verdict: javac 25.0.5 reject h=a574d343e0f5253d compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:37
+//! verdict: javac 27.0.1.1 reject h=a574d343e0f5253d compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:37
 // ===== file: a/X.java =====
 // MODULE: :a ->
 public class X {}

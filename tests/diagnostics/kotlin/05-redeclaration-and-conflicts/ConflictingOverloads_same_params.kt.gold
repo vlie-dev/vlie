@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b6222ad047d09f68 CONFLICTING_OVERLOADS@4:1 CONFLICTING_OVERLOADS@6:1
+class Box
+
+fun f(x: Box) {} //~ K05003 same-params
+
+fun f(y: Box) {}
+ // ^ K05003 same-params
+
+## Diagnostics
+  (count: 2)
+K05003    KConflictingOverloads                Conflicting overloads: 'f' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  4:5..4:6      "f"
+K05003    KConflictingOverloads                Conflicting overloads: 'f' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  6:5..6:6      "f"

@@ -171,3 +171,42 @@ fun use() {
         "expected hide() inside apply lambda to resolve to Viewer.hide, got calls: {calls:?}"
     );
 }
+
+/// An `invoke` of a function type isn't `infix`, so kotlinc refuses the infix
+/// call of a value, and still types it by the value it selects. An `infix`
+/// function declared further out takes the call instead.
+#[test]
+fn a_refused_infix_call_of_a_value_keeps_its_callee_and_result() {
+    let source = r#"
+class Target
+fun ofValue(target: Target, action: Target.(Int) -> String) {
+    target action 1
+}
+infix fun Target.declared(value: Int): Int = value
+fun ofFunction(target: Target, declared: Target.(Int) -> String) {
+    target declared 1
+}
+"#;
+    let (db, file) = TestDb::single_kotlin(source);
+    let db = db.db();
+    let printer = vlie_infer::TypePrinter::new(db);
+    let mut calls = Vec::new();
+    for func in vlie_hir::file_functions(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        let result = vlie_infer::inference(db, func);
+        for (expr, data) in body.body.exprs.iter() {
+            if matches!(data, Expr::Call { .. }) {
+                let ty = printer.display_type(result.expr_types.get(expr).expect("call type"));
+                let codes: Vec<_> = result.diagnostics.iter().map(|d| d.kind.code()).collect();
+                calls.push((ty, result.value_callee(expr).is_some(), codes));
+            }
+        }
+    }
+    assert_eq!(
+        calls,
+        [
+            ("String".to_string(), true, vec!["K06004"]),
+            ("Int".to_string(), false, vec![]),
+        ]
+    );
+}

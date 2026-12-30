@@ -1,6 +1,6 @@
 //! tests: J23001 inner-class-initializer-handled-where-created
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b37bdbfa1e888fad
+//! verdict: javac 27.0.1.1 accept h=b37bdbfa1e888fad
 class Loader {
     static int read() throws Exception {
         return 1;

@@ -1,5 +1,5 @@
 //! tests: J08001 var-lambda-parameter
-//! verdict: javac 25.0.5 reject h=99a25668047011f1 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:53 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:76
+//! verdict: javac 27.0.1.1 reject h=99a25668047011f1 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:53 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:76
 // A lambda parameter declared `var` is implicitly typed (JLS 15.27.1): it
 // takes its type from the target's function type, as a bare one does, so
 // using it where its type doesn't fit is a mismatch, and using it where it

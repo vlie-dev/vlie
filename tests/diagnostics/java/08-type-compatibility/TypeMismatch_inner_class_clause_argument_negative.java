@@ -1,6 +1,6 @@
 //! tests: J08001 inner-class-clause-argument
 //! expect: none
-//! verdict: javac 25.0.5 accept h=372c9443542e900f
+//! verdict: javac 27.0.1.1 accept h=372c9443542e900f
 import java.util.ArrayList;
 import java.util.List;
 

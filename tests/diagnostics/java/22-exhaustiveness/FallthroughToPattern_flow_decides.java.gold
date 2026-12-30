@@ -2,7 +2,7 @@
 //! tests: J22009 group-completing-after-loop-falls-into-binding-pattern
 //! tests: J22009 switch-expression-group-falls-into-binding-pattern
 //! tests: J22009 guard-declares-variable
-//! verdict: javac 25.0.5 reject h=156b0fb04c845213 compiler.err.flows.through.to.pattern@12:18 compiler.err.flows.through.to.pattern@23:18 compiler.err.flows.through.to.pattern@34:18
+//! verdict: javac 27.0.1.1 reject h=156b0fb04c845213 compiler.err.flows.through.to.pattern@12:18 compiler.err.flows.through.to.pattern@23:18 compiler.err.flows.through.to.pattern@34:18
 class T {
     void loop(Object o, int n) {
         switch (o) {

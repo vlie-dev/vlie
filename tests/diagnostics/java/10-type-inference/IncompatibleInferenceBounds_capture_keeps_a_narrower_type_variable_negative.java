@@ -1,6 +1,6 @@
 //! tests: J10002 capture-keeps-a-narrower-type-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bf336c7a0a1c4824
+//! verdict: javac 27.0.1.1 accept h=bf336c7a0a1c4824
 import java.util.function.Function;
 
 interface Node {}

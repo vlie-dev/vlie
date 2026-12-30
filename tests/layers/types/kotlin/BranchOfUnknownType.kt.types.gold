@@ -1,0 +1,156 @@
+## Source
+// A branch whose type is an error is reported and says nothing about the
+// whole expression, whichever branch it is: the others give its type.
+fun joins(n: Int, flag: Boolean, name: String?) {
+    val first = if (flag) missing else 1
+    val last = if (flag) 1 else missing
+    val middle = when (n) {
+        0 -> 1
+        1 -> missing
+        else -> 2
+    }
+    val chained = if (n == 0) 1 else if (n == 1) missing else 2
+    val fallback = name ?: missing
+    val operand = missing ?: 1
+    val returned = run {
+        if (flag) return@run 1
+        missing
+    }
+    val none = if (flag) missing else other
+    // kotlinc has a `Nothing?` for these two. The type stays unknown here, as
+    // null doesn't tell what the other value is.
+    val absent = if (flag) null else missing
+    val untyped = if (flag) null else { s -> s }
+    val leaves = if (flag) 1 else return
+}
+
+// Lambdas of several types have a common function type, whose result is the
+// common supertype of theirs.
+fun lambdas(n: Int) {
+    val entries = when (n) {
+        0 -> { x: Int -> x }
+        1 -> { x: Int -> "a" }
+        else -> { x: Int -> 1L }
+    }
+    val chained =
+        if (n == 0) {
+            { x: Int -> x }
+        } else if (n == 1) {
+            { x: Int -> "a" }
+        } else {
+            { x: Int -> 1L }
+        }
+    val alike = when (n) {
+        0 -> { x: Int -> x }
+        1 -> missing
+        else -> { x: Int -> x }
+    }
+}
+
+## Inference: joins
+  215..219    "flag"                Path                Boolean
+  220..228    " missing"            Path                <error>
+  233..235    " 1"                  Literal             Int
+  210..235    " if (flag) missing else 1"  If                  Int
+  255..259    "flag"                Path                Boolean
+  260..262    " 1"                  Literal             Int
+  267..275    " missing"            Path                <error>
+  250..275    " if (flag) 1 else missing"  If                  Int
+  299..300    "n"                   Path                Int
+  303..313    ""                    Literal             Int
+  316..318    " 1"                  Literal             Int
+  318..328    ""                    Literal             Int
+  331..339    " missing"            Path                <error>
+  355..357    " 2"                  Literal             Int
+  292..363    " when (n) {"         Match               Int
+  386..387    "n"                   Path                Int
+  390..392    " 0"                  Literal             Int
+  386..392    "n == 0"              BinaryOp            Boolean
+  393..395    " 1"                  Literal             Int
+  405..406    "n"                   Path                Int
+  409..411    " 1"                  Literal             Int
+  405..411    "n == 1"              BinaryOp            Boolean
+  412..420    " missing"            Path                <error>
+  425..427    " 2"                  Literal             Int
+  400..427    " if (n == 1) missing else 2"  If                  Int
+  381..427    " if (n == 0) 1 else if (n == 1) missing else 2"  If                  Int
+  446..451    " name"               Path                String?
+  454..462    " missing"            Path                <error>
+  446..462    " name ?: missing"    Elvis               String
+  480..488    " missing"            Path                <error>
+  491..493    " 1"                  Literal             Int
+  480..493    " missing ?: 1"       Elvis               Int
+  531..535    "flag"                Path                Boolean
+  547..549    " 1"                  Literal             Int
+  536..549    " return@run 1"       Return              Nothing
+  518..549    ""                    If                  Unit
+  549..565    ""                    Path                <error>
+  518..565    ""                    Block               <error>
+  516..571    " {"                  Lambda              () -> Int
+  512..571    " run {"              Call                Int
+  591..595    "flag"                Path                Boolean
+  596..604    " missing"            Path                <error>
+  609..615    " other"              Path                <error>
+  586..615    " if (flag) missing else other"  If                  <error>
+  766..770    "flag"                Path                Boolean
+  771..776    " null"               Literal             Nothing?
+  781..789    " missing"            Path                <error>
+  761..789    " if (flag) null else missing"  If                  <error>
+  812..816    "flag"                Path                Boolean
+  817..822    " null"               Literal             Nothing?
+  827..838    " { s -> s }"         Lambda              <error>
+  807..838    " if (flag) null else { s -> s }"  If                  <error>
+  860..864    "flag"                Path                Boolean
+  865..867    " 1"                  Literal             Int
+  872..879    " return"             Return              Nothing
+  855..879    " if (flag) 1 else return"  If                  Int
+  192..881    " {"                  Block               Unit
+
+## Inference: lambdas
+  1037..1038  "n"                   Path                Int
+  1041..1051  ""                    Literal             Int
+  1066..1068  " x"                  Path                Int
+  1066..1068  " x"                  Block               Int
+  1054..1070  " { x: Int -> x }"    Lambda              (Int) -> Int
+  1070..1080  ""                    Literal             Int
+  <no range>  <?>                   Literal             String
+  1095..1099  " \"a\""              StringConcat        String
+  1095..1099  " \"a\""              Block               String
+  1083..1101  " { x: Int -> \"a\" }"  Lambda              (Int) -> String
+  1129..1132  " 1L"                 Literal             Long
+  1129..1132  " 1L"                 Block               Long
+  1117..1134  " { x: Int -> 1L }"   Lambda              (Int) -> Long
+  1030..1140  " when (n) {"         Match               (Int) -> Serializable & Comparable<*>
+  1171..1172  "n"                   Path                Int
+  1175..1177  " 0"                  Literal             Int
+  1171..1177  "n == 0"              BinaryOp            Boolean
+  1204..1206  " x"                  Path                Int
+  1204..1206  " x"                  Block               Int
+  1180..1208  ""                    Lambda              (Int) -> Int
+  1178..1218  " {"                  Block               (Int) -> Int
+  1228..1229  "n"                   Path                Int
+  1232..1234  " 1"                  Literal             Int
+  1228..1234  "n == 1"              BinaryOp            Boolean
+  <no range>  <?>                   Literal             String
+  1261..1265  " \"a\""              StringConcat        String
+  1261..1265  " \"a\""              Block               String
+  1237..1267  ""                    Lambda              (Int) -> String
+  1235..1277  " {"                  Block               (Int) -> String
+  1308..1311  " 1L"                 Literal             Long
+  1308..1311  " 1L"                 Block               Long
+  1284..1313  ""                    Lambda              (Int) -> Long
+  1282..1323  " {"                  Block               (Int) -> Long
+  1223..1323  " if (n == 1) {"      If                  (Int) -> Serializable & Comparable<*>
+  1158..1323  ""                    If                  (Int) -> Serializable & Comparable<*>
+  1346..1347  "n"                   Path                Int
+  1350..1360  ""                    Literal             Int
+  1375..1377  " x"                  Path                Int
+  1375..1377  " x"                  Block               Int
+  1363..1379  " { x: Int -> x }"    Lambda              (Int) -> Int
+  1379..1389  ""                    Literal             Int
+  1392..1400  " missing"            Path                <error>
+  1428..1430  " x"                  Path                Int
+  1428..1430  " x"                  Block               Int
+  1416..1432  " { x: Int -> x }"    Lambda              (Int) -> Int
+  1339..1438  " when (n) {"         Match               (Int) -> Int
+  1010..1440  " {"                  Block               Unit

@@ -1,6 +1,6 @@
 //! tests: J13006 type-variable-throws
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cc5732c4a633ea75
+//! verdict: javac 27.0.1.1 accept h=cc5732c4a633ea75
 import java.io.IOException;
 
 interface Action {

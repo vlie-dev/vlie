@@ -1,6 +1,6 @@
 //! tests: J22007 guarded-pattern-with-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=40db422be133f6c0
+//! verdict: javac 27.0.1.1 accept h=40db422be133f6c0
 class T {
     void a(Object o) {
         switch (o) {

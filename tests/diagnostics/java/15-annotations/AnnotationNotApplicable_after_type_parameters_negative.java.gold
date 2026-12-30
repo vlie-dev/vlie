@@ -1,7 +1,7 @@
 ## Source
 //! tests: J15002 after-type-parameters-targeted
 //! expect: none
-//! verdict: javac 25.0.5 accept h=95692c6b8cea4965
+//! verdict: javac 27.0.1.1 accept h=95692c6b8cea4965
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

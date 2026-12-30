@@ -47,7 +47,8 @@ report J15002 AnnotationNotApplicable.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/15-annotations/AnnotationMissingElementValue.java,
+  [tests/diagnostics/java/01-syntax/ExpectedSemicolon_checks_past_a_syntax_error.java,
+  tests/diagnostics/java/15-annotations/AnnotationMissingElementValue.java,
   tests/diagnostics/java/15-annotations/AnnotationMissingElementValue_002.java,
   tests/diagnostics/java/15-annotations/AnnotationMissingElementValue_003.java]
 
@@ -183,10 +184,11 @@ interface no type parameters, and javac 25 rejects them with
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation.java,
+  [tests/diagnostics/java/15-annotations/FunctionalInterfaceSubstitutedDefault.java,
+  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_single_abstract_method_negative.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_distinct_substituted_signatures.java]
 

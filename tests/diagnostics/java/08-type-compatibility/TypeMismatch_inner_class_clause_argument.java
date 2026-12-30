@@ -1,5 +1,5 @@
 //! tests: J08001 inner-class-clause-argument
-//! verdict: javac 25.0.5 reject h=2b6ae9f78499b8d0 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:41 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:43
+//! verdict: javac 27.0.1.1 reject h=2b6ae9f78499b8d0 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:41 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:43
 import java.util.ArrayList;
 
 // Condition: a supertype clause's argument that names an inner class takes

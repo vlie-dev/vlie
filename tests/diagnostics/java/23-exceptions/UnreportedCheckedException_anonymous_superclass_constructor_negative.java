@@ -1,6 +1,6 @@
 //! tests: J23001 anonymous-superclass-constructor-handled
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b1b793341bd0985d
+//! verdict: javac 27.0.1.1 accept h=b1b793341bd0985d
 class Failure extends Exception {
 }
 

@@ -1,6 +1,6 @@
 ## Source
 //! tests: J23001 anonymous-superclass-constructor
-//! verdict: javac 25.0.5 reject h=520066a6d7e6a4a8 compiler.err.unreported.exception.need.to.catch.or.throw@12:22 compiler.err.unreported.exception.need.to.catch.or.throw@17:9
+//! verdict: javac 27.0.1.1 reject h=520066a6d7e6a4a8 compiler.err.unreported.exception.need.to.catch.or.throw@12:22 compiler.err.unreported.exception.need.to.catch.or.throw@17:9
 class Failure extends Exception {
 }
 

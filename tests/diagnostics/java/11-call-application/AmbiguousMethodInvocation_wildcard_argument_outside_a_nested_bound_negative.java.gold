@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 wildcard-argument-outside-a-nested-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bce5d7ac85d15123
+//! verdict: javac 27.0.1.1 accept h=bce5d7ac85d15123
 import java.util.Iterator;
 
 interface Chain<T> extends Iterator<T>, Iterable<T> {

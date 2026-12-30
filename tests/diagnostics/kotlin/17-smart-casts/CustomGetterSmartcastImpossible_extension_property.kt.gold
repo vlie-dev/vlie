@@ -1,0 +1,14 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val String.suffix: String? get() = null
+
+fun length(name: String): Int {
+    if (name.suffix != null) return name.suffix.length
+                                 // ^^^^^^^^^^^ K17002 extension-property
+    return 0
+}
+
+## Diagnostics
+  (count: 1)
+K17002    KCustomGetterSmartcastImpossible     Smart cast to 'String' is impossible because 'suffix' is a property with a custom getter. Copy it to a local 'val' first, then use that.  6:37..6:48    "name.suffix"

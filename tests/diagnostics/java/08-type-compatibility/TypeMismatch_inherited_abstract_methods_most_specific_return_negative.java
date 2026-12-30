@@ -1,6 +1,6 @@
 //! tests: J08001 inherited-abstract-methods-most-specific-return
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7a4fdd99d7060697
+//! verdict: javac 27.0.1.1 accept h=7a4fdd99d7060697
 // The AWS SDK's `GetObjectResponse.Builder` inherits `S3Response build()`
 // from `S3Response.Builder` and `GetObjectResponse build()` from
 // `SdkBuilder<Builder, GetObjectResponse>`; of abstract methods with the same

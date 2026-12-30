@@ -1,0 +1,134 @@
+## Source
+//! varies: a switch expression with no case or no value before the end
+//! verdict: javac 27.0.1.1 reject h=5bb42f75d707ddb2 compiler.err.switch.expression.empty@9:17 compiler.err.switch.expression.empty@13:17 compiler.err.missing.ret.stmt@15:5 compiler.err.switch.expression.no.result.expressions@19:17 compiler.err.missing.ret.stmt@21:5 compiler.err.switch.expression.no.result.expressions@25:17 compiler.err.missing.ret.stmt@27:5 compiler.err.switch.expression.empty@31:14 compiler.err.missing.ret.stmt@33:5 compiler.err.switch.expression.empty@37:51 compiler.err.missing.ret.stmt@39:5 compiler.err.switch.expression.no.result.expressions@43:17 compiler.err.switch.expression.empty@43:51 compiler.err.rule.completes.normally@43:67 compiler.err.switch.expression.empty@51:23 compiler.err.missing.ret.stmt@53:5 compiler.err.switch.expression.empty@57:16 compiler.err.switch.expression.empty@63:17 compiler.err.switch.expression.no.result.expressions@70:17 compiler.err.var.might.not.have.been.initialized@79:16 compiler.err.switch.expression.empty@84:17 compiler.err.unreachable.stmt@87:9 compiler.err.switch.expression.empty@92:49 compiler.err.switch.expression.empty@94:35 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@96:31 compiler.err.switch.expression.empty@96:47
+// A switch expression ends no path, whatever its arms do: javac takes the
+// code after one that has no case, or whose every arm throws or never ends,
+// as reachable, and every local as definitely assigned there.
+import java.util.function.IntSupplier;
+
+class SwitchWithoutAResult {
+    int field = switch (1) { };
+//~^ J22016
+
+    int local(int v) {
+        int r = switch (v) { };
+//~^ J22016
+    }
+//~^ J20003
+
+    int everyArmThrows(int v) {
+        int r = switch (v) { default -> throw new IllegalStateException(); };
+//~^ J20007
+    }
+//~^ J20003
+
+    int armNeverEnds(int v) {
+        int r = switch (v) { default -> { while (true) { } } };
+//~^ J20007
+    }
+//~^ J20003
+
+    int argument(int v) {
+        take(switch (v) { });
+//~^ J22016
+    }
+//~^ J20003
+
+    int nested(int v) {
+        int r = switch (v) { default -> { int q = switch (v) { }; yield q; } };
+//~^ J22016
+    }
+//~^ J20003
+
+    int nestedWithoutAYield(int v) {
+        int r = switch (v) { default -> { int q = switch (v) { }; } };
+//~^ J20007
+//~^^ J20006
+//~^^^ J22016
+        return r;
+    }
+
+    int inTry(int v) {
+        try { int r = switch (v) { }; } finally { v++; }
+//~^ J22016
+    }
+//~^ J20003
+
+    int returned(int v) {
+        return switch (v) { };
+//~^ J22016
+    }
+
+    int readAfterIt(int v) {
+        int x;
+        int r = switch (v) { };
+//~^ J22016
+        return x;
+    }
+
+    int assignedAfterIt(int v) {
+        final int x;
+        int r = switch (v) { default -> throw new IllegalStateException(); };
+//~^ J20007
+        x = 1;
+        return x;
+    }
+
+    int readAfterAnArmWithAValue(int v) {
+        int x;
+        int r = switch (v) { case 1 -> throw new IllegalStateException(); default -> 1; };
+        return x;
+//~^ J21001
+    }
+
+    void deadCodeAfterIt(int v) {
+        int r = switch (v) { };
+//~^ J22016
+        return;
+        take(r);
+//~^ J20001
+    }
+
+    void lambdas(int v) {
+        Runnable block = () -> { int x; int r = switch (v) { }; x++; };
+//~^ J22016
+        IntSupplier value = () -> switch (v) { };
+//~^ J22016
+        IntSupplier missing = () -> { int r = switch (v) { }; };
+//~^ J08044
+//~^^ J22016
+    }
+
+    void take(int value) {
+    }
+}
+
+## Diagnostics
+  (count: 26)
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  9:17..9:23    "switch"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  13:17..13:23  "switch"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  15:5..15:6    "}"
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  19:17..19:77  "switch (v) { default -> throw new IllegalStateException(); }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  21:5..21:6    "}"
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  25:17..25:63  "switch (v) { default -> { while (true) { } } }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  27:5..27:6    "}"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  31:14..31:20  "switch"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  33:5..33:6    "}"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  37:51..37:57  "switch"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  39:5..39:6    "}"
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  43:17..43:70  "switch (v) { default -> { int q = switch (v) { }; } }"
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  43:41..43:68  "{ int q = switch (v) { }; }"
+          reported  43:67
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  43:51..43:57  "switch"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  51:23..51:29  "switch"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  53:5..53:6    "}"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  57:16..57:22  "switch"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  63:17..63:23  "switch"
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  70:17..70:77  "switch (v) { default -> throw new IllegalStateException(); }"
+J21001    VariableMightNotBeInitialized        Variable 'x' might not have been initialized. Ensure it is assigned on every path before it is read.  79:16..79:17  "x"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  84:17..84:23  "switch"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  87:9..87:17   "take(r);"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  92:49..92:55  "switch"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  94:35..94:41  "switch"
+J08044    LambdaMissingReturnValue             Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.  96:31..96:64  "() -> { int r = switch (v) { }; }"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  96:47..96:53  "switch"

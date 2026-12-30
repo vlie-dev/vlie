@@ -1,6 +1,6 @@
 //! tests: J08001 inner-class-of-parameterized-outer
 //! expect: none
-//! verdict: javac 25.0.5 accept h=04e5da326c99b472
+//! verdict: javac 27.0.1.1 accept h=04e5da326c99b472
 import java.util.function.Function;
 
 class Outer<T> {

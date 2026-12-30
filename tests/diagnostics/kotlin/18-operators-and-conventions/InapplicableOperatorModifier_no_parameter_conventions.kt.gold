@@ -1,0 +1,17 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class V {
+    operator fun iterator(a: Int): V = this //~ K18002 no-parameter-conventions
+    operator fun next(a: Int): V = this //~ K18002 no-parameter-conventions
+    operator fun hasNext(a: Int): Boolean = true //~ K18002 no-parameter-conventions
+    operator fun component1(a: Int) = 1 //~ K18002 no-parameter-conventions
+}
+
+## Diagnostics
+  (count: 4)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'iterator' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'next' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  6:5..6:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'hasNext' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  7:5..7:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'component1' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:5..8:13     "operator"

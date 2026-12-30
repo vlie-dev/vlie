@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=5a2f3c0657d4d243 CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR@4:23
+//! tests: K06012 binary-annotation
+fun broken() {
+    val reference = ::Deprecated //~ K06012
+}
+
+## Diagnostics
+  (count: 1)
+K06012    KCallableReferenceLhsNotAClass       The left-hand side of '::' must be a class, or a value that declares the referenced member. Provide a class or a receiver that declares the member.  4:21..4:33    "::Deprecated"

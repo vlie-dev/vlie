@@ -1,0 +1,69 @@
+## Source
+//! tests: K21001 do-while-condition-after-jump
+// A `do`-`while` condition after a body that jumps is dead, and starts from
+// the state the jump leaves, as does the code after the loop.
+fun use(value: Int) {}
+
+fun afterReturn(): Int {
+    val x: Boolean
+    do {
+        return 1
+    } while (x)
+ //          ^ K20003
+ //          ^ K21001
+}
+
+fun afterBreak() {
+    val x: Boolean
+    do {
+        break
+    } while (x)
+ //          ^ K20003
+ //          ^ K21001
+}
+
+fun reassignedInCondition(c: Boolean): Int {
+    val x: Boolean
+    x = true
+    do {
+        return 1
+    } while (if (c) { x = false; c } else x)
+ //              ^ K20003
+ //                   ^ K21002
+}
+
+fun afterTheLoop(c: Boolean): Int {
+    val missing: Int
+    val set: Int = 1
+    do {
+        return 1
+    } while (c)
+ //          ^ K20003
+    use(set)
+    use(missing)
+ //     ^ K21001
+}
+
+fun continueKeepsTheConditionLive(c: Boolean) {
+    val x: Boolean
+    do {
+        if (c) {
+            x = false
+         // ^ K21002
+            continue
+        }
+        return
+    } while (x)
+}
+
+## Diagnostics
+  (count: 9)
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  10:14..10:15  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:14..10:15  "x"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  19:14..19:15  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  19:14..19:15  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  29:18..29:19  "c"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  29:23..29:32  "x = false"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  39:14..39:15  "c"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  42:9..42:16   "missing"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  50:13..50:22  "x = false"

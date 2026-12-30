@@ -2,7 +2,8 @@
 fun f(p: List<in *>) {}
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  1:15..1:17    "in"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

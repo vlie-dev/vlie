@@ -1,9 +1,11 @@
 # Kotlin support
 
-Vlie parses, analyzes, formats, and navigates Kotlin through Kotlin 2.5
+Vlie parses, analyzes, formats, and navigates Kotlin 2.0 to 2.5
 (including `.kts` scripts), with version checks, smart casts, opt-in
 checks on resolved calls and properties, and analysis of classpath
-declarations and extension defaults. See the
+declarations and extension defaults. An older declared version is
+analyzed as 2.0 (see
+[Supported platforms and versions](../supported-platforms.md)). See the
 [project record](https://github.com/vlie-dev/vlie/blob/main/project/README.md)
 for compiler-oracle coverage against `kotlinc`.
 
@@ -18,15 +20,19 @@ for compiler-oracle coverage against `kotlinc`.
   applicable receiver and import scopes, including default and `vararg`
   parameters. A Kotlin function-type overload takes precedence over a
   Kotlin declaration requiring Java SAM conversion at the same scope
-  level, except for overrides of Java methods.
+  level, except for overrides of Java methods. A lambda takes its
+  parameter types from an agreed functional overload target when a
+  competing overload accepts `Object` or `Any`.
 - **Java nullability:** Kotlin analysis honors Java source nullability
   annotations from recognized packages (resolved through Java imports
   and the declaring package), including record accessors returning a
   varargs component array.
 - **Smart casts and contracts:** `when` branches resolve bare singleton
-  object names through sealed hierarchies in sources and libraries.
-  Smart casts refine guarded values from proven non-null safe casts,
-  safe calls, and equality checks against non-null properties or
+  object names through sealed hierarchies in sources and libraries, and
+  a `when` that leaves a case of its subject without a branch is
+  reported, counting the cases earlier checks ruled out as `kotlinc`
+  does. Smart casts refine guarded values from proven non-null safe
+  casts, safe calls, and equality checks against non-null properties or
   parameters; captured local smart casts stay valid when escaping writes
   before the read preserve the narrowed type; and property getter
   contracts refine receivers on the matching result branch.

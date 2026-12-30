@@ -1,7 +1,7 @@
 ## Source
 //! tests: J10008 inferable-patterns
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c462ef46aa6e894c
+//! verdict: javac 27.0.1.1 accept h=c462ef46aa6e894c
 class Patterns {
     interface Shape<T> { }
 

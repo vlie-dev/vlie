@@ -1,5 +1,5 @@
 //! enable: J50003
-//! verdict: javac 25.0.5 accept h=3f562fca047408fa
+//! verdict: javac 27.0.1.1 accept h=3f562fca047408fa
 // A value every path overwrites or abandons before a read.
 class DeadStore_overwritten {
     int assignmentInInitializer() {

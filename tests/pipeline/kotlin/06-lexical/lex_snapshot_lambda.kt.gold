@@ -2,22 +2,14 @@
 list.filter { it > 0 }.map { it * 2 }
 
 ## Diagnostics
-  (count: 15)
+  (count: 7)
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:5      "list"
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:5..1:6      "."
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:12     "filter"
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:13..1:14    "{"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:15..1:17    "it"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:18..1:19    ">"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:20..1:21    "0"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:22..1:23    "}"
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:23..1:24    "."
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:24..1:27    "map"
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:28..1:29    "{"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:30..1:32    "it"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:33..1:34    "*"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:35..1:36    "2"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:37..1:38    "}"
 
 ## Lexer
 IDENT                        4  "list"
@@ -54,40 +46,42 @@ KT_SOURCE_FILE
     DOT "."
   ERROR
     IDENT "filter"
-  ERROR
-    WHITESPACE " "
-    L_BRACE "{"
-  ERROR
-    WHITESPACE " "
-    IDENT "it"
-  ERROR
-    WHITESPACE " "
-    GT ">"
-  ERROR
-    WHITESPACE " "
-    INT_LITERAL "0"
-  ERROR
-    WHITESPACE " "
-    R_BRACE "}"
+  KT_ANONYMOUS_FUN_EXPR
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "it"
+        WHITESPACE " "
+        GT ">"
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+      WHITESPACE " "
+      R_BRACE "}"
   ERROR
     DOT "."
   ERROR
     IDENT "map"
-  ERROR
-    WHITESPACE " "
-    L_BRACE "{"
-  ERROR
-    WHITESPACE " "
-    IDENT "it"
-  ERROR
-    WHITESPACE " "
-    STAR "*"
-  ERROR
-    WHITESPACE " "
-    INT_LITERAL "2"
-  ERROR
-    WHITESPACE " "
-    R_BRACE "}"
+  KT_ANONYMOUS_FUN_EXPR
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "it"
+        WHITESPACE " "
+        STAR "*"
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "2"
+      WHITESPACE " "
+      R_BRACE "}"
 
 ## FileImportMap
 language: Kotlin

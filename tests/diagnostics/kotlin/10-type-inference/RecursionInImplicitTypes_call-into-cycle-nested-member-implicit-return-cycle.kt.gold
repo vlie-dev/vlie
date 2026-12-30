@@ -1,0 +1,32 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=20a7f488b6160a08 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@4:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@6:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@10:17 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@10:19 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@16:25 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@18:26
+//! tests: K10001 call-into-cycle
+//! tests: K10001 mutual-recursion
+fun loopA() = loopB()
+         // ^^^^^^^^^ K10001 mutual-recursion
+fun loopB() = loopA()
+         // ^^^^^^^^^ K10001 mutual-recursion
+class C {
+    companion object {
+        fun m() { loopA() }
+                //^^^^^^^ K10001 call-into-cycle
+             // ^ K10001 call-into-cycle
+    }
+    class Nested {
+        companion object {
+            fun cyc() = cyc2()
+                   // ^^^^^^^^ K10001 mutual-recursion
+            fun cyc2() = cyc()
+                    // ^^^^^^^ K10001 mutual-recursion
+        }
+    }
+}
+
+## Diagnostics
+  (count: 6)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  4:13..4:22    "= loopB()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopB' depends on itself. Declare an explicit return type.  6:13..6:22    "= loopA()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  10:17..10:18  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  10:19..10:26  "loopA()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'cyc' depends on itself. Declare an explicit return type.  16:23..16:31  "= cyc2()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'cyc2' depends on itself. Declare an explicit return type.  18:24..18:31  "= cyc()"

@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::kotlin::lists::ListEnd;
+
+/// The end of an index expression's arguments.
+const INDEX_END: ListEnd = ListEnd {
+    token: SyntaxKind::R_BRACKET,
+    missing: DiagnosticKind::KExpectedRBracket,
+};
 
 // === Postfix Suffixes ===
 
@@ -324,6 +331,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                     if p.context_error_code.is_none() {
                         p.context_error_code = Some(DiagnosticKind::KUnexpectedInIndexArguments);
                     }
+                    let mut faulty = false;
                     if p.at(SyntaxKind::R_BRACKET) {
                         // arr[] — completely empty subscript; insert a localized ERROR so HIR
                         // maps the missing first index to @Some(ERROR) rather than @None.
@@ -336,7 +344,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                             let em = p.start();
                             em.complete(p, SyntaxKind::ERROR);
                         }
-                        skip_to_index_recovery(p);
+                        faulty |= INDEX_END.recover(p, skip_to_index_recovery);
                         while p.eat(SyntaxKind::COMMA) {
                             // A comma may follow the last index.
                             if p.at(SyntaxKind::R_BRACKET) {
@@ -349,10 +357,10 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                                 let em = p.start();
                                 em.complete(p, SyntaxKind::ERROR);
                             }
-                            skip_to_index_recovery(p);
+                            faulty |= INDEX_END.recover(p, skip_to_index_recovery);
                         }
                     }
-                    p.kt_expect_in(SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket);
+                    INDEX_END.close(p, faulty);
                 });
                 p.context_error_code = saved_ctx;
                 lhs = m.complete(p, SyntaxKind::KT_INDEX_EXPR);

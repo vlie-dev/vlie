@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06005 super-call-through-inherited-member-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=61f8b58bb5b8a2db
+//! verdict: javac 27.0.1.1 accept h=61f8b58bb5b8a2db
 // `Parser` in a member class of `MatchTemplate` names the member type
 // `MatchTemplate` inherits from `Template`, which shadows the package's
 // `Parser` (JLS 6.4.1, 8.5), so `super.add(...)` reaches its method.

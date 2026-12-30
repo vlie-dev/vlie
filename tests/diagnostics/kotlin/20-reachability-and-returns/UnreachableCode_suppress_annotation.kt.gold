@@ -1,0 +1,18 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+@Suppress("UNREACHABLE_CODE")
+fun quiet(): Int {
+    return 1
+    println()
+}
+
+fun loud(): Int {
+    return 1
+    println()
+ // ^ K20003 suppress-annotation
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  11:5..11:14   "println()"

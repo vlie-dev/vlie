@@ -1,6 +1,6 @@
 //! tests: J08001 variable-arity-method-reference-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6538350669719734
+//! verdict: javac 27.0.1.1 accept h=6538350669719734
 import java.util.stream.Stream;
 
 // spring's `InstantFormatterTests`: `provideArguments().map(Arguments::of)`

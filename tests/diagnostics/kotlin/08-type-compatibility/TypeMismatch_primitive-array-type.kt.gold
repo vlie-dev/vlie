@@ -1,0 +1,34 @@
+## Source
+//! tests: K08001 primitive-array-type
+//! verdict: kotlinc 2.4.20 reject h=5b54c432a50dd633 INITIALIZER_TYPE_MISMATCH@16:19 INITIALIZER_TYPE_MISMATCH@18:19 INITIALIZER_TYPE_MISMATCH@20:19 INITIALIZER_TYPE_MISMATCH@22:19 UNSUPPORTED_ARRAY_LITERAL_OUTSIDE_OF_ANNOTATION_ERROR@22:21 UNSUPPORTED_FEATURE@22:21
+// ===== file: J.java =====
+package t;
+
+public class J {
+    public static int[] ints() { return null; }
+    public static int[][] grid() { return null; }
+    public static <T> T[] pair(T a, T b) { return null; }
+}
+
+// ===== file: k.kt =====
+package t
+
+fun f() {
+    val a: String = J.ints()
+                 // ^^^^^^^^ K08001
+    val b: String = J.grid()
+                 // ^^^^^^^^ K08001
+    val c: String = J.pair(1, 2)
+                 // ^^^^^^^^^^^^ K08001
+    val d: String = [1, 2, 3]
+                 // ^^^^^^^^^ K08001
+                 // ^^^^^^^^^ K27016
+}
+
+## Diagnostics
+  (count: 5)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'IntArray!'. Convert the value, or change the declared type.  16:21..16:29  "J.ints()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Array<IntArray!>!'. Convert the value, or change the declared type.  18:21..18:29  "J.grid()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Array<Int!>!'. Convert the value, or change the declared type.  20:21..20:33  "J.pair(1, 2)"
+K27016    KCollectionLiteralNotEnabled         Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.  22:21..22:30  "[1, 2, 3]"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Array<Int>'. Convert the value, or change the declared type.  22:21..22:30  "[1, 2, 3]"

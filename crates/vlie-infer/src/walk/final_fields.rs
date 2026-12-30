@@ -13,14 +13,14 @@
 //! initializers and static field initializers; whether it is assigned
 //! exactly once there is flow analysis's question. Every other assignment
 //! to a `final` field is an error: one in a method or a lambda in a method,
-//! one through another object, one of another class's field, and one to a
-//! constant. An assignment in a lambda in a constructor, one in an
+//! one through another object, one of another class's field, one to a record
+//! component's field in a compact constructor, and one to a constant. An assignment in a lambda in a constructor, one in an
 //! anonymous or local class's body, and one to a field with a non-constant
 //! initializer from an initializing body go unreported, because this check
 //! reports only what it knows.
 
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
-use vlie_def::{MemberItem, Modifiers};
+use vlie_def::{ClassKind, MemberItem, Modifiers};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
@@ -35,6 +35,9 @@ enum Site {
     /// A constructor, an instance initializer or an instance field's
     /// initializer.
     InstanceInit,
+    /// A record's compact constructor, which assigns the components' fields
+    /// itself (JLS 8.10.4.2). A component's simple name is its parameter.
+    CompactConstructor,
     /// A static initializer or a static field's initializer.
     StaticInit,
 }
@@ -50,6 +53,14 @@ fn site(ctx: &InferenceContext<'_>) -> Option<Site> {
     let cls = vlie_def::navigate_class_item(tree, ctx.func.item_loc(ctx.db)?)?;
     match cls.members.get(ctx.func.member(ctx.db)? as usize)? {
         MemberItem::Method(_) => Some(Site::Method),
+        // Only a compact constructor has parameters it doesn't write.
+        MemberItem::Constructor(c)
+            if cls.kind == ClassKind::Record
+                && !c.params.is_empty()
+                && ctx.bwsm.body.params.is_empty() =>
+        {
+            Some(Site::CompactConstructor)
+        }
         MemberItem::Constructor(_) => Some(Site::InstanceInit),
         MemberItem::Initializer(i) if i.is_static => Some(Site::StaticInit),
         MemberItem::Initializer(_) => Some(Site::InstanceInit),
@@ -149,6 +160,9 @@ pub(crate) fn check_final_field_assignments(ctx: &mut InferenceContext<'_>) {
         let initializing_site = match site {
             Site::Method => false,
             Site::InstanceInit => !is_static,
+            Site::CompactConstructor => {
+                !is_static && matches!(ctx.bwsm.body.exprs[target], Expr::Path(_))
+            }
             Site::StaticInit => is_static,
         };
         let may_initialize = !is_const && simple && initializing_site && own_class == Some(owner);

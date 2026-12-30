@@ -134,6 +134,11 @@ fn kotlin_skips_stop_at_the_budget_without_a_second_report() {
     let stray = stray();
     let sources = [
         format!("class A<T {stray}> {{}}\n"),
+        format!("fun f(): List<Int {stray}> {{}}\n"),
+        format!("fun f(): (Int {stray}) -> Unit {{}}\n"),
+        format!("fun <T> f() where T : Any {stray} {{}}\n"),
+        format!("class A {{ fun <T {stray}> f() {{}} }}\n"),
+        format!("fun f() {{ a[1 {}] }}\n", "2 ".repeat(60)),
         format!("val f: ({stray}) -> Unit = x\n"),
         format!("val x = a[{stray}]\n"),
         format!("val f = {{ a, {stray}-> 1 }}\n"),

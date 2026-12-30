@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=97be16c5a180d116 UNRESOLVED_REFERENCE@3:10 UNRESOLVED_REFERENCE@3:29
+//! tests: K06001 unresolved-nullable-and-qualified
+fun f(a: Widget?, b: kotlin.NoSuchBuiltin, c: Int?): String? {
+      // ^^^^^^ K06001
+                         // ^^^^^^^^^^^^^ K06001
+    return null
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Widget' in type position. Import the type, add the dependency, or correct the name.  3:10..3:16    "Widget"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'NoSuchBuiltin' in type position. Import the type, add the dependency, or correct the name.  3:29..3:42    "NoSuchBuiltin"

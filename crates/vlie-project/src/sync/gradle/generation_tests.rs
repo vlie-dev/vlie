@@ -7,6 +7,37 @@
 use super::*;
 
 #[test]
+fn generation_sidecar_replaces_complete_records_and_removes_empty_outcomes() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join(".vlie/sync-output.json");
+    let mut outcome = GenerationOutcome::default();
+    outcome.record_compilation(":app".into(), "main".into());
+    outcome.record_reason("generator failed".into());
+    save_outcome(&output, &outcome);
+    assert_eq!(load_outcome(&output), outcome);
+    let old_record = dir.path().join("old-generation.json");
+    std::fs::hard_link(state_path_for(&output), &old_record).unwrap();
+
+    let replacement = GenerationOutcome {
+        all_failed: true,
+        ..Default::default()
+    };
+    save_outcome(&output, &replacement);
+    assert_eq!(load_outcome(&output), replacement);
+    let old: GenerationOutcome =
+        serde_json::from_slice(&std::fs::read(old_record).unwrap()).unwrap();
+    assert_eq!(old, outcome);
+    assert_eq!(
+        std::fs::read_dir(output.parent().unwrap()).unwrap().count(),
+        1
+    );
+
+    save_outcome(&output, &GenerationOutcome::default());
+    assert!(!state_path_for(&output).exists());
+    assert!(load_outcome(&output).is_empty());
+}
+
+#[test]
 fn apply_generation_outcome_preserves_one_line_per_module_root_report() {
     let mut model: ProjectConfig = serde_json::from_str(
         r#"{

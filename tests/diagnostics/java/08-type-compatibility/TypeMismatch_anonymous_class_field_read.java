@@ -1,5 +1,5 @@
 //! tests: J08001 anonymous-class-field-read
-//! verdict: javac 25.0.5 reject h=1d317fdd7adfe43b compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:53 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:39
+//! verdict: javac 27.0.1.1 reject h=1d317fdd7adfe43b compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:53 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:39
 // A field an anonymous class declares is a member of its type, read
 // directly, through a `var` local and through a `var` resource, so each read
 // of the `boolean` field into an `int` is a mismatch (REQ-6888).

@@ -4,10 +4,12 @@
 //! J01072 — VoidNotAllowedHere
 //! J01075 — StatementNotExpected
 
+use rowan::{TextRange, TextSize};
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::parser::SyntaxNode;
+use crate::positioning::{declaration_keyword, first_significant};
 
 /// J01075 — a local type declaration used as the unbraced body of a
 /// control-flow statement (`if (c) class X {}`, `while (c) interface I {}`).
@@ -43,6 +45,25 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
+        self.visit_with_context(
+            node,
+            _parent_map,
+            &SyntaxContext::new(Default::default()),
+            _file,
+            _language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
         // J01077: a local variable declaration is a BlockStatement too, so
         // `if (c) int x = 1;` is no statement (JLS 14.4). A `for` holds one
         // in its header, so there only the body, its last child, counts.
@@ -59,11 +80,14 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
                 }
                 _ => false,
             };
-            if is_body {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::JVariableNotAllowed,
-                    node.text_range(),
-                ));
+            // Annotations alone parse as a declaration with its type missing,
+            // which javac reports there instead.
+            let without_type = node.children().any(|c| c.kind() == SyntaxKind::ERROR);
+            if is_body && !without_type {
+                out.push(
+                    Diagnostic::new(DiagnosticKind::JVariableNotAllowed, node.text_range())
+                        .with_reported_at(first_variable_position(node)),
+                );
             }
             return;
         }
@@ -76,6 +100,15 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
         ) {
             return;
         }
+        let feature = match node.kind() {
+            SyntaxKind::ENUM_DECL => Some(vlie_common::JavaFeature::LocalTypeDeclarations),
+            SyntaxKind::RECORD_DECL => Some(vlie_common::JavaFeature::Records),
+            _ => None,
+        };
+        if feature.is_some_and(|feature| !super::version_gates::feature_available(feature, context))
+        {
+            return;
+        }
         let parent_kind = node.parent().map(|p| p.kind());
         if matches!(
             parent_kind,
@@ -86,12 +119,34 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
                 | Some(SyntaxKind::FOR_EACH_STMT)
                 | Some(SyntaxKind::LABELED_STMT)
         ) {
-            out.push(Diagnostic::new(
-                DiagnosticKind::JStatementNotExpected,
-                node.text_range(),
-            ));
+            let keyword = declaration_keyword(node)
+                .map_or(node.text_range().start(), |t| t.text_range().start());
+            out.push(
+                Diagnostic::new(DiagnosticKind::JStatementNotExpected, node.text_range())
+                    .with_reported_at(keyword),
+            );
         }
     }
+}
+
+/// The offset of javac's tree for the first variable `decl` declares: its
+/// name, or the token found where the name is missing, at which an error
+/// about the missing name leaves this one out.
+fn first_variable_position(decl: &SyntaxNode) -> TextSize {
+    let declarator = decl.children().find(|c| c.kind() == SyntaxKind::DECLARATOR);
+    let start = declarator.as_ref().map_or_else(
+        || decl.text_range().end(),
+        |d| {
+            d.children()
+                .find(|c| c.kind() == SyntaxKind::NAME)
+                .map_or(d.text_range().start(), |name| name.text_range().start())
+        },
+    );
+    let Some(root) = decl.ancestors().last() else {
+        return start;
+    };
+    let end = root.text_range().end();
+    first_significant(&root, TextRange::new(start, end)).map_or(end, |t| t.text_range().start())
 }
 
 pub(super) struct VoidNotAllowedHere;

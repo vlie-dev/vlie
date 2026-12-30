@@ -8,8 +8,8 @@ use la_arena::ArenaMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Diagnostic;
 use vlie_hir::{
-    BindingId, BodyWithSourceMap, ExprId, FunctionLoc, ImplicitParam, InferenceResult,
-    ParameterlessLambda, TypeName, TypeRefSource,
+    BindingId, BodyWithSourceMap, CapturedIt, ClassImplicitParams, ExprId, FunctionLoc,
+    ImplicitParam, InferenceResult, ParameterlessLambda, TypeName, TypeRefSource,
 };
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
@@ -30,16 +30,12 @@ use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 /// parameter there is a real state, not an error. Capture self-placeholders
 /// keep their identity (JLS 5.1.10). A nullable occurrence,
 /// Kotlin's `T?`, is the nullable form of what replaces `T`. A platform
-/// occurrence `T!` stays flexible when replaced by an inference variable;
-/// a proper type argument retains its own nullability.
+/// occurrence `T!` substitutes both its bounds: a non-null replacement
+/// becomes flexible, while a nullable proper type stays nullable because
+/// the bounds coincide. An inference variable retains the platform occurrence.
 ///
-/// One walk, three policies. This existed twice before — once returning
-/// `Error` for a missing index (solved method type parameters, where a gap
-/// means inference failed) and once returning `Object` (class type
-/// parameters, where a gap means a raw type) — with the second's own comment
-/// admitting it "mirrors" the first. Both took an `InferenceContext`, which
-/// the supertype-closure walk (a Salsa query over `(db, Type)`) does not
-/// have; taking `db` is what lets all three share it.
+/// The same walk serves method inference, class parameter substitution,
+/// partial application, and positional declaration-variable renaming.
 pub(crate) fn substitute_owner_type_params<'db>(
     db: &'db dyn Db,
     owner: vlie_salsa::TypeId<'db>,
@@ -47,10 +43,68 @@ pub(crate) fn substitute_owner_type_params<'db>(
     solved: &[Type<'db>],
     on_missing: Option<Type<'db>>,
 ) -> Type<'db> {
+    map_owner_type_params(db, owner, ty, &|param, index| match solved
+        .get(index as usize)
+        .copied()
+        .or(on_missing)
+    {
+        Some(t) if param.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+        Some(t)
+            if param.nullability(db) == Nullability::Unknown
+                && (t.nullability(db) != Nullability::Nullable
+                    || matches!(t.kind(db), TypeKind::InferVar { .. })) =>
+        {
+            t.with_platform_occurrence(db)
+        }
+        Some(t) => t,
+        None => param,
+    })
+}
+
+/// Alpha-rename every `TypeKind::TypeParam { owner: from_owner, index }` with
+/// `index < count` in `ty` to `to_owner`, preserving each occurrence's
+/// nullability (`T`, `T?`, `T!`), warning enhancements, and capture
+/// self-placeholders.
+///
+/// `on_missing` decides what an index `>= count` of `from_owner` becomes:
+/// `None` leaves the placeholder untouched, and `Some(t)` replaces it with `t`.
+pub(crate) fn rename_owner_type_params<'db>(
+    db: &'db dyn Db,
+    from_owner: vlie_salsa::TypeId<'db>,
+    to_owner: vlie_salsa::TypeId<'db>,
+    count: usize,
+    ty: Type<'db>,
+    on_missing: Option<Type<'db>>,
+) -> Type<'db> {
+    if (from_owner == to_owner || count == 0) && on_missing.is_none() {
+        return ty;
+    }
+    map_owner_type_params(db, from_owner, ty, &|param, index| {
+        if usize::from(index) < count {
+            Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: to_owner,
+                    index,
+                },
+                param.nullability(db),
+            )
+        } else {
+            on_missing.unwrap_or(param)
+        }
+    })
+}
+
+fn map_owner_type_params<'db>(
+    db: &'db dyn Db,
+    owner: vlie_salsa::TypeId<'db>,
+    ty: Type<'db>,
+    replace: &impl Fn(Type<'db>, u16) -> Type<'db>,
+) -> Type<'db> {
     if !ty.has_type_param(db) {
         return ty;
     }
-    let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
+    let recur = |t: Type<'db>| map_owner_type_params(db, owner, t, replace);
     let warning = ty
         .warning_enhancement(db)
         .map(|ew| vlie_types::WarningEnhancement {
@@ -61,17 +115,7 @@ pub(crate) fn substitute_owner_type_params<'db>(
         TypeKind::TypeParam { owner: o, index }
             if *o == owner && !ty.is_capture_placeholder_of(db, owner) =>
         {
-            let substituted = match solved.get(*index as usize).copied().or(on_missing) {
-                Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
-                Some(t)
-                    if ty.nullability(db) == Nullability::Unknown
-                        && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
-                {
-                    t.with_top_nullability(db, Nullability::Unknown)
-                }
-                Some(t) => t,
-                None => ty,
-            };
+            let substituted = replace(ty, *index);
             return match warning {
                 Some(ew) => substituted.with_warning_enhancement(db, ew.ty, ew.origin),
                 None => substituted,
@@ -413,10 +457,9 @@ impl Invocation<'_> {
     }
 }
 
-/// A pending stability report for a nullable or platform-typed read of an
-/// unstable member property, paired with its declared type so a use that does
-/// not need non-null (such as `val s = b.name`) can drop the report and recover
-/// the declared type.
+/// The stability report of a read of an unstable member property, with the
+/// type the read has without its smart cast. A use that takes that type, such
+/// as `val s = b.name`, drops the report.
 #[derive(Debug)]
 pub(crate) struct UnstableSmartcast<'db> {
     pub(crate) declared: Type<'db>,
@@ -455,17 +498,52 @@ pub(crate) struct PendingLocalSmartcast<'db> {
 
 /// A narrowed type available only through a stability check. A consumer that
 /// fails on the declared type but succeeds on `narrowed` demands the check.
+/// One that takes the declared type stays silent
+/// (`MemberTypeTestWithoutASmartcast.kt`). An expression that takes its value
+/// from several reads, as a branching one does, has a check for each.
 #[derive(Debug)]
 pub(crate) struct UnstableTypeTest<'db> {
     pub(crate) narrowed: Type<'db>,
-    pub(crate) demand: SmartcastDemand<'db>,
+    pub(crate) demands: smallvec::SmallVec<[SmartcastDemand<'db>; 1]>,
 }
 
 /// The stability check to make when a consumer needs a tested type.
 #[derive(Debug)]
 pub(crate) enum SmartcastDemand<'db> {
-    Member(Diagnostic),
+    /// A member property, whose smart cast isn't stable.
+    Member(UnstableSmartcast<'db>),
+    /// A local that a closure writes. [`InferenceContext::fixup`] tells
+    /// whether its smart cast is stable.
     Local(PendingLocalSmartcast<'db>),
+}
+
+impl<'db> SmartcastDemand<'db> {
+    /// The type the read has without its smart cast.
+    pub(crate) fn declared(&self) -> Type<'db> {
+        match self {
+            Self::Member(cast) => cast.declared,
+            Self::Local(local) => local.declared,
+        }
+    }
+
+    /// The check for an expression that excludes null from the value of the
+    /// read.
+    pub(crate) fn non_null(
+        mut self,
+        db: &'db dyn vlie_salsa::Db,
+        view: vlie_def::ClassViewKey<'db>,
+    ) -> Self {
+        match &mut self {
+            Self::Member(cast) => {
+                cast.declared = crate::kotlin_view::non_null(db, view, cast.declared);
+            }
+            Self::Local(local) => {
+                local.declared = crate::kotlin_view::non_null(db, view, local.declared);
+                local.narrowed = crate::kotlin_view::non_null(db, view, local.narrowed);
+            }
+        }
+        self
+    }
 }
 
 /// In-progress mutable accumulator for the inference walk.
@@ -474,12 +552,17 @@ pub(crate) struct InProgressResult<'db> {
     pub expr_tys: ArenaMap<ExprId<'db>, InferTy<'db>>,
     /// Concrete contextual types of untyped Kotlin integer constants.
     pub contextual_integer_types: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// Selected dispatch receiver types of Kotlin instance member accesses.
+    pub dispatch_receiver_types: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Call expression → resolved definition.
     pub call_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Calls without a uniquely selected overload, for navigation.
     pub call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
     /// Receiver candidates rejected before a later Kotlin scope is considered.
     pub refused_call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
+    /// Kotlin calls reported because no candidate takes their arguments, whose
+    /// recovery candidate has nothing more to report.
+    pub reported_calls: FxHashSet<ExprId<'db>>,
     /// Path expression → resolved definition.
     pub path_resolutions: ArenaMap<ExprId<'db>, vlie_resolve::ResolvedName<'db>>,
     /// Field access expression → (owner TypeId, member_index).
@@ -533,11 +616,12 @@ pub(crate) struct InProgressResult<'db> {
     /// reported.
     pub unstable_smartcasts: FxHashMap<ExprId<'db>, UnstableSmartcast<'db>>,
     /// Unstable member reads and assertion results whose tested type is
-    /// available for a consumer that needs it.
+    /// available for a consumer that needs it, and the branching expressions
+    /// that take their value from them.
     pub unstable_type_tests: FxHashMap<ExprId<'db>, UnstableTypeTest<'db>>,
     /// `K17005`/`K17006` checks whose stability depends on full-body
-    /// `in_place_closures` classification, keyed by the value that carries the
-    /// check. A consumer can settle a `K17005` before `fixup`.
+    /// `in_place_closures` classification, keyed by the read. A consumer can
+    /// settle a `K17005` before `fixup`.
     pub pending_local_smartcasts: FxHashMap<ExprId<'db>, PendingLocalSmartcast<'db>>,
 }
 
@@ -546,9 +630,11 @@ impl<'db> InProgressResult<'db> {
         InProgressResult {
             expr_tys: ArenaMap::default(),
             contextual_integer_types: FxHashMap::default(),
+            dispatch_receiver_types: FxHashMap::default(),
             call_resolutions: ArenaMap::default(),
             call_candidates: FxHashMap::default(),
             refused_call_candidates: FxHashMap::default(),
+            reported_calls: FxHashSet::default(),
             path_resolutions: ArenaMap::default(),
             field_resolutions: ArenaMap::default(),
             method_ref_resolutions: ArenaMap::default(),
@@ -571,11 +657,22 @@ impl<'db> InProgressResult<'db> {
     }
 
     /// Demand a tested type after the declared type failed the consumer.
-    pub(crate) fn require_type_test(&mut self, expr: ExprId<'db>, test: UnstableTypeTest<'db>) {
-        match test.demand {
-            SmartcastDemand::Member(report) => self.diagnostics.push(report),
-            SmartcastDemand::Local(pending) => {
-                self.pending_local_smartcasts.insert(expr, pending);
+    pub(crate) fn require_type_test(&mut self, test: UnstableTypeTest<'db>) {
+        self.require_smartcasts(test.demands);
+    }
+
+    /// Make the stability checks `demands`. That of a local waits for `fixup`.
+    pub(crate) fn require_smartcasts(
+        &mut self,
+        demands: impl IntoIterator<Item = SmartcastDemand<'db>>,
+    ) {
+        for demand in demands {
+            match demand {
+                SmartcastDemand::Member(cast) => self.diagnostics.push(cast.report),
+                SmartcastDemand::Local(pending) => {
+                    self.pending_local_smartcasts
+                        .insert(pending.read_expr, pending);
+                }
             }
         }
     }
@@ -622,6 +719,12 @@ pub(crate) struct InferenceContext<'db> {
     /// The syntax sites of `bwsm`, read on the first [`Self::sites`] call, so
     /// a walk that reports nothing at a site never records them (ADR-0862).
     sites: OnceCell<Arc<vlie_hir::BodySites<'db>>>,
+    /// The expressions whose member another expression of the body names,
+    /// collected on the first [`Self::is_receiver`] call.
+    receivers: OnceCell<FxHashSet<ExprId<'db>>>,
+    /// The constants of the body's `case` labels, collected on the first
+    /// [`Self::is_case_constant`] call.
+    case_constants: OnceCell<FxHashSet<ExprId<'db>>>,
     /// The owners of the type variables rigid in `func`, computed on the
     /// first `walk::resolve::rigid_type_param_owners` call: they depend on
     /// `func` alone, which a context never changes.
@@ -664,6 +767,19 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) serializable_functions: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceResult::compound_assign_operator`].
     pub(crate) compound_assign_operators: FxHashMap<ExprId<'db>, vlie_hir::CompoundAssignOperator>,
+    /// See [`vlie_hir::InferenceExtras::ruled_out`].
+    pub(crate) ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir::Narrowing<'db>]>>,
+    /// The `when`s of `ruled_out` whose subject is a local that a closure
+    /// writes, with the body declaring it and the read that has to be
+    /// stable.
+    pub(crate) ruled_out_locals: FxHashMap<
+        ExprId<'db>,
+        (
+            FunctionLoc<'db>,
+            vlie_hir::BindingId<'db>,
+            crate::refinements::LocalRead<'db>,
+        ),
+    >,
     /// The function each Kotlin operator calls, see
     /// [`vlie_hir::InferenceResult::operator_resolutions_of`].
     pub(crate) operator_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
@@ -775,6 +891,10 @@ pub(crate) struct InferenceContext<'db> {
     /// target is the function type's result (JLS 15.27.3), so a generic call
     /// there joins the inference that gives the lambda its type (JLS 18.2.1).
     pub(crate) lambda_results: FxHashSet<ExprId<'db>>,
+    /// Every result of a Kotlin branching expression: a generic call there
+    /// takes what it leaves open from the other branches, so what it can't
+    /// infer is known once they are joined.
+    pub(crate) kotlin_branch_results: FxHashSet<ExprId<'db>>,
     /// K17005/K17006: the local `var`s a closure of the body reassigns (a
     /// lambda, a local function, or a member of a class the body declares),
     /// with candidate writes used to decide whether a narrowing survives.
@@ -794,17 +914,9 @@ pub(crate) struct InferenceContext<'db> {
     /// The inference stage determines which lexical ancestor results may be
     /// read without creating a query dependency back into this pass.
     pub(crate) stage: crate::InferenceStage,
-    /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
-    /// variable: every concrete type an argument-vs-expected-type check
-    /// observed against it, keyed by the variable's identity. Legitimate
-    /// out-of-band bookkeeping alongside `Type<'db>` (the same rationale the
-    /// retired `PostponedBuilderCall` used) — `Type<'db>` is Salsa-interned
-    /// and immutable, so a postponed variable cannot be solved in place once
-    /// minted.
-    ///
-    /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
-    /// variable: every concrete type an argument-vs-expected-type check
-    /// observed against it, keyed by the variable's identity.
+    /// Body-driven reduced lower bounds for postponed inference variables,
+    /// keyed by the variable's identity. A nullable Kotlin occurrence
+    /// contributes the non-null part of the actual type.
     /// `Type<'db>` is Salsa-interned and immutable, so a postponed variable
     /// cannot be solved in place once minted — this out-of-band map is where
     /// the solve step (`resolve_generic_method`) reads its LUB input from.
@@ -832,8 +944,10 @@ pub(crate) struct InferenceContext<'db> {
     /// What `it` names around the class whose member this body is, as the
     /// body that declares the class records it.
     pub(crate) enclosing_it: ImplicitParam<'db>,
+    /// Dotted-call candidates captured by the class whose member this body is.
+    pub(crate) enclosing_it_calls: Box<[CapturedIt<'db>]>,
     /// What `it` names where the body declares each of its classes.
-    pub(crate) class_implicit_params: FxHashMap<vlie_hir::InnerClass, ImplicitParam<'db>>,
+    pub(crate) class_implicit_params: FxHashMap<vlie_hir::InnerClass, ClassImplicitParams<'db>>,
     /// The Kotlin calls whose result only the result of their one callback
     /// says anything of.
     pub(crate) open_calls: FxHashSet<ExprId<'db>>,
@@ -862,12 +976,17 @@ pub(crate) struct InferenceContext<'db> {
     /// reads its callee: after its receiver, before its arguments, whose own
     /// casts and writes don't reach the callee.
     pub(crate) callee_facts: FxHashMap<ExprId<'db>, crate::refinements::RefinementLayer<'db>>,
+    /// The implicit receiver that supplied the property each bare name reads,
+    /// where a smart cast of a receiver was in force and so may have given the
+    /// receiver that property. A condition is analyzed for its facts after the
+    /// casts its operands were read under are gone.
+    pub(crate) property_receivers: FxHashMap<ExprId<'db>, vlie_hir::PropertyReceiver<'db>>,
     /// Argument expressions recorded into `postponed_bindings` as a
     /// legitimate call back into a postponed receiver's own member set (a
     /// `TypeKind::Postponed` value consumed exactly the way builder
     /// inference expects). Populated alongside `postponed_bindings`
     /// (`type_selected_member`); consulted by
-    /// `check_postponed_receiver_escapes` (`K10008`) to tell that legitimate
+    /// the no-information check to tell that legitimate
     /// use apart from a postponed value escaping the lambda (passed to an
     /// unrelated call, or returned from the lambda) — anything containing
     /// `Postponed` that is *not* in this set is an escape.
@@ -885,7 +1004,8 @@ pub(crate) struct InferenceContext<'db> {
     /// selection, phase-1 `UntilFirstLambda`, and `Full` completion join it
     /// and write back its solved type arguments and expression type.
     pub(crate) nested_calls: FxHashMap<ExprId<'db>, crate::walk::NestedCall<'db>>,
-    /// Kotlin nested calls' uninformed variables, diagnosed after completion.
+    /// The uninformed variables of Kotlin nested calls and branch results,
+    /// diagnosed after completion.
     pub(crate) kotlin_nested_no_information:
         FxHashMap<ExprId<'db>, Vec<(usize, smol_str::SmolStr)>>,
     /// Resolved kind and adaptation state of Kotlin callable references.
@@ -1075,11 +1195,37 @@ impl<'db> InferenceContext<'db> {
         // the body has read so far.
         let before = self.implicit_returns_read.take();
         let accepted = accepts();
+        self.keep_reads(before, accepted);
+        accepted
+    }
+
+    /// The candidate `probe` chooses. As [`Self::reads_if`], what it reads
+    /// counts only when it chooses one.
+    pub(crate) fn chosen<T>(&self, probe: impl FnOnce() -> Option<T>) -> Option<T> {
+        let before = self.implicit_returns_read.take();
+        let chosen = probe();
+        self.keep_reads(before, chosen.is_some());
+        chosen
+    }
+
+    /// [`Self::chosen`] for an attempt that types the body as it goes.
+    pub(crate) fn typed_if_chosen<T>(
+        &mut self,
+        attempt: impl FnOnce(&mut Self) -> Option<T>,
+    ) -> Option<T> {
+        let before = self.implicit_returns_read.take();
+        let typed = attempt(self);
+        self.keep_reads(before, typed.is_some());
+        typed
+    }
+
+    /// Restore the reads `before` a candidate, adding its own when it is
+    /// `chosen`.
+    fn keep_reads(&self, before: FxHashSet<FunctionLoc<'db>>, chosen: bool) {
         let read = self.implicit_returns_read.replace(before);
-        if accepted {
+        if chosen {
             self.implicit_returns_read.borrow_mut().extend(read);
         }
-        accepted
     }
 
     /// A context over the body `bwsm`, which
@@ -1173,6 +1319,11 @@ impl<'db> InferenceContext<'db> {
             add_poly_operands(&bwsm.body, &mut call_arguments);
             add_poly_operands(&bwsm.body, &mut lambda_results);
         }
+        let kotlin_branch_results = if java {
+            FxHashSet::default()
+        } else {
+            branch_result_expressions(&bwsm.body)
+        };
         // Captured-and-reassigned-`var` instability (K17005/K17006) is a
         // Kotlin-only concept (kotlinc's `CAPTURED_VARIABLE` stability
         // reason applies only to a local `var`; Java has no equivalent
@@ -1217,6 +1368,8 @@ impl<'db> InferenceContext<'db> {
             func,
             bwsm,
             sites: OnceCell::new(),
+            receivers: OnceCell::new(),
+            case_constants: OnceCell::new(),
             rigid_owners: OnceCell::new(),
             file_import_map,
             table,
@@ -1233,6 +1386,8 @@ impl<'db> InferenceContext<'db> {
             functional_targets: FxHashMap::default(),
             serializable_functions: FxHashSet::default(),
             compound_assign_operators: FxHashMap::default(),
+            ruled_out: FxHashMap::default(),
+            ruled_out_locals: FxHashMap::default(),
             operator_resolutions: FxHashMap::default(),
             java_properties: FxHashMap::default(),
             java_property_calls: FxHashSet::default(),
@@ -1263,6 +1418,7 @@ impl<'db> InferenceContext<'db> {
             kotlin_resumable_arguments,
             polymorphic_cast_targets: FxHashMap::default(),
             lambda_results,
+            kotlin_branch_results,
             captured_mutable_locals,
             enclosing_captures: FxHashMap::default(),
             enclosing_write_values: FxHashMap::default(),
@@ -1274,6 +1430,7 @@ impl<'db> InferenceContext<'db> {
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_its: FxHashMap::default(),
             enclosing_it: ImplicitParam::Unknown,
+            enclosing_it_calls: Box::new([]),
             class_implicit_params: FxHashMap::default(),
             open_calls: FxHashSet::default(),
             in_place_lambdas: FxHashMap::default(),
@@ -1283,6 +1440,7 @@ impl<'db> InferenceContext<'db> {
             inline_loop_lambdas: FxHashSet::default(),
             call_contract_narrowings: FxHashMap::default(),
             callee_facts: FxHashMap::default(),
+            property_receivers: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
             kotlin_nested_no_information: FxHashMap::default(),
@@ -1724,6 +1882,44 @@ impl<'db> InferenceContext<'db> {
             .get_or_init(|| vlie_hir::body_sites(self.db, self.func))
     }
 
+    /// Whether another expression of the body names a member of `id`, a
+    /// field, a method or a method reference, where a type name may stand.
+    pub(crate) fn is_receiver(&self, id: ExprId<'db>) -> bool {
+        self.receivers
+            .get_or_init(|| {
+                self.bwsm
+                    .body
+                    .exprs
+                    .iter()
+                    .filter_map(|(_, expr)| match expr {
+                        vlie_hir::Expr::FieldAccess { receiver, .. } => Some(*receiver),
+                        vlie_hir::Expr::Call { receiver, .. }
+                        | vlie_hir::Expr::MethodRef { receiver, .. } => *receiver,
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .contains(&id)
+    }
+
+    /// Whether `id` is a constant of a `case` label, which names an enum
+    /// constant or stands where a pattern may.
+    pub(crate) fn is_case_constant(&self, id: ExprId<'db>) -> bool {
+        self.case_constants
+            .get_or_init(|| {
+                self.bwsm
+                    .body
+                    .pats
+                    .iter()
+                    .filter_map(|(_, pat)| match pat {
+                        vlie_hir::Pat::Literal(constant) => Some(*constant),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .contains(&id)
+    }
+
     /// The Java syntax the body's diagnostics read.
     pub(crate) fn java_sites(&self) -> &vlie_hir::JavaSites<'db> {
         &self.sites().java
@@ -1915,6 +2111,14 @@ impl<'db> InferenceContext<'db> {
         );
 
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
+
+        for (when, (owner, binding, read)) in std::mem::take(&mut self.ruled_out_locals) {
+            if self.local_read_unstable(owner, binding, &read, |lambda| {
+                self.in_place_closures.contains(&lambda)
+            }) {
+                self.ruled_out.remove(&when);
+            }
+        }
 
         // Settle K17005/K17006 local smart-cast stability now that
         // `in_place_closures` covers every call in the body (including calls
@@ -2251,24 +2455,28 @@ impl<'db> InferenceContext<'db> {
                 })
                 .collect(),
         );
+        let ground_implicit = |param| match param {
+            ImplicitParam::Typed(ty) => {
+                let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                if ty.has_solver_state(db) {
+                    ImplicitParam::Unknown
+                } else {
+                    ImplicitParam::Typed(ty)
+                }
+            }
+            undecided => undecided,
+        };
         let class_implicit_params = self
             .class_implicit_params
             .into_iter()
-            .map(|(class, param)| {
-                let param = match param {
-                    ImplicitParam::Typed(ty) => {
-                        let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
-                        // A type inference has not decided says nothing
-                        // outside the body.
-                        if ty.has_solver_state(db) {
-                            ImplicitParam::Unknown
-                        } else {
-                            ImplicitParam::Typed(ty)
-                        }
+            .map(|(class, mut params)| {
+                params.read = ground_implicit(params.read);
+                for candidate in &mut params.calls {
+                    if let CapturedIt::Parameter { param, .. } = candidate {
+                        *param = ground_implicit(*param);
                     }
-                    undecided => undecided,
-                };
-                (class, param)
+                }
+                (class, params)
             })
             .collect();
 
@@ -2276,6 +2484,12 @@ impl<'db> InferenceContext<'db> {
             contextual_integer_types: SparseMap::from_entries(
                 self.in_progress
                     .contextual_integer_types
+                    .into_iter()
+                    .collect(),
+            ),
+            dispatch_receiver_types: SparseMap::from_entries(
+                self.in_progress
+                    .dispatch_receiver_types
                     .into_iter()
                     .collect(),
             ),
@@ -2343,6 +2557,7 @@ impl<'db> InferenceContext<'db> {
             implicit_return_calls: SparseMap::from_entries(
                 self.implicit_return_calls.into_iter().collect(),
             ),
+            ruled_out: SparseMap::from_entries(self.ruled_out.into_iter().collect()),
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),
             ),
@@ -2397,7 +2612,7 @@ fn ground_class_facts<'db>(
             let mut facts = facts.into_vec();
             facts.retain(|(_, fact)| match fact {
                 Narrowing::IsType(ty) | Narrowing::IsNotType(ty) => !ty.has_solver_state(db),
-                Narrowing::NotNull | Narrowing::Null => true,
+                Narrowing::NotNull | Narrowing::Null | Narrowing::NotEqualTo(_) => true,
             });
             (class, facts.into_boxed_slice())
         })
@@ -2784,6 +2999,42 @@ fn lambda_result_expressions<'db>(
                 }
             }
             each_child(body, node, |c| work.push(c));
+        }
+    }
+    results
+}
+
+/// Every expression of `body` whose value a Kotlin branching expression can
+/// have: the last expression of a block, and the block itself.
+fn branch_result_expressions<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<ExprId<'db>> {
+    use vlie_hir::Expr;
+    let mut results = FxHashSet::default();
+    let mut work: Vec<ExprId<'db>> = Vec::new();
+    for (_, e) in body.exprs.iter() {
+        match e {
+            Expr::If {
+                then_branch,
+                else_branch: Some(else_branch),
+                ..
+            } => work.extend([*then_branch, *else_branch]),
+            Expr::Match { arms, .. } => work.extend(arms.iter().map(|arm| arm.body)),
+            Expr::Elvis { expr, fallback } => work.extend([*expr, *fallback]),
+            Expr::Try { body, catches, .. } => {
+                work.push(*body);
+                work.extend(catches.iter().map(|catch| catch.body));
+            }
+            _ => {}
+        }
+    }
+    while let Some(result) = work.pop() {
+        results.insert(result);
+        if let Expr::Block {
+            tail: Some(inner), ..
+        }
+        | Expr::Annotated { expr: inner, .. }
+        | Expr::Opaque { expr: inner, .. } = &body.exprs[result]
+        {
+            work.push(*inner);
         }
     }
     results
@@ -4027,7 +4278,65 @@ mod tests {
     };
     use vlie_types::{Nullability, Type, TypeKind};
 
-    use super::enclosing_class_type_param;
+    use super::{
+        enclosing_class_type_param, rename_owner_type_params, substitute_owner_type_params,
+    };
+
+    #[test]
+    fn declaration_renaming_preserves_occurrence_nullability() {
+        let db = TestDb::new();
+        let db = db.db();
+        let owner = |name| {
+            vlie_salsa::TypeId::new(
+                db,
+                vlie_salsa::DeclOrigin::Source(vlie_common::FileId::new(1)),
+                vlie_salsa::FqName::from_segments("test", &[name]),
+            )
+        };
+        let from = owner("From");
+        let to = owner("To");
+        let param = |owner, nullability| {
+            Type::new(db, TypeKind::TypeParam { owner, index: 0 }, nullability)
+        };
+        let signature = |owner| {
+            Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: Box::new([
+                        param(owner, Nullability::Unknown),
+                        param(owner, Nullability::Nullable),
+                        param(owner, Nullability::NotNull),
+                    ]),
+                    ret: Type::new(
+                        db,
+                        TypeKind::Array(param(owner, Nullability::Unknown)),
+                        Nullability::Unknown,
+                    ),
+                    suspend: false,
+                },
+                Nullability::NotNull,
+            )
+        };
+        assert_eq!(
+            rename_owner_type_params(db, from, to, 1, signature(from), None),
+            signature(to)
+        );
+        assert_eq!(
+            rename_owner_type_params(db, from, to, 0, signature(from), None),
+            signature(from)
+        );
+        assert_eq!(
+            substitute_owner_type_params(
+                db,
+                from,
+                param(from, Nullability::Unknown),
+                &[param(to, Nullability::NotNull)],
+                None,
+            ),
+            param(to, Nullability::Unknown)
+        );
+    }
 
     fn utf8_cp(s: &str) -> Vec<u8> {
         let mut e = vec![1u8];

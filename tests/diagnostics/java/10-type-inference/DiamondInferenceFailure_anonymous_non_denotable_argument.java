@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=119b1116b15f9923 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@15:16 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@17:16 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@19:17
+//! verdict: javac 27.0.1.1 reject h=119b1116b15f9923 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@15:16 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@17:16 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@19:17
 import java.util.List;
 import java.util.Map;
 

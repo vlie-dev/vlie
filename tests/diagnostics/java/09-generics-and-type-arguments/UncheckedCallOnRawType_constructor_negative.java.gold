@@ -2,7 +2,7 @@
 //! tests: J09013 constructor-of-parameterized-type
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=999d5d8b7e5ca99f
+//! verdict: javac 27.0.1.1 accept h=999d5d8b7e5ca99f
 // A constructor invoked through a parameterized superclass, a diamond, a
 // typed creation and `this(...)`, and one whose parameters are their own
 // erasure, invoked through a raw type.

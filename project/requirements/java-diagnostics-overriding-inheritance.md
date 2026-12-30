@@ -140,11 +140,12 @@ NameClashSameErasure.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors_return_types_not_substitutable.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritsUnrelatedDefaults_one_parameterized_interface.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict_intersection_types.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java]
 
 When a class or interface whose whole supertype closure resolves
@@ -157,7 +158,11 @@ semantic analysis MUST report J13010 InheritsUnrelatedDefaults, J13026
 InheritsDefaultAndAbstract or J13027 InheritsIncompatibleReturns at its
 name, because javac 25 reports `compiler.err.types.incompatible` there
 (JLS 8.4.8.4, 9.4.1.3). A superclass's method of the signature is
-inherited instead and settles it.
+inherited instead and settles it. The intersection type of a cast and
+the bounds of a type parameter inherit from their components as an
+abstract class does, and the first conflict MUST be reported at the
+intersection or at the type parameter's name, because javac 25
+attributes both as such a class (`Attr.checkIntersection`).
 
 ## REQ-4760
 
@@ -338,10 +343,12 @@ reports `compiler.err.incompatible.diff.ret.same.type` for it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_declaration_site_wildcards_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_final_arg_no_wildcard.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java]
 
 When a Java method and an inherited method of the same name and kind
@@ -467,6 +474,8 @@ explicit `@Override` on a static method, which overrides nothing (JLS
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
+  tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_kotlin-delegation.java,
+  tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_lombok-delegation.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_distinct_substituted_signatures.java]
 
 When a class that isn't abstract, whether named, local, anonymous or an

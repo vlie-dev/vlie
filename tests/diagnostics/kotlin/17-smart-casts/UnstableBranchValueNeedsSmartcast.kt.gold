@@ -1,0 +1,93 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=27fdfc3c8d114ed2 SMARTCAST_IMPOSSIBLE@16:24 ARGUMENT_TYPE_MISMATCH@17:24 ARGUMENT_TYPE_MISMATCH@18:24 ARGUMENT_TYPE_MISMATCH@20:13 ARGUMENT_TYPE_MISMATCH@26:24 INITIALIZER_TYPE_MISMATCH@27:29 INITIALIZER_TYPE_MISMATCH@28:27 SMARTCAST_IMPOSSIBLE@30:17 ARGUMENT_TYPE_MISMATCH@33:24 ARGUMENT_TYPE_MISMATCH@39:20 ARGUMENT_TYPE_MISMATCH@40:20 ARGUMENT_TYPE_MISMATCH@41:20 INITIALIZER_TYPE_MISMATCH@42:28 SMARTCAST_IMPOSSIBLE@43:37 ARGUMENT_TYPE_MISMATCH@47:22 RETURN_TYPE_MISMATCH@53:16 ARGUMENT_TYPE_MISMATCH@62:20 ARGUMENT_TYPE_MISMATCH@67:24
+// The declared type of the read that gives a branching expression its value
+// doesn't satisfy these uses, whichever branch and block it stands in.
+class Holder(var name: String?, var value: Any?, var any: Any, var count: Int?)
+
+fun acceptNullable(text: String?) {
+    println(text)
+}
+
+fun acceptText(text: String) {
+    println(text)
+}
+
+fun typeTests(holder: Holder, flag: Boolean, count: Int) {
+    if (holder.value is String) {
+        acceptNullable(holder.value) //~ K17001 branch-needs-smartcast
+        acceptNullable(if (flag) holder.value else "fallback") //~ K17001 branch-needs-smartcast
+        acceptNullable(if (flag) { holder.value } else { "fallback" }) //~ K17001 branch-needs-smartcast
+        acceptNullable(
+            when (count) {
+                0 -> "none"
+                1 -> holder.value //~ K17001 branch-needs-smartcast
+                else -> "many"
+            },
+        )
+        acceptNullable(holder.value ?: "fallback") //~ K17001 branch-needs-smartcast
+        val branch: String? = if (flag) holder.value else "fallback" //~ K17001 branch-needs-smartcast
+        val read: String? = holder.value //~ K17001 branch-needs-smartcast
+        println("$branch $read")
+        println(holder.value!!.length) //~ K17001 branch-needs-smartcast
+    }
+    if (holder.any is String) {
+        acceptNullable(if (flag) holder.any else "fallback") //~ K17001 branch-needs-smartcast
+    }
+}
+
+fun nullTests(holder: Holder, flag: Boolean) {
+    if (holder.name != null) {
+        acceptText(if (flag) holder.name else "fallback") //~ K17001 branch-needs-smartcast
+        acceptText(if (flag) { holder.name } else { "fallback" }) //~ K17001 branch-needs-smartcast
+        acceptText(try { holder.name } catch (e: IllegalStateException) { "failed" }) //~ K17001 branch-needs-smartcast
+        val branch: String = if (flag) holder.name else "fallback" //~ K17001 branch-needs-smartcast
+        val block: () -> String = { holder.name } //~ K17001 branch-needs-smartcast
+        println("$branch $block")
+    }
+    if (holder.count != null) {
+        println(1 + (if (flag) holder.count else 2)) //~ K17001 branch-needs-smartcast
+    }
+}
+
+fun result(holder: Holder, flag: Boolean): String? {
+    if (holder.value is String) {
+        return if (flag) holder.value else "fallback" //~ K17001 branch-needs-smartcast
+    }
+    return null
+}
+
+fun capturedLocals(start: String?, given: Any?, flag: Boolean) {
+    var name = start
+    val clearName = { name = null }
+    if (name != null) {
+        acceptText(if (flag) name else "fallback") //~ K17005 branch-needs-smartcast
+    }
+    var value = given
+    val clearValue = { value = null }
+    if (value is String) {
+        acceptNullable(if (flag) value else "fallback") //~ K17005 branch-needs-smartcast
+    }
+    clearName()
+    clearValue()
+}
+
+## Diagnostics
+  (count: 18)
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  16:24..16:36  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  17:34..17:46  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  18:36..18:48  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  22:22..22:34  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  26:24..26:36  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  27:41..27:53  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  28:29..28:41  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  30:17..30:29  "holder.value"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'any' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  33:34..33:44  "holder.any"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  39:30..39:41  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  40:32..40:43  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  41:26..41:37  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  42:40..42:51  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  43:37..43:48  "holder.name"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'Int' is impossible because 'count' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  47:32..47:44  "holder.count"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  53:26..53:38  "holder.value"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  62:30..62:34  "name"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  67:34..67:39  "value"

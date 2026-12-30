@@ -1,7 +1,8 @@
+//! release: 25
 //! tests: J33042 option-no-processor-supports
 //! options: -processor p.Reads -proc:only -AunknownOption=123
 //! compilation: J33042
-//! verdict: javac 25.0.5 accept h=599e905b143a2082 compiler.warn.proc.unmatched.processor.options@0:0
+//! verdict: javac 25.0.5 accept h=ad8a079e759b4150 compiler.warn.proc.unmatched.processor.options@0:0
 // ===== file: classpath/procs/p/Reads.java =====
 package p;
 

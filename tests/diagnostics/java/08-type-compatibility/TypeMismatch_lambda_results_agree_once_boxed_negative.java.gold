@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 lambda-results-agree-once-boxed
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8d9da231fa88601d
+//! verdict: javac 27.0.1.1 accept h=8d9da231fa88601d
 interface Step<A, R> {
     R apply(A a);
 

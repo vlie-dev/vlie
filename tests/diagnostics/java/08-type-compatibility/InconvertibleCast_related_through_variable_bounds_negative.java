@@ -1,6 +1,6 @@
 //! tests: J08007 related-through-variable-bounds
 //! expect: none
-//! verdict: javac 25.0.5 accept h=376ae8b62aa3a496
+//! verdict: javac 27.0.1.1 accept h=376ae8b62aa3a496
 import java.util.concurrent.CompletableFuture;
 
 class Casts<K, V> {

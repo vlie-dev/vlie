@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09010 member-class-of-raw-type
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=86f1a27bb893af9a compiler.warn.raw.class.use@19:23 compiler.warn.raw.class.use@19:37 compiler.warn.raw.class.use@19:47 compiler.warn.raw.class.use@19:63 compiler.warn.raw.class.use@28:19 compiler.warn.raw.class.use@30:5 compiler.warn.raw.class.use@32:8 compiler.warn.raw.class.use@39:5 compiler.warn.raw.class.use@41:8
+//! verdict: javac 27.0.1.1 accept h=86f1a27bb893af9a compiler.warn.raw.class.use@19:23 compiler.warn.raw.class.use@19:37 compiler.warn.raw.class.use@19:47 compiler.warn.raw.class.use@19:63 compiler.warn.raw.class.use@28:19 compiler.warn.raw.class.use@30:5 compiler.warn.raw.class.use@32:8 compiler.warn.raw.class.use@39:5 compiler.warn.raw.class.use@41:8
 package raw;
 
 import raw.Out.Mid;

@@ -1,6 +1,6 @@
 //! tests: J10001 capture-bound-names-another-capture
 //! expect: none
-//! verdict: javac 25.0.5 accept h=26a5aca36f4d8456
+//! verdict: javac 27.0.1.1 accept h=26a5aca36f4d8456
 // The capture of `PublisherEntity<?, ?>` for `<T, P extends Publisher<T>>`
 // bounds `P`'s capture by `Publisher<CAP of T>`, the capture put into the
 // declared bound (JLS 5.1.10), so a diamond whose `P extends Publisher<S>`

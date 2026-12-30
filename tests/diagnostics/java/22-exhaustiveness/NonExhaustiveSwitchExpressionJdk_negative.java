@@ -1,6 +1,6 @@
 //! tests: J22001 all-jdk-sealed-subtypes
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7ca3adc0a146846b
+//! verdict: javac 27.0.1.1 accept h=7ca3adc0a146846b
 import java.lang.constant.*;
 
 class U {

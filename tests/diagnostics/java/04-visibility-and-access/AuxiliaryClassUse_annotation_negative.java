@@ -1,7 +1,7 @@
 //! tests: J04007 annotation-in-its-own-file-or-own-file-named
 //! expect: none
 //! xlint: auxiliaryclass
-//! verdict: javac 25.0.5 accept h=2c22340f753d4915
+//! verdict: javac 27.0.1.1 accept h=2c22340f753d4915
 // ===== file: p/Named.java =====
 package p;
 public @interface Named {}

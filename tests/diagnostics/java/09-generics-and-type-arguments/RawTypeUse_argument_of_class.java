@@ -1,6 +1,6 @@
 //! tests: J09010 argument-of-class
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=89a9235775469eb0 compiler.warn.raw.class.use@12:30 compiler.warn.raw.class.use@20:16 compiler.warn.raw.class.use@22:21
+//! verdict: javac 27.0.1.1 accept h=89a9235775469eb0 compiler.warn.raw.class.use@12:30 compiler.warn.raw.class.use@20:16 compiler.warn.raw.class.use@22:21
 import java.util.List;
 
 abstract class Factory<T> {

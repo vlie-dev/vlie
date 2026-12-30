@@ -14,7 +14,7 @@ pub(crate) fn parse_source_file(p: &mut Parser) {
             continue;
         }
         let cp = p.checkpoint();
-        if !parse_declaration(p) {
+        if !parse_top_level_or_member_declaration(p) {
             p.rollback(cp);
             p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
         }

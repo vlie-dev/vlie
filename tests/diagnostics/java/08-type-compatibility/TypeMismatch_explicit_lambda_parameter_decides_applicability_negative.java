@@ -1,6 +1,6 @@
 //! tests: J08001 explicit-lambda-parameter-decides-applicability
 //! expect: none
-//! verdict: javac 25.0.5 accept h=eba31212ec8c9c86
+//! verdict: javac 27.0.1.1 accept h=eba31212ec8c9c86
 // ===== file: a/Fn.java =====
 package a;
 

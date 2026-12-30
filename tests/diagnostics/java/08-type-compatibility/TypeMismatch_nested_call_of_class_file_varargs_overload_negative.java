@@ -1,6 +1,6 @@
 //! tests: J08001 nested-call-of-class-file-varargs-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8815d09892785265
+//! verdict: javac 27.0.1.1 accept h=8815d09892785265
 // A class file's variable-arity method is a candidate for any argument
 // count from its fixed arity up (JLS 15.12.2.1), so where it and a
 // fixed-arity overload disagree on a parameter, a generic call there gets

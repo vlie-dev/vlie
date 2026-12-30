@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 functional-argument-against-varargs-array
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a3a66053fec9da9b
+//! verdict: javac 27.0.1.1 accept h=a3a66053fec9da9b
 import java.util.List;
 import java.util.function.Function;
 

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J10002 nested-call-under-f-bounded-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c65b433b23cc4bbc
+//! verdict: javac 27.0.1.1 accept h=c65b433b23cc4bbc
 // A generic call passed where an F-bounded `T extends Comparable<? super T>`
 // is expected solves with the enclosing call (JLS 18.5.2): `pair(1, "a")`'s
 // variables and `T` meet through `Pair`'s `Comparable<Pair<A, B>>`, and a

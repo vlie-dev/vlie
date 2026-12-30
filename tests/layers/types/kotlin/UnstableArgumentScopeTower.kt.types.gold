@@ -1,0 +1,123 @@
+## Source
+// The call's type tells which `pick` it selects: the one that takes the
+// declared type of the argument, however far out it is.
+class Holder(var name: String?)
+
+class Near {
+    fun pick(text: String): String = text
+}
+
+class Far {
+    fun pick(value: Any?): Long = 1L
+}
+
+fun pick(value: Any?): Int = 1
+
+fun local(holder: Holder) {
+    fun pick(text: String): String = text
+    if (holder.name != null) {
+        val outer = pick(holder.name)
+        val near = pick("known")
+    }
+}
+
+fun receivers(holder: Holder, near: Near, far: Far) {
+    if (holder.name != null) {
+        with(far) { with(near) { pick(holder.name) } }
+        with(near) { pick(holder.name) }
+    }
+}
+
+fun values(holder: Holder, flag: Boolean) {
+    if (holder.name != null) {
+        val branch = if (flag) holder.name else "x"
+        val kept = holder.name ?: "x"
+        val asserted = holder.name!!
+        val lambda = holder.name.let { it }
+    }
+}
+
+## Inference: Holder.<init>
+  (no expressions)
+
+## Inference: Near.pick
+  212..217    " text"               Path                String
+
+## Inference: Far.pick
+  266..269    " 1L"                 Literal             Long
+
+## Inference: pick
+  301..303    " 1"                  Literal             Int
+
+## Inference: local
+  369..374    " text"               Path                String
+  332..374    ""                    Lambda              (String) -> String
+  383..389    "holder"              Path                Holder
+  383..394    "holder.name"         FieldAccess         String?
+  397..402    " null"               Literal             Nothing?
+  383..402    "holder.name != null"  BinaryOp            Boolean
+  431..437    "holder"              Path                Holder
+  431..442    "holder.name"         FieldAccess         String?
+  425..443    " pick(holder.name)"  Call                Int
+  <no range>  <?>                   Literal             String
+  468..475    "\"known\""           StringConcat        String
+  462..476    " pick(\"known\")"    Call                String
+  403..482    " {"                  Block               Unit
+  374..482    ""                    If                  Unit
+  330..484    " {"                  Block               Unit
+
+## Inference: receivers
+  548..554    "holder"              Path                Holder
+  548..559    "holder.name"         FieldAccess         String?
+  562..567    " null"               Literal             Nothing?
+  548..567    "holder.name != null"  BinaryOp            Boolean
+  584..587    "far"                 Path                Far
+  596..600    "near"                Path                Near
+  609..615    "holder"              Path                Holder
+  609..620    "holder.name"         FieldAccess         String?
+  603..621    " pick(holder.name)"  Call                Long
+  603..621    " pick(holder.name)"  Block               Long
+  601..623    " { pick(holder.name) }"  Lambda              () -> Long
+  590..623    " with(near) { pick(holder.name) }"  Call                Long
+  590..623    " with(near) { pick(holder.name) }"  Block               Long
+  588..625    " { with(near) { pick(holder.name) } }"  Lambda              () -> Long
+  570..625    ""                    Call                Long
+  639..643    "near"                Path                Near
+  652..658    "holder"              Path                Holder
+  652..663    "holder.name"         FieldAccess         String?
+  646..664    " pick(holder.name)"  Call                Int
+  646..664    " pick(holder.name)"  Block               Int
+  644..666    " { pick(holder.name) }"  Lambda              () -> Int
+  625..666    ""                    Call                Int
+  568..672    " {"                  Block               Int
+  539..672    ""                    If                  Unit
+  537..674    " {"                  Block               Unit
+
+## Inference: values
+  728..734    "holder"              Path                Holder
+  728..739    "holder.name"         FieldAccess         String?
+  742..747    " null"               Literal             Nothing?
+  728..747    "holder.name != null"  BinaryOp            Boolean
+  776..780    "flag"                Path                Boolean
+  781..788    " holder"             Path                Holder
+  781..793    " holder.name"        FieldAccess         String?
+  <no range>  <?>                   Literal             String
+  798..802    " \"x\""              StringConcat        String
+  771..802    " if (flag) holder.name else \"x\""  If                  String?
+  821..828    " holder"             Path                Holder
+  821..833    " holder.name"        FieldAccess         String?
+  <no range>  <?>                   Literal             String
+  836..840    " \"x\""              StringConcat        String
+  821..840    " holder.name ?: \"x\""  Elvis               String
+  863..870    " holder"             Path                Holder
+  863..875    " holder.name"        FieldAccess         String?
+  863..877    " holder.name!!"      NotNullAssert       String
+  898..905    " holder"             Path                Holder
+  898..910    " holder.name"        FieldAccess         String?
+  916..919    " it"                 Path                String?
+  916..919    " it"                 Block               String?
+  914..921    " { it }"             Lambda              (String?) -> String?
+  898..921    " holder.name.let { it }"  Call                String?
+  748..927    " {"                  Block               Unit
+  719..927    ""                    If                  Unit
+  717..929    " {"                  Block               Unit

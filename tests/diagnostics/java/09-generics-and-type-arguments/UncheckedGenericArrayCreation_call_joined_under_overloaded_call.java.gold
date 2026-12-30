@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09016 call-joined-under-overloaded-call
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=2671b2cc3db39fa7 compiler.warn.unchecked.varargs.non.reifiable.type@9:43 compiler.warn.unchecked.generic.array.creation@31:68 compiler.warn.unchecked.generic.array.creation@33:37
+//! verdict: javac 27.0.1.1 accept h=2671b2cc3db39fa7 compiler.warn.unchecked.varargs.non.reifiable.type@9:43 compiler.warn.unchecked.generic.array.creation@31:68 compiler.warn.unchecked.generic.array.creation@33:37
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;

@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates / modules | `crates/vlie-common/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/vlie-parser/src/positioning.rs`, `crates/vlie-parser/src/queries.rs`, `crates/vlie-hir/src/lib.rs`, `crates/vlie-hir/src/source_map.rs`, `crates/vlie-resolve/src/import_map.rs`, `crates/vlie-infer/src/lib.rs`, `crates/vlie-infer/src/context.rs`, `crates/vlie-cfg/src/flow_diagnostics.rs`, `crates/vlie-cfg/src/initializers.rs`, `crates/vlie-analysis/src/` (`lib.rs`, `semantic.rs`, `hir.rs`, `module_graph.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `crates/vlie-gold/src/diag.rs`, `crates/vlie-lsp/src/diagnostics.rs` |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Owning crates / modules | `crates/vlie-common/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/vlie-parser/src/positioning.rs`, `crates/vlie-parser/src/queries.rs`, `crates/vlie-hir/src/lib.rs`, `crates/vlie-hir/src/source_map.rs`, `crates/vlie-resolve/src/import_map.rs`, `crates/vlie-infer/src/lib.rs`, `crates/vlie-infer/src/context.rs`, `crates/vlie-cfg/src/flow_diagnostics.rs`, `crates/vlie-cfg/src/initializers.rs`, `crates/vlie-analysis/src/` (`lib.rs`, `semantic.rs`, `hir.rs`, `module_graph.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `crates/vlie-gold/src/diag.rs`, `crates/vlie-lsp/src/diagnostics.rs` |
 
 The unified `Diagnostic` type, static descriptor table, range trimming,
 Java positioning rules, desugared-construct range resolution,
@@ -88,6 +88,8 @@ pub struct DiagnosticContext {
  pub suppression_at: Option<rowan::TextSize>,
  pub javac_stage: Option<JavacStage>,
  pub reported_at: Option<rowan::TextSize>,
+ pub checked_at: Option<rowan::TextSize>,
+ pub before_attribution: bool,
  pub replacement: Option<TextReplacement>,
 }
 
@@ -114,11 +116,11 @@ pub struct RelatedInformation {
 - `context` is boxed and `None` for most diagnostics so common
   diagnostics stay compact. Builders (`with_expected_tokens`,
   `with_related`, `with_suppression_at`, `with_javac_stage`,
-  `with_reported_at`, `with_replacement`) allocate it on demand.
-  `replacement` holds the rewrite a quick fix applies when the analysis
-  already computed it, as owned text and the range it replaces, the
-  title the editor shows and the type the text needs imported; it is no
-  part of the message.
+  `with_reported_at`, `with_checked_at`, `with_before_attribution`,
+  `with_replacement`) allocate it on demand. `replacement` holds the
+  rewrite a quick fix applies when the analysis already computed it, as
+  owned text and the range it replaces, the title the editor shows and
+  the type the text needs imported; it is no part of the message.
 - Constructors:
 - `Diagnostic::new(kind, range)` and
   `Diagnostic::with_args(kind, range, args)` debug-assert
@@ -184,12 +186,13 @@ Each table entry specifies, in this order:
   (`K32002`, `-Xuse-fir-experimental-checkers`), the liveness advice
   `J50002` and `J50003`, the declared-type advice `J43001`–`J43006`, and
   the library-call advice `J54001`–`J54006`.
-- Optional `doclint = "syntax" | "missing"` (`doclint_group`, default
-  `None`) for a diagnostic `javac` reports only under `-Xdoclint`:
-  `syntax` for the 18 comment-parser errors `J28001`–`J28018` and
-  `missing` for the warnings `J28019`–`J28022`.
+- Optional `doclint = "syntax" | "missing" | "reference"`
+  (`doclint_group`, default `None`) for a diagnostic `javac` reports
+  only under `-Xdoclint`: `syntax` for the 18 comment-parser errors
+  `J28001`–`J28018`, `missing` for the warnings `J28019`–`J28022` and
+  `reference` for `J28023`–`J28033`.
 - Optional
-  `stage = Lexer | Parser | Syntax | Attribution | Flow | Modules`
+  `stage = Options | Lexer | Parser | Syntax | Attribution | Flow | Modules`
   (`javac_stage`, default `None`), overriding the default `javac` stage
   implied by the emitting query.
 - Optional `suppress = [Tool: "name", ...]` (`suppression_names`,
@@ -241,12 +244,13 @@ Additional metadata is derived statically in
   suppression names and tool forms case-sensitively. For a diagnostic
   not configurable at `base`, `suppressed_by_kotlinc_or_code` matches
   only the kotlinc names of the invisible-access errors `K04002`,
-  `K04003`, and `K04004`. `// noinspection` matches Vlie codes and
-  declared `Vlie` or `AndroidLint` names through `suppressed_by_comment`
-  (`REQ-1268`), and `@SuppressLint` and XML `tools:ignore` match Vlie
-  codes and declared `AndroidLint` issue IDs through
-  `suppressed_by_android_lint`. `suppressed_by_marker` requires a
-  configurable `Counterpart::VlieOnly` diagnostic. A foreign marker
+  `K04003`, and `K04004` and of `K13005`
+  (`KAbstractMemberNotImplemented`). `// noinspection` matches Vlie
+  codes and declared `Vlie` or `AndroidLint` names through
+  `suppressed_by_comment` (`REQ-1268`), and `@SuppressLint` and XML
+  `tools:ignore` match Vlie codes and declared `AndroidLint` issue IDs
+  through `suppressed_by_android_lint`. `suppressed_by_marker` requires
+  a configurable `Counterpart::VlieOnly` diagnostic. A foreign marker
   matches declared names belonging to its tool, and a Vlie marker uses
   the comment vocabulary. An unnamed marker covers all eligible
   diagnostics for its tool. Every matcher uses the per-file base level
@@ -289,12 +293,12 @@ per-file consumer resolves levels through it:
 file's level before reading the configuration), suppression filtering in
 `vlie_analysis::all_diagnostics`, `vlie check`'s reported severities and
 exit status, and the language server's published severities.
-Compilation-level diagnostics (`check_enabled_in_compilation`,
-`check_enabled_by`) resolve from the compilation's versions or the
+Compilation-level diagnostics (`compilation_level`,
+`compilation_level_by`) resolve from the compilation's versions or the
 descriptor's default level. In the language server, file stages and
 delivery share the file's workspace folder configuration, while
-compilation gates and build descriptor delivery use the compilation's
-folder (`SPC-0266`).
+compilation gates and build descriptor delivery use the configurations
+of the folders the compilation has files in (`SPC-0266`).
 
 `K01066` (`KWrappedLhsInAssignment`, kotlinc
 `WRAPPED_LHS_IN_ASSIGNMENT_WARNING` / `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`)
@@ -309,16 +313,18 @@ effective severity of a diagnostic whose level before configuration is
 `base`, in a file of `SourceOrigin::Written` or `Generated` (`resolve`
 is the written case): a diagnostic not configurable at `base` resolves
 to `base` in every file; a configurable one is `None` in a generated
-file unless `[lint].generated` is on; otherwise the tiers apply in
-precedence order: per-code disable, per-code override, per-category
-disable, per-category override, `[lint.groups]` (language-scoped or
-`xlint:` group > tier group > broad group, with the more severe level
-winning on same-tier overlap and `"off"` losing to any level),
-`[lint].enabled = false` (for `Counterpart::VlieOnly` only),
+file unless `[lint].generated` is on, and in a file `[lint].exclude`
+selects; otherwise the tiers apply in precedence order: the file's
+`[[lint.overrides]]` settings (`SPC-0770`), per-code disable, per-code
+override, per-category disable, per-category override, `[lint.groups]`
+(language-scoped or `xlint:` group > tier group > broad group, with the
+more severe level winning on same-tier overlap and `"off"` losing to any
+level), `[lint].enabled = false` (for `Counterpart::VlieOnly` only),
 `[lint].severity`, then `base`.
-`vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)`
-applies it to the configuration input (`resolve_severity` for a written
-file).
+`vlie_salsa::FileDiagnosticsConfig::resolve(db, kind, base, origin)`
+applies it to a file's configuration
+(`DiagnosticsConfig::resolve_severity` for a written file no path glob
+selects).
 
 Default-level coverage across the descriptor table, which
 `default_levels_cover_the_recorded_pairs` in
@@ -367,13 +373,20 @@ erroneous construct and contain `javac`'s reported position:
 - `member_selection`: widens a selected member name to include its
   preceding `.` and any explicit type arguments between the two.
 - `javac_expression_position`: computes `javac`'s tree position (such as
-  the binary operator in `a + 1;` for `J01073`).
+  the binary operator in `a + 1;` for `J01073`). An expression recovery
+  left out stands at the next token, or at the end of the file.
 
 When the erroneous construct does not enclose `javac`'s reported offset
 (for example, a modifier error `javac` reports at the declaration name,
-or a syntax error reported after reading a construct), the emitter keeps
-the construct as `range` and records `javac`'s offset via
-`Diagnostic::with_reported_at`.
+or a syntax error it reports at the token after a construct), the
+emitter keeps the construct as `range` and records `javac`'s offset via
+`Diagnostic::with_reported_at`. Where `javac`'s parser stands when it
+makes a check on a construct it has read is no such offset:
+`Diagnostic::with_checked_at` records it, only to order the errors of a
+parse (`SPC-0240`). `Diagnostic::with_before_attribution` records that
+`javac` makes a check before it attributes the tree it reports at, only
+to choose the error kept at a position (`SPC-0240`). No output format
+shows either.
 
 For synthetic or desugared expressions (such as a `for` loop's
 `iterator` or `next`, destructuring `componentN` or field access,
@@ -514,9 +527,8 @@ Ownership invariants:
   it once (REQ-7713). For Java, `all_diagnostics` runs all stages
   permitted by the per-file availability cap (`SPC-0240`), matching
   `javac --should-stop=ifError=FLOW` for uncapped files and deduplicates
-  to one `Error` per `reported_at` position (earliest stage wins). For
-  Kotlin, a syntax error drops no other stage's diagnostics
-  (`REQ-1209`).
+  to one `Error` per `reported_at` position (`SPC-0240`). For Kotlin, a
+  syntax error drops no other stage's diagnostics (`REQ-1209`).
 - `flow_diagnostics` tracks enclosing loop and lambda frames in Kotlin
   bodies and reports `K19010` (`KNonLocalBreakInNonInlineLambda`) or
   `K19011` (`KNonLocalContinueInNonInlineLambda`) when a jump crosses a

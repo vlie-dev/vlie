@@ -1,0 +1,17 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun read(pair: Pair<String?, Int>): Int {
+    if (pair.first != null) {
+        val length: Int = pair.first.length
+                       // ^^^^^^^^^^ K17007 reported-once
+        val wrong: String = length //~ K08001
+        return length
+    }
+    return 0
+}
+
+## Diagnostics
+  (count: 2)
+K17007    KCrossModulePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'first' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that.  5:27..5:37    "pair.first"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  7:29..7:35    "length"

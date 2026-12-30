@@ -101,6 +101,8 @@ enum Command {
     ServerNotices(server_notices::ServerNoticesArgs),
     /// Remove the build variants in `target/` no build has used for days.
     Sweep(sweep::SweepArgs),
+    /// Plan the test jobs of a CI run, one for each crate and gold topic.
+    TestJobs(verify::jobs::TestJobsArgs),
     /// Run the tiered, multi-agent-aware local verification loop.
     Verify(verify::VerifyArgs),
     /// Seed this worktree's `target/` from a sibling worktree via copy-on-write.
@@ -174,6 +176,10 @@ fn main() -> Result<ExitCode> {
         Command::ServerNotices(args) => server_notices::run(&args),
         Command::Sweep(args) => {
             sweep::run(&args)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::TestJobs(args) => {
+            verify::jobs::run(&args)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Verify(args) => {

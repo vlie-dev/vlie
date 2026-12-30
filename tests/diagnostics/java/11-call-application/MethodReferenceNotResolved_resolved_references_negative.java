@@ -1,6 +1,6 @@
 //! tests: J11012 resolved-references
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3589ac9aac65261c
+//! verdict: javac 27.0.1.1 accept h=3589ac9aac65261c
 import java.util.function.Supplier;
 
 class References<X> {

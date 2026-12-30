@@ -1,5 +1,5 @@
 //! tests: J06007 inaccessible-member-type-by-type-import-on-demand
-//! verdict: javac 25.0.5 reject h=5b0a0b84f16b53cb compiler.err.cant.resolve(-,kindname.class)@21:20 compiler.err.cant.resolve(-,kindname.class)@24:20
+//! verdict: javac 27.0.1.1 reject h=5b0a0b84f16b53cb compiler.err.cant.resolve(-,kindname.class)@21:20 compiler.err.cant.resolve(-,kindname.class)@24:20
 // ===== file: lib/Outer.java =====
 package lib;
 

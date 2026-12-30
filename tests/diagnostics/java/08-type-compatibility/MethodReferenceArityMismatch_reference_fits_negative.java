@@ -1,6 +1,6 @@
 //! tests: J08034 reference-fits-a-candidate
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ab591c432bd0aafa
+//! verdict: javac 27.0.1.1 accept h=ab591c432bd0aafa
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;

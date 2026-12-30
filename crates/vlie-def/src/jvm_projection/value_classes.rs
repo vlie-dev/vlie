@@ -8,9 +8,11 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use md5::{Digest, Md5};
 use rustc_hash::FxHashSet;
-use vlie_salsa::{Db, SourceFile};
+use smol_str::SmolStr;
+use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
-use super::{Nullability, TypeRef};
+use super::wildcards::MappingScope;
+use super::{DeclKind, Modifiers, Name, Nullability, TypeRef, WildcardBound};
 
 pub(super) struct ValueClasses<'a> {
     db: &'a dyn Db,
@@ -22,6 +24,89 @@ impl<'a> ValueClasses<'a> {
         Self {
             db,
             file: file.file_id(db),
+        }
+    }
+
+    fn resolve_class(&self, scope: &MappingScope<'_>, ty: &TypeRef) -> Option<TypeId<'a>> {
+        let pkg = SmolStr::from(
+            scope
+                .package
+                .iter()
+                .map(Name::as_str)
+                .collect::<Vec<_>>()
+                .join("."),
+        );
+        let enclosing: Vec<TypeId<'a>> = (1..=scope.class_scope.len())
+            .rev()
+            .map(|len| {
+                let class_path: Box<[SmolStr]> = scope.class_scope[..len]
+                    .iter()
+                    .map(|n| SmolStr::new(n.as_str()))
+                    .collect();
+                TypeId::new(
+                    self.db,
+                    DeclOrigin::Source(self.file),
+                    FqName::new(pkg.clone(), class_path),
+                )
+            })
+            .collect();
+        crate::declaration_resolver::class_named(self.db, self.file, &enclosing, ty)
+    }
+
+    /// Declaration-site variance of the `index`-th type parameter of `owner`,
+    /// read from its Kotlin declaration (source or binary) without invoking
+    /// JVM projection.
+    pub(super) fn type_param_variance(
+        &self,
+        scope: &MappingScope<'_>,
+        owner: &TypeRef,
+        index: usize,
+    ) -> Option<WildcardBound> {
+        let tid = self.resolve_class(scope, owner)?;
+        let view = crate::ClassViewKey::of_file(self.db, self.file).declared();
+        let param = crate::type_decl_in(self.db, view, tid)
+            .type_params(self.db)
+            .get(index)?
+            .variance;
+        match param {
+            crate::Variance::Covariant => Some(WildcardBound::Extends),
+            crate::Variance::Contravariant => Some(WildcardBound::Super),
+            crate::Variance::Invariant => None,
+        }
+    }
+
+    /// Whether `ty` names a final class whose JVM covariant wildcard
+    /// (`? extends T`) kotlinc suppresses by default. Interfaces, enums,
+    /// annotations, open/abstract/sealed classes, and unresolved types return
+    /// `false`.
+    pub(super) fn is_final_class(&self, scope: &MappingScope<'_>, ty: &TypeRef) -> bool {
+        let Some(tid) = self.resolve_class(scope, ty) else {
+            return false;
+        };
+        let view = crate::ClassViewKey::of_file(self.db, self.file).declared();
+        let decl = crate::type_decl_in(self.db, view, tid);
+        match decl.kind(self.db) {
+            DeclKind::Interface
+            | DeclKind::FunInterface
+            | DeclKind::AnnotationDecl
+            | DeclKind::Enum
+            | DeclKind::TypeAlias
+            | DeclKind::Error => false,
+            DeclKind::Object
+            | DeclKind::CompanionObject
+            | DeclKind::ValueClass
+            | DeclKind::Record => true,
+            DeclKind::Class => {
+                let mods = decl.modifiers(self.db);
+                if mods.contains(Modifiers::FINAL) {
+                    return true;
+                }
+                let non_final = Modifiers::OPEN | Modifiers::ABSTRACT | Modifiers::SEALED;
+                if mods.0 & non_final.0 != 0 {
+                    return false;
+                }
+                crate::declaring_language(self.db, view, tid) == Some(vlie_salsa::Language::Kotlin)
+            }
         }
     }
 

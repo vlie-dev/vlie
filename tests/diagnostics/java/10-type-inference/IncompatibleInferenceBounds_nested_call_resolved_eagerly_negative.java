@@ -1,6 +1,6 @@
 //! tests: J10002 nested-call-resolved-eagerly
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c0a3ceb0e2fc3444
+//! verdict: javac 27.0.1.1 accept h=c0a3ceb0e2fc3444
 import java.util.ArrayList;
 import java.util.List;
 

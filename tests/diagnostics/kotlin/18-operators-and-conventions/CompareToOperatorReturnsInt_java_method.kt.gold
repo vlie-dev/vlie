@@ -1,0 +1,25 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: classpath/lib/p/Version.java =====
+package p;
+
+public class Version {
+    public String compareTo(Version other) { return ""; }
+}
+
+// ===== file: q/Use.kt =====
+package q
+
+import p.Version
+
+fun compare(a: Version, b: Version) {
+    a < b //~ K18003 java-method
+    //~^ K18005 java-signature
+}
+
+## Diagnostics
+  (count: 2)
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'String!'. Change the declared return type to 'Int'.  17:7..17:8    "<"
+K18005    KOperatorModifierRequired            'compareTo' is called as an operator but isn't declared 'operator'. Add the modifier, or call it by name.  17:7..17:8    "<"

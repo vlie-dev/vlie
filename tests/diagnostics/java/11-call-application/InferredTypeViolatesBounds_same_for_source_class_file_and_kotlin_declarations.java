@@ -1,5 +1,5 @@
 //! tests: J10003 same-for-every-declaration-origin
-//! verdict: javac 25.0.5 reject h=bf21b327b1263b75 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@20:23 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@21:24
+//! verdict: javac 27.0.1.1 reject h=bf21b327b1263b75 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@20:23 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@21:24
 // ===== file: classpath/lib/c/Cp.java =====
 package c;
 

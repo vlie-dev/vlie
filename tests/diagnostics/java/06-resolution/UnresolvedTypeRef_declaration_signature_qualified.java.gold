@@ -1,6 +1,6 @@
 ## Source
 //! tests: J06007 declaration-names-missing-type-of-existing-package
-//! verdict: javac 25.0.5 reject h=20ff634b6f4662df compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@10:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:56
+//! verdict: javac 27.0.1.1 reject h=20ff634b6f4662df compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@10:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@13:56
 // ===== file: p/Present.java =====
 package p;
 

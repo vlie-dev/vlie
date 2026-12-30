@@ -1,5 +1,5 @@
 //! tests: J08010 checked-against-the-selected-parameter
-//! verdict: javac 25.0.5 reject h=ee4146f7f215b8ac compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:15
+//! verdict: javac 27.0.1.1 reject h=ee4146f7f215b8ac compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:15
 import java.util.function.Consumer;
 
 class Probe {

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=885fc9c2df407d6c compiler.err.doesnt.exist@4:11 compiler.err.doesnt.exist@6:41
+//! verdict: javac 27.0.1.1 reject h=885fc9c2df407d6c compiler.err.doesnt.exist@4:11 compiler.err.doesnt.exist@6:41
 // ===== file: m/module-info.java =====
 module m {
     uses p.S;

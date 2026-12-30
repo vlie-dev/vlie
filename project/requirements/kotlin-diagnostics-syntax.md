@@ -21,6 +21,7 @@ revised: 2026-12-22
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_destructuring.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_do_while_condition.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_for_header.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_function_type_parameter_second_name.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_function_type_parameters.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_if_condition.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parameter_list.kt,
@@ -48,6 +49,7 @@ parser MUST report K01001 ExpectedRParen.
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_destructuring.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_file_annotation_list.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index_second_value.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_lambda_destructuring.kt]
 
 When a Kotlin index or annotation-array bracket group reaches the point
@@ -139,7 +141,9 @@ parenthesis, the parser MUST report K01007 ExpectedLParen.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_closed_angle_brackets.kt,
+  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_annotation_before_variance.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_closed_angle_brackets.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_second_name.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_arguments.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_parameters.kt]
@@ -175,6 +179,7 @@ MUST report K01009 ExpectedIdentifier.
   tests/diagnostics/kotlin/01-syntax/ExpectedType_lambda_parameter.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_local_property.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_loop_variable.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_names_that_are_modifiers.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_optional_clauses_absent.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_parameter.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_property.kt,
@@ -292,8 +297,8 @@ ExpectedConstructorDelegation.
   tests/diagnostics/kotlin/01-syntax/ExpectedEq_full_form_destructuring.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedEq_typealias_bounds.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedEq_typealias_missing.kt,
-  tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt,
-  tests/diagnostics/kotlin/06-resolution/TypealiasRecoveryResolvesNothing.kt]
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_typealias_recovery_resolves_nothing.kt,
+  tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt]
 
 When a Kotlin typealias name and its optional type parameters are not
 followed by an equals sign, the parser MUST report K01018 ExpectedEq.
@@ -319,6 +324,8 @@ ExpectedLabelName.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInDeclaration_block.kt]
 
 When a token at the top of a Kotlin declaration is neither a declaration
 start nor a modifier, the parser MUST report K01020
@@ -370,6 +377,8 @@ MUST report K01023 UnexpectedInType.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInClassBody_block.kt]
 
 When a token inside a Kotlin class body cannot begin a member
 declaration, the parser MUST report K01024 UnexpectedInClassBody.
@@ -578,7 +587,7 @@ MUST report K01043 UnexpectedInTryBlock.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeader.kt]
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt]
 
 When the parameter of a Kotlin catch clause fails to parse, the parser
 MUST report K01044 UnexpectedInCatchClause.
@@ -607,11 +616,15 @@ expression, the parser MUST report K01046 UnexpectedInWhenCondition.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/TypeConstraintsBeforeTheRest.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeConstraintList_second_name.kt]
 
 When the bound after a colon in a Kotlin where clause fails to parse as
-a type, the parser MUST report K01047 UnexpectedInTypeConstraintList.
+a type, or a token after the bound neither goes on with the clause nor
+ends it, the parser MUST report K01047 UnexpectedInTypeConstraintList.
 
 ## REQ-5598
 
@@ -799,8 +812,8 @@ clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt]
 
 When a Kotlin super token stands alone as a value instead of being the
 receiver of a qualified access or of an operator that calls a member on

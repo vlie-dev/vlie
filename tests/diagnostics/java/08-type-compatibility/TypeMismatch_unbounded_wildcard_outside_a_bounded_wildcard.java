@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2e7da114508435d0 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:50
+//! verdict: javac 27.0.1.1 reject h=2e7da114508435d0 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:50
 import java.util.List;
 
 class Containment {

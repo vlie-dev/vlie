@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11009 raw-types
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=d58a1a42af33eb91 compiler.warn.potentially.ambiguous.overload@33:10 compiler.warn.potentially.ambiguous.overload@37:10 compiler.warn.potentially.ambiguous.overload@41:10 compiler.warn.potentially.ambiguous.overload@45:10
+//! verdict: javac 27.0.1.1 accept h=d58a1a42af33eb91 compiler.warn.potentially.ambiguous.overload@33:10 compiler.warn.potentially.ambiguous.overload@37:10 compiler.warn.potentially.ambiguous.overload@41:10 compiler.warn.potentially.ambiguous.overload@45:10
 import java.util.function.Consumer;
 import java.util.function.Function;
 

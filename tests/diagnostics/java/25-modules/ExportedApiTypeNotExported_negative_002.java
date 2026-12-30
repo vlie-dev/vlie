@@ -1,7 +1,7 @@
 //! tests: J25021 declaring-package-not-exported-to-all
 //! expect: none
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=ac5053cd6b0bce9b
+//! verdict: javac 27.0.1.1 accept h=ac5053cd6b0bce9b
 // ===== file: other/module-info.java =====
 module other {
     requires m;

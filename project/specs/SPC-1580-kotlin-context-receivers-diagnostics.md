@@ -11,15 +11,14 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ## Status
 
 - **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all
-  emitted, all with `Counterpart::Kotlinc`, with 60 gold fixtures under
-  `tests/diagnostics/kotlin/07-context-and-receivers/`, 23 of which fire
+  emitted, all with `Counterpart::Kotlinc`, with 73 gold fixtures under
+  `tests/diagnostics/kotlin/07-context-and-receivers/`, 33 of which fire
   a `K07*` code.
 - **Reserved cards:** 0.
 - **Emitting crates:**
 - `vlie-analysis` (`semantic/kotlin/receivers.rs`): `K07001`–`K07003`.
 - `vlie-analysis` (`hir/kotlin/outer_receivers.rs`): `K07004`.
-- `vlie-infer` (`walk/call.rs`, using `method_is_abstract` in
-  `walk/resolve.rs`): `K07005`.
+- `vlie-infer` (`walk/call.rs`, `walk/expr.rs`): `K07005`.
   (`vlie-analysis/src/semantic/kotlin/inheritance.rs` references
   `K07005` only in comments to document that `K13012` defers abstract
   `super` calls to it.)
@@ -29,7 +28,7 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 Theme `07` covers receiver availability in Kotlin: `this` and `super`
 where no receiver or supertype scope exists, an ambiguous `super` across
 multiple supertypes, an outer-class receiver reached from a non-`inner`
-nested class, and a `super` call targeting an abstract member. It
+nested class, and a `super` access targeting an abstract member. It
 defines five implemented codes, `K07001` through `K07005`, and no
 reserved cards.
 
@@ -46,10 +45,10 @@ reserved cards.
   names of each lowered body and reads inference results for the
   receivers of the lambdas around them, which a semantic-analysis check
   doesn't read (`SPC-0640`).
-- `K07005` is a model by-product of `vlie-infer`'s shared call walk
-  (`walk/call.rs`), which selects `K07005` for Kotlin or `J07005` for
-  Java based on the source file's language. `K13012` defers abstract
-  `super` calls entirely to `K07005`.
+- `K07005` is a model by-product of `vlie-infer`'s selected member
+  access walk (`walk/call.rs`, `walk/expr.rs`), which selects `K07005`
+  for Kotlin or `J07005` for Java based on the source file's language.
+  `K13012` defers abstract `super` calls entirely to `K07005`.
 - Following `SPC-1500`'s sound-subset policy, each check prefers
   under-reporting over false positives on compiling Kotlin code and
   skips on uncertainty: a labeled `this@`, an enclosing lambda whose
@@ -161,9 +160,9 @@ Every descriptor in this theme has severity `Error` and carries
   `with(outer) { name }` gives one, a companion object's member of any
   enclosing class, or a declaration of the file's package or imports. It
   is also skipped when the outer class is an object, inside a companion
-  object, when a supertype of a class up to the innermost non-`inner`
-  one doesn't resolve, when an implicit receiver isn't a class type, and
-  in a lambda passed to a call that resolves to nothing.
+  object, when a nearer supertype cannot resolve in an incomplete
+  workspace, when an implicit receiver isn't a class type, and in a
+  lambda passed to a call that resolves to nothing.
 - Message:
   `"The outer class '{0}' of a non-inner class cannot be used as a receiver. Mark '{1}' as 'inner', or pass the outer instance explicitly."`
 - Emission: HIR analysis
@@ -172,17 +171,125 @@ Every descriptor in this theme has severity `Error` and carries
 
 ### K07005 AbstractMemberAccessedDirectly
 
-- Trigger: the call walk resolves a `super.member(...)` target and
-  `method_is_abstract` (`crates/vlie-infer/src/walk/resolve.rs`)
-  inspects the named source receiver type's own item-tree entry, finding
-  at least one arity-compatible overload (accounting for `vararg`) and
-  confirming every arity-compatible overload is `abstract`. An abstract
-  member inherited from further up the hierarchy or reached through a
-  bytecode receiver is not flagged. (REQ-5905)
+- Trigger: a selected method or property read or write through `super`
+  has an abstract declaration and no implementation in the effective
+  supertype scope. The scope reads inherited and binary declarations,
+  matches method signatures, and accounts for delegated implementations.
+  An incomplete hierarchy or unreadable signature produces no report.
+  (REQ-5905)
 - Message:
-  `"Abstract function '{0}' cannot be called directly through 'super' — there is no implementation to call. Call a concrete implementation instead."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR
-  `ABSTRACT_SUPER_CALL`.
+  `"Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead."`
+- Emission: inference (`crates/vlie-infer/src/walk/call.rs` and
+  `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
+
+### Conditions
+
+The receiver rules have the following fixture coverage (`REQ-9433`).
+
+| Code     | Condition                             | Kind      | What the fixture shows                                                                          |
+| -------- | ------------------------------------- | --------- | ----------------------------------------------------------------------------------------------- |
+| `K07001` | -                                     | binary    | The rule reads only the lexical receiver scope.                                                 |
+| `K07001` | -                                     | gate      | The receiver rule does not depend on a language level.                                          |
+| `K07001` | -                                     | unknown   | No symbol or type resolution is needed by the lexical scope check.                              |
+| `K07001` | `anonymous-extension`                 | near-miss | An anonymous extension function supplies its own receiver.                                      |
+| `K07001` | `anonymous-object-receiver`           | near-miss | An anonymous object supplies its own receiver.                                                  |
+| `K07001` | `class-receiver`                      | near-miss | A member has its enclosing class as dispatch receiver.                                          |
+| `K07001` | `extension-property-receiver`         | near-miss | An extension property getter has its extension receiver.                                        |
+| `K07001` | `extension-receiver`                  | near-miss | A named extension function has an extension receiver.                                           |
+| `K07001` | `labeled-extension`                   | near-miss | A labeled receiver identifies a local or top-level extension.                                   |
+| `K07001` | `lambda-receiver`                     | near-miss | A call supplies the expected receiver of a lambda.                                              |
+| `K07001` | `object-receiver`                     | near-miss | A named object supplies its own receiver.                                                       |
+| `K07001` | `plain-function-block`                | fires     | A plain function block reads this without a receiver.                                           |
+| `K07001` | `plain-function-expression`           | fires     | A plain expression-bodied function reads this without a receiver.                               |
+| `K07001` | `receiver-scopes`                     | near-miss | Extension properties, objects, object expressions and receiver lambdas supply a receiver.       |
+| `K07001` | `syntax-recovery`                     | recovery  | Receiver checks still report after incomplete syntax elsewhere in the file.                     |
+| `K07001` | `top-level-property`                  | fires     | A top-level property initializer reads this without a receiver.                                 |
+| `K07002` | -                                     | binary    | The rule reads only the lexical receiver scope.                                                 |
+| `K07002` | -                                     | gate      | The receiver rule does not depend on a language level.                                          |
+| `K07002` | -                                     | unknown   | No symbol or type resolution is needed by the lexical scope check.                              |
+| `K07002` | `implicit-any`                        | near-miss | An enclosing class makes super available through implicit Any.                                  |
+| `K07002` | `super-without-selector`              | near-miss | A bare or incomplete super access belongs to the syntax diagnostic.                             |
+| `K07002` | `syntax-recovery`                     | recovery  | Receiver checks still report after incomplete syntax elsewhere in the file.                     |
+| `K07002` | `top-level-function`                  | fires     | A top-level function selects a member through super.                                            |
+| `K07002` | `top-level-property`                  | fires     | A top-level property initializer selects a member through super.                                |
+| `K07003` | -                                     | gate      | The receiver rule does not depend on a language level.                                          |
+| `K07003` | `abstract-base-concrete-interface`    | near-miss | A concrete default method wins over an abstract superclass declaration.                         |
+| `K07003` | `abstract-candidates`                 | fires     | Two supertypes declare the name without an implementation.                                      |
+| `K07003` | `any-member-arity`                    | near-miss | Any methods remain available through classes and interfaces.                                    |
+| `K07003` | `any-members-beside-binary-interface` | binary    | An Any member is selected beside interfaces including a JDK interface.                          |
+| `K07003` | `any-over-abstract-interfaces`        | near-miss | Any methods ignore abstract interface redeclarations.                                           |
+| `K07003` | `binary-concrete-candidate`           | binary    | A concrete JDK superclass method competes with a source interface implementation.               |
+| `K07003` | `class-and-interface`                 | fires     | Both a class and an interface implement the selected name.                                      |
+| `K07003` | `concrete-over-binary-interface`      | binary    | A source method wins over an abstract class-file interface member.                              |
+| `K07003` | `concrete-superclass`                 | near-miss | A concrete superclass method takes precedence over an inherited abstract method.                |
+| `K07003` | `default-past-inherited-abstract`     | near-miss | A single concrete implementation is selected even though a default argument is forbidden.       |
+| `K07003` | `delegation-and-override`             | fires     | A delegated implementation competes with an overriding interface member.                        |
+| `K07003` | `diamond-reabstracted-other-concrete` | near-miss | An abstract diamond branch loses to another concrete supertype.                                 |
+| `K07003` | `inherited-abstract-candidate`        | near-miss | An inherited abstract declaration loses to a concrete implementation.                           |
+| `K07003` | `inherited-implementation`            | near-miss | The selected implementation is inherited through an interface chain.                            |
+| `K07003` | `inherited-private-members`           | fires     | Inherited private declarations participate in the supertype scopes.                             |
+| `K07003` | `jvm-object-only-member`              | near-miss | A JVM Object method outside Any does not compete with an interface method.                      |
+| `K07003` | `member-specific-supertype`           | near-miss | Different member names select the corresponding declaring supertype.                            |
+| `K07003` | `more-specific-interface`             | near-miss | A more specific interface provides the implementation of inherited members.                     |
+| `K07003` | `property-candidates`                 | fires     | Two interfaces implement the selected property.                                                 |
+| `K07003` | `property-ignores-function`           | near-miss | Property access considers only properties of the same name.                                     |
+| `K07003` | `qualified-super`                     | near-miss | An explicit supertype qualifier disambiguates the call.                                         |
+| `K07003` | `redeclared-abstract-candidate`       | near-miss | An abstract override loses to the concrete interface implementation.                            |
+| `K07003` | `single-concrete-over-abstract`       | near-miss | The only concrete implementation wins over abstract declarations.                               |
+| `K07003` | `single-declaring-supertype`          | near-miss | Only one of the direct supertypes defines the selected member.                                  |
+| `K07003` | `sole-delegated-implementation`       | near-miss | Delegation supplies the sole concrete implementation.                                           |
+| `K07003` | `subsumed-concrete-remaining-type`    | near-miss | An abstract subtype drops its supertype and the other concrete member supplies the type.        |
+| `K07003` | `syntax-recovery`                     | recovery  | Receiver checks still report after incomplete syntax elsewhere in the file.                     |
+| `K07003` | `two-interfaces`                      | fires     | Two interfaces implement the selected function.                                                 |
+| `K07003` | `unreadable-parameters`               | fires     | The supertype candidates share a name despite unresolved parameter types.                       |
+| `K07003` | `unresolved-supertype`                | unknown   | An unresolved direct supertype cannot establish another candidate.                              |
+| `K07004` | -                                     | gate      | The receiver rule does not depend on a language level.                                          |
+| `K07004` | `available-binding`                   | near-miss | A local, parameter, receiver, package member, companion or object binds the name.               |
+| `K07004` | `binary-inherited-member`             | binary    | The enclosing type inherits an instance method from a JDK class.                                |
+| `K07004` | `companion-binding`                   | near-miss | An outer companion member supplies an accessible declaration.                                   |
+| `K07004` | `companion-constant`                  | near-miss | A nested class can read an outer companion constant.                                            |
+| `K07004` | `constructor-parameter-scope`         | fires     | An outer property is inaccessible outside the nested constructor parameter scope.               |
+| `K07004` | `extension-receiver-binding`          | near-miss | An extension receiver supplies the accessible member.                                           |
+| `K07004` | `file-binding`                        | near-miss | A file declaration binds the name outside the enclosing class.                                  |
+| `K07004` | `implicit-receiver-binding`           | near-miss | An explicit receiver passed to a receiver lambda supplies the name.                             |
+| `K07004` | `incomplete-classpath`                | unknown   | An incomplete workspace may acquire a nearer supertype binding.                                 |
+| `K07004` | `inner-class`                         | near-miss | An inner class has access to an enclosing instance.                                             |
+| `K07004` | `local-shadow`                        | near-miss | A local declaration binds the name before the outer member.                                     |
+| `K07004` | `local-statement-order`               | fires     | The outer member is inaccessible before the nearer local binding enters scope.                  |
+| `K07004` | `nested-local-bindings`               | near-miss | Loop, catch, when, destructuring, lambda and context parameters bind nearer.                    |
+| `K07004` | `object-singleton-binding`            | near-miss | An enclosing object supplies its own instance.                                                  |
+| `K07004` | `outer-member-from-nested`            | fires     | An instance member of an enclosing type is read, written or called across a non-inner boundary. |
+| `K07004` | `outer-property-from-nested`          | fires     | A nested initializer reads an enclosing instance property.                                      |
+| `K07004` | `property-beside-functions`           | fires     | Functions of the same name cannot satisfy a bare property read.                                 |
+| `K07004` | `syntax-recovery`                     | recovery  | Receiver checks still report after incomplete syntax elsewhere in the file.                     |
+| `K07004` | `unresolved-name`                     | unknown   | A bare name that resolves to no declaration cannot establish an inaccessible outer member.      |
+| `K07004` | `unresolved-nearer-supertype`         | fires     | An unresolved written supertype in a complete workspace contributes no binding.                 |
+| `K07005` | -                                     | gate      | The receiver rule does not depend on a language level.                                          |
+| `K07005` | `abstract-property-read`              | fires     | A super property read reaches an abstract inherited or interface property.                      |
+| `K07005` | `abstract-property-write`             | fires     | A super property assignment reaches an abstract setter.                                         |
+| `K07005` | `abstract-redeclaration`              | fires     | An abstract override redeclares a previously concrete member.                                   |
+| `K07005` | `binary-abstract-member`              | binary    | A super call selects an abstract method in a JDK class.                                         |
+| `K07005` | `binary-concrete-member`              | binary    | A concrete super call reaches a method in a JDK class.                                          |
+| `K07005` | `concrete-member-default-argument`    | near-miss | A concrete method is selected even when the omitted default is forbidden.                       |
+| `K07005` | `concrete-member-trailing-lambda`     | near-miss | A concrete member takes the trailing lambda in its final parameter.                             |
+| `K07005` | `concrete-member`                     | near-miss | A direct supertype provides a concrete method implementation.                                   |
+| `K07005` | `concrete-property`                   | near-miss | A super property read and write reaches a concrete accessor.                                    |
+| `K07005` | `delegated-implementation`            | near-miss | The selected interface declaration has a concrete implementation through class delegation.      |
+| `K07005` | `delegated-overload`                  | fires     | A concrete delegated overload does not implement a different selected abstract overload.        |
+| `K07005` | `direct-abstract-member`              | fires     | A direct supertype declares an abstract method called through super.                            |
+| `K07005` | `inapplicable-argument`               | fires     | A selected abstract method still has no implementation when an argument has the wrong type.     |
+| `K07005` | `inherited-abstract-member`           | fires     | The selected abstract method is inherited by a direct supertype.                                |
+| `K07005` | `qualified-abstract-member`           | fires     | A qualified super call explicitly selects an abstract member.                                   |
+| `K07005` | `reabstracted-direct-supertype`       | fires     | A direct subtype re-abstracts a concrete declaration, leaving no implementation.                |
+| `K07005` | `recovery`                            | recovery  | A direct abstract call leaves the declared signature usable by later expressions.               |
+| `K07005` | `selected-overload`                   | fires     | The selected abstract method competes with a concrete overload of the same arity.               |
+| `K07005` | `unresolved-supertype`                | unknown   | An unresolved direct supertype cannot establish an abstract member.                             |
+
+The receiver diagnostics have no evident automatic repair. `K07001` and
+`K07002` require choosing the intended receiver or changing the scope.
+`K07003` requires choosing a specific supertype. `K07004` requires
+choosing whether the nested class holds an outer instance, and `K07005`
+requires choosing a concrete implementation.
 
 ## Failure paths
 

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=e4ad4c29e6e5ebd4 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@8:51
+//! verdict: javac 27.0.1.1 reject h=e4ad4c29e6e5ebd4 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@8:51
 import java.util.function.BiFunction;
 
 class M {

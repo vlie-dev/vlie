@@ -1,7 +1,7 @@
 //! tests: J23001 instance-initializer-declared-by-every-constructor
 //! tests: J23001 instance-field-initializer-declared-by-every-constructor
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cecd17fde2e8980a
+//! verdict: javac 27.0.1.1 accept h=cecd17fde2e8980a
 class Session {
     Session() throws Exception {}
 

@@ -2,11 +2,44 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::marker::Marker;
 
 // === Declaration Dispatch ===
 
 /// Try to parse a declaration. Returns false if current token doesn't start one.
 pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
+    match parse_common_declaration(p) {
+        Ok(()) => true,
+        Err(m) => {
+            m.abandon(p);
+            false
+        }
+    }
+}
+
+/// Try to parse a declaration of a file or a class body. No expression can
+/// stand there, so a `{` where a declaration is due opens the body of a
+/// function with no `fun` and no name, as in kotlinc: the `{` has the one
+/// error, and the block is parsed up to its `}`.
+pub(crate) fn parse_top_level_or_member_declaration(p: &mut Parser) -> bool {
+    match parse_common_declaration(p) {
+        Ok(()) => true,
+        Err(m) if p.at(SyntaxKind::L_BRACE) => {
+            p.error_context_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+            parse_fun_body(p);
+            m.complete(p, SyntaxKind::KT_ANONYMOUS_FUN_EXPR);
+            true
+        }
+        Err(m) => {
+            m.abandon(p);
+            false
+        }
+    }
+}
+
+/// Parse a declaration that a keyword starts, past its modifiers. Without
+/// one, returns the node that holds the modifiers, still open.
+fn parse_common_declaration(p: &mut Parser) -> Result<(), Marker> {
     // Skip modifiers first (they're optional before any declaration)
     let m = p.start();
     // Remember if modifiers include class-type keywords before consuming them
@@ -25,23 +58,23 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
     match p.current() {
         SyntaxKind::KT_CLASS_KW | SyntaxKind::KT_INTERFACE_KW => {
             parse_class_or_interface(p, m, has_enum_mod, has_expect_mod, has_external_mod);
-            return true;
+            return Ok(());
         }
         SyntaxKind::KT_FUN_KW => {
             parse_fun_decl(p, m, modifiers.is_inline);
-            return true;
+            return Ok(());
         }
         SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW => {
             parse_property_decl(p, m, modifiers.is_const);
-            return true;
+            return Ok(());
         }
         SyntaxKind::KT_OBJECT_KW => {
             parse_object_decl(p, m, has_expect_mod, has_external_mod);
-            return true;
+            return Ok(());
         }
         SyntaxKind::KT_TYPEALIAS_KW => {
             parse_typealias_decl(p, m);
-            return true;
+            return Ok(());
         }
         SyntaxKind::IDENT => {
             let text = p.current_text().to_owned();
@@ -49,12 +82,12 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
                 "enum" if p.nth(1) == SyntaxKind::KT_CLASS_KW => {
                     p.bump();
                     parse_class_or_interface(p, m, true, has_expect_mod, has_external_mod);
-                    return true;
+                    return Ok(());
                 }
                 "data" if p.nth(1) == SyntaxKind::KT_CLASS_KW => {
                     p.bump();
                     parse_class_or_interface(p, m, false, has_expect_mod, has_external_mod);
-                    return true;
+                    return Ok(());
                 }
                 "sealed"
                     if p.nth(1) == SyntaxKind::KT_CLASS_KW
@@ -62,30 +95,30 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
                 {
                     p.bump();
                     parse_class_or_interface(p, m, false, has_expect_mod, has_external_mod);
-                    return true;
+                    return Ok(());
                 }
                 "annotation" if p.nth(1) == SyntaxKind::KT_CLASS_KW => {
                     p.bump();
                     parse_class_or_interface(p, m, false, has_expect_mod, has_external_mod);
-                    return true;
+                    return Ok(());
                 }
                 "value" if p.nth(1) == SyntaxKind::KT_CLASS_KW => {
                     p.bump();
                     parse_class_or_interface(p, m, false, has_expect_mod, has_external_mod);
-                    return true;
+                    return Ok(());
                 }
                 "companion" if p.nth(1) == SyntaxKind::KT_OBJECT_KW => {
                     p.bump();
                     parse_object_decl(p, m, has_expect_mod, has_external_mod);
-                    return true;
+                    return Ok(());
                 }
                 "constructor" if p.in_class_body() => {
                     parse_secondary_constructor(p, m);
-                    return true;
+                    return Ok(());
                 }
                 "init" => {
                     parse_init_block(p, m);
-                    return true;
+                    return Ok(());
                 }
                 _ => {}
             }
@@ -93,8 +126,7 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
         _ => {}
     }
 
-    m.abandon(p);
-    false
+    Err(m)
 }
 
 /// Returns true if `context` at current position looks like the start of a context

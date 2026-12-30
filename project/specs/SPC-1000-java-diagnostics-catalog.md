@@ -2,7 +2,7 @@
 id: SPC-1000
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5353,
@@ -24,7 +24,7 @@ states:
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **693** total (**547** `Error`, **142** `Warning`, **2** `Information`, **2** `Hint`): 676 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                              |
+| Implemented codes (`kind.rs`) | **704** total (**557** `Error`, **143** `Warning`, **2** `Information`, **2** `Hint`): 687 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                              |
 | Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes                                                                                    |
 | Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery); `J33063` alone comes from the `vlie` CLI and `vlie-lsp`, on `vlie-project`'s freshness verdict |
 
@@ -152,7 +152,7 @@ Kotlin-only and have no Java members.
 | `24` | Initialization and construction      | compiler rule | `SPC-1440` | 15 (11 `Error`, 4 `Warning`)                   |
 | `25` | Modules / JPMS                       | compiler rule | `SPC-1460` | 47 (35 `Error`, 12 `Warning`)                  |
 | `27` | Language-version and feature gates   | compiler rule | `SPC-1480` | 24 (17 `Error`, 7 `Warning`)                   |
-| `28` | Documentation comment syntax         | compiler rule | `SPC-1828` | 22 (18 `Error`, 4 `Warning`)                   |
+| `28` | Documentation comment syntax         | compiler rule | `SPC-1828` | 33 (28 `Error`, 5 `Warning`)                   |
 | `29` | Unused and redundant code warnings   | compiler rule | `SPC-1829` | 6 (6 `Warning`)                                |
 | `30` | Deprecation and opt-in               | compiler rule | `SPC-1830` | 5 (1 `Error`, 4 `Warning`)                     |
 | `31` | Serialization rules                  | compiler rule | `SPC-1831` | 19 (19 `Warning`)                              |
@@ -189,7 +189,7 @@ Kotlin-only and have no Java members.
 
 Outside the numbered themes, the internal band (`90`) holds 2 `Error`
 codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the
-total in `crates/vlie-common/src/diagnostics/kind.rs` to **693** Java
+total in `crates/vlie-common/src/diagnostics/kind.rs` to **704** Java
 descriptors.
 
 ### Compiler parity
@@ -270,7 +270,7 @@ reports it (`REQ-9720`):
   structurally (`check_enabled`), so disabled warnings incur zero
   analysis cost on a default run.
 - Diagnostics gated by an option starting with `-` (including theme
-  `28`'s 18 `-Xdoclint` `Error` diagnostics) remain configurable because
+  `28`'s 28 `-Xdoclint` `Error` diagnostics) remain configurable because
   `javac` compiles the source without that option.
 - An overriding method's extra `throws` clause covered after erasure
   reports the warning `J13015 UncheckedOverrideThrows` in category
@@ -356,8 +356,8 @@ their severity and lint category explicitly.
 
 ## Failure paths
 
-- **Counterpart coverage**: All 693 Java descriptors carry an explicit
-  counterpart — 672 `Counterpart::Javac` descriptors and 21
+- **Counterpart coverage**: All 704 Java descriptors carry an explicit
+  counterpart — 683 `Counterpart::Javac` descriptors and 21
   `Counterpart::VlieOnly` descriptors (`J33058`, `J33061`, `J33062`,
   `J33063`, `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`,
   `J90001`, `J90002`).

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=07d48c01ce4a9af1 compiler.err.service.implementation.provider.return.must.be.subtype.of.service.interface@17:29
+//! verdict: javac 27.0.1.1 reject h=07d48c01ce4a9af1 compiler.err.service.implementation.provider.return.must.be.subtype.of.service.interface@17:29
 // ===== file: m/svc/S.java =====
 package svc;
 

@@ -1,6 +1,6 @@
 //! tests: J10002 capture-meets-an-unrelated-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=13fb963ea7d511ff
+//! verdict: javac 27.0.1.1 accept h=13fb963ea7d511ff
 import java.util.function.Function;
 
 class UnrelatedCaptureBound {

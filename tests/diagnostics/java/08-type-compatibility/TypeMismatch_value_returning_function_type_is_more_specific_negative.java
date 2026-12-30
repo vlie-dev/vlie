@@ -1,6 +1,6 @@
 //! tests: J08001 value-returning-function-type-is-more-specific-than-void
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f977ddf31510b66e
+//! verdict: javac 27.0.1.1 accept h=f977ddf31510b66e
 class Timeouts {
     interface Executable { void execute() throws Throwable; }
 

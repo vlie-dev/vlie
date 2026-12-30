@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09011 raw-array-raw-supertype-or-bound
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=db4581b57a15e3fd compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@18:28 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@20:34 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@22:31 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@24:34 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@26:28 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:26 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@31:30 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@34:26 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@36:26
+//! verdict: javac 27.0.1.1 accept h=db4581b57a15e3fd compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@18:28 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@20:34 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@22:31 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@24:34 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@26:28 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:26 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@31:30 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@34:26 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@36:26
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;

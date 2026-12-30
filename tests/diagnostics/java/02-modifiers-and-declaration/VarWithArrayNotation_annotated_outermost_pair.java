@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=83f61e346457efd6
+//! verdict: javac 27.0.1.1 accept h=83f61e346457efd6
 @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
 @interface TA {}
 

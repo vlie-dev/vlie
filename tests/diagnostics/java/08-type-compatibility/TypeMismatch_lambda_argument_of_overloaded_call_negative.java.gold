@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 lambda-argument-of-overloaded-call-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c9e7202edf1b270c
+//! verdict: javac 27.0.1.1 accept h=c9e7202edf1b270c
 // Lambda arguments of overloaded and variable-arity JDK and local methods
 // and constructors, attributed against the member selected: each body's
 // parameters have the selected function type's parameter types.

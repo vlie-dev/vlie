@@ -1,6 +1,6 @@
 ## Source
 //! tests: J30001 after-a-noinspection-comment
-//! verdict: javac 25.0.5 accept h=94c4f74958a73f79 compiler.warn.has.been.deprecated.for.removal@32:9 compiler.warn.has.been.deprecated.for.removal@32:35 compiler.warn.has.been.deprecated.for.removal@36:39 compiler.warn.has.been.deprecated.for.removal@39:24
+//! verdict: javac 27.0.1.1 accept h=94c4f74958a73f79 compiler.warn.has.been.deprecated.for.removal@32:9 compiler.warn.has.been.deprecated.for.removal@32:35 compiler.warn.has.been.deprecated.for.removal@36:39 compiler.warn.has.been.deprecated.for.removal@39:24
 @Deprecated(forRemoval = true)
 class ShutdownMonitor {
     static ShutdownMonitor getConfiguredInstance() {

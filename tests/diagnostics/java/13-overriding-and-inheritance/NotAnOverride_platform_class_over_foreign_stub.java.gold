@@ -3,7 +3,7 @@
 //! compilation: J33005 J33006 J33007
 //! tests: J13012 overrides-platform-class-over-foreign-stub
 //! from: netty/transport-sctp/src/test/java/io/netty/handler/codec/sctp/SctpMessageCompletionHandlerTest.java
-//! verdict: javac 25.0.5 reject h=b1a8c63330130a7c compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.method.does.not.override.superclass@38:5
+//! verdict: javac 27.0.1.1 reject h=b1a8c63330130a7c compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.method.does.not.override.superclass@38:5
 // ===== file: sctp/com/sun/nio/sctp/MessageInfo.java =====
 // MODULE: :sctp ->
 package com.sun.nio.sctp;

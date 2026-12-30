@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::kotlin::lists::ListEnd;
 
 // === Function Type ===
 
@@ -106,22 +107,27 @@ fn parse_context_type_list(p: &mut Parser) {
 
 /// Parse function type parameter list `(A, B)` and wrap in `KT_PARAM_LIST`.
 pub(crate) fn parse_function_type_param_list(p: &mut Parser) {
+    const END: ListEnd = ListEnd {
+        token: SyntaxKind::R_PAREN,
+        missing: DiagnosticKind::KExpectedRParen,
+    };
     let list_m = p.start();
     let saved_ctx = p.context_error_code;
     p.context_error_code = Some(DiagnosticKind::KUnexpectedInFunctionType);
     p.kt_expect(SyntaxKind::L_PAREN);
+    let mut faulty = false;
     if !p.at(SyntaxKind::R_PAREN) {
         parse_function_type_param(p);
-        skip_to_fn_type_param_recovery(p);
+        faulty |= END.recover(p, skip_to_fn_type_param_recovery);
         while p.eat(SyntaxKind::COMMA) {
             if p.at(SyntaxKind::R_PAREN) {
                 break;
             }
             parse_function_type_param(p);
-            skip_to_fn_type_param_recovery(p);
+            faulty |= END.recover(p, skip_to_fn_type_param_recovery);
         }
     }
-    p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
+    END.close(p, faulty);
     p.context_error_code = saved_ctx;
     list_m.complete(p, SyntaxKind::KT_PARAM_LIST);
 }

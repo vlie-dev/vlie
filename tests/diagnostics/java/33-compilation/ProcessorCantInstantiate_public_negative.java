@@ -1,7 +1,7 @@
 //! tests: J33037 public-processor-with-a-default-constructor
 //! options: -proc:full -processor p.Visible
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a0fa799d7a5a771d
+//! verdict: javac 27.0.1.1 accept h=a0fa799d7a5a771d
 // ===== file: classpath/procs/p/Visible.java =====
 package p;
 

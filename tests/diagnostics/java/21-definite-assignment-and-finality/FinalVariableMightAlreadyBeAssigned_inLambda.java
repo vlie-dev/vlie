@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2ece1828d64e48f4 compiler.err.var.might.already.be.assigned@5:30
+//! verdict: javac 27.0.1.1 reject h=2ece1828d64e48f4 compiler.err.var.might.already.be.assigned@5:30
 class Q {
     void blank() {
         final int y;

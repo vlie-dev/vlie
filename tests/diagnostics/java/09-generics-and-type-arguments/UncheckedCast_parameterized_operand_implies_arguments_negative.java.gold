@@ -2,7 +2,7 @@
 //! tests: J09012 parameterized-operand-implies-arguments
 //! xlint: unchecked
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6801cf7b5029a988
+//! verdict: javac 27.0.1.1 accept h=6801cf7b5029a988
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;

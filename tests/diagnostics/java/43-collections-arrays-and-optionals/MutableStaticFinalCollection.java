@@ -1,5 +1,5 @@
 //! enable: J43006
-//! verdict: javac 25.0.5 accept h=d163e711e09ef8bd
+//! verdict: javac 27.0.1.1 accept h=d163e711e09ef8bd
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;

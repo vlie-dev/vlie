@@ -1,6 +1,6 @@
 //! tests: J14024 local-class-of-an-unsealed-supertype
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4cd354632a36e5ec
+//! verdict: javac 27.0.1.1 accept h=4cd354632a36e5ec
 sealed interface Shape permits Open {}
 
 non-sealed interface Open extends Shape {}

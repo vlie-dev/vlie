@@ -80,25 +80,51 @@ Because an array type's members belong to the scope of its element class
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/java/04-visibility-and-access,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_header.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_member_class_import.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_unused_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_enclosing_class.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_enclosing_class_body.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_enclosing_class_expression.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_enclosing_class_import.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_enclosing_class_import_on_demand.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_enclosing_class_static_import.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_enclosing_class_static_on_demand.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_missing_member_class.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_missing_member_class_creation.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_missing_member_class_import.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_missing_member_class_inherited.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_supplied_member_class_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_header.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_unreadable_jar_entry.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_wrong_class.java,
   crates/vlie-testsuite/tests/diagnostics.rs, crates/vlied/src/lib.rs]
 
-When a single-type import resolves to a class indexed on the classpath
-whose class file, in the copy the importing compilation reads, fails to
-load because it is corrupt, truncated, or unreadable, the import-map
-builder MUST report J04005 CannotAccessClassFile.
+When a Java file names a class whose class file, in the copy its
+compilation reads, fails to load because it is corrupt, truncated, or
+unreadable, or a member class that a class file declares and no class
+file supplies, the analyzer MUST report J04005 CannotAccessClassFile.
+Where such a class qualifies a name in a type reference, an expression
+or an import, the analyzer MUST report J04005 for the first such class,
+at the `.` that selects it, and nothing else about the name. A Kotlin
+single-type import of a classpath class whose class file fails to load
+MUST report K06013.
 
 ## REQ-4305
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_of_a_member_type.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java]
 
 When a bare or imported type reference, or a non-leading qualifier
 segment of a dotted name (such as `Hidden` in `a.Hidden.field`),
@@ -109,6 +135,14 @@ declaration or expression names a package-private top-level class of
 another package by its package-qualified name (`p.C`), the semantic
 analysis MUST report J04006 InaccessibleType at the name, because javac
 25 reports `compiler.err.not.def.public.cant.access` there (JLS 6.6.1).
+It MUST report J04006 at a single-type import of such a class as well,
+beside each use of the imported name. An import that goes through a
+member class that is private, or protected or package-private in another
+package, MUST report J04006 at that class, because javac reads an import
+from outside every class (`compiler.err.report.access`, JLS 6.6.1, 7.5).
+An on-demand import from a package-private top-level class of another
+package MUST report J03002 PackageDoesNotExist instead, as javac reads
+the class's name as a package.
 
 ## REQ-4306
 
@@ -166,7 +200,7 @@ javac 25 reports `compiler.err.not.def.public` there (JLS 7.7.4).
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator_release_21.java,
-  tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator_release_25_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator_release_27_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_release_10.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_release_10_added_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_star_import_of_module_path_package.java,

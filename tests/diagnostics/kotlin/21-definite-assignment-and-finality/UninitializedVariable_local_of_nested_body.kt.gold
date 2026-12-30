@@ -1,0 +1,85 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=440ee1b30711a894 VAL_REASSIGNMENT@9:9 VAL_REASSIGNMENT@10:9 UNINITIALIZED_VARIABLE@12:17 UNINITIALIZED_VARIABLE@18:17 VAL_REASSIGNMENT@26:9 VAL_REASSIGNMENT@27:9 UNINITIALIZED_VARIABLE@29:17 VAL_REASSIGNMENT@43:9 VAL_REASSIGNMENT@44:9 UNINITIALIZED_VARIABLE@46:17 VAL_REASSIGNMENT@66:36 UNINITIALIZED_VARIABLE@68:46
+// A local of a lambda, an anonymous function or a local function is checked
+// as one of the body around it is.
+fun call(f: (Int) -> Unit) = f(1)
+
+fun outer(flag: Boolean) {
+    fun next(p: Int) {
+        val a = 1
+        a = 2 //~ K21002 local-of-nested-body
+        p = 3 //~ K21002 local-of-nested-body
+        val b: Int
+        println(b) //~ K21001 local-of-nested-body
+        val c: Int
+        c = 1
+        println(c)
+        val d: Int
+        if (flag) d = 1
+        println(d) //~ K21001 local-of-nested-body
+        val e: Int
+        if (flag) e = 1 else e = 2
+        println(e)
+    }
+    next(1)
+    call { x ->
+        val a = 1
+        a = 2 //~ K21002 local-of-nested-body
+        x = 3 //~ K21002 local-of-nested-body
+        val b: Int
+        println(b) //~ K21001 local-of-nested-body
+        while (flag) {
+            val inLoop: Int
+            inLoop = 1
+            println(inLoop)
+        }
+    }
+    run {
+        val c: Int
+        run { c = 1 }
+        println(c)
+    }
+    val anonymous = fun(q: Int) {
+        val a = 1
+        a = 2 //~ K21002 local-of-nested-body
+        q = 1 //~ K21002 local-of-nested-body
+        val b: Int
+        println(b) //~ K21001 local-of-nested-body
+    }
+    anonymous(1)
+    val captured: Int
+    run { captured = 1 }
+    println(captured)
+    var written: Int
+    while (flag) {
+        call { written = 1; println(written) }
+    }
+}
+
+class Host {
+    val p: Int
+
+    init {
+        run { val q: Int; q = 1; println(q) }
+        p = 1
+    }
+
+    val later by lazy { val z = 1; z = 2; z } //~ K21002 local-of-nested-body
+
+    fun member() = run { val z: Int; println(z) } //~ K21001 local-of-nested-body
+}
+
+## Diagnostics
+  (count: 12)
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  9:9..9:14     "a = 2"
+K21002    KValReassignment                     'p' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  10:9..10:14   "p = 3"
+K21001    KUninitializedVariable               Variable 'b' is read before it is assigned. Assign it on every path before this use.  12:17..12:18  "b"
+K21001    KUninitializedVariable               Variable 'd' is read before it is assigned. Assign it on every path before this use.  18:17..18:18  "d"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  26:9..26:14   "a = 2"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  27:9..27:14   "x = 3"
+K21001    KUninitializedVariable               Variable 'b' is read before it is assigned. Assign it on every path before this use.  29:17..29:18  "b"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  43:9..43:14   "a = 2"
+K21002    KValReassignment                     'q' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  44:9..44:14   "q = 1"
+K21001    KUninitializedVariable               Variable 'b' is read before it is assigned. Assign it on every path before this use.  46:17..46:18  "b"
+K21002    KValReassignment                     'z' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  66:36..66:41  "z = 2"
+K21001    KUninitializedVariable               Variable 'z' is read before it is assigned. Assign it on every path before this use.  68:46..68:47  "z"

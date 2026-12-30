@@ -1,6 +1,6 @@
 //! tests: J11003 object-member-reference-on-a-captured-element
 //! expect: none
-//! verdict: javac 25.0.5 accept h=efb7cd60f03acfb5
+//! verdict: javac 27.0.1.1 accept h=efb7cd60f03acfb5
 // The elements of a `Stream<?>` have the type of its capture, whose bound is
 // `Object` as a type variable's without a declared bound is (JLS 4.4, 5.1.10),
 // so an unbound reference to a method of `Object` finds it on either (JLS

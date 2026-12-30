@@ -22,6 +22,8 @@ fn setup_polyglot_project() -> tempfile::TempDir {
     let root = tmp.path();
     let model = serde_json::json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "modules": [{
             "id": ":app",
             "path": ".",
@@ -456,6 +458,8 @@ fn check_fix_command_round_trips_outside_project_root_and_with_leading_hyphen_pa
     let root = tmp.path();
     let model = serde_json::json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "modules": [{
             "id": ":app",
             "path": ".",

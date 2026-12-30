@@ -1,6 +1,6 @@
 //! tests: J20001 pattern-shadows-constant-after-exhaustive-switch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=82d9bd96b88bdc40
+//! verdict: javac 27.0.1.1 accept h=82d9bd96b88bdc40
 // JLS 6.3.2, 14.11.2, 14.22, 15.29: a pattern variable introduced after an
 // enhanced switch over a sealed interface shadows a `static final boolean`
 // constant field of the same name, so `while (flag) {}` is not a constant-true

@@ -17,6 +17,8 @@ use crate::collector::{
 
 pub(super) fn collect_module(col: &mut ItemTreeCollector, node: &SyntaxNode) -> Option<ModuleItem> {
     let ast_id = col.alloc_id();
+    col.file_annotations
+        .extend(super::attr::java_annotations(node));
     let name_segs = collect_name_ref_segments(node);
     let name = if name_segs.is_empty() {
         Name::new("")

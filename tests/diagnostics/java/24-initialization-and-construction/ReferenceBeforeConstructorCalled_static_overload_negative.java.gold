@@ -1,7 +1,7 @@
 ## Source
 //! tests: J24002 static-overload-of-an-instance-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2220f4636dd0b027
+//! verdict: javac 27.0.1.1 accept h=2220f4636dd0b027
 // A call in an explicit constructor invocation's arguments that overload
 // resolution selects as a static method is no use of the instance, though
 // an instance method of the same name exists: `this(canonicalName(name),

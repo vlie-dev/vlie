@@ -2,7 +2,7 @@
 //! tests: J27022 boxed-component-unboxed-and-widened
 //! preview: true
 //! xlint: preview
-//! verdict: javac 25.0.5 accept h=9b0265e502b7cf63 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@7:51 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@9:51
+//! verdict: javac 27.0.1.1 accept h=9b0265e502b7cf63 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@7:51 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@9:51
 class Points {
     record Box(Integer x) {}
     boolean wide(Box b) { return b instanceof Box(long l); }

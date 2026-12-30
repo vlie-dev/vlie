@@ -30,61 +30,35 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) -> CompletedMarker {
 fn parse_for_header(p: &mut Parser) {
     p.disable_newlines();
 
-    // Check for destructuring: `(a, b) in ...`, `[a, b] in ...`, or annotated forms.
-    // Parse annotations/modifiers that may precede a destructuring pattern
-    let pre_annot = p.at(SyntaxKind::AT)
-        || (p.at(SyntaxKind::KT_VAL_KW)
-            && matches!(p.nth(1), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET))
-        || (p.at(SyntaxKind::KT_VAR_KW)
-            && matches!(p.nth(1), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET));
-    if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) || pre_annot {
-        let param = p.start();
-
-        // Parse optional annotation/modifier prefix (e.g. `@Ann private`).
+    // Loop variable wrapped in KT_PARAM: may carry annotations, (illegal)
+    // modifiers or `val`/`var`, and either a destructuring pattern or a simple
+    // variable with optional `: Type`.
+    let param = p.start();
+    let before = p.current_pos();
+    if p.at(SyntaxKind::AT) || crate::parser::kotlin::declarations::at_param_modifier_keyword(p) {
         let mod_m = p.start();
-        let mut has_modifiers = false;
         while p.at(SyntaxKind::AT)
             || crate::parser::kotlin::declarations::at_param_modifier_keyword(p)
         {
-            has_modifiers = true;
             if p.at(SyntaxKind::AT) {
                 crate::parser::kotlin::declarations::parse_annotation(p);
             } else {
                 p.error_and_bump_diagnostic(DiagnosticKind::KModifierNotAllowedInForParam);
             }
         }
-        if has_modifiers {
-            mod_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-        } else {
-            mod_m.abandon(p);
-        }
-
-        if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
-            p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);
-        }
-        if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
-            parse_destructuring_decl(p);
-        } else {
-            // Fell through — simple variable with optional modifiers/annotations.
-            crate::parser::kotlin::declarations::kt_parse_name(p);
-            crate::parser::kotlin::types::parse_type_clause(p);
-        }
-        param.complete(p, SyntaxKind::KT_PARAM);
-    } else {
-        // Simple variable wrapped in KT_PARAM (may have modifier keywords, annotations,
-        // or even val/var — PSI accepts all of these in for-loop variable position).
-        let param = p.start();
-        let before = p.current_pos();
-        crate::parser::kotlin::declarations::parse_param_modifiers(p);
-        // PSI also accepts explicit `val`/`var` before the loop variable name
-        if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
-            p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);
-        }
-        crate::parser::kotlin::declarations::kt_parse_name(p);
-        // Optional type annotation
-        crate::parser::kotlin::types::parse_type_clause(p);
-        param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
+        mod_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
     }
+
+    if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
+        p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);
+    }
+    if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
+        parse_destructuring_decl(p);
+    } else {
+        crate::parser::kotlin::declarations::kt_parse_name(p);
+        crate::parser::kotlin::types::parse_type_clause(p);
+    }
+    param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
 
     // `in` keyword
     if p.at(SyntaxKind::KT_IN_KW) {

@@ -1,5 +1,5 @@
 //! tests: J06007 type-variable-bound-lacks-member-type
-//! verdict: javac 25.0.5 reject h=086ddbb3d5c5db2b compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@10:6
+//! verdict: javac 27.0.1.1 reject h=086ddbb3d5c5db2b compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@10:6
 class Base {}
 class S {
     static class T {

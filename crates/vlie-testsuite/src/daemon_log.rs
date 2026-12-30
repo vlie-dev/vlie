@@ -14,8 +14,8 @@ pub(crate) fn count(directory: &Path, text: &str) -> usize {
     files(directory)
         .into_iter()
         .filter(|(_, generation)| *generation == 0)
-        .filter_map(|(path, _)| std::fs::read_to_string(path).ok())
-        .map(|log| log.matches(text).count())
+        .filter_map(|(path, _)| std::fs::read(path).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).matches(text).count())
         .sum()
 }
 
@@ -72,7 +72,9 @@ fn generation(path: &Path) -> Option<u32> {
         return Some(0);
     }
     let rotated = Path::new(path.file_stem()?).extension()? == "log";
-    rotated.then(|| extension.to_str()?.parse().ok()).flatten()
+    rotated
+        .then(|| extension.to_str()?.parse::<u32>().ok().filter(|&n| n > 0))
+        .flatten()
 }
 
 #[cfg(test)]
@@ -122,8 +124,9 @@ mod tests {
     #[test]
     fn a_count_takes_each_current_file_by_itself() {
         let logs = directory(&[
-            ("vlied-a.log", b"runs runs ru"),
+            ("vlied-a.log", b"runs runs \xff ru"),
             ("vlied-b.log", b"ns runs"),
+            ("vlied-a.log.0", b"runs"),
             ("vlied-a.log.1", b"runs"),
         ]);
         assert_eq!(count(logs.path(), "runs"), 3);

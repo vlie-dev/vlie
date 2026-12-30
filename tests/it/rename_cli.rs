@@ -275,6 +275,8 @@ fn rename_refuses_edits_to_generated_references() {
     write(root, "pom.xml", "<project/>\n");
     let model = serde_json::json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": vlie_project::collect_build_file_hashes(root, None),
         "build_system": "maven",
         "modules": [{
             "id": ":",

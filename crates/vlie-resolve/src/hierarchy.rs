@@ -119,6 +119,124 @@ pub(crate) fn resolved_direct_supertypes<'db>(
     out
 }
 
+/// Resolve a written type reference inside the lexical header scope of a local
+/// or anonymous class `owner`, honoring own type parameters, local classes,
+/// enclosing method/class type parameters (shadowing), enclosing classes, and
+/// file imports.
+pub(crate) fn body_resolve_type_ref<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    ty: &vlie_def::TypeRef,
+) -> Option<TypeId<'db>> {
+    let (func, _) = declaring_body(db, owner)?;
+    let file = source_file(db, owner)?;
+    let scope = HeaderScope::of(db, file)?;
+    let enclosing = body_scopes(db, func, owner);
+    let (_, own_params) = body_supertype_type_refs(db, owner);
+    class_in_body(db, &scope, owner, &enclosing, &own_params, ty)
+}
+
+/// Type parameters declared on the enclosing function/constructor and
+/// enclosing classes of a local or anonymous class `owner` (innermost first),
+/// as `(name, bounds)` pairs, so erasing supertype arguments erases shadowed
+/// type variables to their declared bounds instead of leaving raw identifier
+/// names.
+pub(crate) fn body_enclosing_type_params(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+) -> Vec<(smol_str::SmolStr, Box<[vlie_def::TypeRef]>)> {
+    let mut out = Vec::new();
+    let Some((func, _)) = declaring_body(db, owner) else {
+        return out;
+    };
+    let push_tp = |out: &mut Vec<(smol_str::SmolStr, Box<[vlie_def::TypeRef]>)>,
+                   name: &str,
+                   bounds: &[vlie_def::TypeRef]| {
+        out.push((smol_str::SmolStr::new(name), bounds.into()));
+    };
+    if func.inner_class(db).is_some() {
+        if let Some((class, member_index)) = vlie_hir::inner_method_member(db, func)
+            && let Some(members) = vlie_hir::local_or_anon_members(db, class)
+        {
+            match members.get(member_index as usize) {
+                Some(vlie_def::MemberItem::Method(f)) => {
+                    for tp in &f.type_params {
+                        push_tp(&mut out, tp.name.as_str(), &tp.bounds);
+                    }
+                }
+                Some(vlie_def::MemberItem::Constructor(c)) => {
+                    for tp in &c.type_params {
+                        push_tp(&mut out, tp.name.as_str(), &tp.bounds);
+                    }
+                }
+                _ => {}
+            }
+        }
+    } else if let Some(file) = db.lookup_file(func.file(db))
+        && let Some(method) = func.declaration(db, vlie_def::queries::item_tree(db, file))
+    {
+        for tp in &method.type_params {
+            push_tp(&mut out, tp.name.as_str(), &tp.bounds);
+        }
+    }
+    let view = view_of(db, owner);
+    for enclosing in body_scopes(db, func, owner) {
+        if matches!(enclosing.origin(db), DeclOrigin::Local { .. }) {
+            if let Some(cls) = vlie_hir::local_class_item(db, enclosing) {
+                for tp in &cls.type_params {
+                    push_tp(&mut out, tp.name.as_str(), &tp.bounds);
+                }
+            }
+        } else {
+            let decl = vlie_def::type_decl_in(db, view, enclosing);
+            for tp in decl.type_params(db).iter() {
+                push_tp(&mut out, tp.name.as_str(), &tp.bounds);
+            }
+        }
+    }
+    out
+}
+
+/// Written supertype type references of a local or anonymous class, paired
+/// with its own declared type parameters (empty for anonymous classes).
+pub(crate) fn body_supertype_type_refs(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+) -> (Vec<vlie_def::TypeRef>, Vec<vlie_def::TypeParam>) {
+    let Some((func, index)) = declaring_body(db, owner) else {
+        return (Vec::new(), Vec::new());
+    };
+    let body = &function_body(db, func).body;
+    match owner.origin(db) {
+        DeclOrigin::Local { .. } => {
+            let Some(info) = body.local_classes.get(index as usize) else {
+                return (Vec::new(), Vec::new());
+            };
+            let mut refs = Vec::new();
+            if let Some(sc) = &info.superclass {
+                refs.push(sc.clone());
+            }
+            refs.extend(info.interfaces.iter().cloned());
+            (refs, info.type_params.to_vec())
+        }
+        DeclOrigin::Anonymous { .. } => {
+            let Some(info) = body.anonymous_classes.get(index as usize) else {
+                return (Vec::new(), Vec::new());
+            };
+            if info.is_enum_constant_body() || info.qualified {
+                return (Vec::new(), Vec::new());
+            }
+            let mut refs = Vec::new();
+            if !matches!(info.base_type, vlie_def::TypeRef::Error) {
+                refs.push(info.base_type.clone());
+            }
+            refs.extend(info.other_supertypes.iter().cloned());
+            (refs, Vec::new())
+        }
+        _ => (Vec::new(), Vec::new()),
+    }
+}
+
 fn source_file(db: &dyn Db, owner: TypeId<'_>) -> Option<FileId> {
     match owner.origin(db) {
         DeclOrigin::Source(file)
@@ -284,7 +402,7 @@ fn source_supertypes<'db>(db: &'db dyn Db, owner: TypeId<'db>, jvm: bool) -> Dir
         {
             return None;
         }
-        class_in_scopes(db, &scope, &enclosing, ty)
+        class_in_scopes(db, &scope, &enclosing, Some(owner), ty)
     })
 }
 
@@ -597,14 +715,19 @@ fn class_scope_name<'db>(
     imports: TypeImports<'_, 'db>,
     class: TypeId<'db>,
     head: &str,
+    header: Option<TypeId<'db>>,
 ) -> ScopeName<'db> {
     // A Kotlin class's code sees the typealiases it declares and inherits
     // beside its nested classes.
     if imports.language().is_kotlin() {
         let written = TypeRef::named([], WrittenName::new(head));
-        if let Some(loc) =
-            vlie_def::enclosing_type_alias_named(db, imports.file(), &[class], &written)
-        {
+        if let Some(loc) = vlie_def::enclosing_type_alias_named_in_header(
+            db,
+            imports.file(),
+            &[class],
+            &written,
+            header,
+        ) {
             return resolved_alias_loc_class(db, imports, loc, &[], 0)
                 .map_or(ScopeName::Shadowed, ScopeName::Class);
         }
@@ -618,6 +741,12 @@ fn class_scope_name<'db>(
         .any(|tp| tp.name.as_str() == head)
     {
         return ScopeName::Shadowed;
+    }
+    if imports.language().is_kotlin()
+        && let Some(companion) = vlie_def::companion_classifier_scope(db, view, class, header)
+        && let Some(member) = declared_member(db, view, companion, head)
+    {
+        return ScopeName::Class(member);
     }
     match inherited_nested_types_in(db, view, class, head).as_slice() {
         [(member, _)] => ScopeName::Class(*member),
@@ -634,7 +763,7 @@ fn class_named<'db>(
     ty: &TypeRef,
 ) -> Option<TypeId<'db>> {
     let scope = HeaderScope::of(db, written.file)?;
-    class_in_scopes(db, &scope, written.enclosing, ty)
+    class_in_scopes(db, &scope, written.enclosing, written.header, ty)
 }
 
 /// The class `ty` names in `scope`'s file inside the `enclosing` classes,
@@ -644,6 +773,7 @@ fn class_in_scopes<'db>(
     db: &'db dyn Db,
     scope: &HeaderScope,
     enclosing: &[TypeId<'db>],
+    header: Option<TypeId<'db>>,
     ty: &TypeRef,
 ) -> Option<TypeId<'db>> {
     let imports = TypeImports::Header(scope);
@@ -651,12 +781,13 @@ fn class_in_scopes<'db>(
         db,
         imports,
         enclosing,
+        header,
         ty,
         |head| {
             first_binding(
                 enclosing
                     .iter()
-                    .map(|&class| class_scope_name(db, imports, class, head)),
+                    .map(|&class| class_scope_name(db, imports, class, head, header)),
             )
         },
         || class_named_in_file(db, imports, ty),
@@ -681,10 +812,11 @@ fn body_class_scope_name<'db>(
     imports: TypeImports<'_, 'db>,
     enclosing: &[TypeId<'db>],
     head: &str,
+    header: Option<TypeId<'db>>,
 ) -> ScopeName<'db> {
     first_binding(enclosing.iter().flat_map(|&class| {
         [
-            class_scope_name(db, imports, class, head),
+            class_scope_name(db, imports, class, head, header),
             declaring_body_scope_name(db, class, head),
         ]
     }))
@@ -705,13 +837,16 @@ fn class_in_body<'db>(
         db,
         imports,
         enclosing,
+        Some(owner),
         ty,
         |head| {
             if own_params.iter().any(|tp| tp.name.as_str() == head) {
                 return ScopeName::Shadowed;
             }
             match declaring_body_scope_name(db, owner, head) {
-                ScopeName::Missing => body_class_scope_name(db, imports, enclosing, head),
+                ScopeName::Missing => {
+                    body_class_scope_name(db, imports, enclosing, head, Some(owner))
+                }
                 found => found,
             }
         },
@@ -750,9 +885,10 @@ pub(crate) fn class_in_expression<'db>(
         db,
         imports,
         &enclosing,
+        None,
         ty,
         |head| match body_scope_name(db, func, at, head) {
-            ScopeName::Missing => body_class_scope_name(db, imports, body_classes, head),
+            ScopeName::Missing => body_class_scope_name(db, imports, body_classes, head, None),
             found => found,
         },
         // The source-class lookup also follows member types through type
@@ -775,6 +911,7 @@ fn resolve_from_head<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
     enclosing: &[TypeId<'db>],
+    header: Option<TypeId<'db>>,
     ty: &TypeRef,
     in_classes: impl Fn(&str) -> ScopeName<'db>,
     fallback: impl FnOnce() -> Option<TypeId<'db>>,
@@ -796,7 +933,13 @@ fn resolve_from_head<'db>(
         TypeRef::Named { qualifier, .. } if !qualifier.is_empty()
     );
     if found.is_none() && qualified && imports.language().is_kotlin() {
-        let loc = vlie_def::enclosing_type_alias_named(db, imports.file(), enclosing, ty)?;
+        let loc = vlie_def::enclosing_type_alias_named_in_header(
+            db,
+            imports.file(),
+            enclosing,
+            ty,
+            header,
+        )?;
         let use_args = match ty.unannotated() {
             TypeRef::Named { type_args, .. } => type_args.as_ref(),
             _ => &[],

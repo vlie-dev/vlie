@@ -593,11 +593,11 @@ fn automatic_sync_in_check_reports_start_and_end_off_terminal_and_none_when_quie
     let stderr = String::from_utf8_lossy(&checked.stderr);
     assert!(checked.status.success(), "{stderr}");
     assert!(
-        stderr.contains("vlie: build files changed; syncing Gradle model…"),
+        stderr.contains("vlie: project model is stale; syncing Gradle model…"),
         "{stderr}"
     );
     assert!(
-        stderr.contains("Build files changed; synced 1 module(s) to .vlie/project.json."),
+        stderr.contains("Project model was stale; synced 1 module(s) to .vlie/project.json."),
         "{stderr}"
     );
     assert!(
@@ -615,7 +615,7 @@ fn automatic_sync_in_check_reports_start_and_end_off_terminal_and_none_when_quie
         "{quiet_stderr}"
     );
     assert!(
-        !quiet_stderr.contains("Build files changed; synced"),
+        !quiet_stderr.contains("Project model was stale; synced"),
         "{quiet_stderr}"
     );
     assert_eq!(model_runs(root), 3, "{quiet_stderr}");
@@ -683,7 +683,7 @@ fn automatic_sync_in_check_emits_agent_records_for_start_and_end() {
     assert_eq!(started["first_sync"], false);
     assert_eq!(
         started["message"],
-        "vlie: build files changed; syncing Gradle model…"
+        "vlie: project model is stale; syncing Gradle model…"
     );
     let finished = stale_records
         .iter()
@@ -744,7 +744,7 @@ fn automatic_sync_in_check_relays_progress_lines_when_stderr_is_a_terminal() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(
-        stderr.contains("vlie: build files changed; syncing Gradle model…"),
+        stderr.contains("vlie: project model is stale; syncing Gradle model…"),
         "{stderr}"
     );
     assert!(
@@ -752,7 +752,7 @@ fn automatic_sync_in_check_relays_progress_lines_when_stderr_is_a_terminal() {
         "terminal stderr should relay vlie sync progress lines: {stderr}"
     );
     assert!(
-        stderr.contains("Build files changed; synced 1 module(s) to .vlie/project.json."),
+        stderr.contains("Project model was stale; synced 1 module(s) to .vlie/project.json."),
         "{stderr}"
     );
 
@@ -783,7 +783,7 @@ fn automatic_sync_in_check_relays_progress_lines_when_stderr_is_a_terminal() {
         "terminal --quiet should not relay progress lines: {quiet_stderr}"
     );
     assert!(
-        !quiet_stderr.contains("Build files changed; synced"),
+        !quiet_stderr.contains("Project model was stale; synced"),
         "{quiet_stderr}"
     );
 

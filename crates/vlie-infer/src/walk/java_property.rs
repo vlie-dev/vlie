@@ -176,6 +176,9 @@ impl<'db> JavaProperty<'db> {
         ctx.in_progress
             .call_resolutions
             .insert(expr, Some((owner, index)));
+        ctx.in_progress
+            .dispatch_receiver_types
+            .insert(expr, self.receiver);
         super::resolve::check_member_visible(ctx, owner, index, expr);
         let ty = self.getter.candidate.result.read(ctx);
         crate::context::substitute_enclosing(ctx.db, self.getter.outer, ty)
@@ -324,6 +327,7 @@ fn accessors<'db>(
         args: &[],
         arg_tys: &[],
         type_args: &[],
+        pass: super::call::Pass::Final,
     };
     let Some(lookup) = SelectionLookup::at_site(ctx, &call, receiver) else {
         return Vec::new();
@@ -380,6 +384,57 @@ fn has_accessor_shape(
         && !decl.member_declares_type_params(ctx.db, member.member_index)
 }
 
+/// Whether a Java method is itself named as a Kotlin property, as with
+/// record components or the properties of JVM-mapped Kotlin classes.
+pub(super) fn is_direct_read_accessor<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member: &vlie_def::MemberDecl,
+) -> bool {
+    use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
+    if !has_accessor_shape(ctx, owner, member, 0) || !super::call::owner_is_java(ctx, owner) {
+        return false;
+    }
+    let decl = ctx.type_decl(owner);
+    // A Java record cannot declare any instance fields besides its components.
+    if decl.kind(ctx.db) == DeclKind::Record
+        && decl
+            .members_named_in(ctx.db, vlie_common::Language::Java, &member.name)
+            .iter()
+            .any(|field| {
+                matches!(field.kind, MemberDeclKind::Field { .. })
+                    && !field.modifiers.contains(Modifiers::STATIC)
+            })
+    {
+        return true;
+    }
+    // A concrete Java override evicts the inherited accessor from ordinary
+    // member lookup, but keeps its mapped Kotlin property. Test the actual
+    // JVM method of the mapped ancestor as well as its Kotlin property:
+    // properties backed by differently named getters do not qualify here.
+    let receiver = super::resolve::identity_class_type(ctx, owner);
+    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
+    std::iter::once(owner)
+        .chain(supertypes.iter().filter_map(|ty| match ty.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        }))
+        .any(|mapped| {
+            let Some(kotlin) = kotlin_side_of_mapped(ctx, mapped) else {
+                return false;
+            };
+            ctx.type_decl(mapped)
+                .members_named_in(ctx.db, vlie_common::Language::Java, &member.name)
+                .iter()
+                .any(|candidate| has_accessor_shape(ctx, mapped, candidate, 0))
+                && ctx
+                    .type_decl(kotlin)
+                    .members_named_in(ctx.db, vlie_common::Language::Kotlin, &member.name)
+                    .iter()
+                    .any(|property| matches!(property.kind, MemberDeclKind::Property { .. }))
+        })
+}
+
 /// The names of the getters `receiver` has from a Java class that Kotlin
 /// reads as the property `name`. The property's name doesn't give back its
 /// getter's (`url` is read from `getURL` and `getUrl` alike), so the getters
@@ -396,11 +451,46 @@ fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name: &st
             _ => None,
         }))
         .collect();
+    // A Java class in `closure` exposes not only its own getters as Kotlin
+    // synthetic properties, but also getter methods it inherits from a Kotlin
+    // superclass (e.g. `Or : CommutativeOperator(Java) : BinaryOperator(Kt)`).
+    let mut java_exposed_owners: Vec<TypeId<'db>> = Vec::new();
     for &owner in &closure {
         if !super::call::owner_is_java(ctx, owner) {
             continue;
         }
-        for member in ctx.type_decl(owner).members(ctx.db).iter() {
+        if !java_exposed_owners.contains(&owner) {
+            java_exposed_owners.push(owner);
+        }
+        let owner_ty = crate::supertypes::erased_class_type(
+            ctx.db,
+            ctx.view,
+            owner,
+            vlie_types::Nullability::NotNull,
+        );
+        for sup in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty).iter() {
+            if let TypeKind::Applied { base: sup_base, .. } = sup.kind(ctx.db)
+                && !java_exposed_owners.contains(sup_base)
+            {
+                java_exposed_owners.push(*sup_base);
+            }
+        }
+    }
+    for &owner in &java_exposed_owners {
+        let decl = ctx.type_decl(owner);
+        let owner_is_kotlin_decl = !super::call::owner_is_java(ctx, owner);
+        for member in decl.members(ctx.db).iter() {
+            // Skip Kotlin JVM property parts / compiler-synthesized methods
+            // (metadata classification) and members denied by Kotlin access
+            // visibility (such as private Kotlin `fun getX()`), while keeping
+            // accessible Kotlin `fun getX()` declarations exposed through a
+            // Java subclass as synthetic properties.
+            if owner_is_kotlin_decl
+                && (decl.member_is_kotlin_synthetic_or_property_part(ctx.db, member.member_index)
+                    || super::resolve::kotlin_member_denied(ctx, owner, member.member_index))
+            {
+                continue;
+            }
             let getter = member.name.as_str();
             // A property's name is its getter's, or differs from the rest of
             // it only in the case of ASCII letters.

@@ -1,5 +1,5 @@
 //! tests: J22001 exhaustive-nested-record-patterns
-//! verdict: javac 25.0.5 reject h=d34da16842e7b4c0 compiler.err.not.exhaustive@8:16 compiler.err.not.exhaustive.statement@16:9
+//! verdict: javac 27.0.1.1 reject h=d34da16842e7b4c0 compiler.err.not.exhaustive.details@8:16 compiler.err.not.exhaustive.statement.details@16:9
 sealed interface S permits A, B {}
 record A(int x) implements S {}
 record B(S s) implements S {}

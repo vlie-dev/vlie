@@ -1,6 +1,6 @@
 //! tests: J11006 anonymous-generic-method-cast
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3dcf94db03298a87
+//! verdict: javac 27.0.1.1 accept h=3dcf94db03298a87
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;

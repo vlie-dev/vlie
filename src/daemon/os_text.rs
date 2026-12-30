@@ -118,6 +118,8 @@ pub(super) mod pairs {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -168,5 +170,26 @@ mod tests {
         );
         round_trip(native);
         assert!(foreign.into_string().is_err());
+    }
+
+    proptest! {
+        #[test]
+        fn os_text_round_trips_unicode_and_platform_strings(
+            unicode in ".*",
+            raw_bytes in proptest::collection::vec(any::<u8>(), 0..64),
+        ) {
+            round_trip(OsString::from(unicode));
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStringExt as _;
+                round_trip(OsString::from_vec(raw_bytes));
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::ffi::OsStringExt as _;
+                let units: Vec<u16> = raw_bytes.into_iter().map(u16::from).collect();
+                round_trip(OsString::from_wide(&units));
+            }
+        }
     }
 }

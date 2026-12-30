@@ -1,0 +1,10 @@
+## Source
+fun classify(n: Int): String = when {
+                            // ^^^^ K22006 expression-body
+    n > 0 -> "pos"
+    n < 0 -> "neg"
+}
+
+## Diagnostics
+  (count: 1)
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  1:32..1:36    "when"

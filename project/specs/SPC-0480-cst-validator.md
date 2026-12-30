@@ -38,7 +38,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                    |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 52 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 65 built-in Kotlin checks (including 9 version and feature checks) |
+| Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 51 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 59 built-in Kotlin checks (including 5 version and feature checks) |
 | Owning crate   | `vlie-parser` (`crates/vlie-parser/src/analysis/mod.rs`, `analysis/java/`, `analysis/kotlin/`)                                                                                                                                                                   |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0470` (parse queries), `SPC-0180` (target language versions), `SPC-0240` (diagnostic composition), `SPC-1000` (Java diagnostics catalog), `SPC-1500` (Kotlin diagnostics catalog)                       |
 
@@ -164,12 +164,26 @@ summaries updated on `Enter` and restored on `Exit`:
   `INTERFACE_DECL`, `ENUM_DECL`, `RECORD_DECL`, `ANNOTATION_DECL`, or
   anonymous or enum constant `CLASS_BODY` (pushed as `CLASS_DECL`).
 - **Kotlin jump stack (`kotlin_jump_stack`)**:
-  per-function/accessor/constructor/type frame storing `loop_depth` and
-  `return_allowed`.
-- **Kotlin declaration stack (`kotlin_decl_stack`)**: tracks
-  `const_scope_valid`, `abstract_or_interface_scope` (covering
-  `interface`, `abstract`, `enum`, and `sealed` classes), and
-  `init_block_allowed`.
+  per-function/accessor/constructor/type/parameter frame storing
+  `return_allowed`. The loop a `break` or `continue` binds to is not on
+  this stack: `LoopJumpTarget` walks the jump's ancestors.
+- **Kotlin declaration stack (`kotlin_decl_stack`)**: each
+  `KotlinDeclFrame` stores three fields: `const_scope_valid`,
+  `abstract_or_interface_scope` (covering `interface`, `abstract`,
+  `enum`, and `sealed` classes), and `init_block_allowed`. The root
+  frame enables `const_scope_valid` only. Type declarations push member
+  frames: `KT_CLASS_DECL` sets `!init_block_allowed` from
+  `KT_INTERFACE_KW`, `const_scope_valid` to `false`, and
+  `abstract_or_interface_scope` to `Some(...)`; `KT_OBJECT_DECL` sets
+  `const_scope_valid` and `init_block_allowed` to `true`;
+  `KT_OBJECT_LITERAL` sets `init_block_allowed` to `true` and
+  `const_scope_valid` to `false`. Executable and statement scopes
+  (`KT_FUN_DECL`, `KT_ANONYMOUS_FUN_EXPR`, `KT_GETTER`, `KT_SETTER`,
+  `KT_SECONDARY_CONSTRUCTOR`, `KT_LAMBDA_EXPR`, and `KT_BLOCK`) push a
+  non-member default frame (`const_scope_valid` and `init_block_allowed`
+  both `false`, with `abstract_or_interface_scope: None`).
+  `kotlin_const_scope_valid` and `kotlin_init_block_allowed` read the
+  innermost frame.
 - **Target versions**: `target_versions: TargetVersions`
   (`java_version`, `java_preview`, `kotlin_version`, `target_versions`).
 - **Java rejected features**: `reported_java_features` records each
@@ -179,11 +193,11 @@ summaries updated on `Enter` and restored on `Exit`:
 **Stack rationale and usage boundary**: Maintaining ancestor summaries
 on stacks during the single pre-order walk avoids repeated
 `node.ancestors` traversals in hot checks, providing O(1) lookups for
-return scope, loop depth, enclosing Java type, and Kotlin declaration
-scope, and O(frame targets) scans for Java jump targets. Checks needing
-loop, jump, or return scope, enclosing type or declaration scope, or
-target versions override `visit_with_context`; `ParentMap` serves ad-hoc
-parent or ancestor queries not tracked on the stacks.
+return scope, enclosing Java type, and Kotlin declaration scope, and
+O(frame targets) scans for Java jump targets. Checks needing loop, jump,
+or return scope, enclosing type or declaration scope, or target versions
+override `visit_with_context`; `ParentMap` serves ad-hoc parent or
+ancestor queries not tracked on the stacks.
 
 **Stack invariants and revisit conditions**: `SyntaxContext` is shared
 mutable walk state, so every `Enter` push pairs with a matching `Exit`
@@ -220,8 +234,11 @@ per-emission `Diagnostic::with_javac_stage` overrides on `J01072`
 (`void[]` uses `Syntax`) and `J27014` (`shared_code_stage` distinguishes
 7 `Attribution` features from `Parser`-stage features in
 `analysis/java/version_gates.rs:110-120`). Checks that javac reports
-after reading a construct attach `Diagnostic::with_reported_at` via
-`reported_after_construct`.
+after reading a construct attach `Diagnostic::with_checked_at`, the
+start of the token after it: `checked_after_construct` for a check javac
+reports at the diagnostic's own start (`J01078`, `J01080`, `J01082`,
+`J02001`, `J14006`), and `reported_after_construct`, which attaches
+`with_reported_at` too, for one it reports at that token.
 
 ### Built-in Java checks (`analysis/java/mod.rs`)
 
@@ -238,11 +255,11 @@ after reading a construct attach `Diagnostic::with_reported_at` via
   bodies), `ModifierOnLocalVariable` (`J02011`),
   `CatchParameterWithIllegalModifier` (`J02015`), `MethodDeclCheck`
   (`J02006` abstract class method with body, `J02007` native with body),
-  `VarCheck` (`J02001`–`J02003`), `VarargNotLastParameter` (`J02004`),
-  `MultipleVarargParameters` (`J02005`), `TypeDeclCheck` (`J14001`,
-  `J14002`), `TypeMemberCheck` (`J14003`–`J14006`),
-  `AnnotationInterfaceExtends`, `AnnotatedRecordPattern`,
-  `DefaultValueOutsideAnnotationInterface`.
+  `VarCheck` (`J02001`–`J02003`, and `J01001` for the `;` missing after
+  a declaration it rejects), `VarargNotLastParameter` (`J02004`),
+  `MultipleVarargParameters` (`J02005`), `TypeDeclCheck` (`J14002`),
+  `TypeMemberCheck` (`J14003`–`J14006`), `AnnotationInterfaceExtends`,
+  `AnnotatedRecordPattern`, `DefaultValueOutsideAnnotationInterface`.
 - **Statements, switches, lambdas, and control flow**:
   `MixedSwitchStyles` (`J01065`), `SwitchLabelStructure`,
   `MixedLambdaParameterTypes` (`J01066`),
@@ -262,7 +279,10 @@ after reading a construct attach `Diagnostic::with_reported_at` via
   (`ArrayDimensionMissing`), `J01080` (`ArrayCreationWithDiamond`), and
   `J01084` (`VarargsAndOldArraySyntax`) (`REQ-8172`), plus
   `J01081`–`J01082`, `J01085`–`J01094`, `J01101`, `J01103`, `J01104`,
-  `J14019`, `J14020`, `J02010`, and `JCompactSourceFileWithPackage`.
+  `J14019`, `J14020`, `J02010`, and `JCompactSourceFileWithPackage`. The
+  unnamed-local initializer check (`J01094`) applies from the release
+  that finalizes unnamed variables, including when forced preview is
+  disabled (`SPC-1040`).
 - **Literals, text blocks, doc comments, varargs, and lints**:
   `IntegerOverflow` (`J00028`; `-2147483648` does not overflow
   `REQ-4066`), `FloatRangeCheck` (`J00029`, `J00030`),
@@ -312,31 +332,26 @@ than separate syntax-analysis checks.
   `SupertypeInitializedWithoutPrimaryConstructor`,
   `EnumEntryConstructorArityMismatch`.
 - **Control flow, labels, `when`, literals, and syntax shape**:
-  `ControlFlowCheck` (`K19001`–`K19003`; labeled jumps skip control-flow
-  checks `REQ-1950`), `DuplicateLabel` (`K19008`, `Severity::Warning`),
-  `LoopLabelTarget` (`K19004` for undefined `break@`/`continue@`;
-  undefined `return@` falls to resolution `K06002`), `ReturnLabelTarget`
-  (`K19006` for a `return@` to a label on a loop, a call or another
-  expression that is no function), `when::*` (6 checks:
-  `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`,
-  `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`,
-  `WhenStructureError`), `IntegerOverflow` (`K00016`; signed literals
-  against `Long.MAX_VALUE`, unsigned ones against `ULong.MAX_VALUE`,
-  `REQ-5516`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`,
-  `AssignmentInExpressionContext`, `WrappedLhsInAssignment`,
-  `VariableExpected`, `InvalidIfAsExpression`,
+  `ControlFlowCheck` (`K19003`; labeled jumps skip it `REQ-1950`),
+  `DuplicateLabel` (`K19008`, `Severity::Warning`), `LoopJumpTarget`
+  (`K19001`, `K19002`, `K19004`, `K19005`, and `K19010`/`K19011` across
+  a function or a class; undefined `return@` falls to resolution
+  `K06002`), `ReturnLabelTarget` (`K19006` for a `return@` to a label on
+  a loop, a call or another expression that is no function), `when::*`
+  (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast`
+  `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`,
+  `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`;
+  signed literals against `Long.MAX_VALUE`, unsigned ones against
+  `ULong.MAX_VALUE`, `REQ-5516`), and 7 `syntax_shape::*` checks
+  (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`,
+  `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`,
   `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
-- **Version gates (9 checks in `version_gates.rs`)**:
-  `ClassModifierVersionCheck` (`K27001`–`K27003`),
-  `DataObjectVersionCheck` (`K27004`), `WhenGuardVersionCheck`
-  (`K27005`), `ContextReceiverVersionCheck` (`K27006`),
-  `DefinitelyNonNullTypeVersionCheck` (`K27007`),
-  `RangeUntilOperatorVersionCheck` (`K27008`),
-  `NestedTypeAliasVersionCheck` (`K27009`),
-  `JvmAnnotationInInterfaceCompanionVersionCheck` (`K27012`), and
+- **Version gates (4 checks in `version_gates.rs`)**:
+  `WhenGuardVersionCheck` (`K27005`), `ContextReceiverVersionCheck`
+  (`K27006`), `NestedTypeAliasVersionCheck` (`K27009`), and
   `NameBasedDestructuringVersionCheck` (`K27018`).
 - **Feature gates (`feature_gates.rs`)**: `FeatureGateCheck` walks one
-  table of language features (`K27010`, `K27011`, `K27014`–`K27017`).
+  table of language features (`K27011`, `K27014`–`K27017`).
 
 Kotlin literal analysis leaves valid floating-point tokens unchanged,
 including literals that round to infinity or zero and representable
@@ -356,10 +371,10 @@ each check's findings in isolation and in the full dispatch (REQ-1862),
 compare repeated complete walks on the same CST (REQ-1863), and verify
 that walks can collect over 100 diagnostics (REQ-1273, REQ-1864).
 
-`SealedClassVersionCheck` also visits `PERMITS_LIST`: on a declaration
-with neither `sealed` nor `non-sealed`, at a release that reads no
-`permits` clause, it reports `J01021` over the `permits` keyword, with
-javac's position after the preceding token.
+`SealedClassVersionCheck` also visits `PERMITS_LIST`: at a release that
+reads no `permits` clause, it reports `J01021` over the `permits`
+keyword, with javac's position after the preceding token, beside the
+`J27003` of a sealing modifier.
 
 ## Failure paths
 

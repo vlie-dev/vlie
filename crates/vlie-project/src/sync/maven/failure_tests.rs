@@ -142,7 +142,7 @@ fn an_unreachable_repository_suggests_an_offline_sync() {
         panic!("synced without a network");
     };
     assert!(
-        matches!(error, SyncError::NetworkUnavailable { offline: false, .. }),
+        matches!(error, SyncError::Download(ref failures) if failures.iter().all(|f| !f.offline)),
         "{error:?}"
     );
     assert!(

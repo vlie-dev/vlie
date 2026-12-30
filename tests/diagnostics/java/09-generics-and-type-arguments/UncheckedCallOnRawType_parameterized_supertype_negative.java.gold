@@ -2,7 +2,7 @@
 //! tests: J09013 member-through-parameterized-supertype
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=a700088eebcc20f0
+//! verdict: javac 27.0.1.1 accept h=a700088eebcc20f0
 interface Visitor<P, R> {
     default R visit(Object node, P data) {
         return null;

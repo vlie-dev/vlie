@@ -1,6 +1,6 @@
 //! tests: J28021 markdown-tags-without-description
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=006121d054b6156b compiler.warn.dc.empty.main.description@6:9 compiler.warn.dc.empty.main.description@10:11
+//! verdict: javac 27.0.1.1 accept h=006121d054b6156b compiler.warn.dc.empty.main.description@6:9 compiler.warn.dc.empty.main.description@10:11
 /// Checks.
 interface Checks {
     /// @since 1

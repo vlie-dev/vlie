@@ -10,25 +10,19 @@
 //! the facts checks share:
 //!
 //! - a stable [`id`](StdlibFn::id) checks name the call by;
-//! - the Kotlin API version the function [`since`](StdlibFn::since) exists,
-//!   so a check offers a replacement only when [`StdlibFn::offered_at`] says
-//!   the module's API version has it;
 //! - the [`Facts`] about the call: pure, returns its receiver, inline with a
 //!   lambda called in place, result must be used.
 //!
 //! The table is static data. Every check that needs stdlib facts extends it
-//! instead of keeping its own list of names and versions.
+//! instead of keeping its own list of names.
 //!
-//! The API version of a module is [`api_version`]: the `-api-version` of its
-//! compilation's kotlinc invocation, else the module's Kotlin language
-//! version, which is kotlinc's own default.
+//! Every entry is in the standard library of every supported API version,
+//! 2.0 and later, so a check may suggest any of them.
 
 use std::sync::OnceLock;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_common::FileId;
-use vlie_common::KotlinVersion;
 use vlie_hir::{DefId, DefKind};
 use vlie_salsa::Db;
 use vlie_stubs::kotlin_model::{
@@ -110,20 +104,11 @@ pub struct StdlibFn {
     /// the same rule as `receiver`. A function-typed parameter is
     /// `kotlin.FunctionN`.
     pub params: &'static [&'static str],
-    /// The first Kotlin API version that has the declaration, as its
-    /// `@SinceKotlin` says (1.0 without one).
-    pub since: KotlinVersion,
     /// The facts checks share.
     pub facts: Facts,
 }
 
 impl StdlibFn {
-    /// Whether a module compiled against `api_version` has this declaration,
-    /// so a check may suggest it as a replacement.
-    pub fn offered_at(&self, api_version: KotlinVersion) -> bool {
-        api_version >= self.since
-    }
-
     fn matches(&self, callee: &StdlibCallee) -> bool {
         self.kind == callee.kind
             && self.name == callee.name
@@ -266,15 +251,6 @@ pub fn callee_of<'db>(db: &'db dyn Db, def: DefId<'db>) -> Option<StdlibCallee> 
         }
         _ => None,
     }
-}
-
-/// The Kotlin API version the module of `file` compiles against: the
-/// `-api-version` of its compilation's kotlinc invocation, else its Kotlin
-/// language version. Pass it to [`StdlibFn::offered_at`].
-pub fn api_version(db: &dyn Db, file: FileId) -> KotlinVersion {
-    vlie_salsa::kotlinc_options_of(db, file)
-        .and_then(|options| options.api_version)
-        .unwrap_or_else(|| vlie_salsa::resolve_target_versions(db, file).kotlin)
 }
 
 /// The entry for `callee`, when the standard library declares it and a check

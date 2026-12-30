@@ -15,7 +15,7 @@ use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_def::queries::item_tree;
-use vlie_def::{ImportItem, Name, PackageName};
+use vlie_def::{ImportItem, Name, PackageName, Visibility};
 use vlie_salsa::{Db, SourceFile, TypeId};
 
 use crate::types::{ImportTarget, StarImport, StarImportSource};
@@ -73,6 +73,25 @@ pub struct FileImportMap<'db> {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+impl FileImportMap<'_> {
+    /// K06008 for the Kotlin classifier name `name` at `range`, which denotes
+    /// several classes or typealiases there. `None` where the file's explicit
+    /// imports of the name conflict: K03005 reports that at the import, once
+    /// for every use.
+    pub fn ambiguous_classifier(&self, name: &str, range: rowan::TextRange) -> Option<Diagnostic> {
+        let conflicts = self.explicit.get(name).is_some_and(|bound| {
+            (1..bound.len()).any(|at| names_another_classifier(&bound[..at], &bound[at]))
+        });
+        (!conflicts).then(|| {
+            Diagnostic::with_args(
+                DiagnosticKind::KOverloadResolutionAmbiguity,
+                range,
+                [SmolStr::new(name)],
+            )
+        })
+    }
+}
+
 /// Build a `FileImportMap` for the given source file.
 ///
 /// Reads the file's `item_tree` for the import list and `workspace_type_index`
@@ -109,6 +128,7 @@ const JAVA_IMPORT_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::DuplicateSingleTypeImport,
     DiagnosticKind::ImportClashesWithTypeInFile,
     DiagnosticKind::ImportRequiresCanonical,
+    DiagnosticKind::InaccessibleType,
     DiagnosticKind::PackageDoesNotExist,
     DiagnosticKind::StaticImportNotFromClassOrInterface,
     DiagnosticKind::UnresolvedImport,
@@ -151,6 +171,93 @@ impl ImportAt<'_, '_> {
             spans.get(self.position).selected_at
         })
     }
+
+    /// Where javac reports about the class the name at `index` of the
+    /// import's path selects.
+    fn segment(self, index: usize) -> TextSize {
+        self.spans.map_or_else(TextSize::default, |spans| {
+            let import = spans.get(self.position);
+            index
+                .checked_sub(1)
+                .and_then(|dot| import.selectors.get(dot).copied())
+                .unwrap_or(import.span.start())
+        })
+    }
+}
+
+/// An import whose path goes through a class the importing file can't use.
+struct HiddenImport {
+    /// J04006 at that class.
+    diagnostic: Diagnostic,
+    /// Whether a single-type import binds the class it names all the same, so
+    /// that each use of the name reports on its own: javac recovers the class
+    /// it can't use where the import names it, and finds nothing in a member
+    /// class it can't use.
+    binds: bool,
+}
+
+/// The first class of the import path `path` that the importing file can't
+/// use, where the path names `class` (JLS 6.6.1, 7.5). javac reads an import
+/// from outside every class, so a `private` member class is out of reach even
+/// in its own file, and a `protected` one in another package.
+///
+/// A top-level class that isn't `public` is no class to an import that isn't
+/// static: javac reads its name as a package and reports the class selected
+/// from it. `None` as well when the path reaches the class through a type
+/// that only inherits it, which J03005 reports.
+fn inaccessible_import<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    path: &[Name],
+    class: TypeId<'db>,
+    is_static: bool,
+    at: ImportAt<'_, '_>,
+) -> Option<HiddenImport> {
+    let importing = file.file_id(db);
+    let from_package = package_name(db, file);
+    let fqn = class.fqn(db);
+    let same_package = fqn.package.as_str() == from_package;
+    let class_path = &fqn.class_path;
+    let canonical = path.len() >= class_path.len()
+        && path[path.len() - class_path.len()..]
+            .iter()
+            .map(Name::as_str)
+            .eq(class_path.iter().map(SmolStr::as_str));
+    if !canonical || same_package && class_path.len() == 1 {
+        return None;
+    }
+    let view = vlie_def::ClassViewKey::of_file(db, importing);
+    let mut enclosing = None;
+    for (depth, name) in class_path.iter().enumerate() {
+        let current = if depth + 1 == class_path.len() {
+            class
+        } else {
+            match enclosing {
+                None => vlie_def::resolve_type_id_from(db, importing, &fqn.package, name.as_str()),
+                Some(outer) => vlie_def::declared_nested_type_id_in(db, view, outer, name.as_str()),
+            }?
+        };
+        enclosing = Some(current);
+        let access = match vlie_def::type_decl_from(db, importing, current).visibility(db) {
+            // kotlinc gives a private top-level class package access.
+            Visibility::Private if depth > 0 => "private",
+            Visibility::Private | Visibility::PackagePrivate if !same_package => "package-private",
+            Visibility::Protected if !same_package => "protected",
+            _ => continue,
+        };
+        let reported = if depth == 0 && !is_static { 1 } else { depth };
+        let segment = path.len() - class_path.len() + reported.min(class_path.len() - 1);
+        return Some(HiddenImport {
+            diagnostic: Diagnostic::with_args(
+                DiagnosticKind::InaccessibleType,
+                at.span(),
+                [name.clone(), SmolStr::new_static(access)],
+            )
+            .with_reported_at(at.segment(segment)),
+            binds: depth == 0 || depth + 1 == class_path.len(),
+        });
+    }
+    None
 }
 
 /// Whether the file declares a top-level type named `name`.
@@ -278,8 +385,16 @@ fn build_import_map<'db>(
                     );
                     continue;
                 }
-                let target =
+                let mut target =
                     resolve_import_path(db, path, at, &index, file.file_id(db), &mut diagnostics);
+                if let ImportTarget::Type(imported) = target
+                    && let Some(hidden) = inaccessible_import(db, file, path, imported, false, at)
+                {
+                    diagnostics.push(hidden.diagnostic);
+                    if !hidden.binds {
+                        target = ImportTarget::Unresolved;
+                    }
+                }
                 // JLS 7.5.1: a type the file declares at top level can't be
                 // shadowed by a single-type import of another of its name.
                 if let ImportTarget::Type(new_id) = target
@@ -313,6 +428,42 @@ fn build_import_map<'db>(
             }
             ImportItem::Star { path } => {
                 let named = star_path(db, language, path, &index);
+                if language == Language::Java {
+                    report_uncompletable_owner(
+                        db,
+                        path,
+                        path.len(),
+                        at,
+                        &index,
+                        file.file_id(db),
+                        &mut diagnostics,
+                    );
+                }
+                let hidden = match named {
+                    StarPath::Type {
+                        owner,
+                        noncanonical: false,
+                    } if language == Language::Java => {
+                        inaccessible_import(db, file, path, owner, false, at)
+                            .map(|hidden| (owner, hidden.diagnostic))
+                    }
+                    _ => None,
+                };
+                if let Some((owner, hidden)) = hidden {
+                    // J03002: javac finds no package of the name of a
+                    // top-level class it can't use. Neither error leaves
+                    // anything to import from.
+                    diagnostics.push(if owner.fqn(db).class_path.len() == 1 {
+                        Diagnostic::with_args(
+                            DiagnosticKind::PackageDoesNotExist,
+                            at.span(),
+                            [SmolStr::new(dotted(path))],
+                        )
+                    } else {
+                        hidden
+                    });
+                    continue;
+                }
                 match named {
                     // K03004: a singleton's members must be imported
                     // individually.
@@ -359,15 +510,8 @@ fn build_import_map<'db>(
                     .as_ref()
                     .map(|a| SmolStr::new(a.as_str()))
                     .unwrap_or_else(|| SmolStr::new(member.as_str()));
-                let targets = resolve_static_member(
-                    db,
-                    file.file_id(db),
-                    path,
-                    member,
-                    at,
-                    &index,
-                    &mut diagnostics,
-                );
+                let targets =
+                    resolve_static_member(db, file, path, member, at, &index, &mut diagnostics);
                 // JLS 7.5.1: a member type this import brings in clashes with
                 // a different type a single-type import binds to the name.
                 // Two single-static imports of one name never clash, whether
@@ -395,10 +539,30 @@ fn build_import_map<'db>(
                 }
             }
             ImportItem::StaticStar { path } => {
+                // `import static p.*;` on a class javac can't complete
+                // imports nothing, which it reports once.
+                if language == Language::Java
+                    && report_uncompletable_owner(
+                        db,
+                        path,
+                        path.len(),
+                        at,
+                        &index,
+                        file.file_id(db),
+                        &mut diagnostics,
+                    )
+                {
+                    continue;
+                }
                 let resolved = static_star_owner(db, language, path, &index);
                 if let Some((type_id, noncanonical)) = resolved {
                     if noncanonical && language == Language::Java {
                         push_requires_canonical(db, type_id, at, &mut diagnostics);
+                    } else if language == Language::Java
+                        && let Some(hidden) = inaccessible_import(db, file, path, type_id, true, at)
+                    {
+                        diagnostics.push(hidden.diagnostic);
+                        continue;
                     }
                     on_demand.push(StarImport {
                         source: StarImportSource::Static(type_id),
@@ -594,35 +758,19 @@ fn resolve_import_path<'db>(
         .collect::<Vec<_>>()
         .join(".");
 
+    // A class that only encloses the imported one, which javac can't
+    // complete, is the import's one fault.
+    if report_uncompletable_owner(db, path, path.len() - 1, at, index, importing, diagnostics) {
+        return resolve_java_import_owner(db, path, index, importing)
+            .map_or(ImportTarget::Unresolved, |(tid, _)| ImportTarget::Type(tid));
+    }
+
     let hits = index.lookup(&package, name);
     match hits.as_slice() {
         [] => {
             // Not a source type — try the classpath (JDK / dependency JARs).
             if let Some(tid) = vlie_def::classpath_type_id_from(db, index.from(), &package, name) {
-                // J04005: the class is indexed on the classpath but its bytes
-                // cannot be decoded (corrupt/truncated). A single-type import
-                // forces the load, so flag it here; still bind to the type so
-                // uses resolve for recovery.
-                // A class kept with the reason javac rejects its class file,
-                // such as a version it doesn't read, is J06009 here as at each
-                // use: javac's `TypeEnter` completes the imported class and
-                // reports `cant.access` at the import, at the `.` that
-                // selects the class's name.
-                if vlie_def::classpath_class_corrupt(db, importing, tid) {
-                    diagnostics.push(
-                        Diagnostic::new(DiagnosticKind::CannotAccessClassFile, at.span())
-                            .with_reported_at(at.selected_at()),
-                    );
-                } else if let Some(reason) = vlie_def::class_file_unreadable(db, tid, importing) {
-                    diagnostics.push(
-                        Diagnostic::with_args(
-                            DiagnosticKind::ClassFileUnreadable,
-                            at.span(),
-                            [SmolStr::new(dotted(path)), reason],
-                        )
-                        .with_reported_at(at.selected_at()),
-                    );
-                }
+                report_uncompletable_import(db, tid, path, at, importing, diagnostics);
                 return ImportTarget::Type(tid);
             }
             // A nested-type import (`a.b.Outer.Inner`) — the last segment is not a
@@ -665,7 +813,94 @@ fn resolve_nested_import<'db>(
     if noncanonical {
         push_requires_canonical(db, current, at, diagnostics);
     }
+    report_uncompletable_import(db, current, path, at, importing, diagnostics);
     Some(ImportTarget::Type(current))
+}
+
+/// The first of the `len` prefixes of a qualified name that names a class
+/// file type javac can't complete, as its length, where `resolve` names the
+/// type a prefix of that length names, if any. javac reads a qualified name
+/// left to right and reports `cant.access` at that class, and nothing else
+/// about the name.
+pub fn uncompletable_prefix<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    len: usize,
+    mut resolve: impl FnMut(usize) -> Option<TypeId<'db>>,
+) -> Option<usize> {
+    (1..=len).find(|&end| {
+        resolve(end).is_some_and(|tid| {
+            matches!(tid.origin(db), vlie_salsa::DeclOrigin::Bytecode)
+                && vlie_def::classpath_class_unloadable(db, from, tid)
+        })
+    })
+}
+
+/// J04005 for a Java import that names, within its first `len` names, a class
+/// whose class file javac can't load: javac completes each while it reads the
+/// import. Reported at the `.` that selects that class's name.
+fn report_uncompletable_owner<'db>(
+    db: &'db dyn Db,
+    path: &[Name],
+    len: usize,
+    at: ImportAt<'_, '_>,
+    index: &vlie_def::ScopedTypeIndex<'db>,
+    importing: vlie_salsa::FileId,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> bool {
+    // A top-level class of the unnamed package can't be imported.
+    let found = uncompletable_prefix(db, importing, len, |end| {
+        (end > 1)
+            .then(|| resolve_java_import_owner(db, &path[..end], index, importing))
+            .flatten()
+            .map(|(tid, _)| tid)
+    });
+    let Some(end) = found else {
+        return false;
+    };
+    diagnostics.push(
+        Diagnostic::new(DiagnosticKind::CannotAccessClassFile, at.span())
+            .with_reported_at(at.segment(end - 1)),
+    );
+    true
+}
+
+/// javac's `TypeEnter` completes a single-type import's class, so a class
+/// whose class file it can't load is J04005 at the import, and one it keeps
+/// but rejects, such as a version it doesn't read, J06009 there as at each
+/// use. javac reports either at the `.` that selects the class's name.
+fn report_uncompletable_import<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    path: &[Name],
+    at: ImportAt<'_, '_>,
+    importing: vlie_salsa::FileId,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if vlie_def::classpath_class_unloadable(db, importing, tid) {
+        diagnostics.push(
+            Diagnostic::new(DiagnosticKind::CannotAccessClassFile, at.span())
+                .with_reported_at(at.selected_at()),
+        );
+    } else if let Some(reason) = vlie_def::class_file_unreadable(db, tid, importing) {
+        diagnostics.push(
+            Diagnostic::with_args(
+                DiagnosticKind::ClassFileUnreadable,
+                at.span(),
+                [SmolStr::new(dotted(path)), reason],
+            )
+            .with_reported_at(at.selected_at()),
+        );
+    }
+}
+
+/// J03006 for a static import of a name from `owner`.
+fn static_import_not_from_class(owner: &[Name], at: ImportAt<'_, '_>) -> Diagnostic {
+    Diagnostic::with_args(
+        DiagnosticKind::StaticImportNotFromClassOrInterface,
+        at.span(),
+        [SmolStr::new(dotted(owner))],
+    )
 }
 
 /// J03005 for an import whose qualified name reaches `type_id` through a
@@ -836,34 +1071,52 @@ fn canonical_fqn_string<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> String {
 /// unresolved.
 fn resolve_static_member<'db>(
     db: &'db dyn Db,
-    from_file: vlie_salsa::FileId,
+    file: SourceFile,
     class_path: &[Name],
     member: &Name,
     at: ImportAt<'_, '_>,
     index: &vlie_def::ScopedTypeIndex<'db>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> SmallVec<[ImportTarget<'db>; 1]> {
+    let from_file = file.file_id(db);
     // A static import's owner may itself be a nested type
     // (`import static a.b.Outer.Inner.CONST`), which the plain
     // package+top-level-type split in `resolve_type_path` cannot see — fall
     // back to the same nested-chain walk `resolve_nested_import` uses for
     // ordinary type imports.
-    let type_id = match resolve_java_import_owner(db, class_path, index, from_file) {
-        Some((tid, noncanonical)) => {
+    // javac reports a static import whose owner it can't complete as it
+    // reports one whose owner is no class.
+    if report_uncompletable_owner(
+        db,
+        class_path,
+        class_path.len(),
+        at,
+        index,
+        from_file,
+        diagnostics,
+    ) {
+        diagnostics.push(static_import_not_from_class(class_path, at));
+        return SmallVec::new();
+    }
+    let owner = resolve_java_import_owner(db, class_path, index, from_file);
+    let hidden = match owner {
+        Some((tid, false)) => inaccessible_import(db, file, class_path, tid, true, at),
+        _ => None,
+    };
+    let type_id = match owner {
+        Some((tid, noncanonical)) if hidden.is_none() => {
             if noncanonical {
                 push_requires_canonical(db, tid, at, diagnostics);
             }
             tid
         }
-        None => {
-            // The owner names no class or interface, the one a static
-            // import must name (JLS 7.5.3). javac reports that beside the
-            // name it can't resolve, both for this one fault.
-            diagnostics.push(Diagnostic::with_args(
-                DiagnosticKind::StaticImportNotFromClassOrInterface,
-                at.span(),
-                [SmolStr::new(dotted(class_path))],
-            ));
+        _ => {
+            // The owner names no class or interface the file can use, the
+            // one a static import must name (JLS 7.5.3). javac reports that
+            // beside the name it can't resolve or use, both for this one
+            // fault.
+            diagnostics.push(static_import_not_from_class(class_path, at));
+            diagnostics.extend(hidden.map(|hidden| hidden.diagnostic));
             return SmallVec::new();
         }
     };
@@ -873,8 +1126,8 @@ fn resolve_static_member<'db>(
     // included, and a member is inherited unless one the type declares or
     // inherits nearer hides it by signature (JLS 8.4.8). That is the member
     // set a static-import-on-demand reads at its use site, so both come from
-    // one closure. Access is left to the use, which reports an inaccessible
-    // member as such.
+    // one closure. Access to a field or method is left to the use, which
+    // reports an inaccessible member as such.
     let mut targets: SmallVec<[ImportTarget<'db>; 1]> =
         crate::resolve::members_over_type_closure_keyed(
             db,
@@ -902,38 +1155,53 @@ fn resolve_static_member<'db>(
     // brings a member type of the name into scope beside the fields and
     // methods: `import static io.vavr.API.Match;` imports both the method
     // `Match` and the class `API.Match`, as javac's
-    // `TypeEnter.importNamedStatic` does.
-    match crate::resolve_nested_type_in(
+    // `TypeEnter.importNamedStatic` does. It imports one the whole package
+    // can use alone, and finds no other (`Check.importAccessible`).
+    let member_type = match crate::resolve_nested_type_in(
         db,
         vlie_def::ClassViewKey::of_file(db, from_file),
         type_id,
         member.as_str(),
     ) {
-        vlie_def::NestedLookup::Declared(nested) => {
-            targets.push(ImportTarget::Type(nested));
-            targets
-        }
-        vlie_def::NestedLookup::Inherited { type_id, .. } => {
-            targets.push(ImportTarget::Type(type_id));
-            targets
-        }
-        // No static member of the name: javac's `cant.resolve.location`,
-        // when the owner's declaration could be read to know.
-        vlie_def::NestedLookup::Absent => {
-            if targets.is_empty()
-                && vlie_def::type_decl_from(db, from_file, type_id).kind(db)
-                    != vlie_def::DeclKind::Error
-            {
-                let full_path = format!("{}.{}", dotted(class_path), member.as_str());
-                diagnostics.push(Diagnostic::with_args(
-                    DiagnosticKind::UnresolvedImport,
-                    at.span(),
-                    [SmolStr::new(full_path)],
-                ));
-            }
-            targets
-        }
+        vlie_def::NestedLookup::Declared(nested) => Some(nested),
+        vlie_def::NestedLookup::Inherited { type_id, .. } => Some(type_id),
+        vlie_def::NestedLookup::Absent => None,
+    };
+    targets.extend(
+        member_type
+            .filter(|&nested| {
+                match vlie_def::type_decl_from(db, from_file, nested).visibility(db) {
+                    Visibility::Private => false,
+                    Visibility::PackagePrivate | Visibility::Protected => {
+                        nested.fqn(db).package.as_str() == package_name(db, file)
+                    }
+                    Visibility::Public | Visibility::Internal => true,
+                }
+            })
+            .map(ImportTarget::Type),
+    );
+    // No static member of the name: javac's `cant.resolve.location`, when the
+    // owner's declaration could be read to know.
+    if targets.is_empty()
+        && vlie_def::type_decl_from(db, from_file, type_id).kind(db) != vlie_def::DeclKind::Error
+    {
+        let full_path = format!("{}.{}", dotted(class_path), member.as_str());
+        diagnostics.push(Diagnostic::with_args(
+            DiagnosticKind::UnresolvedImport,
+            at.span(),
+            [SmolStr::new(full_path)],
+        ));
     }
+    targets
+}
+
+/// The dotted name of the package `file` declares, empty for none.
+fn package_name(db: &dyn Db, file: SourceFile) -> String {
+    item_tree(db, file)
+        .package
+        .as_ref()
+        .map(|p| dotted(p.segments()))
+        .unwrap_or_default()
 }
 
 /// Resolve `path` as a dotted class path and return its `TypeId` if found,
@@ -1074,7 +1342,7 @@ fn resolve_kotlin_named_import<'db>(
         // declared superclass/interface is itself missing. A named import
         // forces the load, so check here; still bind the type for recovery.
         let tid = vlie_def::classpath_type_id_from(db, index.from(), &owner_package, last)?;
-        if vlie_def::classpath_class_corrupt(db, index.from(), tid) {
+        if vlie_def::classpath_class_unloadable(db, index.from(), tid) {
             diagnostics.push(Diagnostic::with_args(
                 DiagnosticKind::KDeserializationError,
                 at.span(),
@@ -1092,27 +1360,25 @@ fn resolve_kotlin_named_import<'db>(
         Some(tid)
     });
     if let Some(type_id) = type_id {
-        let slot = explicit.entry(key.clone()).or_default();
-        let clash = slot
-            .iter()
-            .any(|existing| matches!(existing, ImportTarget::Type(ex) if *ex != type_id));
-        if clash {
-            diagnostics.push(Diagnostic::with_args(
-                DiagnosticKind::KConflictingImport,
-                at.span(),
-                [key.clone()],
-            ));
-        }
-        slot.push(ImportTarget::Type(type_id));
+        bind_kotlin_import(
+            explicit,
+            key,
+            vec![ImportTarget::Type(type_id)],
+            at,
+            diagnostics,
+        );
     }
     let alias = (type_id.is_none() && path.len() >= 2)
         .then(|| vlie_def::package_type_alias(db, index.from(), &owner_package, last))
         .flatten();
     if let Some(alias) = alias {
-        explicit
-            .entry(key.clone())
-            .or_default()
-            .push(ImportTarget::TypeAlias(alias));
+        bind_kotlin_import(
+            explicit,
+            key,
+            vec![ImportTarget::TypeAlias(alias)],
+            at,
+            diagnostics,
+        );
     }
 
     // 2. The top-level functions and properties of the package. A class file
@@ -1203,7 +1469,7 @@ fn resolve_kotlin_named_import<'db>(
                     [SmolStr::new(last), SmolStr::new_static(word), class],
                 ));
             }
-            explicit.entry(key.clone()).or_default().extend(targets);
+            bind_kotlin_import(explicit, key, targets, at, diagnostics);
             return;
         }
         // K03003: a function or property of a class that is no object.
@@ -1233,6 +1499,42 @@ fn resolve_kotlin_named_import<'db>(
         at.span(),
         [SmolStr::new(dotted(path))],
     ));
+}
+
+/// Bind the name `key` to `targets`, one Kotlin import's, in addition to what
+/// the imports before it bind to it. K03005 when it conflicts with one of
+/// them ([`names_another_classifier`]).
+fn bind_kotlin_import<'db>(
+    explicit: &mut FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
+    key: &SmolStr,
+    targets: Vec<ImportTarget<'db>>,
+    at: ImportAt<'_, '_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let bound = explicit.entry(key.clone()).or_default();
+    if targets
+        .iter()
+        .any(|target| names_another_classifier(bound, target))
+    {
+        diagnostics.push(Diagnostic::with_args(
+            DiagnosticKind::KConflictingImport,
+            at.span(),
+            [key.clone()],
+        ));
+    }
+    bound.extend(targets);
+}
+
+/// Whether `target` is a class or typealias and `bound`, what other Kotlin
+/// imports of its name bind, has a different one, so that the imports conflict.
+fn names_another_classifier<'db>(bound: &[ImportTarget<'db>], target: &ImportTarget<'db>) -> bool {
+    let is_classifier = |target: &ImportTarget<'db>| {
+        matches!(target, ImportTarget::Type(_) | ImportTarget::TypeAlias(_))
+    };
+    is_classifier(target)
+        && bound
+            .iter()
+            .any(|other| is_classifier(other) && other != target)
 }
 
 /// What `import a.b.C.name` finds in the class `C`.

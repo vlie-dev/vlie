@@ -8,17 +8,18 @@ use std::sync::OnceLock;
 
 use super::SemanticCheck;
 
+mod companion_extensions;
 mod construction;
 mod delegation;
 mod expansive_inheritance;
 mod generics;
 mod inheritance;
-mod modifiers;
+pub(crate) mod modifiers;
 mod operators;
 mod receivers;
 mod redeclaration;
 mod redundant;
-mod resolution;
+pub(crate) mod resolution;
 mod resolution_labels;
 mod visibility;
 
@@ -33,6 +34,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(construction::KotlinCyclicConstructorDelegationCheck),
             Box::new(construction::KotlinInstanceAccessBeforeSuperCallCheck),
             Box::new(resolution::KotlinUnresolvedTypeRefCheck),
+            Box::new(resolution::KotlinAmbiguousClassifierCheck),
             Box::new(resolution::KotlinExpressionExpectedPackageCheck),
             Box::new(resolution_labels::KotlinUnresolvedLabelCheck),
             Box::new(generics::KotlinGenericsArityCheck),
@@ -41,7 +43,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(generics::KotlinTypeParamBoundErrorsCheck),
             Box::new(generics::KotlinNullableKClassTypeArgCheck),
             Box::new(generics::KotlinTypeParameterInCatchClauseCheck),
-            Box::new(generics::KotlinCompanionExtensionReceiverCheck),
+            Box::new(companion_extensions::KotlinCompanionExtensionReceiverCheck),
             Box::new(expansive_inheritance::KotlinExpansiveInheritanceCheck),
             Box::new(inheritance::KotlinCyclicInheritanceCheck),
             Box::new(inheritance::KotlinSupertypeListCheck),
@@ -61,9 +63,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(receivers::KotlinNoThisCheck),
             Box::new(receivers::KotlinSuperNotAvailableCheck),
             Box::new(receivers::KotlinAmbiguousSuperCheck),
-            Box::new(operators::KotlinAssignmentOperatorCheck),
-            Box::new(operators::KotlinOperatorArityCheck),
-            Box::new(operators::KotlinCompareToOperatorCheck),
             Box::new(operators::KotlinInfixModifierCheck),
             Box::new(redundant::KotlinRedundantReturnUnitTypeCheck),
             Box::new(redundant::KotlinRedundantSetterParameterTypeCheck),

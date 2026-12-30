@@ -357,12 +357,12 @@ mod tests {
         use vlie_salsa::AvailabilityLevel::FullSemantic;
 
         let (java, java_file) = TestDb::single_java(include_str!(
-            "../../../../tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_progressive_stages.java"
+            "../../../../tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_beside_later_stage_errors.java"
         ));
         // This database omits the standard library, so the string literal's
         // unresolved type does not produce an initializer mismatch.
         let (kotlin, kotlin_file) = TestDb::single_kotlin(include_str!(
-            "../../../../tests/diagnostics/kotlin/08-type-compatibility/IndependentStages.kt"
+            "../../../../tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_independent-stages.kt"
         ));
         for (db, file, failed, stage, expected) in [
             (

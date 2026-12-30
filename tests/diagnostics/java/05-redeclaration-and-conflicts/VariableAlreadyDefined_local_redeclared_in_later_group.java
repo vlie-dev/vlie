@@ -1,5 +1,5 @@
 //! tests: J05005 local-redeclared-in-later-group
-//! verdict: javac 25.0.5 reject h=96ae0a16ce0aeb79 compiler.err.already.defined(-,kindname.variable)@10:25 compiler.err.already.defined(-,kindname.variable)@19:28
+//! verdict: javac 27.0.1.1 reject h=96ae0a16ce0aeb79 compiler.err.already.defined(-,kindname.variable)@10:25 compiler.err.already.defined(-,kindname.variable)@19:28
 // JLS 6.3, 6.4: a local declared in a switch group is in scope in the rest
 // of the switch block, so a later group may not declare one of its name,
 // in its statements or in a block among them.

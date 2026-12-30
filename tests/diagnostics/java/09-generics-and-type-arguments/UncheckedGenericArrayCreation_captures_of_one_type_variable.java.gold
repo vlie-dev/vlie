@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09016 captures-of-one-type-variable
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=28a811f42daa2d3b compiler.warn.unchecked.varargs.non.reifiable.type@7:71 compiler.warn.unchecked.generic.array.creation@17:40 compiler.warn.unchecked.generic.array.creation@22:40
+//! verdict: javac 27.0.1.1 accept h=28a811f42daa2d3b compiler.warn.unchecked.varargs.non.reifiable.type@7:71 compiler.warn.unchecked.generic.array.creation@17:40 compiler.warn.unchecked.generic.array.creation@22:40
 import java.util.Iterator;
 
 class Iterators {

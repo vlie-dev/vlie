@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: refactoring
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # Refactoring requirements
@@ -756,7 +756,8 @@ Kotlin error-level diagnostics:
   property's initializer or abstract function's body or drop `abstract`
   (`K02015`, `K02020`), add a `const` initializer or remove `const`
   (`K02013`, `K02014`), and raise the module's configured Kotlin
-  language version (`K27001`–`K27014`).
+  language version (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`,
+  `K27014`).
 
 Every error-level quick fix gives users a direct, single-step repair for
 compile errors they must resolve before the code can build.

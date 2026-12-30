@@ -1,7 +1,7 @@
 //! tests: J13016 hash-code-declared-or-no-equals-override
 //! expect: none
 //! xlint: overrides
-//! verdict: javac 25.0.5 accept h=894d72ddd084de8e
+//! verdict: javac 27.0.1.1 accept h=894d72ddd084de8e
 class Both {
     public boolean equals(Object other) {
         return other == this;

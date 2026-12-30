@@ -25,6 +25,9 @@ pub struct FieldInitBody<'db> {
     /// Whether the constructor invokes `this(...)`, after any prologue, so
     /// that another constructor initializes the fields.
     pub delegates: bool,
+    /// Whether the constructor is a record's compact one, which assigns each
+    /// component's field its body leaves unassigned (JLS 8.10.4.2).
+    pub compact: bool,
     /// The closing brace of the constructor's body.
     pub end: Option<rowan::TextRange>,
     /// The constructor's early construction context (JLS 8.8.7.1): its body
@@ -251,6 +254,7 @@ fn lower_field_init_body<'db>(
         body: ctx.finish(Box::new([]), Some(body_expr)),
         fields: lowered.fields.into_boxed_slice(),
         delegates: lowered.delegates,
+        compact: lowered.compact,
         end: lowered.end,
         early: lowered.early,
         initializers: lowered.initializers.into_boxed_slice(),

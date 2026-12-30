@@ -5,6 +5,7 @@
 
 pub(crate) mod declarations;
 pub(crate) mod expressions;
+mod lists;
 pub(crate) mod newlines;
 pub(crate) mod statements;
 pub(crate) mod stubs;

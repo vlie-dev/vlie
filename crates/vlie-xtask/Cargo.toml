@@ -9,6 +9,10 @@ publish.workspace = true
 description = "Development automation tasks for Vlie"
 default-run = "xtask"
 
+# What the tests start: CI installs it in this crate's job only.
+[package.metadata.vlie]
+test-tools = ["rust"]
+
 [[bin]]
 name = "xtask"
 path = "src/main.rs"

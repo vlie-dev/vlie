@@ -394,12 +394,98 @@ where
 
 /// Removes a confined regular file (ignoring `NotFound`) and prunes now-empty
 /// real parent directories strictly inside `root`.
-pub(super) fn remove_confined_file(root: &Path, rel_path: &str) -> Result<bool, SkillsError> {
+///
+/// When `expected_sha256` is `Some(digest)`, acquires an exclusive advisory
+/// lock on the target, verifies that its raw bytes match `digest` and that its
+/// metadata snapshot has not changed concurrently before unlinking.
+pub(super) fn remove_confined_file<H>(
+    root: &Path,
+    rel_path: &str,
+    expected_sha256: Option<&str>,
+    before_remove: H,
+) -> Result<bool, SkillsError>
+where
+    H: FnOnce(&Path) -> io::Result<()>,
+{
     let (target, exists) = inspect_confined_target(root, rel_path)?;
     if !exists {
         prune_empty_parents(root, target.parent());
         return Ok(false);
     }
+
+    if let Some(expected) = expected_sha256 {
+        let file = match File::open(&target) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                prune_empty_parents(root, target.parent());
+                return Ok(false);
+            }
+            Err(source) => {
+                return Err(SkillsError::Io {
+                    path: target,
+                    source,
+                });
+            }
+        };
+        let mut lock = fd_lock::RwLock::new(file);
+        let mut guard = lock.write().map_err(|source| SkillsError::Io {
+            path: target.clone(),
+            source,
+        })?;
+
+        let locked_meta = guard.metadata().map_err(|source| SkillsError::Io {
+            path: target.clone(),
+            source,
+        })?;
+        let snapshot = FileSnapshot::from_metadata(&locked_meta);
+
+        let mut current_bytes = Vec::new();
+        guard
+            .read_to_end(&mut current_bytes)
+            .map_err(|source| SkillsError::Io {
+                path: target.clone(),
+                source,
+            })?;
+        if sha256_hex(&current_bytes) != expected {
+            return Err(SkillsError::Conflict { path: target });
+        }
+
+        before_remove(&target).map_err(|source| SkillsError::Io {
+            path: target.clone(),
+            source,
+        })?;
+
+        let current_meta = match std::fs::symlink_metadata(&target) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(SkillsError::SymlinkNotAllowed { path: target });
+            }
+            Ok(meta) if !meta.is_file() => {
+                return Err(SkillsError::NotRegularFile { path: target });
+            }
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(SkillsError::Conflict { path: target });
+            }
+            Err(source) => {
+                return Err(SkillsError::Io {
+                    path: target,
+                    source,
+                });
+            }
+        };
+        if FileSnapshot::from_metadata(&current_meta) != snapshot {
+            return Err(SkillsError::Conflict { path: target });
+        }
+
+        std::fs::remove_file(&target).map_err(|source| SkillsError::Io {
+            path: target.clone(),
+            source,
+        })?;
+        drop(guard);
+        prune_empty_parents(root, target.parent());
+        return Ok(true);
+    }
+
     match std::fs::remove_file(&target) {
         Ok(()) => {
             prune_empty_parents(root, target.parent());

@@ -1,5 +1,5 @@
 //! tests: J11002 explicit-type-argument-outside-bound-beside-overload
-//! verdict: javac 25.0.5 reject h=e3a4b2fd2801df8c compiler.err.cant.apply.symbols(-,kindname.method)@22:13 compiler.err.cant.apply.symbols(-,kindname.method)@24:13
+//! verdict: javac 27.0.1.1 reject h=e3a4b2fd2801df8c compiler.err.cant.apply.symbols(-,kindname.method)@22:13 compiler.err.cant.apply.symbols(-,kindname.method)@24:13
 // javac checks a generic method's explicit type arguments against its
 // bounds before its arguments (JLS 15.12.2.1), so `<X extends Number>
 // store(X)` stays a candidate, inapplicable by its bound, beside the

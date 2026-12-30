@@ -1,5 +1,5 @@
 //! tests: J10002 lambda-result-against-target-for-every-declaration-origin
-//! verdict: javac 25.0.5 reject h=8f96ccb985d2cbab compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@22:39 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@23:40
+//! verdict: javac 27.0.1.1 reject h=8f96ccb985d2cbab compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@22:39 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@23:40
 // ===== file: classpath/lib/c/Cp.java =====
 package c;
 

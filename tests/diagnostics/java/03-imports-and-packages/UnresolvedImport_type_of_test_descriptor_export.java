@@ -1,5 +1,5 @@
 //! test-modules: :a-test
-//! verdict: javac 25.0.5 reject h=c7ea45d9b2bc8b7d compiler.err.doesnt.exist@32:17
+//! verdict: javac 27.0.1.1 reject h=c7ea45d9b2bc8b7d compiler.err.doesnt.exist@32:17
 // ===== file: a/module-info.java =====
 // MODULE: :a ->
 module a {

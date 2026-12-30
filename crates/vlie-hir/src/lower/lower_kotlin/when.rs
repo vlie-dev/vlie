@@ -82,6 +82,14 @@ pub(super) fn lower_kt_when_expr<'db>(
         },
         node,
     );
+    if let Some(keyword) = node
+        .children_with_tokens()
+        .find(|c| c.kind() == SyntaxKind::KT_WHEN_KW)
+    {
+        ctx.source_map
+            .statement_keywords
+            .insert(match_expr, keyword.text_range());
+    }
 
     let result = if let_stmts.is_empty() {
         match_expr

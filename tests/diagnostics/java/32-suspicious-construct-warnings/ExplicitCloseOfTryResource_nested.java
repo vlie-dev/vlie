@@ -1,6 +1,6 @@
 //! tests: J32003 closed-in-nested-scope
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=76798e01046dc848 compiler.warn.try.explicit.close.call@11:21 compiler.warn.try.explicit.close.call@15:27 compiler.warn.try.explicit.close.call@23:27 compiler.warn.try.explicit.close.call@29:27 compiler.warn.try.explicit.close.call@37:23
+//! verdict: javac 27.0.1.1 accept h=76798e01046dc848 compiler.warn.try.explicit.close.call@11:21 compiler.warn.try.explicit.close.call@15:27 compiler.warn.try.explicit.close.call@23:27 compiler.warn.try.explicit.close.call@29:27 compiler.warn.try.explicit.close.call@37:23
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J30002 lambda-argument-of-overloaded-call
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=1f77995edcbe1e65 compiler.warn.has.been.deprecated@44:33 compiler.warn.has.been.deprecated@46:57
+//! verdict: javac 27.0.1.1 accept h=1f77995edcbe1e65 compiler.warn.has.been.deprecated@44:33 compiler.warn.has.been.deprecated@46:57
 // ===== file: lib/Jenkins.java =====
 package lib;
 

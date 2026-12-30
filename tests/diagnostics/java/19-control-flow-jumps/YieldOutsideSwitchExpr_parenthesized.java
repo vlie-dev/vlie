@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=68764419affdde7e compiler.err.no.switch.expression.qualify@5:13
+//! verdict: javac 27.0.1.1 reject h=68764419affdde7e compiler.err.no.switch.expression.qualify@5:13
 class Foo {
     void f() {
         while (true) {

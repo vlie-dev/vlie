@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=56cfe24836b0f0dd compiler.err.already.defined.single.import@10:1
+//! verdict: javac 27.0.1.1 reject h=56cfe24836b0f0dd compiler.err.already.defined.single.import@10:1
 // ===== file: a/A.java =====
 package a;
 public class A { public static class T {} }

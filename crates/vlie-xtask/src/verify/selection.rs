@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The gold fixtures `verify --fast` runs. CI runs every one of them on the
-//! merge commit, so the inner loop keeps to those the change is likeliest to
-//! break:
+//! The gold fixtures `verify --fast` and the CI of a pull request run. The
+//! merge queue runs every one of them, so these keep to those the change is
+//! likeliest to break:
 //!
 //! 1. the fixtures the change adds or edits, and those named in
 //!    [`EXTRA_VAR`];
@@ -93,12 +93,24 @@ struct Fixture {
 
 /// The fixtures to run for `scope`, whose changed Rust lines are `diff`.
 pub(super) fn select(root: &Path, scope: &ChangeScope, diff: &str) -> Result<BTreeSet<String>> {
+    let extra = std::env::var(EXTRA_VAR).unwrap_or_default();
+    Ok(choose(&fixtures(root)?, scope, diff, &extra))
+}
+
+/// Every fixture of the diagnostics runner.
+pub(super) fn all(root: &Path) -> Result<BTreeSet<String>> {
+    Ok(fixtures(root)?
+        .into_iter()
+        .map(|fixture| fixture.path)
+        .collect())
+}
+
+fn fixtures(root: &Path) -> Result<Vec<Fixture>> {
     let mut fixtures = Vec::new();
     for tree in ["tests/diagnostics", "tests/pipeline"] {
         collect(root, tree, &mut fixtures)?;
     }
-    let extra = std::env::var(EXTRA_VAR).unwrap_or_default();
-    Ok(choose(&fixtures, scope, diff, &extra))
+    Ok(fixtures)
 }
 
 fn choose(fixtures: &[Fixture], scope: &ChangeScope, diff: &str, extra: &str) -> BTreeSet<String> {
@@ -213,7 +225,10 @@ fn collect(root: &Path, dir: &str, out: &mut Vec<Fixture>) -> Result<()> {
         let path = format!("{dir}/{}", entry.file_name().to_string_lossy());
         if entry.file_type()?.is_dir() {
             collect(root, &path, out)?;
-        } else if path.ends_with(".java") || path.ends_with(".kt") {
+        } else if [".java", ".kt", ".kts"]
+            .iter()
+            .any(|end| path.ends_with(end))
+        {
             let gold = std::fs::read(root.join(format!("{path}.gold"))).unwrap_or_default();
             out.push(Fixture {
                 diagnostics: reported(&String::from_utf8_lossy(&gold)),
@@ -362,10 +377,21 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_script_fixture_runs() {
+        let root = crate::workspace::workspace_root().expect("workspace root");
+        let script = "tests/diagnostics/kotlin/16-delegation/\
+                      UnnamedDelegatedProperty_script_property.kts";
+        let graph =
+            WorkspaceGraph::from_metadata(Path::new("/repo"), CargoMetadata { packages: vec![] });
+        let scope = ChangeScope::classify(&graph, vec![format!("{script}.gold")], true);
+        let chosen = select(&root, &scope, "").expect("fixtures");
+        assert_eq!(chosen, BTreeSet::from([script.to_owned()]));
+    }
+
+    #[test]
     fn every_mapped_theme_has_fixtures() {
         let root = crate::workspace::workspace_root().expect("workspace root");
-        let mut fixtures = Vec::new();
-        collect(&root, "tests/diagnostics", &mut fixtures).expect("fixtures");
+        let fixtures = super::fixtures(&root).expect("fixtures");
         for (word, themes) in MODULE_THEMES {
             for name in *themes {
                 assert!(

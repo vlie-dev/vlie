@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1d9ec2eb181f707a compiler.err.restricted.type.not.allowed.compound@7:9
+//! verdict: javac 27.0.1.1 reject h=1d9ec2eb181f707a compiler.err.restricted.type.not.allowed.compound@7:9
 @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
 @interface TA {}
 
@@ -13,4 +13,3 @@ class C {
 ## Diagnostics
   (count: 1)
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  7:9..7:12     "var"
-          reported  7:50

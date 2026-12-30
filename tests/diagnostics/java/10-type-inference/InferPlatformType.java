@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f9fcd0bffa1e22a9
+//! verdict: javac 27.0.1.1 accept h=f9fcd0bffa1e22a9
 package test;
 
 class Box {

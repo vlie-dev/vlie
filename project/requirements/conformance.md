@@ -10,21 +10,36 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [crates/vlie-gold/src/agreement.rs,
+  crates/vlie-gold/src/withheld.rs,
+  crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/counts.rs]
 
-In a Java file, Vlie MUST report every Error and warning that javac 25
+In a Java file, Vlie MUST report every Error and warning that javac 27
 reports when it runs with `--should-stop=ifError=FLOW` and that has a
 Vlie code, whatever another stage reported first in the file, its body
 or its compilation, subject to the per-file availability cap in
-REQ-8742.
+REQ-8742. The exceptions are the Errors another requirement withholds:
+the reachability and completion Errors of a body with a recovery node
+(REQ-2723), an Error that follows from an Error value (REQ-5352), a
+stray character already reported as undecodable (REQ-4076), a
+module-dependent check over an unknown module (REQ-1112), an unresolved
+name under an incomplete class path (REQ-1113), a documentation
+reference an unresolved import or supertype could hold (REQ-9650), and a
+check that needs a type Vlie can't resolve: the methods a class inherits
+(REQ-4759, REQ-6846), the subtypes a sealed type permits (REQ-5053), and
+the exceptions a call throws (REQ-5105). A comparison with a recorded
+verdict MUST name the requirement for each Error withheld this way.
 
 javac's default stop hides errors that stay real once the first one is
 fixed, and which ones it hides depends on the order of files and on the
 first mistake, so `int f() { int x = undefinedName; }` gets both its
 unresolved name and its missing return.
+
+Every Java version from 8 on stays supported: a project is judged by the
+rules of its own release, as javac 27 applies them for that release.
 
 ## REQ-5352
 
@@ -32,7 +47,11 @@ unresolved name and its missing return.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [crates/vlie-gold/src/withheld.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_operand_missing_in_each_check.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_erroneous_operand_negative.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_erroneous_argument_negative.java,
   crates/vlie-testsuite/tests/counts.rs,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
@@ -48,13 +67,13 @@ the reader to code that is fine.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/verdict.rs,
   crates/vlie-testsuite/tests/it/counterparts.rs]
 
 For a Java diagnostic whose code names a javac counterpart, the position
-javac 25 reports that error at MUST lie inside the diagnostic's range,
+javac 27 reports that error at MUST lie inside the diagnostic's range,
 at its start when the range is empty, or be the position the diagnostic
 records as javac's.
 
@@ -89,6 +108,7 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
   crates/vlied/src/lib.rs]
 
 Vlie MUST report an Error at each Java reference to a classpath class
@@ -111,7 +131,9 @@ against the compilation's compiling JDK matches the target build's own
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests:
+  [tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
+  crates/vlie-stubs/tests/it/jar_integration.rs]
 
 Vlie MUST continue resolving every other valid class in a classpath
 archive when one or more class files in that archive are malformed or
@@ -175,7 +197,7 @@ reports those rows.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [SPC-0815]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
@@ -184,7 +206,7 @@ When a file's compilation passes a hidden javac option — `-XDfind=mode`,
 `-XDuseBeforeDeclarationWarning`, or `-XDwarnOnAccessToMembers` — the
 analysis MUST report the diagnostics whose javac lint category
 corresponds to that option on the file unless configuration turns the
-code off, because javac 25 reads these options from its command line
+code off, because javac 27 reads these options from its command line
 through `Analyzer.AnalyzerMode.getAnalyzerModes`, `Attr.checkInit`, and
 `Check.checkAccessFromSerializableElement`.
 
@@ -303,6 +325,8 @@ error Vlie misses.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
+- tests: [crates/vlie-gold/src/agreement.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 A conformance figure MUST NOT count a gold fixture as agreeing with a
 compiler unless a compiler verdict recorded for that fixture agrees.
@@ -432,6 +456,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_boundaries.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_eligibility.java,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/kotlin/06-resolution/JavaCovariantCloneKeepsItsReturnType.kt,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_stream_map_lambda.java,
@@ -455,7 +480,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/11-call-application/NoApplicableOverload_lambda_wildcard_result_negative.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
-javac 25 compiles without an error at the project's language level.
+javac 27 compiles without an error at the project's language level.
 
 The false-positive tolerance is zero: an error on code the compiler
 accepts is a defect in Vlie, whatever the file.
@@ -464,10 +489,10 @@ accepts is a defect in Vlie, whatever the file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 
-When javac 25 reports an in-scope error on a line of a Java source file
+When javac 27 reports an in-scope error on a line of a Java source file
 at the project's language level, Vlie MUST report an error-level
 diagnostic on that line.
 
@@ -481,216 +506,289 @@ path handling, annotation processor execution, bytecode-generation
 limits (code size, locals, stack, and constant pool), and
 compiler-internal diagnostics are out of scope.
 
+Every Java version from 8 on stays supported: a project is judged by the
+rules of its own release, as javac 27 applies them for that release.
+
 ## REQ-9716
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitReturnTypeExpressionBody.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/LocalPropertyReturnBeforeFeatureIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ConcreteJavaSealedWhenLeavesLocalUnassigned.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExhaustiveBinaryWhenBelowJava17IsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExhaustiveJavaWhenAssignsLocalsIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExhaustiveWhenAssignsLocalsIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/IncompleteSealedWhenLeavesLocalUnassigned.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnBeforeForbidIsClean.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnAfterForbid.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt,
-  tests/diagnostics/kotlin/06-resolution/MappedMembersThroughKotlinExceptionClass.kt,
-  tests/diagnostics/kotlin/06-resolution/MappedPropertiesInJavaSubclassBodies.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_parenthesized_types.kt,
+  tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
+  tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
   crates/vlie-service/tests/mapped_member_completion.rs,
   crates/vlie-stubs/src/kotlin_builtins.rs,
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-testsuite/tests/compilation_views.rs,
   crates/vlie-analysis/tests/inherited_mapped_members.rs,
+  crates/vlie-infer/src/lib.rs,
   crates/vlie-infer/tests/companion_value_properties.rs,
-  tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
-  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ClassFilePropertyJvmGetterDoesNotHideExtensionIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ClassFilePropertyJvmGetterFires.kt,
-  tests/diagnostics/kotlin/06-resolution/ClassFilePropertyJvmGetterSiblingsFires.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitImportExtensionFallsBackToDefaultImportIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitImportOutranksDefaultNamedImport.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitImportExtensionFallsBackToDefaultImportFires.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/ImplicitlyTypedLambdaToJavaNonSamInterfaceIsFlagged.kt,
-  tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt,
-  tests/diagnostics/kotlin/06-resolution/MemberFunctionDoesNotHidePropertyIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/MemberFunctionDoesNotHidePropertyType.kt,
-  tests/diagnostics/kotlin/06-resolution/FunctionsTakeNoPartInNameReadsIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/GenericExtensionOnOtherTypeArgumentIsNotTaken.kt,
-  tests/diagnostics/kotlin/06-resolution/ReadOfUnfitExtensionFunctionIsUnresolved.kt,
-  tests/diagnostics/kotlin/06-resolution/FunctionNamesHideNoPackageIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/LocalFunctionDoesNotHideVariableIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/TypeParameterBesideFunctionOfItsNameIsNoValue.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/OuterPropertyBesideFunctionsOfItsNameIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAbstractBaseAndConcreteInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAnyMethodsOverAbstractInterfacesIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallConcreteOverBinaryInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallDiamondReabstractedPicksOtherConcreteIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallPicksConcreteOverAbstractIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSubsumedConcreteSelectsRemainingTypeIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperPropertyIgnoresSameNamedFunctionIsClean.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/BinaryEnumEntriesElementType.kt,
   crates/vlie-resolve/src/resolve/tests.rs,
   crates/vlie-service/src/completion.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
-  tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ValuesWhoseInvokeTakesNoLambdaHideNoFunction.kt,
-  tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoReceiverFunction.kt,
-  tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ClassNameCompanionCallbacksAndJavaGettersClean.kt,
-  tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
-  tests/diagnostics/kotlin/12-nullability/EnclosingBuiltinMemberDoesNotShadowExtensionIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
-  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionCallChain.kt,
-  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaInterfaceStaticPathOf.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_class_file_property_jvm_getter_does_not_hide_extension.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_explicit_import_extension_falls_back_to_default_import.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_on_platform_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_property_dispatch_tower.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_property_does_not_answer_nullable_call.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_property_losing_inferred_type.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_property_most_specific_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_property_on_platform_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_implicit_dispatch_extension_property_call.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_invariant_inner_extension_call_chain.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_invariant_inner_extension_receivers.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_class_file_property_jvm_getter.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_class_file_property_jvm_getter_siblings.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_enum_implicit_superclass_with_interfaces.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_enum_lambda_receiver_does_not_expose_entries.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_explicit_java_generic_overload_keeps_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_functions_take_no_part_in_name_reads.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_interface_static_path_of.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_static_field_does_not_hide_inherited_instance_field.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_static_field_does_not_shadow_synthetic_property.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_static_field_instance_access_siblings.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_local_class_constructors.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_local_function_does_not_hide_variable.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_mapped_members_in_nested_java_subclass.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_mapped_members_through_kotlin_exception_class.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_mapped_properties_in_java_subclass_bodies.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_member_function_does_not_hide_property.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_member_function_does_not_hide_property_type.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nullable_java_generic_call_chain_direct.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nullable_java_generic_call_chain_finally.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_overridden_function_property_shadows_super.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_read_of_unfit_extension_function.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_type_parameter_beside_function_of_its_name_is_no_value.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_in_default_import_lambda.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_abstract-base-concrete-interface.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_any-over-abstract-interfaces.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_concrete-over-binary-interface.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_diamond-reabstracted-other-concrete.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_property-ignores-function.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_single-concrete-over-abstract.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_subsumed-concrete-remaining-type.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_constructor-parameter-scope.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_local-statement-order.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_nested-local-bindings.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_property-beside-functions.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/BoundSingletonReferenceArityIsFlagged.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_binary-enum-entries.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_common-property-type.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_implicitly-typed-lambda-to-java-non-sam-interface.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_java-raw-supertype-compatible.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_receiver-function-interchange.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_unsigned-companion-constants.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_value-class-companion-property.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_function-type-overload-beats-a-vararg-of-a-fun-interface.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-before-selection-takes-target-inputs.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_member-receiver-function-types-the-lambda-parameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_operator-callbacks-take-operator-targets.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_qualified-generic-constructor-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each-untyped-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-binary-overload-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-null-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_safe-call-forwarded-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_vararg-providers-in-overloaded-call.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionExtensionOnClassName.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionExtensionOnClassNameBinary.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitExtensionPropertyBesideMethodIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItCalledOnAReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItOnAReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitJavaPropertyBesideMethodIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitReadClassifierAndPackageClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitReadLocalFunctionsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitReadMappedAccessorsClean.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStarImportDoesNotShadowKotlinList.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDoesNotAnswerNullableCallFires.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyLosingInferredTypeIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyMostSpecificReceiver.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyOnPlatformReceiverIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionWithInapplicableReceiverIsNotSelected.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionOnPlatformReceiverIsClean.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/ReceiverFunctionTypeInterchange.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_java_raw_supertype_keeps_its_clause_arguments_negative.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/UnsignedCompanionConstantsKeepType.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/ValueClassCompanionPropertyKeepsType.kt,
-  tests/diagnostics/kotlin/10-type-inference/FunctionTypeOverloadBeatsAVarargOfAFunInterface.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericBinaryOverloadFallbackIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericConstructorExpectedType.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullFallback.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/LambdaBeforeSelectionTakesTargetInputsIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/MemberReceiverFunctionTypesTheLambdaParameter.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedIndexedGenericCallIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/OperatorCallbacksTakeOperatorTargetsIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PendingArgumentsTakeTheChosenCandidateIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/QualifiedGenericConstructorLambdaIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/SafeCallForwardsBoundedCallbackInPlatformView.kt,
-  tests/diagnostics/kotlin/10-type-inference/StarProjectedListForEachFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/StarProjectedListForEachIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/VarargProvidersInOverloadedCallIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/CompanionInvokeConstructorLambdaTargets.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyOnPlatformSyntheticPropertyFeedsCallIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionSiblingsOnPlatformResultAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionExpected_values_whose_invoke_takes_no_lambda_hide_no_function.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionExpected_values_with_no_invoke_hide_no_receiver_function.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOnWrongPlatformReceiverFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesBranchesTheirTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesConstructorArgumentItsTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaSamCompetingObjectOverloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinCallbackCompetingAnyOverloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/MemberOverloadsAcrossBoundsIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-generic-constructor-expected-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-indexed-generic-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_pending-arguments-take-the-chosen-candidate.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_property-receiver-takes-no-expected-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/NonClassReceiverTypesTheLambdaParameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/TypeParameterReceiverTypesTheLambdaParameter.kt,
+  tests/diagnostics/kotlin/11-call-application/BoundObjectReferencePredicateIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryOverloadIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteHandlerSpecOverloadIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteSamCallbackOverloadIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_enum_companion_extension_when.kt,
+  tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/DefaultNamedImportsOutrankStarImports.kt,
-  tests/diagnostics/kotlin/06-resolution/EnumCompanionExtensionWhenClean.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/06-resolution/EnumEntriesStayOffInstanceReceivers.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnsWithUnresolvedHierarchyAreClean.kt,
+  tests/diagnostics/kotlin/12-nullability/NestedResultInSequenceMapNotNull.kt,
   tests/diagnostics/kotlin/16-delegation/GenericGetValueOnOtherTypeArgumentIsMissing.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualityNonLiteralIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
-  tests/diagnostics/kotlin/11-call-application/NamedAfterDefaultAndTrailingLambdaIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/NonTrailingVarargAndSpreadIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/OuterPropertyBehindNearerMethodAndLocalFunction.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/LocalAndInvokeMappingIsClean.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncWithParamIsClean.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastExtensionPropertyGetterContract.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGenericGetterContractIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastMemberGetterContractsAreClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastKmpGetterContractIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathGetterContractsAreClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionReassignmentIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileTypeDisjunction.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeConditionFacts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastNonCompletingOperands.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_extension_getter_contract_else.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_member_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnreachableCode_unreachable_after_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_generic_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_multiplatform_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_elvis_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_origins.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_alternative.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_disjunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_equality_non_literal.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_while_conjunction_reassignment.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_step_with_parameter.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_android_consumer.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_get_or_else.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_jvm_consumer.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_map_values.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_platform_views.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_expression_body.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view_android.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_exhaustive_when_return.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_explicit_type_gate_accepted.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_local_property.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_local_property_before_forbid.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_type.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_local_property_initializer.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_exhaustive_when_assignment.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_java_exhaustive_when.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_java_sealed_below_java_17.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_java_sealed_not_covered.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_lateinit_local.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_non_exhaustive_when.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaGenericMemberPlatformArguments.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaGenericSetterFlexibleListener.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaMappedMemberNullability.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverrideNullabilityMerge.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverrideSpecializedNullability.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverridesKotlinGenericNullability.kt,
+  tests/diagnostics/kotlin/11-call-application/LocalReceiverFunctionValues.kt,
+  tests/diagnostics/kotlin/11-call-application/MemberReceiverFunctionPropertyBeatsUnfitExtension.kt,
+  tests/diagnostics/kotlin/11-call-application/MemberReceiverFunctionPropertyKeepsCallErrors.kt,
+  tests/diagnostics/kotlin/11-call-application/MixingNamedAndPositionalArguments_named-after-default-and-trailing-lambda.kt,
+  tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_java-bytecode-named-arg-falls-back-to-kotlin-extension.kt,
+  tests/diagnostics/kotlin/11-call-application/NonVarargSpread_non-trailing-vararg-and-spread.kt,
   crates/vlie-infer/tests/refinements.rs,
   crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/kotlin_settings_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/tests/kotlin_sync.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInExpressionBodyCallbacks.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachAcrossPlatformViewsIsClean.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInJvmConsumerIsClean.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInAndroidConsumerIsClean.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineMapValuesIsClean.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineGetOrElseIsClean.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineAcrossPlatformViewsIsFlagged.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineInAndroidConsumerIsFlagged.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ExhaustiveWhenReturns.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/CommonPropertyInitializerInPlatformView.kt,
-  tests/diagnostics/kotlin/11-call-application/CommonInheritedCallInPlatformView.kt,
-  tests/diagnostics/kotlin/11-call-application/ExplicitTypeArgumentCallbackTargeting.kt,
-  tests/diagnostics/kotlin/11-call-application/ExplicitTypeArgumentRecoveryAndMapping.kt,
-  tests/diagnostics/kotlin/11-call-application/ExplicitTypeArgumentSelectsGenericOverload.kt,
-  tests/diagnostics/kotlin/11-call-application/GeneratedCompanionSerializer.kt,
-  tests/diagnostics/kotlin/11-call-application/GeneratedCompanionSerializerLocalMeta.kt,
-  tests/diagnostics/kotlin/11-call-application/GeneratedCompanionSerializerReview.kt,
-  tests/diagnostics/kotlin/11-call-application/GeneratedCompanionSerializerSiblings.kt,
-  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterClean.kt,
-  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterNearMiss.kt,
-  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterSiblingClean.kt,
-  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterSiblingNearMiss.kt,
-  tests/diagnostics/kotlin/11-call-application/ImplicitProjectConfigurationsCalls.kt,
-  tests/diagnostics/kotlin/11-call-application/ImplicitProjectConfigurationsNearMiss.kt,
-  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverGetterOverStaticField.kt,
-  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverMethodDoesNotShadowExtensionProperty.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaSamNullableParamToStringIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-type-variable-occurrence-stays-nullable.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableExtensionInOverloadedJavaArgument.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableToStringInsideClassAndExtension.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeParameterToStringInSafeLet.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_enclosing-builtin-member-extension.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyBounds.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyInapplicable.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyRefused.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyTowerLevel.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueTower.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_common-inherited-call-in-platform-view.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-type-argument-callback-targeting.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-type-argument-selects-generic-overload.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generated-companion-serializer-local-meta.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generated-companion-serializer-review.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generated-companion-serializer-siblings.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_generated-companion-serializer.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_hidden-receiver-property-getter-sibling.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_hidden-receiver-property-getter.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-project-configurations-calls.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_outer-property-behind-nearer-method-and-local-function.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-binary-factory.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-binary-functions-are.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-shadowed-by-implicit-receiver.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_explicit-type-argument-recovery-and-mapping.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-near-miss.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-sibling-near-miss.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_implicit-project-configurations-near-miss.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_implicit-receiver-getter-over-static-field.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_implicit-receiver-method-does-not-shadow-extension-property.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_inherited-default-override.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_local-and-invoke-mapping.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_package-qualified-binary-alias-constructor.kt,
   tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs,
+  tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
   crates/vlie-infer/tests/kotlin_constructors.rs,
   crates/vlie-infer/tests/kotlin_imports.rs,
   crates/vlie-infer/tests/kotlin_multifile_overload.rs,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/PropertyNotInvokedAddsNoRecursion.kt,
+  tests/diagnostics/kotlin/12-nullability/HiddenCallableSourceExtrema.kt,
+  tests/diagnostics/kotlin/12-nullability/IterableExtremaNullability.kt,
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalProperty.kt,
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ImportOfCommonAnnotationAcrossPlatformViewsIsClean.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ImportOfMissingCommonAnnotationIsFlagged.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldAccessSiblings.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldDoesNotHideKotlinProperty.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldHidesInheritedJavaField.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldMultiBoundReceiver.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldOnInnerReceiverDoesNotShadowOuterProperty.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/PrivateMemberOnInnerReceiverSiblings.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_java_field_access_siblings.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_java_field_does_not_hide_kotlin_property.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_java_field_hides_inherited_java_field.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_java_field_multi_bound_receiver.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_java_field_on_inner_receiver_does_not_shadow_outer_property.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_member_on_inner_receiver_siblings.kt,
   tests/diagnostics/kotlin/06-resolution/AbstractMemberNotImplemented_mapped_java_interface.kt,
-  tests/diagnostics/kotlin/06-resolution/BareMemberCallBeatsExtensionAndJavaGetter.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumEntries.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumEntriesAtStable.kt,
-  tests/diagnostics/kotlin/06-resolution/BinaryEnumEntriesBeforeStable.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumEntriesStaticAndInstance.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumInstanceExtensions.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumInstanceScope.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryMultifileOptionConvertDelegatesAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotShadowSyntheticProperty.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaStaticFieldInstanceAccessSiblings.kt,
+  tests/diagnostics/kotlin/06-resolution/CallableReferencesInStringParsingAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaSyntheticPropertyBesideMethod.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaSyntheticPropertyBesideOverride.kt,
   tests/diagnostics/kotlin/06-resolution/KtorEmbeddedServerReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorParametersBuilderReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorRouteHandlerReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorTestApplicationReceiverIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotHideInheritedInstanceField.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NestedConstructorParamInDelegate.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NestedNearerBindingsShadowOuterIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NestedLocalStatementScopeOrderIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassWithInterfacesClean.kt,
-  tests/diagnostics/kotlin/06-resolution/EnumLambdaReceiverDoesNotExposeEntriesClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionPropertyOnPlatformResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionObject_class_name_companion_callbacks_and_java_getters.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionObject_companion_invoke_constructor_lambda_targets.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_bare_member_call_beats_extension_and_java_getter.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_priority.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_equally_specific_extensions.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_explicit_generic_callback_tower.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_explicit_java_generic_callback.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_over_sam.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_sam_priority_generic_override.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_sam_priority_review.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_vararg_and_fixed_generic_overload_arities.kt,
   crates/vlie-testsuite/tests/nullable_java_generic_call_chain.rs,
   crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-workspace/src/kmp_metadata.rs,
@@ -705,18 +803,13 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_eligibility.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritsIncompatibleReturns_kotlin_inferred_getter.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_kotlin_inferred_accessors.java,
-  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainDirect.kt,
-  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainFinally.kt,
-  tests/diagnostics/kotlin/06-resolution/OverriddenFunctionPropertyShadowsSuper.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericOverloadKeepsReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitReceiverIgnoresEnclosingBuiltin.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitReceiverIgnoresEnclosingJavaMember.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitReceiverIgnoresEnclosingJavaOverload.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitReceiverIgnoresEnclosingValues.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericCallback.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt,
-  crates/vlie-infer/tests/java_kotlin_overload.rs,
-  tests/diagnostics/kotlin/06-resolution/VarargAndFixedGenericOverloadAritiesAreClean.kt]
+  tests/diagnostics/kotlin/06-resolution/ExpressionExpectedPackageFound_function_names_hide_no_package.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOnNestedPlatformResultIsClean.kt,
+  crates/vlie-infer/tests/java_kotlin_overload.rs]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -729,24 +822,31 @@ features.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitValReadReportsModifier.kt,
-  tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/RejectedConstructorLambdaTargets.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_rejected_constructor_lambda_targets.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenExpectSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenFunctionValue.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenSampledShapes.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenUnstableSubject.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasParameterOverloads.kt,
-  tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
-  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
-  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterNearMiss.kt,
-  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterSiblingNearMiss.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt,
-  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassNearMiss.kt,
-  tests/diagnostics/kotlin/06-resolution/VarargOverloadGenuineAmbiguity.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedIndexedGenericCallNoInformationFires.kt,
-  tests/diagnostics/kotlin/06-resolution/PackageQualifiedOverloadAmbiguity.kt]
+  tests/diagnostics/kotlin/06-resolution/AmbiguousContextArgument_call_tower_review_context.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeParameterUnsafeMember.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-extension-property-dispatch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_lambda_not_run_in_place_suspend.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_lateinit_local_val.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitReadPropertyBesideMethodFires.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review_ambiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_package_qualified_overload_ambiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_vararg_overload_genuine_ambiguity.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-type-variable-occurrence-stays-nullable.kt,
+  tests/diagnostics/kotlin/11-call-application/RecursionInInline_call-tower-review-diagnostics.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-sibling-near-miss.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-near-miss.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-partial-call-unconstrained.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_enum_implicit_superclass_near_miss.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableCallbackOccurrenceBounds.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file
 at the project's language version and enabled features, Vlie MUST report
@@ -769,24 +869,27 @@ out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 
-When javac 25 reports an in-scope warning on a line of a Java source
+When javac 27 reports an in-scope warning on a line of a Java source
 file, Vlie MUST be able to report a warning-level diagnostic on that
-line, enabled by default exactly when javac 25 reports that warning with
+line, enabled by default exactly when javac 27 reports that warning with
 no `-Xlint` option.
 
-A javac 25 warning key is in scope when its condition can be decided
+A javac 27 warning key is in scope when its condition can be decided
 from the source files, class files on the classpath, and the project
 model; warnings concerning javac command-line options, javac
 input/output path handling, annotation processor execution, and
 compiler-internal keys are out of scope. Under default settings matching
-javac 25 with no `-Xlint` option, uncategorized always-on warnings and
+javac 27 with no `-Xlint` option, uncategorized always-on warnings and
 the categories `dep-ann`, `strictfp`, `requires-transitive-automatic`,
 `opens`, `module`, `removal`, `preview`, `identity`, and `incubating`
 are enabled by default, while all other `-Xlint` categories and hidden
 `-XD` warnings default to off.
+
+Every Java version from 8 on stays supported: a project is judged by the
+rules of its own release, as javac 27 applies them for that release.
 
 ## REQ-9721
 
@@ -795,31 +898,31 @@ are enabled by default, while all other `-Xlint` categories and hidden
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap.rs,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsBytecodeWarnMode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyIgnoreMode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyLanguageVersion20.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyStrictMode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyWarnMode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJakartaLanguageVersion20.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJsr305IgnoreMode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJsr305StrictMode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJsr305WarnMode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsNowarnConfigured.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsNullabilityFlagWarn.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsPrecedenceAndFamilies.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityBytecode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityIgnore.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityStrict.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityWarn.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsUnknownTypeSilent.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgBytecode.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgLanguageVersion23.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgStrict.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgWarn.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableCallbackWarn.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityLanguageVersion20.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityStrict.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityWarn.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-bytecode-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-callback-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-lv23-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-strict-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-bytecode-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-ignore-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-strict-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_android-recently-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_bytecode-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jakarta-lv20-default-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jspecify-ignore-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jspecify-lv20-default-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jspecify-null-marked-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jspecify-strict-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jsr305-argument-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jsr305-ignore-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jsr305-strict-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_mixed-origin-attribution-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_mutability-extension-operator-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_nowarn-configured-off.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_nullability-flag-package-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_unknown-type-silent.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchWhenFlexibilityChanges_sam-constructor-jdk-bytecode-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchWhenFlexibilityChanges_sam-constructor-lv20-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchWhenFlexibilityChanges_sam-constructor-strict-gate.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_never_used.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange.kt,
@@ -1056,9 +1159,11 @@ every expression whose type is parameterized with a wildcard, so that
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java,
+  crates/vlie-types/tests/cross_language_mapping.rs]
 
 The least upper bound of Java reference types MUST be computed as JLS
 4.10.4 defines it, an intersection type where several minimal supertypes
@@ -1419,6 +1524,7 @@ show it.
 - tests: [crates/vlie-analysis/src/lib.rs,
   crates/vlie-project/src/sync/maven.rs,
   crates/vlie-project/src/sync/nested.rs,
+  crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-workspace/tests/changes.rs,
   crates/vlied/src/watch/session.rs]
 
@@ -1548,12 +1654,12 @@ calls keeping today's results while Java inference changes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/counts.rs]
 
-On a Java file that javac 25 rejects, Vlie MUST NOT report an
+On a Java file that javac 27 rejects, Vlie MUST NOT report an
 Error-severity diagnostic on a line where javac reports no error when
 invoked with `--should-stop=ifError=FLOW`.
 
@@ -1585,13 +1691,13 @@ Errors javac reports and reports Errors on code javac accepts.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs]
 
 Java name resolution MUST NOT reach a classpath member that is synthetic
 or a bridge, or one whose access, read from the member's flags and, for
-a member type, from its `InnerClasses` entry, javac 25 would refuse from
+a member type, from its `InnerClasses` entry, javac 27 would refuse from
 the referencing code.
 
 A Java file that reads `this$0`, calls a private constructor, names a
@@ -1621,7 +1727,7 @@ library is source and nothing when the same library is a jar.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-common/src/version.rs,
@@ -1632,7 +1738,7 @@ each multi-release jar's entries as `javac --release N` selects them:
 the JDK's API at release N, and a jar's highest versioned entry at or
 below N.
 
-Read from the running JDK 25, `List.of(1).reversed()` resolves in a
+Read from the running JDK 27, `List.of(1).reversed()` resolves in a
 release-17 module that javac rejects, and a multi-release jar's base
 entry hides a method its version 17 entry adds.
 
@@ -1796,12 +1902,12 @@ congruence, so `Supplier<Integer> s = () -> { return; };` and
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/counterparts.rs]
 
 The javac counterpart a Java code's descriptor and theme specification
-name MUST be the diagnostic key javac 25 reports for the input that
+name MUST be the diagnostic key javac 27 reports for the input that
 code's rule describes.
 
 The oracle pairs Vlie codes with javac keys through this mapping, so a
@@ -1831,7 +1937,7 @@ path lacks a known module membership.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/module_graph.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
@@ -1850,18 +1956,21 @@ the module exports the package to all modules or to the unnamed module
 through `--add-exports`, as JLS 7.7.5 and javac's strong encapsulation
 require.
 
-Classpath code using `sun.nio.ch.DirectBuffer` is rejected by javac 25,
+Classpath code using `sun.nio.ch.DirectBuffer` is rejected by javac 27,
 because `java.base` doesn't export `sun.nio.ch`.
 
 ## REQ-9787
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs]
+- tests: [crates/vlie-analysis/src/lib.rs,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_after_a_checked_expression.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_before_a_missing_semicolon.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_semicolon_past_an_error.java]
 
-Vlie MUST NOT report a Java syntax error that javac 25's parser reports
+Vlie MUST NOT report a Java syntax error that javac 27's parser reports
 after another syntax error whose position is the same or later.
 
 javac's parser checks a few constructs only once it has read them whole,
@@ -1869,7 +1978,9 @@ so in `var a = 1,;` it reports `expected <identifier>` after the comma
 first, and drops the `restricted.type.not.allowed.compound` it would
 report at `var`, an earlier position. The position is the offset in the
 file, so a compound declaration on the line after a syntax error is
-reported even when it starts at a smaller column.
+reported even when it starts at a smaller column. A dropped error still
+moves the position javac compares with, so in `var a = 1, b = 1 + );` it
+reports the `;` missing before the `)` beside the error at the `)`.
 
 ## REQ-9789
 
@@ -2021,7 +2132,7 @@ their tests lost Pax Exam, JUnit and OSGi: 606 setup lines.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/oracle/examples.rs,
+- tests: [crates/vlie-oracle/src/oracle/examples/mod.rs,
   crates/vlie-oracle/src/jdk.rs]
 
 When javac reports two diagnostics of different keys on one line and one
@@ -2039,7 +2150,7 @@ stays missed, because it may be an independent error.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/oracle/examples.rs,
+- tests: [crates/vlie-oracle/src/oracle/examples/mod.rs,
   crates/vlie-oracle/src/jdk.rs]
 
 When javac reports a location a warning follows as a diagnostic of a key
@@ -2056,7 +2167,7 @@ diagnostic answers, which needs a Vlie diagnostic of its own.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
@@ -2064,9 +2175,9 @@ When a compilation's model names a Java level the pinned javac doesn't
 accept, above its own feature version or below 8,
 `cargo xtask oracle --project` MUST compile it at the nearest level that
 javac accepts and record in the report the level the model named and the
-one it compiled at. javac 25 exits with `CMDERR` on `-source 26` before
-it reads a file, so rxjava, which builds at Java 26, was compared with
-nothing.
+one it compiled at. javac exits with `CMDERR` on a `-source` newer than
+its own release before it reads a file, which compares such a project
+with nothing.
 
 ## REQ-9809
 
@@ -2162,7 +2273,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-oracle/src/oracle/project.rs,
@@ -2186,8 +2297,8 @@ exist only on the platform of JDK 8.
 
 error-prone compiles `check_api` with JDK 21's javac, in which
 `Types.SignatureGenerator` is a static class, and the comparison, which
-compiled it with javac 25 against JDK 25's classes, where the class is
-inner, reported 2,750 setup lines.
+compiles it with javac 27 against JDK 27's classes, where the class is
+inner, reports setup lines.
 
 ## REQ-9991
 
@@ -2247,7 +2358,7 @@ although the build compiles it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
@@ -2269,7 +2380,13 @@ MUST name the producer compilation of the variant that source set
 compiles against: a shared source set the root source set that owns the
 metadata archive (`commonMain`, else the first source set by name that
 has no parent among the target's), a JVM source set the JVM compilation,
-and an Android source set the Android variant's compilation.
+and an Android source set the Android variant's compilation. Gradle
+custom outgoing archives that package one source set's class output MUST
+name that source set's compilation. Other custom outgoing archives MUST
+remain binary classpath entries. Android Kotlin compilations MUST read
+the compiler-selected artifact variant, preserve resolved artifacts and
+their coordinates when other entries fail, and read the compile
+configuration if the compiler libraries are empty.
 
 javac reads the first copy of a class the class path holds. guava's
 tests read `PublicSuffixPatterns` from the `guava` module, which the

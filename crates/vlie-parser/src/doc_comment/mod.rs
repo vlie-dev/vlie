@@ -9,6 +9,7 @@
 //! parse of the file: the declarations it documents come from the tree, and
 //! the references inside a comment are read by the Java grammar of types.
 
+mod items;
 mod markdown;
 mod reference;
 mod scan;
@@ -20,6 +21,7 @@ mod tests;
 mod text;
 mod tree;
 
+pub use items::{DocItem, ReferenceTag};
 pub use tags::{
     DeclarationKind, DeclarationKinds, STANDARD_TAGS, StandardTag, TagContent, TagForm, TagSpec,
     lookup_tag,
@@ -70,6 +72,9 @@ pub struct DocComment {
     pub main_description: Vec<DocNode>,
     /// The block tags following the main description.
     pub block_tags: Vec<BlockTag>,
+    /// The references of a Markdown comment's reference links, such as
+    /// `[String]`, which the comment defines no link for.
+    pub markdown_links: Vec<DocReference>,
 }
 
 impl DocComment {
@@ -216,6 +221,7 @@ fn read(text: &text::CommentText, style: scan::Style) -> DocComment {
         problems: scanned.problems,
         main_description: scanned.main_description,
         block_tags: scanned.block_tags,
+        markdown_links: scanned.markdown_links,
     }
 }
 
@@ -246,6 +252,33 @@ impl AttachedComment {
             AttachedComment::Markdown(lines) => parse_markdown(lines),
         }
     }
+}
+
+/// The documentation comment that starts at `token`, one
+/// [`starts_doc_comment`] accepts: the token itself, or the run of `///`
+/// lines it opens.
+pub fn comment_starting_at(token: &SyntaxToken) -> Option<AttachedComment> {
+    if !starts_doc_comment(token) {
+        return None;
+    }
+    if token.kind() == SyntaxKind::DOC_COMMENT {
+        return Some(AttachedComment::Block(token.clone()));
+    }
+    let mut lines = vec![token.clone()];
+    let mut between = Vec::new();
+    let mut next = token.next_token();
+    while let Some(t) = next {
+        next = t.next_token();
+        if matches!(t.kind(), SyntaxKind::WHITESPACE | SyntaxKind::NEWLINE) {
+            between.push(t);
+        } else if is_markdown_line(&t) && joins_markdown_lines(&between) {
+            between.clear();
+            lines.push(t);
+        } else {
+            break;
+        }
+    }
+    Some(AttachedComment::Markdown(lines))
 }
 
 /// Whether the white space tokens `between` join two `///` lines into one

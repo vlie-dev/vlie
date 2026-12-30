@@ -1,7 +1,7 @@
 ## Source
 //! tests: J90002 long-left-associative-chain
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8797e1f3a8cc05ba
+//! verdict: javac 27.0.1.1 accept h=8797e1f3a8cc05ba
 // Distinguishes 2,000 and 2,001 left-associative local string concatenation
 // operands across the HIR recursion limit (JLS 15.7.1, 15.18.1), and checks
 // both `&&` true-introduction and `||` negated false-introduction chains of

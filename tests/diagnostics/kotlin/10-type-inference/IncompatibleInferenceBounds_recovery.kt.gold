@@ -1,0 +1,21 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2a7193831f13d881 ARGUMENT_TYPE_MISMATCH@9:40 INITIALIZER_TYPE_MISMATCH@14:20
+//! tests: K10004 recovery
+class A
+class B
+class Box<U>
+
+class Holder {
+    fun <X> g(p: Box<X>, q: Box<X>) {}
+    fun f(a: Box<A>, b: Box<B>) { g(a, b) }
+                               // ^^^^^^^ K10004
+}
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  9:35..9:42    "g(a, b)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  14:22..14:28  ""text""

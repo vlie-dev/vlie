@@ -1,7 +1,7 @@
 //! tests: J08007 primitive-pattern-convertible
 //! preview: true
 //! expect: none
-//! verdict: javac 25.0.5 accept h=98cb4f7cb9ba5aeb
+//! verdict: javac 27.0.1.1 accept h=98cb4f7cb9ba5aeb
 class PrimitiveCastabilityValid {
     record Box(Integer x) {}
 

@@ -148,7 +148,8 @@ as qualifiers (`REQ-2901`):
   (`ClassViewKey`), `check_enabled`, `type_decl`, `functions` (for the
   checks that read lowered bodies without inference, such as constant
   folding), `cst_root`, `import_map`, `resolve_type_ref_at` (with
-  enclosing class/type-parameter scoping), and
+  enclosing class/type-parameter scoping), `lexical_type_declaration`
+  (source identity for members of local and anonymous classes), and
   `member_type_is_ambiguous`. Under `REQ-2912`, semantic checks read
   declarations, resolution, and declaration-level type helpers
   (`SubtypeChecker`, `parameterized_supertypes`, `direct_supertypes`,

@@ -61,6 +61,8 @@ fn project(variants: Option<serde_json::Value>) -> tempfile::TempDir {
     }
     let model = serde_json::json!({
         "version": 3,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "build_system": "gradle",
         "jar_pool": [
             archive("kmplib", "kmplib-metadata-1.0.jar", "commonMain"),

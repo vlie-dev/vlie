@@ -1,0 +1,16 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun f(c: Boolean) {
+    while (run { if (c) break; c }) {} //~ K19001 loop-condition
+}
+
+fun g(c: Boolean) {
+    for (x in listOf(run { if (c) break; 1 })) {} //~ K19001 loop-condition
+}
+
+## Diagnostics
+  (count: 2)
+K19001    KBreakOutsideLoop                    A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  5:25..5:30    "break"
+K19001    KBreakOutsideLoop                    A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  9:35..9:40    "break"

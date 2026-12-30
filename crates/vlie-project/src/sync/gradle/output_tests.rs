@@ -139,7 +139,7 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
         "settings.gradle",
         "rootProject.name = 'p'\n\
          include 'android-variant'\n\
-         include 'android-fallback'\n",
+         include 'android-fallback', 'android-kmp'\n",
     );
 
     write(
@@ -161,7 +161,11 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
          class AndroidVariantExt { List sourceSets; List applicationVariants; List bootClasspath = [] }\n\
          extensions.add('android', new AndroidVariantExt(\n\
            sourceSets: [set('main'), set('test'), set('androidTest')],\n\
-           applicationVariants: [variant]))\n",
+           applicationVariants: [variant]))\n\
+         def kt = { n -> new Expando(name: n, dependsOn: [],\n\
+           kotlin: new Expando(srcDirs: [file(\"src/$n/kotlin\")])) }\n\
+         extensions.add('kotlin', new Expando(\n\
+           sourceSets: [kt('main'), kt('test'), kt('androidTest')]))\n",
     );
     write(
         "android-variant/src/main/java/p/M.java",
@@ -182,6 +186,10 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
          def dirProp = { File f -> new Expando(asFile: new Expando(getOrNull: { f })) }\n\
          extensions.add('android', new Expando(\n\
            sourceSets: [set('main'), set('test')], bootClasspath: []))\n\
+         def kt = { n -> new Expando(name: n, dependsOn: [],\n\
+           kotlin: new Expando(srcDirs: [file(\"src/$n/kotlin\")])) }\n\
+         extensions.add('kotlin', new Expando(\n\
+           sourceSets: [kt('main'), kt('test'), kt('androidTest')]))\n\
          tasks.register('compileDebugJavaWithJavac') {\n\
            ext.classpath = files()\n\
            ext.destinationDirectory = dirProp(file('build/fallback-main'))\n\
@@ -202,6 +210,35 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
         "android-fallback/src/test/java/p/FT.java",
         "package p; class FT {}\n",
     );
+
+    for module in ["android-variant", "android-fallback"] {
+        for name in ["main", "test", "androidTest"] {
+            write(&format!("{module}/src/{name}/kotlin/K.kt"), "class K");
+        }
+    }
+    write(
+        "android-kmp/build.gradle",
+        r#"
+        def source = { n -> new Expando(name:n, dependsOn:[],
+            kotlin:new Expando(srcDirs:[file("src/$n/kotlin")])) }
+        def sets = ['androidMain', 'androidHostTest', 'androidDeviceTest'].collect(source)
+        def compilation = { ss ->
+            def conf = configurations.create(ss.name + 'CompileClasspath')
+            new Expando(name:ss.name, defaultSourceSet:ss,
+                compileDependencyConfigurationName:conf.name,
+                output:new Expando(classesDirs:files()), associatedCompilations:[])
+        }
+        def comps = sets.collect(compilation)
+        comps[1].associatedCompilations = [comps[0]]
+        comps[2].associatedCompilations = [comps[0]]
+        extensions.add('kotlin', new Expando(kotlinPluginVersion:'2.4.20',
+            targets:[new Expando(platformType:'androidJvm', compilations:comps)],
+            sourceSets:sets))
+    "#,
+    );
+    for name in ["androidMain", "androidHostTest", "androidDeviceTest"] {
+        write(&format!("android-kmp/src/{name}/kotlin/K.kt"), "class K");
+    }
 
     let mut options = SyncOptions::new(root.clone());
     options.offline = true;
@@ -245,6 +282,18 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
     );
     assert_eq!(comp(":android-variant", "androidTest").java_output, None);
 
+    for name in ["test", "androidTest"] {
+        assert_eq!(
+            comp(":android-variant", name).friend_compilations,
+            vec!["main"]
+        );
+    }
+    assert!(
+        comp(":android-variant", "main")
+            .friend_compilations
+            .is_empty()
+    );
+
     let af_root = root.join("android-fallback");
     assert_eq!(
         comp(":android-fallback", "main")
@@ -260,6 +309,23 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
             .map(Path::new),
         Some(af_root.join("build/fallback-test-d").as_path())
     );
+    for name in ["test", "androidTest"] {
+        let test = comp(":android-fallback", name);
+        assert_eq!(test.friend_compilations, vec!["main"]);
+        assert!(test.depends_on.contains(&"main".into()));
+    }
+    assert!(
+        comp(":android-fallback", "androidTest")
+            .source_roots
+            .iter()
+            .any(|path| path.ends_with("androidTest/kotlin"))
+    );
+    for name in ["androidHostTest", "androidDeviceTest"] {
+        assert_eq!(
+            comp(":android-kmp", name).friend_compilations,
+            vec!["androidMain"]
+        );
+    }
 }
 
 /// A Scala-only producer has no Java or Kotlin source roots, but its class
@@ -471,4 +537,148 @@ fn scala_only_output_reaches_kotlin_compilation() {
     assert!(incomplete.contains(&(":java".into(), "test".into())));
     assert!(!incomplete.contains(&(":java".into(), "main".into())));
     assert!(!incomplete.contains(&(":kotlin".into(), "main".into())));
+}
+
+/// A named outgoing test artifact supplies the test compilation even when
+/// its archive task has a custom name and destination.
+#[test]
+fn gradle_custom_test_archive_reaches_consumer_compilation() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, content: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'p'\ninclude 'producer', 'consumer'",
+    );
+    write(
+        "producer/build.gradle",
+        r#"
+        plugins { id 'java' }
+        configurations {
+            testArtifacts { canBeConsumed = false; canBeResolved = false }
+            inheritedArtifacts {
+                canBeConsumed = true; canBeResolved = false
+                extendsFrom testArtifacts
+            }
+            combinedArtifacts { canBeConsumed = true; canBeResolved = false }
+        }
+        def fixtures = tasks.register('packageFixtures', Jar) {
+            archiveFileName = 'fixtures.jar'
+            from sourceSets.test.output
+        }
+        def combined = tasks.register('packageCombined', Jar) {
+            archiveFileName = 'combined.jar'
+            from sourceSets.main.output
+            from sourceSets.test.output
+        }
+        artifacts {
+            testArtifacts fixtures
+            combinedArtifacts combined
+        }
+        // A partially compiled archive still has both sets of writers.
+        tasks.named('compileTestJava') { enabled = false }
+    "#,
+    );
+    write(
+        "producer/src/main/java/p/Main.java",
+        "package p; public class Main {}",
+    );
+    write(
+        "producer/src/test/java/p/Fixture.java",
+        "package p; public class Fixture {}",
+    );
+    // Simulate the output present after only main has compiled and an
+    // earlier archive exists. Sync reads the model without compiling test.
+    write("producer/build/classes/java/main/p/Main.class", "fixture");
+    write("producer/build/libs/combined.jar", "fixture");
+    write(
+        "consumer/build.gradle",
+        r#"
+        plugins { id 'java' }
+        sourceSets { integrationTest; combinedTest }
+        dependencies {
+            integrationTestImplementation project(path: ':producer',
+                configuration: 'inheritedArtifacts')
+            combinedTestImplementation project(path: ':producer',
+                configuration: 'combinedArtifacts')
+        }
+    "#,
+    );
+    write(
+        "consumer/src/integrationTest/java/c/Consumer.java",
+        "package c; class Consumer { p.Fixture fixture; }",
+    );
+    write(
+        "consumer/src/combinedTest/java/c/Consumer.java",
+        "package c; class Consumer {}",
+    );
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    let consumer = model
+        .modules
+        .iter()
+        .find(|module| module.id == ":consumer")
+        .unwrap();
+    let test = consumer
+        .compilations
+        .iter()
+        .find(|comp| comp.name == "integrationTest")
+        .unwrap();
+    assert!(
+        test.classpath.contains(&crate::ClasspathItem::Compilation {
+            module: ":producer".into(),
+            compilation: "test".into(),
+        }),
+        "{:?}",
+        test.classpath
+    );
+    assert!(!test.classpath_incomplete);
+    assert!(consumer.module_deps.iter().any(|edge| {
+        edge.id == ":producer"
+            && edge.scope == "integrationTest"
+            && edge.compilation.as_deref() == Some("test")
+    }));
+    assert!(!consumer.module_deps.iter().any(|edge| {
+        edge.id == ":producer" && edge.scope == "integrationTest" && edge.compilation.is_none()
+    }));
+    let combined = consumer
+        .compilations
+        .iter()
+        .find(|comp| comp.name == "combinedTest")
+        .unwrap();
+    // The binary is already present for the model task. It may not be
+    // replaced with the one source compilation whose classes exist on disk.
+    assert!(
+        root.join("producer/build/classes/java/main/p/Main.class")
+            .is_file()
+    );
+    assert!(
+        !root
+            .join("producer/build/classes/java/test/p/Fixture.class")
+            .exists()
+    );
+    assert!(
+        combined.classpath.iter().any(|entry| match entry {
+            crate::ClasspathItem::Archive { index } => {
+                model.jar_pool[*index].path.ends_with("combined.jar")
+            }
+            _ => false,
+        }),
+        "{:?}",
+        combined.classpath
+    );
+    assert!(
+        !consumer
+            .module_deps
+            .iter()
+            .any(|edge| { edge.id == ":producer" && edge.scope == "combinedTest" })
+    );
 }

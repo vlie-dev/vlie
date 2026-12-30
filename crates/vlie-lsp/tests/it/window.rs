@@ -232,6 +232,53 @@ async fn retry_refuses_a_folder_whose_trust_was_revoked() {
     assert_no_retry_started(&mut client).await;
 }
 
+/// REQ-0757: trust revoked after a sync was accepted refuses it where it
+/// runs, and the log and the notice still say how to grant trust.
+#[tokio::test]
+async fn a_sync_refused_after_it_was_accepted_names_the_remedy() {
+    let workspace = tempfile::Builder::new()
+        .prefix("vlie ws ")
+        .tempdir()
+        .unwrap();
+    let trust = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    vlie_project::trust_workspace_in(root, Some(trust.path())).unwrap();
+    let mut client = session_in(
+        &workspace,
+        &[POM],
+        json!({"window": {"workDoneProgress": true}}),
+        Value::Null,
+        Some(trust.path().to_path_buf()),
+    )
+    .await;
+    client.skipped.clear();
+    client.withheld.push(CREATE_PROGRESS.to_owned());
+    client.withheld.push(FAILURE_PROMPT.to_owned());
+    sync_workspace(&mut client, 2).await;
+    let progress = client.server_request(CREATE_PROGRESS).await;
+    assert!(vlie_project::revoke_workspace_in(root, Some(trust.path())).unwrap());
+    client.answer(&progress, &Value::Null);
+
+    let reason = format!(
+        "this workspace isn't trusted, so its Maven build won't run; to trust it, pass this \
+         directory to 'vlie trust --grant': {}",
+        root.display()
+    );
+    let log = loop {
+        let log = client.notification("window/logMessage").await;
+        if log["params"]["type"] == 1 {
+            break log;
+        }
+    };
+    assert_eq!(
+        log["params"]["message"],
+        format!("project sync of {} failed: {reason}", root.display()),
+        "{log}"
+    );
+    let notice = client.server_request(FAILURE_PROMPT).await;
+    assert_eq!(notice["params"]["message"], reason, "{notice}");
+}
+
 #[tokio::test]
 async fn a_rejected_sync_prompt_falls_back_to_an_error_notice() {
     let (mut client, workspace) = session(&[], json!({}), true).await;
@@ -742,7 +789,8 @@ async fn an_added_folder_is_offered_once_a_session() {
     std::fs::create_dir(synced.path().join(".vlie")).unwrap();
     std::fs::write(
         synced.path().join(".vlie/project.json"),
-        r#"{"version": 2, "modules": []}"#,
+        json!({"version": 2, "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(synced.path(), None), "modules": []}).to_string(),
     )
     .unwrap();
     let first = tempfile::tempdir().unwrap();
@@ -929,7 +977,9 @@ async fn an_accepted_offer_is_dropped_once_the_folder_is_synced() {
     std::fs::create_dir(root.join(".vlie")).unwrap();
     std::fs::write(
         root.join(".vlie/project.json"),
-        r#"{"version": 2, "modules": []}"#,
+        json!({"version": 2, "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(root, None), "modules": []})
+        .to_string(),
     )
     .unwrap();
 

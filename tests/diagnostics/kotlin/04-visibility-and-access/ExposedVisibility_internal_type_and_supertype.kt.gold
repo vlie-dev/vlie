@@ -1,0 +1,19 @@
+## Source
+//! tests: K04001 internal-type-and-supertype
+//! verdict: kotlinc 2.4.20 reject h=d6b49c847f11b286 EXPOSED_SUPER_CLASS@5:16 EXPOSED_FUNCTION_RETURN_TYPE@10:5 EXPOSED_PARAMETER_TYPE@10:12
+private open class Marker
+
+class Tagged : Marker()
+            // ^^^^^^ K04001
+
+internal class ModuleOnly
+
+fun expose(m: ModuleOnly): ModuleOnly = m
+           // ^^^^^^^^^^ K04001
+                        // ^^^^^^^^^^ K04001
+
+## Diagnostics
+  (count: 3)
+K04001    KExposedVisibility                   'Tagged' exposes the supertype type 'Marker', which is less visible than 'Tagged' itself. Widen 'Marker', or reduce the visibility of 'Tagged'.  5:16..5:22    "Marker"
+K04001    KExposedVisibility                   'expose' exposes the parameter type 'ModuleOnly', which is less visible than 'expose' itself. Widen 'ModuleOnly', or reduce the visibility of 'expose'.  10:15..10:25  "ModuleOnly"
+K04001    KExposedVisibility                   'expose' exposes the return type 'ModuleOnly', which is less visible than 'expose' itself. Widen 'ModuleOnly', or reduce the visibility of 'expose'.  10:28..10:38  "ModuleOnly"

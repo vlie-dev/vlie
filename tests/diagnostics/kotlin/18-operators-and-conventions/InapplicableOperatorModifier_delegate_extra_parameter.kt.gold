@@ -1,0 +1,17 @@
+## Source
+//! language-version: 2.4
+//! verdict: kotlinc 2.4.20 reject h=f2484e357041265d INAPPLICABLE_OPERATOR_MODIFIER@10:1 INAPPLICABLE_OPERATOR_MODIFIER@11:1
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import kotlin.reflect.KProperty
+
+class V
+
+operator fun V.getValue(a: Any?, p: KProperty<*>, extra: Int) = 1 //~ K18002 delegate-extra-parameter
+operator fun V.setValue(a: Any?, p: KProperty<*>, v: Int, extra: Int) {} //~ K18002 delegate-extra-parameter
+
+## Diagnostics
+  (count: 2)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  10:1..10:9    "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'setValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  11:1..11:9    "operator"

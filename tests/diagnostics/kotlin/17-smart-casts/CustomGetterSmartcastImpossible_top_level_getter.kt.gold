@@ -1,0 +1,14 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val current: String? get() = null
+
+fun length(): Int {
+    if (current != null) return current.length
+                             // ^^^^^^^ K17002 top-level-getter
+    return 0
+}
+
+## Diagnostics
+  (count: 1)
+K17002    KCustomGetterSmartcastImpossible     Smart cast to 'String' is impossible because 'current' is a property with a custom getter. Copy it to a local 'val' first, then use that.  6:33..6:40    "current"

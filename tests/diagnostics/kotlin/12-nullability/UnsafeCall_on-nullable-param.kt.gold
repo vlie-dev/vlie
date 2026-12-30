@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=8430e3e779e68b7b UNSAFE_CALL@3:32
+//! tests: K12004 on-nullable-param
+fun length(s: String?): Int = s.length
+                           // ^ K12004
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  3:31..3:32    "s"

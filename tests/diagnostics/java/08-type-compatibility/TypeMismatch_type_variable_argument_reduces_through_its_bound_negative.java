@@ -1,6 +1,6 @@
 //! tests: J08001 type-variable-argument-reduces-through-its-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1dc1062ba7ea546c
+//! verdict: javac 27.0.1.1 accept h=1dc1062ba7ea546c
 // A type variable passed for a parameter whose declared bound names other
 // variables reduces through its own bound with that bound's arguments, so
 // `run(transfer)` for a `T extends Transfer<A, S>` gives `V` the caller's

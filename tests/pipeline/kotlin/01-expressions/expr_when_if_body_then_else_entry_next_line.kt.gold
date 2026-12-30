@@ -8,9 +8,10 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 5)
+  (count: 6)
 K06004    KUnresolvedReference                 Unresolved reference 'x'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:29..2:30    "x"
 K06004    KUnresolvedReference                 Unresolved reference 'a'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:15..3:16    "a"
+K01067    KInvalidIfAsExpression               An 'if' used as an expression must have an 'else' branch. Add 'else', or use the 'if' as a statement.  4:18..4:36    "if (cond) return b"
 K06004    KUnresolvedReference                 Unresolved reference 'cond'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:22..4:26    "cond"
 K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  4:28..4:36    "return b"
 K06004    KUnresolvedReference                 Unresolved reference 'b'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:35..4:36    "b"
@@ -259,8 +260,8 @@ Scopes {
   112..114    " 1"                  Literal             Int
   108..114    " c = 1"              Assign              Unit
   106..116    " { c = 1 }"          Block               Unit
-  31..118     " when (x) {"         Match               <error>
-  21..118     " fun f() = when (x) {"  Lambda              () -> <error>
+  31..118     " when (x) {"         Match               Unit
+  21..118     " fun f() = when (x) {"  Lambda              () -> Unit
   7..120      " {"                  Block               Unit
 
 ## FileImportMap

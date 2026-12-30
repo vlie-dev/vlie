@@ -129,6 +129,10 @@ duplicate assignments (`J21002`, or `J21003` across a loop back edge):
 - A declared constructor that can complete normally with a field
   unassigned reports `J21001` at the constructor body's closing brace
   (paths ending in `throw` require no assignment).
+- A record's fields are its components', blank and `final` (JLS 8.10.3),
+  so a constructor the record declares is checked for each of them. A
+  compact constructor assigns the ones its body leaves alone (JLS
+  8.10.4.2), so its end reports only a field assigned on some paths.
 - A plugin-added constructor carrying `assigns`
   (`FieldInit::PluginConstructor`, `REQ-1509`) is checked alongside
   source constructors: instance field initializers and instance
@@ -174,9 +178,11 @@ in the in-state fires `J21001` (REQ-5000, REQ-9754), in unreachable code
 too, as javac reports: code after a `return` starts with every variable
 definitely assigned (JLS 16), so a read there fires only for a local
 declared in that code, and a method reference `local::m` reads its
-receiver (JLS 15.13.3). Also fires at a declared constructor's closing
-brace, at a plugin-added constructor's `origin` annotation (or cause
-declaration), or at a blank `static final` field's declarator when
+receiver (JLS 15.13.3). After a switch expression whose colon-form
+groups miss a value of the selector, the path out of the last group
+counts as dead too (SPC-0620). Also fires at a declared constructor's
+closing brace, at a plugin-added constructor's `origin` annotation (or
+cause declaration), or at a blank `static final` field's declarator when
 normal completion leaves a blank `final` field—including one made
 `final` by a processor plugin—unassigned (`REQ-1509`). Each constructor
 return incorporates the effects of the `finally` blocks it leaves. A
@@ -277,9 +283,10 @@ For `final` fields (`vlie-infer`, `walk/final_fields.rs`), assignments
 to a `final` field that the assigning body may not initialize—in a
 method, to another class's field, through a receiver other than simple
 name or `this.name`, to a `static` field from an instance body or vice
-versa, or to any compile-time constant—fire `J21006`. Assignments to
-blank `final` fields in their own class's constructors or initializers
-are left to flow analysis.
+versa, to a component's field in a record's compact constructor, or to
+any compile-time constant—fire `J21006`. Assignments to blank `final`
+fields in their own class's constructors or initializers are left to
+flow analysis.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`) and type inference
   (`vlie-infer`)
@@ -391,12 +398,14 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21001` | `read-in-unreachable-code`                                    | after a `return`, a local the dead code declares is read before it is assigned there, beside the `J20001` the `return` causes                                                                                                          |
 | `J21001` | `outer-local-read-in-unreachable-code`                        | near miss: after a `return`, a local declared before it and never assigned is read, vacuously assigned there (JLS 16)                                                                                                                  |
 | `J21001` | `method-reference-receiver-unassigned`                        | `target::hashCode` names a local never assigned as its receiver                                                                                                                                                                        |
+| `J21001` | `read-after-switch-expression-that-completes`                 | a local is read after a switch expression whose last arm ends without a value: groups that cover the selector and a rule keep the state at their end, groups that miss a value leave the local assigned (JLS 16)                       |
 | `J21002` | `assigned-after-conditional-assignment`                       | a blank `final` assigned on one branch is assigned again after the branch                                                                                                                                                              |
 | `J21002` | `assigned-in-try-and-catch`                                   | a blank `final` assigned in a `try` with no call is assigned again in its `catch`                                                                                                                                                      |
 | `J21002` | `assigned-twice-in-unreachable-code`                          | after a `return`, a blank `final` the dead code declares is assigned twice there                                                                                                                                                       |
 | `J21002` | `assigned-twice-in-sequence`                                  | a blank `final` is assigned and then assigned again on the same path                                                                                                                                                                   |
 | `J21002` | `loop-local-assigned-twice`                                   | a `final` declared in a loop body is assigned twice in one iteration                                                                                                                                                                   |
 | `J21002` | `switch-local-assigned-after-fallthrough-in-loop`             | in a `switch` in a loop, a `case` assigns a blank `final` local an earlier `case` declares, assigns and falls into it from                                                                                                             |
+| `J21002` | `assigned-after-switch-expression-that-completes`             | the last arm of a switch expression assigns a blank `final` and ends without a value, and the local is assigned again after the switch, unless the groups miss a value                                                                 |
 | `J21002` | `possibly-assigned-before-loop`                               | a blank `final` assigned on one branch before a loop is assigned in the loop                                                                                                                                                           |
 | `J21002` | `field-assigned-after-this-call`                              | a constructor that starts with `this(...)` assigns a blank `final` field                                                                                                                                                               |
 | `J21002` | `field-assigned-twice`                                        | a constructor assigns a blank `final` field and then `this.q` again                                                                                                                                                                    |
@@ -411,6 +420,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21003` | `assigned-in-while-loop`                                      | a blank `final` declared before a `while` loop is assigned in its body                                                                                                                                                                 |
 | `J21003` | `assigned-in-do-loop`                                         | a blank `final` declared before a `do` loop is assigned in its body                                                                                                                                                                    |
 | `J21003` | `assigned-under-condition-in-loop`                            | a blank `final` declared before a `for` loop is assigned under an `if` in its body                                                                                                                                                     |
+| `J21003` | `assigned-in-loop-in-switch-expression-that-completes`        | the last group of a switch expression in a `while` body assigns a blank `final` and ends without a value, unless the groups miss a value                                                                                               |
 | `J21003` | `declaration-resets-each-iteration`                           | near miss: a `final` assigned before a `break`, loop-local locals assigned once and captured, a for-each variable captured, and a local assigned on both branches captured                                                             |
 | `J21003` | `loop-local-final`                                            | near miss: a `final` declared inside the loop body is initialized once per iteration                                                                                                                                                   |
 | `J21004` | `blank-final-field`                                           | a class with no constructor and no initializer declares a blank `final` instance field                                                                                                                                                 |
@@ -427,6 +437,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21002` | `lombok-constructor-assigns-a-field-an-initializer-assigned`  | an initializer block assigns a blank `final` field that `@AllArgsConstructor`'s constructor assigns again, reported at the annotation (REQ-1509)                                                                                       |
 | `J21001` | `local-class-constructor-leaves-field`                        | a local class's constructor assigns its blank `final` field on one branch only, reported at the constructor's closing brace                                                                                                            |
 | `J21001` | `constructor-leaves-second-field`                             | the second top-level class's constructor leaves one variable of a multi-name blank `final` field declaration unassigned (REQ-9754)                                                                                                     |
+| `J21001` | `record-component-left-unassigned`                            | a record's canonical, non-canonical and compact constructors and a local record's leave a component's field unassigned, and a compact one reads one                                                                                    |
+| `J21001` | `record-component-assigned`                                   | near miss: a canonical constructor assigns every component, another delegates, and a compact one reassigns its parameter                                                                                                               |
 | `J21001` | `blank-field-in-class-with-attribution-error`                 | near miss for `J21001`: a never-assigned blank `static final` field in a class one of whose methods has a case label error                                                                                                             |
 | `J21001` | `boolean-ternary-definite-assignment`                         | near miss: an `if` whose condition is a `boolean` conditional that assigns `ns` in both arms returns `ns`, because it is definitely assigned when the condition is true (JLS 16.1.5)                                                   |
 | `J21001` | `pattern-after-exhaustive-switch-in-field-init`               | near miss: in a constructor, an enhanced switch over a sealed interface introduces a pattern variable shadowing a blank `final` field of the same name and assigns another blank `final` field on every arm (JLS 6.3.2, 14.11.2, 16.9) |
@@ -463,6 +475,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21006` | `final-pattern-variable-assigned`                             | a `final` pattern variable, top level, annotated in a record pattern and in a case label, is assigned                                                                                                                                  |
 | `J21006` | `final-field-assigned-in-method`                              | a method assigns an initialized `final` field by its simple name and a blank one as `this.blank`                                                                                                                                       |
 | `J21006` | `constant-field-assigned-in-constructor`                      | a constructor assigns a `static final` constant                                                                                                                                                                                        |
+| `J21006` | `component-field-assigned-in-compact-constructor`             | a record's compact constructor assigns `this.value`                                                                                                                                                                                    |
 | `J21006` | `blank-final-field-in-constructor`                            | near miss: a constructor assigns blank `final` fields by simple name and as `this.b`, and a static initializer a blank `static final` one                                                                                              |
 | `J21006` | `multi-catch-parameter-assigned`                              | a `final` multi-catch parameter is assigned a value of the alternatives' least upper bound                                                                                                                                             |
 | `J21006` | `lombok-field-defaults-make-a-field-final`                    | a method assigns a field `@FieldDefaults(makeFinal = true)` makes final, and a `@NonFinal` one it leaves alone (REQ-1470)                                                                                                              |

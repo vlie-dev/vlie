@@ -1,0 +1,35 @@
+## Source
+//! tests: J08043 value-with-its-own-error
+//! verdict: javac 27.0.1.1 reject h=bce67cad08b13803 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@8:20 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@8:28 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@16:25
+// javac reports the value at its tree's own position, so an error at another
+// position inside the value stays.
+class Main {
+    void operator() {
+        Runnable task = () -> {
+            return missing + 1;
+//~^ J08043
+//~^^ J06004
+        };
+    }
+
+    void argument() {
+        Runnable task = () -> {
+            return call(missing);
+//~^ J08043
+//~^^ J06004
+        };
+    }
+
+    int call(int value) {
+        return value;
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  8:20..8:27    "missing"
+J08043    LambdaReturnsValueForVoid            Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.  8:20..8:31    "missing + 1"
+          reported  8:28
+J08043    LambdaReturnsValueForVoid            Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.  16:20..16:33  "call(missing)"
+          reported  16:24
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  16:25..16:32  "missing"

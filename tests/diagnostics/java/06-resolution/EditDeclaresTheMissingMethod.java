@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=f730c912589a5298 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@9:16
+//! verdict: javac 27.0.1.1 reject h=f730c912589a5298 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@9:16
 // ===== file: A.java =====
 class A {
     void n() {}

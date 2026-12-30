@@ -1,5 +1,5 @@
 //! tests: J15006 repeated-after-type-parameters
-//! verdict: javac 25.0.5 reject h=1f4aa669ca33ae07 compiler.err.duplicate.annotation.missing.container@12:19
+//! verdict: javac 27.0.1.1 reject h=1f4aa669ca33ae07 compiler.err.duplicate.annotation.missing.container@12:19
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

@@ -1,6 +1,6 @@
 //! options: --add-reads b=c
 //! tests: J04003 add-reads-of-another-module
-//! verdict: javac 25.0.5 reject h=46324b0e6cb7570f compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@24:8
+//! verdict: javac 27.0.1.1 reject h=46324b0e6cb7570f compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@24:8
 // ===== file: a/module-info.java =====
 module a {
     exports pkga;

@@ -1,6 +1,6 @@
 //! tests: J10001 anonymous-denotable-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=65d3845b004a90bd
+//! verdict: javac 27.0.1.1 accept h=65d3845b004a90bd
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;

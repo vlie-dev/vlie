@@ -1,8 +1,12 @@
 //! expect: none
-//! verdict: javac 25.0.5 reject h=a31599e2308db6f7 compiler.err.module.not.found.on.module.source.path@4:1 compiler.err.not.in.module.on.module.source.path@6:1 compiler.err.not.in.module.on.module.source.path@8:1
+//! module-source-path: none
+//! verdict: javac 27.0.1.1 accept h=6b91acbebd16c79e
 // ===== file: src/main/java/module-info.java =====
+// MODULE: :main ->
 module m { exports p; }
 // ===== file: src/main/java/p/A.java =====
+// MODULE: :main ->
 package p; public class A {}
 // ===== file: src/test/java/p/ATest.java =====
+// MODULE: :test -> :main
 package p; public class ATest {}

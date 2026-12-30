@@ -1,6 +1,7 @@
+//! release: 25
 //! tests: J09010 raw-argument-of-inferred-variable-type
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=341c2a31b943c4ea compiler.warn.raw.class.use@20:30 compiler.warn.raw.class.use@22:28 compiler.warn.raw.class.use@22:45 compiler.warn.raw.class.use@25:33 compiler.warn.raw.class.use@25:48 compiler.warn.raw.class.use@28:14 compiler.warn.raw.class.use@28:41
+//! verdict: javac 25.0.5 accept h=aee36cc4f5670203 compiler.warn.raw.class.use@21:30 compiler.warn.raw.class.use@23:28 compiler.warn.raw.class.use@23:45 compiler.warn.raw.class.use@26:33 compiler.warn.raw.class.use@26:48 compiler.warn.raw.class.use@29:14 compiler.warn.raw.class.use@29:41
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;

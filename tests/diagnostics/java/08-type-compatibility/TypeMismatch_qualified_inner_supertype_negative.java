@@ -1,6 +1,6 @@
 //! tests: J08001 qualified-inner-supertype
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8ec911bd057a57b4
+//! verdict: javac 27.0.1.1 accept h=8ec911bd057a57b4
 import java.util.List;
 
 class Out<T> {

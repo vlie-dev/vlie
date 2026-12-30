@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=934b713499905069 compiler.err.cant.resolve(-,kindname.class)@2:2 compiler.err.annotation.value.must.be.name.value@2:13 compiler.err.expected@2:14
+@Foo(a = 1, b 2) class Bar {}
+          // ^ J01025 element-pair-without-equals
+//~^^ J06007 unresolved-annotation-type
+//          ^ J01101
+
+## Diagnostics
+  (count: 3)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Foo'. Import it, add the dependency, or correct the name.  2:2..2:5      "Foo"
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  2:13..2:14    "b"
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  2:14..2:14    ""

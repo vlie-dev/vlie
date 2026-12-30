@@ -2,7 +2,7 @@
 //! tests: J32004 read-in-lambda-or-class
 //! expect: none
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=52654a0fb408f96e
+//! verdict: javac 27.0.1.1 accept h=52654a0fb408f96e
 // Each resource is read by a name that resolves to its variable: in a
 // lambda, an anonymous class, a local class's field initializer, a later
 // resource's initializer, and an anonymous class nested in another.

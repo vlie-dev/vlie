@@ -1,5 +1,5 @@
 //! tests: J10002 numeric-conditional-lambda-result-promotes
-//! verdict: javac 25.0.5 reject h=856258c525613e24 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@15:24 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@19:24
+//! verdict: javac 27.0.1.1 reject h=856258c525613e24 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@15:24 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@19:24
 // A conditional whose operands are both numeric has their promoted type (JLS
 // 15.25.2), so the lambda body gives `V` the lower bound `Double` alone,
 // which meets no `Float`, and `Long`, which meets no `Integer`.

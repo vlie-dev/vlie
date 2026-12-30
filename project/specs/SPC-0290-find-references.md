@@ -231,13 +231,14 @@ current archive or a fresh semantic query.
   file's diagnostic stages. Kotlin type references and imports that name
   type aliases use `DefKind::TypeAlias` and the alias usage key.
 - **Documentation references**: The same index records resolved Kotlin
-  KDoc links by their declared-view symbol and link range. Resolution
-  uses the scope of the documented declaration, the same resolver used
-  by document-link navigation (`SPC-0282`). The index exposes code uses
-  through `of` and `iter`, documentation uses through `documentation_of`
-  and `documentation`, and both kinds of symbol through `mentions` and
-  `symbols`. Editor reference search and the persisted usage projection
-  use the code references.
+  KDoc links and Javadoc references by their declared-view symbol and
+  range. Resolution uses the scope of the documented declaration, as
+  document-link navigation does (`SPC-0282`); Javadoc references come
+  from the file's `doc_reference_targets` table (`SPC-1828`). The index
+  exposes code uses through `of` and `iter`, documentation uses through
+  `documentation_of` and `documentation`, and both kinds of symbol
+  through `mentions` and `symbols`. Editor reference search and the
+  persisted usage projection use the code references.
 - **Body references**: Walks every body in
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`
@@ -315,7 +316,9 @@ current archive or a fresh semantic query.
   uses to a rewrite that edits calls (`SPC-0370`).
 - **Type and import references**: Walks non-nested type references and
   imports segment by segment with `qualified_symbol`, emitting
-  `ReferenceKind::Import` or `ReferenceKind::TypeRef`. An import's last
+  `ReferenceKind::Import` or `ReferenceKind::TypeRef`. The enclosing
+  class path and header declaration identity are those of navigation,
+  including unnamed Kotlin companions (`SPC-0600`). An import's last
   name also emits a `ReferenceKind::Import` for each member or top-level
   function and property it imports, every overload
   (`navigation::imported_callables`).

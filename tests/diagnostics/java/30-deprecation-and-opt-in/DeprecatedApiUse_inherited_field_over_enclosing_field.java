@@ -1,6 +1,6 @@
 //! tests: J30002 field-hidden-by-an-inaccessible-field
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=f0aed291cfcde8ce compiler.warn.has.been.deprecated@25:20
+//! verdict: javac 27.0.1.1 accept h=f0aed291cfcde8ce compiler.warn.has.been.deprecated@25:20
 // With no field hiding it, the deprecated field a class inherits is the
 // one a simple name resolves to, ahead of the enclosing class's field of
 // the same name (JLS 15.11).

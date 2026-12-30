@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_common::{ContentHash, Diagnostic, DiagnosticKind};
-use vlie_salsa::{Db, ExternalDiagnostic, Producer, SourceFile};
+use vlie_salsa::{CheckedFiles, Db, ExternalDiagnostic, Producer, SourceFile};
 
 /// The Vlie code of a key only a running processor produces, by the key
 /// and the producer's level, or `None` for a key a live check owns or no
@@ -142,6 +142,9 @@ pub(crate) struct CompilationEntry {
     /// The processor it names, where the producer named one.
     pub processor: Option<SmolStr>,
     pub diagnostic: Diagnostic,
+    /// The level it is reported at in the files of its module, as the build
+    /// doesn't say which of the module's compilations reported it.
+    pub severity: vlie_common::Severity,
 }
 
 /// The compilation-level outside diagnostics, by the build module whose
@@ -158,12 +161,16 @@ pub(crate) fn compilation_entries(db: &dyn Db) -> Vec<CompilationEntry> {
             let kind = captured_kind(&entry.key, entry.error)?;
             // The build's own javac reported it, so its options let the
             // diagnostic through; only the configuration can turn it off.
-            vlie_salsa::check_enabled_by(db, entry.module.as_ref(), kind, || true).then(|| {
-                CompilationEntry {
-                    module: entry.module.clone(),
-                    processor: processor(entry),
-                    diagnostic: Diagnostic::of_compilation(kind, args(kind, entry)),
-                }
+            let files = entry
+                .module
+                .as_ref()
+                .map_or(CheckedFiles::Default, CheckedFiles::Module);
+            let severity = vlie_salsa::compilation_level_by(db, files, kind, || true)?;
+            Some(CompilationEntry {
+                module: entry.module.clone(),
+                processor: processor(entry),
+                diagnostic: Diagnostic::of_compilation(kind, args(kind, entry)),
+                severity,
             })
         })
         .collect()

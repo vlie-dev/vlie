@@ -2,7 +2,7 @@
 //! tests: J04009 module-path-module-added
 //! tests: J04010 package-exported-to-all
 //! expect: none
-//! verdict: javac 25.0.5 accept h=af3526b48ddfe50e
+//! verdict: javac 27.0.1.1 accept h=af3526b48ddfe50e
 // ===== file: modulepath/api/module-info.java =====
 module api {
     exports api;

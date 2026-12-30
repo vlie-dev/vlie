@@ -2,7 +2,7 @@
 //! tests: J09011 local-class-member-class
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=fce8a6515ef05599
+//! verdict: javac 27.0.1.1 accept h=fce8a6515ef05599
 import java.util.List;
 
 class Out<T> {

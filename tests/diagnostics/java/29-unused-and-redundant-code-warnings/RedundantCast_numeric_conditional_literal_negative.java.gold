@@ -2,7 +2,7 @@
 //! tests: J29002 cast-changes-the-type
 //! expect: none
 //! xlint: cast
-//! verdict: javac 25.0.5 accept h=712cd8d718f5d4e0
+//! verdict: javac 27.0.1.1 accept h=712cd8d718f5d4e0
 // JLS 15.25.2 & 5.6.2: numeric conditionals and binary operators combining a
 // literal with a wider type promote to the wider type, so narrowing casts on
 // their results are not redundant.

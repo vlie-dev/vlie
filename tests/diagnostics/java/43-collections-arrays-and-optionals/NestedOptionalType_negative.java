@@ -1,7 +1,7 @@
 //! tests: J43004 optional-of-other-type
 //! expect: none
 //! enable: J43004
-//! verdict: javac 25.0.5 accept h=10a8be431754d417
+//! verdict: javac 27.0.1.1 accept h=10a8be431754d417
 import java.util.Optional;
 
 class NestedOptionalType_negative {

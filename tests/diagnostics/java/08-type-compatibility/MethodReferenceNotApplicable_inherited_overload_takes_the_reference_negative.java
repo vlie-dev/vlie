@@ -1,6 +1,6 @@
 //! tests: J08010 inherited-overload-takes-the-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=98d321bd6408921d
+//! verdict: javac 27.0.1.1 accept h=98d321bd6408921d
 import java.util.function.BiFunction;
 import java.util.function.Function;
 

@@ -1,7 +1,7 @@
 //! tests: J19007 group-ends-abruptly
 //! expect: none
 //! xlint: fallthrough
-//! verdict: javac 25.0.5 accept h=9e643142822a4757
+//! verdict: javac 27.0.1.1 accept h=9e643142822a4757
 class Steps {
     int run(int x) {
         switch (x) {

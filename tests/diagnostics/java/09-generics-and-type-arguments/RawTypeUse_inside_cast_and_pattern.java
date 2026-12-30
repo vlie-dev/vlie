@@ -1,6 +1,6 @@
 //! tests: J09010 argument-of-cast-or-pattern-type
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=150a69b1f4d28ac9 compiler.warn.raw.class.use@9:26 compiler.warn.raw.class.use@11:39 compiler.warn.raw.class.use@16:26 compiler.warn.raw.class.use@19:18
+//! verdict: javac 27.0.1.1 accept h=150a69b1f4d28ac9 compiler.warn.raw.class.use@9:26 compiler.warn.raw.class.use@11:39 compiler.warn.raw.class.use@16:26 compiler.warn.raw.class.use@19:18
 import java.util.List;
 import java.util.Map;
 

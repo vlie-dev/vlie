@@ -1,7 +1,7 @@
 ## Source
 //! tests: J15002 record-component-propagated-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a9017002f6cad3df
+//! verdict: javac 27.0.1.1 accept h=a9017002f6cad3df
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

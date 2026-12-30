@@ -1,5 +1,5 @@
 //! tests: J13023 wildcards-equivalent-through-declared-bound
-//! verdict: javac 25.0.5 reject h=5c5ab7609cf3a816 compiler.err.name.clash.same.erasure.no.override@28:21
+//! verdict: javac 27.0.1.1 reject h=5c5ab7609cf3a816 compiler.err.name.clash.same.erasure.no.override@28:21
 // Two parameterizations of one class are one parameter type when each
 // contains the other's arguments, a wildcard read with its parameter's
 // declared bound: `Job<?, ?>` and `Job<? extends Job, ? extends Run>` are

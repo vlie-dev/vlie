@@ -16,7 +16,7 @@ use crate::walk::candidate::{Candidate, KotlinArgumentMapping, Receiver, Site};
 
 use super::classpath_parameters;
 
-/// How a call's arguments mapped onto a [`super::selection::KotlinCandidate`]'s
+/// How a call's arguments mapped onto a [`super::candidate::KotlinCandidate`]'s
 /// parameters.
 #[derive(Clone, Debug)]
 pub(super) enum CandidateMapping {
@@ -230,7 +230,7 @@ pub(in crate::walk) fn map_arguments<'db>(
 }
 
 /// Map a call's arguments onto `signature`'s parameters once during
-/// [`super::selection::KotlinCandidate`] construction, recording the exact
+/// [`super::candidate::KotlinCandidate`] construction, recording the exact
 /// [`CandidateMapping`] outcome and effective call-site-ordered formal types.
 pub(super) fn map_candidate_arguments<'db>(
     ctx: &InferenceContext<'db>,

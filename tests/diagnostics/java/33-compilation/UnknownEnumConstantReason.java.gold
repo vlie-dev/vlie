@@ -1,7 +1,8 @@
 ## Source
+//! release: 25
 //! tests: J33056 enum-class-of-an-annotation-value-not-found
 //! compilation: J33056
-//! verdict: javac 25.0.5 accept h=2ad22ff119ef20ed compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0
+//! verdict: javac 25.0.5 accept h=5e23f114149a01e7 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0
 // A class file whose annotation names `Level.HIGH`, read with no class file
 // for `Level` on the class path: javac's first look for the enum class fails
 // and reports why.

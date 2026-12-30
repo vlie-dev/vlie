@@ -2,7 +2,7 @@
 //! release: 8
 //! xlint: deprecation
 //! compilation: J33005 J33006 J33007
-//! verdict: javac 25.0.5 accept h=da70d776de3cbe1d compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.has.been.deprecated@33:9 compiler.warn.has.been.deprecated@34:9 compiler.warn.has.been.deprecated@36:9
+//! verdict: javac 27.0.1.1 accept h=da70d776de3cbe1d compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.has.been.deprecated@33:9 compiler.warn.has.been.deprecated@34:9 compiler.warn.has.been.deprecated@36:9
 // javac knows the deprecation its parser reads from a doc comment before a
 // class's first token whatever the file order, and the one `@Deprecated`
 // gives only when the class's file comes first, as here. Vlie reports the

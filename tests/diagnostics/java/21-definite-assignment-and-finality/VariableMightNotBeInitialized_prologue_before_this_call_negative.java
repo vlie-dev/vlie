@@ -1,6 +1,6 @@
 //! tests: J21001 field-assigned-by-this-call-after-prologue
 //! expect: none
-//! verdict: javac 25.0.5 accept h=29adeed8dbf3277f
+//! verdict: javac 27.0.1.1 accept h=29adeed8dbf3277f
 class D {
     final int x;
 

@@ -1,8 +1,9 @@
 ## Source
+//! release: 25
 //! tests: J33053 service-provider-is-a-processor
 //! options: -proc:full
 //! expect: none
-//! verdict: javac 25.0.5 accept h=978f3f778d4b33ee
+//! verdict: javac 25.0.5 accept h=215a32ed3f0fba3e
 // ===== file: classpath/procs/p/Quiet.java =====
 package p;
 

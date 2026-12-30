@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cli
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # CLI requirements
@@ -1019,7 +1019,8 @@ exit codes of file-based mode.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs,
+- tests: [crates/vlied/src/daemon/call.rs, crates/vlied/src/main.rs,
+  crates/vlied/src/streams.rs, tests/it/smoke.rs,
   tests/it/exit_codes.rs, tests/it/daemon/management.rs,
   crates/vlied/src/lib.rs, src/atomic_output.rs]
 
@@ -1100,7 +1101,8 @@ changes under `--check` and `--diff`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [src/agent_setup/patch.rs, src/agent_setup/agents.rs,
+- tests: [src/agent_setup/patch.rs, src/agent_setup/record.rs,
+  src/agent_setup/agents.rs, src/agent_setup/command.rs,
   src/agent_setup/skills.rs, tests/it/agent_setup_patch.rs,
   tests/it/agent_setup_agents.rs, tests/it/agent_setup_skills.rs,
   tests/it/agent_cli.rs, tests/it/agent_daemon.rs,
@@ -1299,22 +1301,27 @@ text by default, including in `--watch` mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/baseline.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
 `cargo xtask check-corpus` MUST compare `vlie check` output on real
 projects against a committed baseline, fail on a crash or a new unknown
-diagnostic, and rewrite the baseline under `--update-baseline`.
+diagnostic, and rewrite the baseline under `--update-baseline`. The
+baseline path MUST be relative to the workspace root.
 
 ## REQ-8871
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/download.rs,
+  crates/vlie-corpus/tests/cli.rs]
 
 The check-corpus harness MUST download its real-world projects from
-GitHub into cache directories, as the base corpus does.
+GitHub into cache directories under the workspace root.
 
 ## REQ-8872
 

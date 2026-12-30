@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11006 raw-vs-generic-supertype
-//! verdict: javac 25.0.5 reject h=45adb6c860244d19 compiler.err.ref.ambiguous@15:9 compiler.err.ref.ambiguous@17:9
+//! verdict: javac 27.0.1.1 reject h=45adb6c860244d19 compiler.err.ref.ambiguous@15:9 compiler.err.ref.ambiguous@17:9
 import java.util.ArrayList;
 import java.util.Collection;
 

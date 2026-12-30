@@ -1,6 +1,6 @@
 ## Source
 //! tests: J08001 for-each-dims-after-name
-//! verdict: javac 25.0.5 reject h=0c6ab2736380496f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:30 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:37
+//! verdict: javac 27.0.1.1 reject h=0c6ab2736380496f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:30 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:37
 // Brackets after an enhanced `for` variable's name, annotated or not, add
 // dimensions to its declared type (JLS 14.14.2, 10.2), so an element of
 // the iterable's element type doesn't convert to it.

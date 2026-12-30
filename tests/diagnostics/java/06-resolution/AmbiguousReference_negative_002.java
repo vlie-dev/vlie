@@ -2,7 +2,7 @@
 //! tests: J06003 own-package-type-shadows-on-demand
 //! tests: J06003 clashing-name-never-used
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e26a43e835c0c629
+//! verdict: javac 27.0.1.1 accept h=e26a43e835c0c629
 // ===== file: q/String.java =====
 package q;
 public class String {}

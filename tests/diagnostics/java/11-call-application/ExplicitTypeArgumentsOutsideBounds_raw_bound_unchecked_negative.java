@@ -1,6 +1,6 @@
 //! tests: J11011 explicit-type-argument-meets-raw-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a28ca4b9ee64be05
+//! verdict: javac 27.0.1.1 accept h=a28ca4b9ee64be05
 // `Foo` implements raw `Comparable`, which meets `Comparable<Foo>` by
 // unchecked conversion, the test javac applies to an explicit type
 // argument's bound.

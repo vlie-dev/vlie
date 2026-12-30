@@ -195,8 +195,8 @@ Scopes {
   44..57      " STUCK > null"       BinaryOp            Boolean
   60..62      " 1"                  Literal             Int
   70..72      " 0"                  Literal             Int
-  31..74      " when (x) { < STUCK > null -> 1 else -> 0 }"  Match               <error>
-  21..74      " fun f() = when (x) { < STUCK > null -> 1 else -> 0 }"  Lambda              () -> <error>
+  31..74      " when (x) { < STUCK > null -> 1 else -> 0 }"  Match               Int
+  21..74      " fun f() = when (x) { < STUCK > null -> 1 else -> 0 }"  Lambda              () -> Int
   7..76       " {"                  Block               Unit
 
 ## FileImportMap

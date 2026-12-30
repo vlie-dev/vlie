@@ -1,6 +1,6 @@
 ## Source
 //! tests: J25045 module-path-module-not-added
-//! verdict: javac 25.0.5 reject h=9af14a8ba82e0ff1 compiler.err.import.module.does.not.read.unnamed@13:1
+//! verdict: javac 27.0.1.1 reject h=9af14a8ba82e0ff1 compiler.err.import.module.does.not.read.unnamed@13:1
 // ===== file: modulepath/api/module-info.java =====
 module api {
     exports api;

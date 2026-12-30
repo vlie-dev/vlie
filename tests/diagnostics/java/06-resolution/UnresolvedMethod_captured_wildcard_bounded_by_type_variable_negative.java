@@ -1,6 +1,6 @@
 //! tests: J06005 method-found-through-a-capture-bounded-by-a-type-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f7b807e7aa40af00
+//! verdict: javac 27.0.1.1 accept h=f7b807e7aa40af00
 import java.util.List;
 
 interface Sym {}

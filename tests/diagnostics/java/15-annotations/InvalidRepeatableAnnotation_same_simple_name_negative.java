@@ -1,6 +1,6 @@
 //! tests: J15006 same-simple-name-other-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9ce691224a1f6bb4
+//! verdict: javac 27.0.1.1 accept h=9ce691224a1f6bb4
 // ===== file: jx/Generated.java =====
 package jx;
 

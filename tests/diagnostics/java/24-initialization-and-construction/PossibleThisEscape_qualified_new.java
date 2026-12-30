@@ -1,6 +1,6 @@
 //! tests: J24011 qualified-class-creation
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=71fa6f9e87079350 compiler.warn.possible.this.escape@15:27 compiler.warn.possible.this.escape@24:27
+//! verdict: javac 27.0.1.1 accept h=71fa6f9e87079350 compiler.warn.possible.this.escape@15:27 compiler.warn.possible.this.escape@24:27
 // ===== file: p/Registry.java =====
 package p;
 

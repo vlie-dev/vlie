@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: J08001 overriding-default-reached-on-a-longer-path
-//! verdict: javac 25.0.5 accept h=c98787ae53d71bf1
+//! verdict: javac 27.0.1.1 accept h=c98787ae53d71bf1
 // Near miss: under JLS 9.2, an interface inherits only public methods of
 // `java.lang.Object` and never protected `Object.clone()`, so calling
 // `clone()` on an interface or subinterface declaring covariant `clone()`

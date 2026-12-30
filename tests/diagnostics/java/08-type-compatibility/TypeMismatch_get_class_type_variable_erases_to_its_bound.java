@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=7938f207369d0ee6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:55
+//! verdict: javac 27.0.1.1 reject h=7938f207369d0ee6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:55
 import java.util.EventListener;
 import java.util.List;
 

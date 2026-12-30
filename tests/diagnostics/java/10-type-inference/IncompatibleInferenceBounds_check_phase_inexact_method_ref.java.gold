@@ -1,6 +1,6 @@
 ## Source
 //! tests: J10002 target-bounds-contradict-the-arguments
-//! verdict: javac 25.0.5 reject h=d7be1b785049cd6c compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@40:32
+//! verdict: javac 27.0.1.1 reject h=d7be1b785049cd6c compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@40:32
 // Check-phase attribution of an inexact method reference against a void or
 // concrete-return functional interface (`System.out::println` against
 // `Consumer<Integer>`, `Builder::setDim` against `BiConsumer<Builder, Integer>`,

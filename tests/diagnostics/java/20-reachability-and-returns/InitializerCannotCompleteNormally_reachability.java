@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=cee04e32f8045610 compiler.err.initializer.must.be.able.to.complete.normally@4:5 compiler.err.initializer.must.be.able.to.complete.normally@9:5 compiler.err.initializer.must.be.able.to.complete.normally@14:5 compiler.err.initializer.must.be.able.to.complete.normally@20:5 compiler.err.initializer.must.be.able.to.complete.normally@25:5 compiler.err.initializer.must.be.able.to.complete.normally@31:5
+//! verdict: javac 27.0.1.1 reject h=cee04e32f8045610 compiler.err.initializer.must.be.able.to.complete.normally@4:5 compiler.err.initializer.must.be.able.to.complete.normally@9:5 compiler.err.initializer.must.be.able.to.complete.normally@14:5 compiler.err.initializer.must.be.able.to.complete.normally@20:5 compiler.err.initializer.must.be.able.to.complete.normally@25:5 compiler.err.initializer.must.be.able.to.complete.normally@31:5
 class ConstantVariableCondition {
     static final boolean FOREVER = true;
     static { while (FOREVER) { } }

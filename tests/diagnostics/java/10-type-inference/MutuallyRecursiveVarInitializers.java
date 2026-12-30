@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=46e02a5dba09a3ea compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:20
+//! verdict: javac 27.0.1.1 reject h=46e02a5dba09a3ea compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:20
 class R {
     int a(int n) {
         var x = n <= 0 ? 0 : b(n - 1);

@@ -8,8 +8,8 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use crate::decl_queries::{
-    ClassViewKey, ScopedTypeIndex, declared_nested_type_id_in, enclosing_class_type_id,
-    type_decl_in,
+    ClassViewKey, ScopedTypeIndex, companion_type_id_in, declared_nested_type_id_in,
+    enclosing_class_type_id, type_decl_in,
 };
 use crate::declaration_resolver::{nested_type_in, supertypes_in};
 use crate::item_tree::{Name, Visibility};
@@ -155,16 +155,16 @@ fn member_visible_from<'db>(
     let owner_canon = crate::canonical_in_view(db, view, owner);
     match vis {
         Visibility::Public => true,
-        Visibility::Private => site
-            .enclosing
-            .iter()
-            .any(|&c| crate::canonical_in_view(db, view, c) == owner_canon),
+        Visibility::Private => site.enclosing.iter().any(|&c| {
+            crate::canonical_in_view(db, view, c) == owner_canon
+                || is_companion_of(db, view, owner_canon, c)
+        }),
         Visibility::Protected => {
             if site.in_subclass
-                || site
-                    .enclosing
-                    .iter()
-                    .any(|&c| is_same_or_subclass(db, view, c, owner_canon))
+                || site.enclosing.iter().any(|&c| {
+                    is_same_or_subclass(db, view, c, owner_canon)
+                        || is_companion_of(db, view, owner_canon, c)
+                })
             {
                 return true;
             }
@@ -176,6 +176,18 @@ fn member_visible_from<'db>(
         }
         Visibility::Internal => internal_visible_from(db, view, site.from, owner),
     }
+}
+
+/// Whether `owner_canon` is the companion object of `class`. The class around
+/// a companion sees the companion's private and protected members as its own.
+fn is_companion_of<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner_canon: TypeId<'db>,
+    class: TypeId<'db>,
+) -> bool {
+    companion_type_id_in(db, view, class)
+        .is_some_and(|companion| crate::canonical_in_view(db, view, companion) == owner_canon)
 }
 
 fn is_same_or_subclass<'db>(

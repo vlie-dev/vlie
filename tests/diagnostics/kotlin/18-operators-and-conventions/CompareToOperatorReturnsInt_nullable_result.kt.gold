@@ -1,0 +1,22 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class N {
+    operator fun compareTo(o: N): Int? = 0 //~ K18002 compare-to-result
+}
+class T {
+    operator fun compareTo(o: T): Nothing = TODO() //~ K18002 compare-to-result
+}
+
+fun compare(n: N, t: T) {
+    n <= n //~ K18003 nullable-result
+    t < t //~ K18003 nothing-result
+}
+
+## Diagnostics
+  (count: 4)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:5..8:13     "operator"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Int?'. Change the declared return type to 'Int'.  12:7..12:9    "<="
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Nothing'. Change the declared return type to 'Int'.  13:7..13:8    "<"

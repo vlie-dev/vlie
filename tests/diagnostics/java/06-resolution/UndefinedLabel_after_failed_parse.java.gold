@@ -1,6 +1,6 @@
 ## Source
 //! tests: J06002 after-failed-parse
-//! verdict: javac 25.0.5 reject h=092cf106793a45e8 compiler.err.undef.label@7:20 compiler.err.unreachable.stmt@9:13 compiler.err.illegal.start.of.expr@9:21
+//! verdict: javac 27.0.1.1 reject h=092cf106793a45e8 compiler.err.undef.label@7:20 compiler.err.unreachable.stmt@9:13 compiler.err.illegal.start.of.expr@9:21
 // javac resolves a label while it attributes, which it never does once the
 // parse failed.
 class Loops {
@@ -16,3 +16,6 @@ class Loops {
   (count: 2)
 J06002    JUndefinedLabel                      Undefined label. Use a label attached to an enclosing statement, or remove it.  7:20..7:34    "break nowhere;"
 J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  9:21..9:22    ";"
+
+## Withheld from the javac verdict
+  compiler.err.unreachable.stmt@9:13 REQ-2723

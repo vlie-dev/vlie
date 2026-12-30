@@ -125,11 +125,7 @@ pub(crate) fn files_changed(
                 continue;
             };
             if !state.is_folder_trusted(&root) {
-                let refusal = vlie_project::untrusted_refusal(&root);
-                window::log_error(
-                    &state.client,
-                    format!("project sync of {} refused: {refusal}", root.display()),
-                );
+                crate::sync::log_refusal(state, &root);
                 continue;
             }
             // A sync runs when the user asks, or at once when they opted

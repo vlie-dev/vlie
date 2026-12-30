@@ -1,7 +1,7 @@
 ## Source
 //! tests: J10001 diamond-arguments-of-a-nested-call-record-final-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1f5fa567950d3fe5
+//! verdict: javac 27.0.1.1 accept h=1f5fa567950d3fe5
 // `List.of` holds two diamonds and is itself an argument of a diamond
 // creation. Its recorded type is `List<Binder<Object>>` from the enclosing
 // inference, never the applicability solve's type with the diamonds'

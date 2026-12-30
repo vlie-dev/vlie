@@ -16,13 +16,14 @@
 //! of the sidecar because two crates, `vlie-def` and `vlie-hir`, share the
 //! `items` tree and each writes its own gold beside the fixture.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use libtest_mimic::{Arguments, Failed, Trial};
 use vlie_common::Language;
 
-use crate::{GoldWriter, fixture_trial};
+use crate::{GoldWriter, fixture_trial, unwind};
 
 /// The workspace root, resolved at runtime from the current working directory
 /// so CoW-seeded worktrees and relocated CI binaries read the active checkout
@@ -59,25 +60,264 @@ pub fn fixture_language(path: &Path) -> Option<Language> {
     }
 }
 
+/// The layout a gold tree requires of every file beneath its root.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct TreeLayout<'a> {
+    /// Required subdirectory depth between the tree root and each fixture:
+    /// `2` for `<tree>/<lang>/<group>/<fixture>` (`diagnostics`, `pipeline`),
+    /// `1` for `<tree>/<lang>/<fixture>` (`layers/<layer>`).
+    pub depth: usize,
+    /// Allowed sidecar suffixes appended to an existing fixture file name
+    /// (for example `&[".gold"]` or `&[".items.gold", ".hir.gold"]`).
+    pub sidecar_suffixes: &'a [&'a str],
+    /// Relative paths (using `/` separators) allowed to have an extension of
+    /// the other language inside their `<lang>` tree.
+    pub cross_language_exceptions: &'a [&'a str],
+}
+
 /// Every fixture under `dir`, recursively, sorted so test order is stable.
+///
+/// # Panics
+///
+/// Panics when `dir` or any subdirectory beneath it cannot be read.
 pub fn collect_fixtures(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    collect_into(dir, &mut out);
+    let mut errors = Vec::new();
+    walk_tree(dir, &mut out, &mut errors);
+    assert!(
+        errors.is_empty(),
+        "failed to read fixtures under {}:\n{}",
+        dir.display(),
+        errors.join("\n")
+    );
+    out.retain(|path| fixture_language(path).is_some());
     out
 }
 
-fn collect_into(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            collect_into(&path, out);
-        } else if fixture_language(&path).is_some() {
-            out.push(path);
+fn walk_tree(dir: &Path, files: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            errors.push(format!("cannot read directory {}: {error}", dir.display()));
+            return;
         }
+    };
+    let mut paths = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) => paths.push(entry.path()),
+            Err(error) => errors.push(format!("cannot read entry in {}: {error}", dir.display())),
+        }
+    }
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            walk_tree(&path, files, errors);
+        } else {
+            files.push(path);
+        }
+    }
+}
+
+/// Discovers every fixture under `root` and validates that every file beneath
+/// `root` conforms to `layout`: no unreadable directories or entries, no
+/// misplaced files outside `<lang>/` (and `<group>/` when `depth == 2`), no
+/// fixtures in the wrong `<lang>` tree (unless explicitly exempted), and no
+/// orphaned or unexpected sidecars (`README.md` at `root` excepted).
+///
+/// # Errors
+///
+/// Returns every unreadable entry and misplaced file found under `root`.
+pub fn discover_fixtures(root: &Path, layout: TreeLayout<'_>) -> Result<Vec<PathBuf>, Vec<String>> {
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+    walk_tree(root, &mut files, &mut errors);
+
+    let mut fixtures = Vec::new();
+    let mut fixture_set = BTreeSet::new();
+    let mut pending_non_fixtures = Vec::new();
+
+    for path in files {
+        let Ok(rel) = path.strip_prefix(root) else {
+            errors.push(format!(
+                "{} lies outside {}",
+                path.display(),
+                root.display()
+            ));
+            continue;
+        };
+        let parts: Vec<String> = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        if parts.len() == 1 && parts[0] == "README.md" {
+            continue;
+        }
+        let rel_slash = parts.join("/");
+        if parts.len() != layout.depth + 1 {
+            let expected = if layout.depth == 2 {
+                "<lang>/<group>/<file>"
+            } else {
+                "<lang>/<file>"
+            };
+            errors.push(format!(
+                "misplaced file `{rel_slash}` under {}: expected `{expected}`",
+                root.display()
+            ));
+            continue;
+        }
+        let lang_dir = parts[0].as_str();
+        if !matches!(lang_dir, "java" | "kotlin") {
+            errors.push(format!(
+                "misplaced file `{rel_slash}` under {}: unknown language directory `{lang_dir}`",
+                root.display()
+            ));
+            continue;
+        }
+        if let Some(language) = fixture_language(&path) {
+            let expected_lang = match lang_dir {
+                "java" => language == Language::Java,
+                "kotlin" => matches!(language, Language::Kotlin | Language::KotlinScript),
+                _ => false,
+            };
+            if expected_lang
+                || layout
+                    .cross_language_exceptions
+                    .contains(&rel_slash.as_str())
+            {
+                fixture_set.insert(path.clone());
+                fixtures.push(path);
+            } else {
+                errors.push(format!(
+                    "misplaced fixture `{rel_slash}` under {}: {language:?} fixture is in the `{lang_dir}` tree",
+                    root.display()
+                ));
+            }
+        } else {
+            pending_non_fixtures.push((path, rel_slash));
+        }
+    }
+
+    for (path, rel_slash) in pending_non_fixtures {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let matched_sidecar = layout.sidecar_suffixes.iter().find_map(|suffix| {
+            let base = name.strip_suffix(suffix)?;
+            let base_path = path.with_file_name(base);
+            Some(base_path)
+        });
+        match matched_sidecar {
+            Some(base_path) if fixture_set.contains(&base_path) => {}
+            Some(_) => errors.push(format!(
+                "orphaned sidecar `{rel_slash}` under {}: matching fixture does not exist",
+                root.display()
+            )),
+            None => errors.push(format!(
+                "unexpected file `{rel_slash}` under {}: not a fixture or allowed sidecar ({:?})",
+                root.display(),
+                layout.sidecar_suffixes
+            )),
+        }
+    }
+
+    if errors.is_empty() {
+        fixtures.sort();
+        Ok(fixtures)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Discovers every multi-file project directory under `root` (for example
+/// `tests/projects/`) and checks that neither `root` nor any project directory
+/// contains unreadable entries or unexpected files.
+///
+/// # Errors
+///
+/// Returns every unreadable entry, misplaced file, or empty project directory.
+pub fn discover_projects(root: &Path) -> Result<Vec<PathBuf>, Vec<String>> {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) => {
+            return Err(vec![format!(
+                "cannot read projects directory {}: {error}",
+                root.display()
+            )]);
+        }
+    };
+    let mut errors = Vec::new();
+    let mut dirs = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) => {
+                let path = entry.path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.file_name().and_then(|n| n.to_str()) != Some("README.md") {
+                    errors.push(format!(
+                        "unexpected file {} under {}: expected project subdirectories",
+                        path.display(),
+                        root.display()
+                    ));
+                }
+            }
+            Err(error) => errors.push(format!("cannot read entry in {}: {error}", root.display())),
+        }
+    }
+    dirs.sort();
+    for dir in &dirs {
+        let sub_entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                errors.push(format!(
+                    "cannot read project directory {}: {error}",
+                    dir.display()
+                ));
+                continue;
+            }
+        };
+        let mut has_source = false;
+        for entry in sub_entries {
+            match entry {
+                Ok(entry) => {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        errors.push(format!(
+                            "unexpected subdirectory {} in project {}",
+                            path.display(),
+                            dir.display()
+                        ));
+                    } else if fixture_language(&path).is_some() {
+                        has_source = true;
+                    } else if !matches!(
+                        path.file_name().and_then(|n| n.to_str()),
+                        Some("project.gold" | "README.md")
+                    ) {
+                        errors.push(format!(
+                            "unexpected file {} in project {}: expected Java/Kotlin sources or project.gold",
+                            path.display(),
+                            dir.display()
+                        ));
+                    }
+                }
+                Err(error) => {
+                    errors.push(format!("cannot read entry in {}: {error}", dir.display()));
+                }
+            }
+        }
+        if !has_source {
+            errors.push(format!(
+                "project directory {} contains no Java or Kotlin source files",
+                dir.display()
+            ));
+        }
+    }
+    if errors.is_empty() {
+        Ok(dirs)
+    } else {
+        Err(errors)
     }
 }
 
@@ -91,25 +331,47 @@ pub fn trial_name(fixture: &Path) -> String {
         .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-/// Keeps the trials of the fixtures listed in the file `VLIE_GOLD_ONLY` names,
-/// one [`trial_name`] on each line. Without the variable every trial stays.
-/// `cargo xtask verify --fast` sets it.
-///
-/// # Panics
-///
-/// Panics when the file can't be read, because a run would otherwise pass
-/// with nothing tested.
-pub fn retain_listed(trials: &mut Vec<Trial>) {
-    let Some(list) = std::env::var_os("VLIE_GOLD_ONLY") else {
-        return;
-    };
-    let text = std::fs::read_to_string(&list)
-        .unwrap_or_else(|e| panic!("cannot read VLIE_GOLD_ONLY {list:?}: {e}"));
-    let listed: std::collections::BTreeSet<&str> = text.lines().collect();
-    trials.retain(|trial| {
-        let name = trial.name();
-        listed.contains(name.rsplit_once("::").map_or(name, |(_, path)| path))
-    });
+/// The fixtures a run of the diagnostics and pipeline trees is limited to, by
+/// their [`trial_name`]s, or all of them. The layer trees always run whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selection(Option<BTreeSet<String>>);
+
+impl Selection {
+    /// Every fixture.
+    pub fn all() -> Self {
+        Self(None)
+    }
+
+    /// The fixtures listed in the file `VLIE_GOLD_ONLY` names, one
+    /// [`trial_name`] on each line, or every fixture without the variable.
+    /// `cargo xtask verify --fast` and each gold job of CI set it.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the file can't be read, because a run would otherwise pass
+    /// with nothing tested.
+    pub fn from_env() -> Self {
+        let Some(list) = std::env::var_os("VLIE_GOLD_ONLY") else {
+            return Self::all();
+        };
+        let text = std::fs::read_to_string(&list)
+            .unwrap_or_else(|e| panic!("cannot read VLIE_GOLD_ONLY {list:?}: {e}"));
+        text.lines().map(str::to_owned).collect()
+    }
+
+    /// Whether the fixture named `trial_name` runs.
+    pub fn holds(&self, trial_name: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|listed| listed.contains(trial_name))
+    }
+}
+
+/// The fixtures of the names given, and no other.
+impl FromIterator<String> for Selection {
+    fn from_iter<I: IntoIterator<Item = String>>(names: I) -> Self {
+        Self(Some(names.into_iter().collect()))
+    }
 }
 
 /// Appends `suffix` to `fixture`'s file name: `Foo.java` and `.gold` give
@@ -127,16 +389,38 @@ pub fn sidecar(fixture: &Path, suffix: &str) -> PathBuf {
 ///
 /// # Panics
 ///
-/// Panics when the tree holds no fixture, because a misspelled layer would
-/// otherwise pass with nothing tested.
+/// Panics when the tree holds no fixture or contains misplaced, orphaned, or
+/// unreadable files, because a misspelled layer or stray file would otherwise
+/// pass unseen.
 pub fn layer_trials(layer: &str, dump: &str, render: fn(&GoldWriter) -> String) -> Vec<Trial> {
     let root = workspace_root().join("tests/layers").join(layer);
-    let fixtures = collect_fixtures(&root);
+    let suffix = format!(".{dump}.gold");
+    let shared_suffixes = [".items.gold", ".hir.gold"];
+    let single_suffix = [suffix.as_str()];
+    let sidecar_suffixes: &[&str] = if layer == "items" {
+        &shared_suffixes
+    } else {
+        &single_suffix
+    };
+    let fixtures = discover_fixtures(
+        &root,
+        TreeLayout {
+            depth: 1,
+            sidecar_suffixes,
+            cross_language_exceptions: &[],
+        },
+    )
+    .unwrap_or_else(|errors| {
+        panic!(
+            "invalid gold tree layout under {}:\n{}",
+            root.display(),
+            errors.join("\n")
+        )
+    });
     assert!(
         !fixtures.is_empty(),
         "no gold fixtures found under {root:?}"
     );
-    let suffix = format!(".{dump}.gold");
     let prefix = format!("{dump}::");
     fixtures
         .into_iter()
@@ -213,51 +497,49 @@ pub fn assert_sidecar(path: &Path, actual: &str) {
 }
 
 /// Run `check_gold` (`expect_test`'s sidecar comparison) and combine any
-/// unwind with `problems` reported by the fixture's own checks.
+/// unwind with `problems` reported by the fixture's own checks, as
+/// [`finish_check`] does.
+pub fn finish_gold_check(problems: Vec<String>, check_gold: impl FnOnce()) -> Result<(), Failed> {
+    finish_check(problems, || {
+        check_gold();
+        Ok(())
+    })
+}
+
+/// Run the last `check` of a fixture and report its failure together with the
+/// `problems` the checks before it found.
 ///
 /// On a snapshot mismatch `expect_test` prints the diff itself and unwinds
 /// with `Box::new(())` via `resume_unwind`. When `problems` is empty, any
 /// unwind is re-raised unchanged; when `problems` is non-empty, a gold
 /// mismatch appends one summary line whereas an unexpected panic preserves its
-/// own payload message so real panics are never mislabeled as gold diffs.
-pub fn finish_gold_check(
+/// own message and place so real panics are never mislabeled as gold diffs.
+pub fn finish_check(
     mut problems: Vec<String>,
-    check_gold: impl FnOnce(),
+    check: impl FnOnce() -> Result<(), Failed>,
 ) -> Result<(), Failed> {
-    // AssertUnwindSafe: `check_gold` only compares the rendered string against
-    // the sidecar path; no captured mutable state is read after an unwind.
-    let gold = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check_gold));
-    match gold {
-        Ok(()) if problems.is_empty() => Ok(()),
-        Ok(()) => Err(Failed::from(problems.join("\n"))),
-        Err(unwind) if problems.is_empty() => std::panic::resume_unwind(unwind),
-        Err(unwind) => {
-            if is_expect_test_mismatch(&*unwind) {
-                problems.push("the gold file differs as well; its diff is printed above".into());
-            } else {
-                problems.push(format!(
-                    "gold check panicked: {}",
-                    panic_payload_message(&*unwind)
-                ));
+    unwind::record_panics();
+    // AssertUnwindSafe: whatever `check` captures is dropped with it, so
+    // nothing reads it after an unwind.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)) {
+        Ok(outcome) if problems.is_empty() => return outcome,
+        Ok(outcome) => {
+            if let Err(failed) = outcome {
+                problems.push(
+                    failed
+                        .message()
+                        .unwrap_or("a check failed without a message")
+                        .to_owned(),
+                );
             }
-            Err(Failed::from(problems.join("\n")))
         }
+        Err(unwound) if problems.is_empty() => std::panic::resume_unwind(unwound),
+        Err(unwound) if unwind::is_gold_mismatch(&*unwound) => {
+            problems.push("the gold file differs as well; its diff is printed above".into());
+        }
+        Err(unwound) => problems.push(unwind::describe("the check", &*unwound)),
     }
-}
-
-/// Whether `unwind` is `expect_test`'s silent snapshot-mismatch token
-/// (`Box::new(())`).
-pub fn is_expect_test_mismatch(unwind: &(dyn std::any::Any + Send)) -> bool {
-    unwind.is::<()>()
-}
-
-/// Extract a human-readable message from a non-mismatch panic payload.
-pub fn panic_payload_message(unwind: &(dyn std::any::Any + Send)) -> String {
-    unwind
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| unwind.downcast_ref::<&str>().map(|s| (*s).to_owned()))
-        .unwrap_or_else(|| "unexpected non-string panic payload".to_owned())
+    Err(Failed::from(problems.join("\n")))
 }
 
 #[cfg(test)]
@@ -287,7 +569,7 @@ mod tests {
             let _ = finish_gold_check(Vec::new(), simulate_mismatch);
         })
         .expect_err("gold mismatch alone must unwind unchanged");
-        assert!(is_expect_test_mismatch(&*caught));
+        assert!(unwind::is_gold_mismatch(&*caught));
 
         if std::env::var_os("UPDATE_EXPECT").is_none() {
             let tmp = std::env::temp_dir().join(format!(
@@ -303,7 +585,7 @@ mod tests {
             .expect_err("ExpectFile mismatch must unwind");
             let _ = std::fs::remove_file(&tmp);
             assert!(
-                is_expect_test_mismatch(&*real_caught),
+                unwind::is_gold_mismatch(&*real_caught),
                 "ExpectFile mismatch payload must be recognized"
             );
         }
@@ -334,7 +616,11 @@ mod tests {
         let msg = err.message().unwrap_or_default();
         assert!(msg.contains("stale verdict"), "{msg}");
         assert!(
-            msg.contains("gold check panicked: failed to write sidecar: permission denied"),
+            msg.contains(&format!("the check panicked at {}:", file!())),
+            "{msg}"
+        );
+        assert!(
+            msg.ends_with(":\nfailed to write sidecar: permission denied"),
             "{msg}"
         );
         assert!(
@@ -348,8 +634,208 @@ mod tests {
         .expect_err("non-string panic must fail");
         let non_string_msg = non_string.message().unwrap_or_default();
         assert!(
-            non_string_msg.contains("gold check panicked: unexpected non-string panic payload"),
+            non_string_msg.contains("the check panicked with no message"),
             "{non_string_msg}"
         );
+    }
+
+    #[test]
+    fn finish_check_reports_earlier_problems_beside_a_failure_a_panic_and_a_mismatch() {
+        let earlier = || vec!["the judgements disagree".to_owned()];
+        let message = |outcome: Result<(), Failed>| {
+            let failed = outcome.expect_err("an earlier problem must fail the fixture");
+            failed.message().unwrap_or_default().to_owned()
+        };
+        assert_eq!(
+            message(finish_check(earlier(), || Ok(()))),
+            "the judgements disagree"
+        );
+        assert_eq!(
+            message(finish_check(earlier(), || Err("J01001@1:1".into()))),
+            "the judgements disagree\nJ01001@1:1"
+        );
+        let panicked = message(finish_check(earlier(), || panic!("no type")));
+        assert!(
+            panicked.starts_with("the judgements disagree\nthe check panicked at "),
+            "{panicked}"
+        );
+        assert!(panicked.ends_with(":\nno type"), "{panicked}");
+        // The check of a gold inside it raises a mismatch it has alone.
+        assert_eq!(
+            message(finish_check(earlier(), || finish_gold_check(
+                Vec::new(),
+                simulate_mismatch
+            ))),
+            "the judgements disagree\nthe gold file differs as well; its diff is printed above"
+        );
+        assert_eq!(
+            message(finish_check(Vec::new(), || Err("J01001@1:1".into()))),
+            "J01001@1:1"
+        );
+    }
+
+    struct TempTree(PathBuf);
+
+    impl TempTree {
+        fn new(label: &str) -> Self {
+            let dir = std::env::temp_dir()
+                .join(format!("vlie-gold-layout-{}-{label}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn write(&self, rel: &str, text: &str) {
+            let path = self.0.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    impl Drop for TempTree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn discover_fixtures_accepts_valid_diagnostics_and_layer_trees() {
+        let diag = TempTree::new("valid-diag");
+        diag.write("README.md", "docs\n");
+        diag.write("java/01-syntax/A.java", "class A {}\n");
+        diag.write("java/01-syntax/A.java.gold", "## Source\n");
+        diag.write("java/33-compilation/MissingKotlinStdlib.kt", "class M\n");
+        diag.write(
+            "java/33-compilation/MissingKotlinStdlib.kt.gold",
+            "## Source\n",
+        );
+        diag.write("kotlin/01-syntax/B.kt", "class B\n");
+        diag.write("kotlin/01-syntax/B.kt.gold", "## Source\n");
+        diag.write("kotlin/01-syntax/S.kts", "val x = 1\n");
+        diag.write("kotlin/01-syntax/S.kts.gold", "## Source\n");
+
+        let found = discover_fixtures(
+            &diag.0,
+            TreeLayout {
+                depth: 2,
+                sidecar_suffixes: &[".gold"],
+                cross_language_exceptions: &["java/33-compilation/MissingKotlinStdlib.kt"],
+            },
+        )
+        .expect("valid diagnostics tree");
+        assert_eq!(found.len(), 4);
+
+        let layers = TempTree::new("valid-layers");
+        layers.write("java/A.java", "class A {}\n");
+        layers.write("java/A.java.items.gold", "## Source\n");
+        layers.write("java/A.java.hir.gold", "## Source\n");
+        layers.write("kotlin/B.kt", "class B\n");
+        layers.write("kotlin/B.kt.items.gold", "## Source\n");
+        let found = discover_fixtures(
+            &layers.0,
+            TreeLayout {
+                depth: 1,
+                sidecar_suffixes: &[".items.gold", ".hir.gold"],
+                cross_language_exceptions: &[],
+            },
+        )
+        .expect("valid shared layer tree");
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn discover_fixtures_reports_misplaced_orphaned_and_unreadable_entries() {
+        let tree = TempTree::new("invalid-diag");
+        tree.write("java/01-syntax/Good.java", "class Good {}\n");
+        tree.write("java/01-syntax/Good.java.gold", "## Source\n");
+        tree.write("java/01-syntax/Orphan.java.gold", "## Source\n");
+        tree.write("java/01-syntax/WrongLang.kt", "class Wrong\n");
+        tree.write("kotlin/01-syntax/WrongLang.java", "class Wrong {}\n");
+        tree.write("java/OutsideGroup.java", "class Out {}\n");
+        tree.write("java/01-syntax/nested/TooDeep.java", "class Deep {}\n");
+        tree.write("java/01-syntax/notes.txt", "stray\n");
+        tree.write("scala/01-syntax/Other.java", "class Other {}\n");
+
+        let errors = discover_fixtures(
+            &tree.0,
+            TreeLayout {
+                depth: 2,
+                sidecar_suffixes: &[".gold"],
+                cross_language_exceptions: &[],
+            },
+        )
+        .expect_err("invalid tree must fail");
+        let joined = errors.join("\n");
+        for expected in [
+            "orphaned sidecar `java/01-syntax/Orphan.java.gold`",
+            "misplaced fixture `java/01-syntax/WrongLang.kt`",
+            "misplaced fixture `kotlin/01-syntax/WrongLang.java`",
+            "misplaced file `java/OutsideGroup.java`",
+            "misplaced file `java/01-syntax/nested/TooDeep.java`",
+            "unexpected file `java/01-syntax/notes.txt`",
+            "unknown language directory `scala`",
+        ] {
+            assert!(
+                joined.contains(expected),
+                "missing {expected:?} in:\n{joined}"
+            );
+        }
+
+        let missing = discover_fixtures(
+            &tree.0.join("does-not-exist"),
+            TreeLayout {
+                depth: 2,
+                sidecar_suffixes: &[".gold"],
+                cross_language_exceptions: &[],
+            },
+        )
+        .expect_err("missing root must fail");
+        assert!(missing[0].contains("cannot read directory"), "{missing:?}");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let locked_root = TempTree::new("unreadable-dir");
+            let locked = locked_root.0.join("java/01-syntax");
+            std::fs::create_dir_all(&locked).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            // Root (uid 0) bypasses 0o000 permissions, so only assert when read_dir fails.
+            let actually_unreadable = std::fs::read_dir(&locked).is_err();
+            let result = discover_fixtures(
+                &locked_root.0,
+                TreeLayout {
+                    depth: 2,
+                    sidecar_suffixes: &[".gold"],
+                    cross_language_exceptions: &[],
+                },
+            );
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            if actually_unreadable {
+                let errs = result.expect_err("unreadable directory must fail");
+                assert!(errs[0].contains("cannot read directory"), "{errs:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn discover_projects_finds_every_directory_and_rejects_misplaced_files() {
+        let valid = TempTree::new("valid-projects");
+        valid.write("alpha/A.java", "class A {}\n");
+        valid.write("alpha/project.gold", "## Source\n");
+        valid.write("beta/B.kt", "class B\n");
+        valid.write("beta/project.gold", "## Source\n");
+        let found = discover_projects(&valid.0).expect("valid projects");
+        assert_eq!(found, vec![valid.0.join("alpha"), valid.0.join("beta")]);
+
+        let invalid = TempTree::new("invalid-projects");
+        invalid.write("stray.txt", "oops\n");
+        invalid.write("empty/project.gold", "## Source\n");
+        invalid.write("bad/A.java", "class A {}\n");
+        invalid.write("bad/notes.txt", "stray\n");
+        let errors = discover_projects(&invalid.0).expect_err("invalid projects must fail");
+        let joined = errors.join("\n");
+        assert!(joined.contains("stray.txt"), "{joined}");
+        assert!(joined.contains("contains no Java or Kotlin"), "{joined}");
+        assert!(joined.contains("notes.txt"), "{joined}");
     }
 }

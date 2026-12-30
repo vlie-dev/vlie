@@ -136,8 +136,8 @@ workspace.
   crates/vlie-parser/src/queries.rs,
   crates/vlie-parser/src/queries/token_cache_tests.rs,
   crates/vlie-analysis/src/incremental_property.rs,
-  tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java,
-  tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt]
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt,
+  tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java]
 
 After any input mutation, a query result computed incrementally MUST
 equal the result a fresh database computes on the post-mutation state.,
@@ -255,10 +255,10 @@ type with the same name to bypass `PartialEq` backdating review.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/invalidation.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_imported_package_type_alias.kt,
   crates/vlie-def/src/queries.rs,
   crates/vlie-def/tests/warm_top_levels.rs,
-  crates/vlie-def/tests/warm_types.rs,
-  tests/diagnostics/kotlin/06-resolution/ImportedPackageTypeAlias.kt]
+  crates/vlie-def/tests/warm_types.rs]
 
 An edit confined to a function body MUST NOT invalidate any cross-file
 query, including name resolution, type inference of other functions, and

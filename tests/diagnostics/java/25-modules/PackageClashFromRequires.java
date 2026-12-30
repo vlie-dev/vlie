@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=98eb3201fdb3a718 compiler.err.package.empty.or.not.found@3:20 compiler.err.package.empty.or.not.found@5:20 compiler.err.package.clash.from.requires@7:1
+//! verdict: javac 27.0.1.1 reject h=98eb3201fdb3a718 compiler.err.package.empty.or.not.found@3:20 compiler.err.package.empty.or.not.found@5:20 compiler.err.package.clash.from.requires@7:1
 // ===== file: a/module-info.java =====
 module a { exports pkg; }
 // ===== file: b/module-info.java =====

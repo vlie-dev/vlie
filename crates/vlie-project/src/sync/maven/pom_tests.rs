@@ -614,19 +614,19 @@ fn the_kotlin_properties_give_the_language_and_api_version() {
         );
         parse_reactor(&xml).remove(0).kotlin_options
     };
-    let properties = "<kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>\
-                      <kotlin.compiler.apiVersion>1.8</kotlin.compiler.apiVersion>";
+    let properties = "<kotlin.compiler.languageVersion>2.2</kotlin.compiler.languageVersion>\
+                      <kotlin.compiler.apiVersion>2.1</kotlin.compiler.apiVersion>";
     let from_properties = module(properties, "");
-    assert_eq!(from_properties.language.as_deref(), Some("1.9"));
-    assert_eq!(from_properties.api.as_deref(), Some("1.8"));
+    assert_eq!(from_properties.language.as_deref(), Some("2.2"));
+    assert_eq!(from_properties.api.as_deref(), Some("2.1"));
     assert_eq!(from_properties.version.as_deref(), Some("2.1.20"));
 
     let configured = module(
         properties,
-        "<configuration><languageVersion>2.0</languageVersion></configuration>",
+        "<configuration><languageVersion>2.3</languageVersion></configuration>",
     );
-    assert_eq!(configured.language.as_deref(), Some("2.0"));
-    assert_eq!(configured.api.as_deref(), Some("1.8"));
+    assert_eq!(configured.language.as_deref(), Some("2.3"));
+    assert_eq!(configured.api.as_deref(), Some("2.1"));
 
     assert_eq!(module("", "").language, None);
 }

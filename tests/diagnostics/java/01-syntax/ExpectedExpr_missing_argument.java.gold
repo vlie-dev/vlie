@@ -1,0 +1,32 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=8e060bd1ba7a695f compiler.err.illegal.start.of.expr@10:18 compiler.err.illegal.start.of.expr@12:15 compiler.err.illegal.start.of.expr@14:19 compiler.err.illegal.start.of.expr@14:20 compiler.err.illegal.start.of.expr@17:15 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:21
+// A missing argument is still one of the call's, so the call has as many
+// arguments as its method takes.
+class Order {
+    int total(int count, int price) { return count * price; }
+
+    Order(int count) {}
+
+    void run() {
+        total(1, );
+//               ^ J01008 missing-argument
+        total(, 2);
+//            ^ J01008
+        new Order(,);
+//                ^ J01008
+//                 ^ J01008
+        total(* 3, 2);
+//            ^ J01029
+        int after = "text";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  10:18..10:19  ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  12:15..12:16  ","
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  14:19..14:20  ","
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  14:20..14:21  ")"
+J01029    JUnexpectedInExpression              This token cannot appear in an expression here. Remove it or fix the expression syntax.  17:15..17:16  "*"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  19:21..19:27  ""text""

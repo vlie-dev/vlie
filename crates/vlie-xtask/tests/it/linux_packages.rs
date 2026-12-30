@@ -13,7 +13,7 @@ use std::process::{Command, Output};
 
 use anyhow::{Result, ensure};
 
-use crate::support::{prepend_path, repo_root, sha256_hex, write_tar_gz};
+use crate::support::{prepend_path, repo_root, sha256_hex, write_cargo_xtask, write_tar_gz};
 use vlie_test_support::write_executable;
 
 /// Runs `tools/package-linux.sh` on a fixture archive, with `readelf` reporting
@@ -61,18 +61,12 @@ echo "$5 $7" >> "$NFPM_LOG"
 touch "$7"
 "#,
     )?;
-    write_executable(
-        bin.join("cargo"),
-        r#"#!/bin/sh
-test "$1 $2" = "--locked xtask" && shift 2 && exec "$XTASK_BINARY" "$@"
-"#,
-    )?;
+    write_cargo_xtask(&bin)?;
     Ok(Command::new(repo_root()?.join("tools/package-linux.sh"))
         .args([arch, "0.0.2-pre-alpha"])
         .arg(&archives)
         .arg(root.join("out"))
         .env("PATH", prepend_path(&bin)?)
-        .env("XTASK_BINARY", crate::xtask())
         .env("NEEDED", needed)
         .env("NEWEST", glibc)
         .env("NFPM_LOG", root.join("nfpm.log"))

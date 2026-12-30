@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0a9f147ffd347089 UNSAFE_CALL@3:33
+//! tests: K12005 unsafe-index-on-nullable
+fun first(xs: IntArray?): Int = xs[0]
+                             // ^^ K12005
+
+## Diagnostics
+  (count: 1)
+K12005    KUnsafeOperatorCall                  Operator call on a receiver of nullable type 'IntArray?'. Guard with a null check, or assert non-null with '!!'.  3:33..3:35    "xs"

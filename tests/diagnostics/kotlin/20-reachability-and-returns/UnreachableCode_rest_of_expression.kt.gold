@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun use(a: Int, b: Int) {}
+
+fun pick(missing: Int) {
+    use(return, missing)
+             // ^ K20003 rest-of-expression
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  6:17..6:24    "missing"

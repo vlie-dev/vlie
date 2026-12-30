@@ -10,8 +10,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 
 use vlie_common::{
-    Category, ContentHash, DiagnosticGroup, FileId, Language, Severity, SourceOrigin,
-    TargetVersions,
+    Category, ContentHash, DiagnosticGroup, FileId, Language, PathLints, Severity, TargetVersions,
 };
 
 #[salsa::input]
@@ -401,13 +400,19 @@ pub struct DiagnosticsConfig {
     #[default]
     #[returns(clone)]
     pub baseline: Option<Arc<crate::Baseline>>,
+    /// `.vlie.toml`'s `[lint].exclude` and `[[lint.overrides]]`: the settings
+    /// of the files their globs match. Read once per file, by the query behind
+    /// [`crate::diagnostics_config_for_file`].
+    #[default]
+    #[returns(ref)]
+    pub path_lints: PathLints,
 }
 
 impl DiagnosticsConfig {
     /// Turn on every configurable diagnostic, as a configuration naming each
     /// code would: nothing is disabled, no severity floor applies, generated
-    /// files are linted too, and each configurable code without a configured
-    /// level takes its default one.
+    /// files are linted too, no path has settings of its own, and each
+    /// configurable code without a configured level takes its default one.
     /// Set it before the first query runs, so no memo is built with a check
     /// off.
     pub fn enable_all(self, db: &mut dyn salsa::Database) {
@@ -427,84 +432,7 @@ impl DiagnosticsConfig {
         self.set_lint_enabled(db).to(true);
         self.set_min_severity(db).to(None);
         self.set_lint_generated(db).to(true);
-    }
-
-    /// Whether the check that reports `kind` runs under this config, in a
-    /// file where `kind`'s level before any override is `base`: its severity
-    /// resolves to a level, that level is at least `min_severity`, and either
-    /// `[lint.rules]` names the code, a `[lint.groups]` level enables it, or
-    /// `lint_on` says the compilation's javac enables its lint category.
-    pub fn runs(
-        self,
-        db: &dyn crate::Db,
-        kind: vlie_common::DiagnosticKind,
-        base: Severity,
-        origin: impl FnOnce() -> SourceOrigin,
-        lint_on: impl FnOnce() -> bool,
-    ) -> bool {
-        let Some(severity) = self.resolve_severity_in(db, kind, base, origin()) else {
-            return false;
-        };
-        let enabled_by_config = self.severity_overrides(db).contains_key(kind.code())
-            || matches!(
-                vlie_common::SeverityOverrides::resolve_group_setting(
-                    self.group_overrides(db),
-                    kind
-                ),
-                Some(Some(_))
-            );
-        self.min_severity(db).is_none_or(|floor| severity <= floor)
-            && (enabled_by_config || lint_on())
-    }
-
-    /// Resolves the effective severity for `kind` against this config, in a
-    /// file where its level before any override is `base`
-    /// ([`crate::diagnostic_level`]) — see
-    /// [`vlie_common::SeverityOverrides::resolve`] for the precedence rules.
-    pub fn resolve_severity(
-        self,
-        db: &dyn crate::Db,
-        kind: vlie_common::DiagnosticKind,
-        base: Severity,
-    ) -> Option<Severity> {
-        self.resolve_severity_in(db, kind, base, SourceOrigin::Written)
-    }
-
-    /// [`resolve_severity`](Self::resolve_severity) in a file of `origin`: a
-    /// configurable diagnostic in a generated file is off unless
-    /// `[lint].generated` is on.
-    pub fn resolve_severity_in(
-        self,
-        db: &dyn crate::Db,
-        kind: vlie_common::DiagnosticKind,
-        base: Severity,
-        origin: SourceOrigin,
-    ) -> Option<Severity> {
-        self.decide_severity_in(db, kind, base, origin).level
-    }
-
-    /// [`resolve_severity_in`](Self::resolve_severity_in) with the tier that
-    /// decided the level.
-    pub fn decide_severity_in(
-        self,
-        db: &dyn crate::Db,
-        kind: vlie_common::DiagnosticKind,
-        base: Severity,
-        origin: SourceOrigin,
-    ) -> vlie_common::SeverityDecision {
-        vlie_common::SeverityOverrides {
-            disabled_rules: self.disabled_rules(db),
-            disabled_categories: self.disabled_categories(db),
-            severity_overrides: self.severity_overrides(db),
-            category_overrides: self.category_overrides(db),
-            group_overrides: self.group_overrides(db),
-            lint_enabled: self.lint_enabled(db),
-            lint_default_severity: self.lint_default_severity(db),
-            // Read only where it decides, so a written file's queries don't
-            // depend on the setting.
-            lint_generated: origin == SourceOrigin::Generated && self.lint_generated(db),
-        }
-        .decide_in(kind, base, origin)
+        self.set_path_lints(db).to(PathLints::default());
     }
 }
 
@@ -1119,17 +1047,51 @@ impl CompilerOptions {
     /// [`FileCompilations`], else those of the build module
     /// [`ModuleAssignments`] gives it.
     pub fn of_file(self, db: &dyn crate::Db, file: FileId) -> Arc<crate::JavacOptions> {
-        if let Some(own) = db
+        let own = match self.owner_of(db, file) {
+            OptionsOwner::Compilation(id) => self.by_compilation(db).get(&id),
+            OptionsOwner::Module(module) => self.by_module(db).get(&module),
+            OptionsOwner::Default => None,
+        };
+        Arc::clone(own.unwrap_or_else(|| self.default(db)))
+    }
+
+    /// What states the options `file` compiles with.
+    pub fn owner_of(self, db: &dyn crate::Db, file: FileId) -> OptionsOwner {
+        if let Some(id) = db
             .file_compilations()
             .and_then(|fc| fc.compilation_of(db, file))
-            .and_then(|id| self.by_compilation(db).get(&id).cloned())
+            .filter(|id| self.by_compilation(db).contains_key(id))
         {
-            return own;
+            return OptionsOwner::Compilation(id);
         }
         db.module_assignments()
             .and_then(|assignments| assignments.module_of(db, file))
-            .and_then(|module| self.by_module(db).get(&module).cloned())
-            .unwrap_or_else(|| Arc::clone(self.default(db)))
+            .filter(|module| self.by_module(db).contains_key(module))
+            .map_or(OptionsOwner::Default, OptionsOwner::Module)
+    }
+}
+
+/// What states the javac options a file compiles with
+/// ([`CompilerOptions::owner_of`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum OptionsOwner {
+    /// The file's compilation, which has options of its own.
+    Compilation(CompilationId),
+    /// The file's build module.
+    Module(SmolStr),
+    /// Neither, so the default options compile it.
+    Default,
+}
+
+impl OptionsOwner {
+    /// The build module whose compilation the options are for, which reports
+    /// what they decide, or `None` for the default options.
+    pub fn into_module(self) -> Option<SmolStr> {
+        match self {
+            Self::Compilation(id) => Some(id.module),
+            Self::Module(module) => Some(module),
+            Self::Default => None,
+        }
     }
 }
 

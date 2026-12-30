@@ -37,8 +37,9 @@ pub(super) enum OperatorLookup<'db> {
     /// An applicable candidate was found: its resolved return type, and the
     /// class members an operator can call that it may be. Overloads that the
     /// arity can't tell apart are all of them, so that none is renamed away
-    /// from the call.
-    Found(InferTy<'db>, Vec<(TypeId<'db>, u32)>),
+    /// from the call. The flag says that only a function without the
+    /// `operator` modifier answers.
+    Found(InferTy<'db>, Vec<(TypeId<'db>, u32)>, bool),
     /// Two or more members of the receiver, or extensions in one scope, have
     /// the convention's required arity, with no way to prefer one.
     Ambiguous,
@@ -182,7 +183,12 @@ fn member_outcome<'db>(
         .iter()
         .filter_map(|candidate| operator_member(ctx, &candidate.name))
         .collect();
-    OperatorLookup::Found(InferTy::Resolved(first.result.read(ctx)), functions)
+    let unmarked = !super::operator_selection::is_operator(ctx, &first.name);
+    OperatorLookup::Found(
+        InferTy::Resolved(first.result.read(ctx)),
+        functions,
+        unmarked,
+    )
 }
 
 /// What the extensions `extensions`, which take the arity, answer a
@@ -245,7 +251,7 @@ fn extension_outcome<'db>(
         .iter()
         .filter_map(|candidate| operator_member(ctx, &candidate.name))
         .collect();
-    OperatorLookup::Found(InferTy::Resolved(first.result), functions)
+    OperatorLookup::Found(InferTy::Resolved(first.result), functions, !first.operator)
 }
 
 /// Whether `candidate` takes arguments of the types `args`.
@@ -595,7 +601,7 @@ pub(super) fn check_delegate_contract<'db>(
         &provide_args,
     );
     let accessors = match provided {
-        OperatorLookup::Found(InferTy::Resolved(provided), functions) => {
+        OperatorLookup::Found(InferTy::Resolved(provided), functions, _) => {
             record_delegate_operators(ctx, delegate_expr, functions);
             match provided.kind(ctx.db) {
                 TypeKind::Applied { .. } => provided,
@@ -627,7 +633,7 @@ pub(super) fn check_delegate_contract<'db>(
             push_ambiguity_error(ctx, range, "getValue");
             None
         }
-        OperatorLookup::Found(ty, functions) => {
+        OperatorLookup::Found(ty, functions, _) => {
             record_delegate_operators(ctx, delegate_expr, functions);
             Some(ty)
         }
@@ -668,7 +674,7 @@ pub(super) fn check_delegate_contract<'db>(
             OperatorLookup::Ambiguous => {
                 push_ambiguity_error(ctx, range, "setValue");
             }
-            OperatorLookup::Found(_, functions) => {
+            OperatorLookup::Found(_, functions, _) => {
                 record_delegate_operators(ctx, delegate_expr, functions);
             }
         }

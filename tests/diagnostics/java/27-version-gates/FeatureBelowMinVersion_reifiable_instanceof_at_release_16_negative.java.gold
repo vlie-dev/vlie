@@ -2,7 +2,7 @@
 //! release: 16
 //! tests: J27014 non-reifiable-instanceof-at-release-16
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f7d30635bc7742c4
+//! verdict: javac 27.0.1.1 accept h=f7d30635bc7742c4
 import java.util.List;
 
 class Tests {

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=b34407ac789b4c7f compiler.err.invalid.repeatable.annotation.retention@6:1 compiler.err.invalid.repeatable.annotation.retention@10:1
+//! verdict: javac 27.0.1.1 reject h=b34407ac789b4c7f compiler.err.invalid.repeatable.annotation.retention@6:1 compiler.err.invalid.repeatable.annotation.retention@10:1
 import java.lang.annotation.Repeatable;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;

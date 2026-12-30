@@ -13,9 +13,10 @@ revised: 2026-12-28
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/ThisAtTopLevelValIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/ThisInPlainFunBlockBodyIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/ThisInPlainTopLevelFunIsFlagged.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/NoThis_plain-function-block.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NoThis_plain-function-expression.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NoThis_receiver-scopes.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NoThis_top-level-property.kt]
 
 When an unlabeled Kotlin this outside any lambda has no enclosing class,
 object, or receiver-bearing function, the semantic analysis MUST report
@@ -28,8 +29,8 @@ K07001 NoThis.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/SuperInTopLevelFunIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperInTopLevelValIsFlagged.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/SuperNotAvailable_top-level-function.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperNotAvailable_top-level-property.kt]
 
 When a Kotlin super member access has no enclosing class or object, the
 semantic analysis MUST report K07002 SuperNotAvailable.
@@ -41,31 +42,33 @@ semantic analysis MUST report K07002 SuperNotAvailable.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenInterfacesIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperClassAndInterfaceIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallBesideInterfacesIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallConcreteOverBinaryInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallDiamondReabstractedPicksOtherConcreteIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSkipsInheritedAbstractIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSkipsRedeclaredAbstractIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSubsumedConcreteSelectsRemainingTypeIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperAccessThroughInheritingInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAbstractBaseAndConcreteInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAnyMethodsOverAbstractInterfacesIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallToAnyMethodIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperPropertyIgnoresSameNamedFunctionIsClean.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_ambiguous_supertype.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenClassAndInterfaceIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperPropertyIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperOfAbstractMembersIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallThroughInterfaceChainIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSkipsObjectOnlyMethodIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperWithInheritedPrivateMembersIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallPastDelegationIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallPicksConcreteOverAbstractIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenDelegationAndOverrideIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallBesideConcreteSuperclassIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperWithUnreadableParameterTypesIsFlagged.kt,
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_ambiguous_supertype.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_unresolved-supertype.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_unreadable-parameters.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_two-interfaces.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_subsumed-concrete-remaining-type.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_sole-delegated-implementation.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_single-concrete-over-abstract.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_redeclared-abstract-candidate.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_property-ignores-function.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_property-candidates.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_more-specific-interface.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_jvm-object-only-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_inherited-private-members.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_inherited-implementation.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_inherited-abstract-candidate.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_diamond-reabstracted-other-concrete.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_delegation-and-override.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_concrete-superclass.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_concrete-over-binary-interface.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_class-and-interface.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_class-and-interface-override.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_binary-concrete-candidate.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_any-over-abstract-interfaces.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_any-members-beside-binary-interface.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_any-member-arity.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_abstract-candidates.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_abstract-base-concrete-interface.kt,
   crates/vlie-analysis/src/semantic/kotlin/receivers.rs]
 
 When two or more direct supertypes of a class are candidates for an
@@ -82,13 +85,17 @@ has an implementation, the supertypes that declare the member.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/OuterInstancePropertyFromNestedIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/OuterInstanceMemberFromNestedIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NameNearerThanOuterMemberIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NestedConstructorParamInDelegate.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NestedNearerBindingsShadowOuterIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NestedLocalStatementScopeOrderIsFlagged.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_available-binding.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_constructor-parameter-scope.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_incomplete-classpath.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_local-statement-order.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_nested-local-bindings.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_outer-member-from-nested.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_outer-property-from-nested.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_unresolved-name.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_unresolved-nearer-supertype.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt]
 
 When a bare name inside a nested Kotlin class that is not inner binds
 only to an instance member of an enclosing outer class, the semantic
@@ -98,13 +105,24 @@ analysis MUST report K07004 InaccessibleOuterClassReceiver.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/AbstractSuperCallIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallSubsumedConcreteFlagsAbstractSuperCall.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/QualifiedAbstractSuperCallIsFlagged.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_abstract-properties.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_binary-abstract-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_binary-concrete-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_concrete-properties.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_delegated-overload.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_direct-abstract-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_inapplicable-argument.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_inherited-abstract-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_qualified-abstract-member.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_reabstracted-direct-supertype.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_recovery.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_selected-overload.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AbstractMemberAccessedDirectly_unresolved-supertype.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_sole-delegated-implementation.kt]
 
-When a Kotlin super call resolves to a member that the named supertype
-declares abstract, the type inference MUST report K07005
-AbstractMemberAccessedDirectly.
+When a Kotlin super access resolves to a member declared abstract
+without an effective implementation, the type inference MUST report
+K07005 AbstractMemberAccessedDirectly.

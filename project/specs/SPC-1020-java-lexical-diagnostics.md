@@ -158,8 +158,13 @@ descriptors in `crates/vlie-common/src/diagnostics/kind.rs`
 | `J00014` | NumericUnderscoreSequence | `has_illegal_underscore` finds a leading or trailing `_`, or a run of `_` not flanked by digits (JLS §3.10.1)                                                                                                                                                      | after the numeric token            | `compiler.err.illegal.underscore`                                       | REQ-4054 |
 | `J00015` | IllegalBinaryDigit        | after `0b`/`0B`, a digit `2`–`9` or other non-`0/1` non-terminator; the rest of the run joins the token                                                                                                                                                            | `lex_bin_number`                   | `compiler.err.illegal.digit.in.binary.literal`                          | REQ-4051 |
 | `J00016` | IllegalOctalDigit         | an integer literal with a leading `0` holds an `8` or `9`; a `.`, an exponent, or a float suffix makes the literal decimal floating point instead; the rest of the run joins the token; JLS §3.10.1 has no `0o` prefix, so `0o17` is `0` then the identifier `o17` | `lex_number`                       | `compiler.err.illegal.digit.in.octal.literal`                           | REQ-4052 |
-| `J00017` | MalformedFpLit            | after the fractional part, a second `.` followed by a fraction, exponent, or suffix start or a non-identifier character                                                                                                                                            | `lex_number`                       | `compiler.err.malformed.fp.lit`                                         | REQ-4053 |
+| `J00017` | MalformedFpLit            | after the fractional part, a second `.` followed by a fraction, exponent, or suffix start or a non-identifier character                                                                                                                                            | `lex_number`                       | `compiler.err.expected`                                                 | REQ-4053 |
 | `J00021` | HexFloatWithoutExponent   | a `.` follows the hex digits but no `p`/`P` appears (JLS §3.10.2)                                                                                                                                                                                                  | `lex_hex_number`                   | `compiler.err.malformed.fp.lit`                                         | REQ-4064 |
+
+`J00017` covers the first fractional token and records javac's position
+at its end. javac scans the second fraction as a separate token and
+reports `compiler.err.expected` during parsing. Diagnostic collection
+keeps the more specific lexical diagnostic at that shared position.
 
 ### Escapes
 
@@ -178,6 +183,12 @@ sorted diagnostics in `crates/vlie-parser/src/lexer/java/mod.rs`
 (`JavaIncrementalLexer::into_diagnostics_before`), attaching to the
 first character following the malformed escape's hex digits anywhere in
 the file.
+
+A character literal without its closing quote ends after its one
+character, so the text after it, the closing quote of `'ab'` included,
+is read as tokens of its own. When the character itself is already
+reported, the literal takes the rest of the line up to and including the
+next `'`, and one error covers it.
 
 ### Numeric range, from the CST validator
 
@@ -377,6 +388,7 @@ that target under both kinds when it covers both properties.
 | `J00011` | -                                            | `binary`     | The rule reads source text, with no declaration lookup.                                                                                                                                                     |
 | `J00011` | -                                            | `gate`       | The lexical rule itself is independent of language level.                                                                                                                                                   |
 | `J00011` | `binary-prefix-without-digits`               | `recovery`   | one report for the empty prefix and no cascade at the semicolon                                                                                                                                             |
+| `J00011` | `letter-o-is-not-a-base-prefix`              | `near-miss`  | 0o lexes as an integer followed by an identifier; the parser may report syntax errors, but the lexer has no base-prefix error                                                                               |
 | `J00012` | `letter-after-hex-prefix`                    | `fires`      | `0x` is followed by a letter that is not a hex digit                                                                                                                                                        |
 | `J00012` | `punctuation-after-hex-prefix`               | `fires`      | `0x` is followed directly by `;`                                                                                                                                                                            |
 | `J00012` | `hex-digit-after-prefix`                     | `near-miss`  | a hexadecimal digit immediately after the prefix                                                                                                                                                            |
@@ -414,6 +426,12 @@ that target under both kinds when it covers both properties.
 | `J00016` | -                                            | `binary`     | The rule reads source text, with no declaration lookup.                                                                                                                                                     |
 | `J00016` | -                                            | `gate`       | The lexical rule itself is independent of language level.                                                                                                                                                   |
 | `J00016` | `eight-or-nine-after-leading-zero`           | `recovery`   | one report for the numeric run and no cascade at the semicolon                                                                                                                                              |
+| `J00017` | `single-fractional-part`                     | `near-miss`  | one fractional part in a decimal floating-point literal                                                                                                                                                     |
+| `J00017` | `multiple-fractional-parts`                  | `fires`      | a decimal literal has a second fractional part; javac reports the expected semicolon where the second part starts                                                                                           |
+| `J00017` | -                                            | `unknown`    | The rule reads literal characters without resolving a name or type.                                                                                                                                         |
+| `J00017` | -                                            | `binary`     | The rule reads source characters, with no declaration lookup.                                                                                                                                               |
+| `J00017` | -                                            | `gate`       | The numeric-token rule is independent of language level.                                                                                                                                                    |
+| `J00017` | `multiple-fractional-parts`                  | `recovery`   | the trailing fraction re-lexes; diagnostic collection keeps the specific lexical error once at javac's reported position                                                                                    |
 | `J00018` | `opener-then-eof`                            | `fires`      | the file ends right after the line that opens a text block                                                                                                                                                  |
 | `J00018` | `content-then-eof`                           | `fires`      | a text block holds content lines and the file ends before a closing `"""`                                                                                                                                   |
 | `J00018` | `closed-text-block`                          | `near-miss`  | a text block with a closing delimiter                                                                                                                                                                       |

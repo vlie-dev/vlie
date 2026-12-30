@@ -8,6 +8,7 @@
 use rustc_hash::FxHashSet;
 use vlie_def::{ClassKind, Name, Visibility};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId, WellKnownType};
+use vlie_types::{Type, TypeArg, TypeKind};
 
 pub(crate) mod hierarchy;
 
@@ -45,14 +46,24 @@ pub fn first_unimplemented_abstract<'db>(
     let set = closure_members(db, from, class)?;
     let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
     let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
-    // A method a delegate field gives the class, Lombok's `@Delegate`, is
-    // one the class declares (REQ-1495).
-    let delegated = crate::delegates::delegated_methods(db, from, class);
     // The superclass chain, `class` first and `Object` last.
     let chain: Vec<TypeId<'db>> = closure
         .iter()
         .copied()
         .filter(|t| shape_of(*t) != Some(Shape::Interface))
+        .collect();
+    // A generated implementation belongs to the class that delegates it,
+    // including a superclass inherited from Kotlin or Lombok (REQ-1495).
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let generated: Vec<_> = chain
+        .iter()
+        .map(|&owner| {
+            (
+                owner,
+                crate::super_members::delegated_interfaces(db, view, owner),
+                crate::delegates::delegated_methods(db, from, owner),
+            )
+        })
         .collect();
     // `d` overrides `m` when their parameters have the same erasures as
     // members of `class`, or as members of `d`'s own class, which may reach
@@ -127,16 +138,11 @@ pub fn first_unimplemented_abstract<'db>(
         let Some(erasures) = &m.erasures else {
             continue;
         };
-        if delegated
-            .iter()
-            .any(|d| d.name == m.name && d.erasures[..] == erasures[..])
-        {
-            continue;
-        }
         // javac's `implementation`: the first method of the superclass
         // chain, lowest first, that overrides `m`, abstract or not; `m`
         // itself when its own class comes first.
-        let in_class = chain.iter().find_map(|&c| {
+        let in_class = generated.iter().find_map(|(c, interfaces, delegated)| {
+            let c = *c;
             let implemented = methods.iter().any(|d| {
                 d.owner == c && (c != m.owner || !d.is_abstract) && overrides(d, m, erasures)
             });
@@ -144,6 +150,14 @@ pub fn first_unimplemented_abstract<'db>(
             // the abstract declaration in this instantiation (JLS 8.4.8).
             if implemented || c == m.owner {
                 Some(implemented)
+            } else if interfaces
+                .iter()
+                .any(|&interface| set.reaches(interface, m.owner))
+                || delegated
+                    .iter()
+                    .any(|d| d.name == m.name && d.erasures[..] == erasures[..])
+            {
+                Some(true)
             } else {
                 None
             }
@@ -362,6 +376,17 @@ pub enum InheritedConflictReason {
     IncompatibleReturns,
 }
 
+impl InheritedConflictReason {
+    /// The code that reports it.
+    pub fn kind(self) -> vlie_common::DiagnosticKind {
+        match self {
+            Self::UnrelatedDefaults => vlie_common::DiagnosticKind::InheritsUnrelatedDefaults,
+            Self::DefaultAndAbstract => vlie_common::DiagnosticKind::InheritsDefaultAndAbstract,
+            Self::IncompatibleReturns => vlie_common::DiagnosticKind::InheritsIncompatibleReturns,
+        }
+    }
+}
+
 /// A method signature a class inherits from interfaces in conflict.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InheritedConflict {
@@ -381,8 +406,8 @@ pub struct InheritedConflict {
 /// an interface or an abstract class, a default and an abstract method, or
 /// abstract methods of different interfaces whose return types neither of
 /// which can stand for the other (one interface's are
-/// [`parameterized_collisions`]'). A method of a class in the closure, `Object`'s included, is
-/// inherited over every interface's of its signature and settles it.
+/// [`parameterized_collisions`]'). A method of a class in the closure,
+/// `Object`'s included, is inherited over every interface's of its signature and settles it.
 ///
 /// Signatures are the parameter erasures read as members of `class`, ordered
 /// by name and then erasures. Empty when a supertype doesn't resolve. A
@@ -404,28 +429,157 @@ pub fn inherited_interface_conflicts<'db>(
     let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
     let may_stay_abstract = shape_of(class) != Some(Shape::Class);
     let view = vlie_def::ClassViewKey::of_file(db, from);
-    let as_declared = |m: &Method<'db>| {
-        crate::member_parameters::erased_parameter_names(db, view, m.owner, m.owner, m.index)
-    };
-    // One interface reached by two paths lists a method once; two of its
-    // methods count apart when they are declared with different signatures.
-    let same_declaration = |a: &Method<'db>, b: &Method<'db>| {
-        a.owner == b.owner && (a.index == b.index || as_declared(a) == as_declared(b))
-    };
     let own: FxHashSet<(&Name, &[String])> = methods
         .iter()
         .filter(|m| m.owner == class)
         .filter_map(|m| Some((&m.name, m.erasures.as_deref()?)))
         .collect();
+    let inherited = methods.iter().filter(|m| {
+        m.owner != class
+            && !m
+                .erasures
+                .as_deref()
+                .is_some_and(|erasures| own.contains(&(&m.name, erasures)))
+    });
+    interface_conflicts(
+        inherited,
+        &|t| shape_of(t) == Some(Shape::Interface),
+        &|a, b| set.reaches(a, b),
+        &|a, b| same_declaration(db, view, a, b),
+        may_stay_abstract,
+        &|a, b| {
+            crate::member_parameters::inherited_returns_compatible(
+                db,
+                &fim,
+                class,
+                (a.owner, a.index),
+                (b.owner, b.index),
+            )
+        },
+    )
+}
+
+/// The first conflict of the methods the intersection of `parts` inherits,
+/// which javac reports where the intersection is written: it attributes a
+/// cast's and a type parameter's intersection as an abstract class that
+/// extends and implements its components (`Attr.checkIntersection`). Two
+/// return types are compared before a default is looked for.
+///
+/// `None` when a component isn't a class or its supertypes don't resolve. A
+/// method that depends on a type argument which is a wildcard or can't be
+/// read is left out.
+pub fn intersection_conflict<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    parts: &[Type<'db>],
+) -> Option<InheritedConflict> {
+    let fim = vlie_resolve::file_import_map(db, db.lookup_file(from)?);
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let mut sets = Vec::with_capacity(parts.len());
+    for part in parts {
+        let TypeKind::Applied { base, args, .. } = part.kind(db) else {
+            return None;
+        };
+        let error = Type::new_error(db);
+        let args: Vec<Type<'db>> = args
+            .iter()
+            .map(|arg| match arg {
+                TypeArg::Invariant(t) => *t,
+                _ => error,
+            })
+            .collect();
+        sets.push((*base, args, closure_members(db, from, *base)?));
+    }
+    // `ty`, which a member of the component `base` names, with the arguments
+    // the intersection gives the component.
+    let substituted = |base: TypeId<'db>, args: &[Type<'db>], ty: Type<'db>| {
+        let error = Type::new_error(db);
+        crate::context::substitute_owner_type_params(db, base, ty, args, Some(error))
+    };
+    let returned = |m: &Method<'db>| {
+        let (base, args, _) = sets
+            .iter()
+            .find(|(_, _, set)| set.order.contains(&m.owner))?;
+        let ret = crate::member_parameters::declared_return(db, &fim, *base, m.owner, m.index)?;
+        let ret = substituted(*base, args, ret);
+        (!ret.has_error(db)).then_some(ret)
+    };
+    let methods: Vec<Method<'db>> = sets
+        .iter()
+        .flat_map(|(base, args, set)| set.methods.iter().map(move |m| (*base, args, m)))
+        .map(|(base, args, m)| {
+            let mut method = m.clone();
+            if !args.is_empty() && m.erasures.as_deref().is_some_and(|e| !e.is_empty()) {
+                method.erasures = crate::override_return::owner_reach(db, view, base, m.owner)
+                    .and_then(|reach| {
+                        let reach = reach.map(|types| -> Vec<_> {
+                            types
+                                .into_iter()
+                                .map(|t| substituted(base, args, t))
+                                .collect()
+                        });
+                        crate::member_parameters::erased_parameter_names_given(
+                            db,
+                            view,
+                            m.owner,
+                            m.index,
+                            reach.as_deref(),
+                        )
+                    });
+            }
+            method
+        })
+        .collect();
+    let conflicts = interface_conflicts(
+        methods.iter(),
+        &|t| sets.iter().any(|(_, _, set)| set.is_interface(t)),
+        &|a, b| sets.iter().any(|(_, _, set)| set.reaches(a, b)),
+        &|a, b| same_declaration(db, view, a, b),
+        true,
+        &|a, b| crate::member_parameters::returns_compatible(db, view, returned(a)?, returned(b)?),
+    );
+    let returns = |c: &InheritedConflict| c.reason == InheritedConflictReason::IncompatibleReturns;
+    conflicts
+        .iter()
+        .find(|c| returns(c))
+        .or(conflicts.first())
+        .cloned()
+}
+
+/// Whether two inherited methods are one declaration: one interface reached
+/// by two paths lists a method once, and two of its methods count apart when
+/// they are declared with different signatures.
+fn same_declaration<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    a: &Method<'db>,
+    b: &Method<'db>,
+) -> bool {
+    let as_declared = |m: &Method<'db>| {
+        crate::member_parameters::erased_parameter_names(db, view, m.owner, m.owner, m.index)
+    };
+    a.owner == b.owner && (a.index == b.index || as_declared(a) == as_declared(b))
+}
+
+/// The conflicts among `methods`, which one type inherits: its signatures by
+/// name and then parameter erasures. `overrides` tells whether the first type
+/// is a subtype of the second, `same_declaration` whether two methods count
+/// as one ([`same_declaration`]), and `returns_compatible` whether the return
+/// type of one method can stand for the other's.
+fn interface_conflicts<'a, 'db: 'a>(
+    methods: impl Iterator<Item = &'a Method<'db>>,
+    is_interface: &dyn Fn(TypeId<'db>) -> bool,
+    overrides: &dyn Fn(TypeId<'db>, TypeId<'db>) -> bool,
+    same_declaration: &dyn Fn(&Method<'db>, &Method<'db>) -> bool,
+    may_stay_abstract: bool,
+    returns_compatible: &dyn Fn(&Method<'db>, &Method<'db>) -> Option<bool>,
+) -> Vec<InheritedConflict> {
     let mut signatures: Vec<(Signature<'_>, Vec<&Method<'db>>)> = Vec::new();
-    for m in methods.iter().filter(|m| m.owner != class && !m.is_static) {
+    for m in methods.filter(|m| !m.is_static) {
         let Some(erasures) = m.erasures.as_deref() else {
             continue;
         };
         let key = (&m.name, erasures);
-        if own.contains(&key) {
-            continue;
-        }
         match signatures.iter_mut().find(|(k, _)| *k == key) {
             Some((_, owners)) if owners.iter().any(|o| same_declaration(o, m)) => {}
             Some((_, owners)) => owners.push(m),
@@ -435,10 +589,7 @@ pub fn inherited_interface_conflicts<'db>(
     signatures.sort_by(|((a, x), _), ((b, y), _)| (a.as_str(), x).cmp(&(b.as_str(), y)));
     let mut out = Vec::new();
     for ((name, _), owners) in signatures {
-        if owners
-            .iter()
-            .any(|m| shape_of(m.owner) != Some(Shape::Interface))
-        {
+        if owners.iter().any(|m| !is_interface(m.owner)) {
             continue;
         }
         // A method another contributor's interface overrides, being its
@@ -449,23 +600,17 @@ pub fn inherited_interface_conflicts<'db>(
             .filter(|a| {
                 !owners
                     .iter()
-                    .any(|b| b.owner != a.owner && set.reaches(b.owner, a.owner))
+                    .any(|b| b.owner != a.owner && overrides(b.owner, a.owner))
             })
             .collect();
         if effective.len() < 2 {
             continue;
         }
         let diff_ret = effective.iter().enumerate().any(|(i, a)| {
-            effective.iter().skip(i + 1).any(|b| {
-                a.owner != b.owner
-                    && crate::member_parameters::inherited_returns_compatible(
-                        db,
-                        &fim,
-                        class,
-                        (a.owner, a.index),
-                        (b.owner, b.index),
-                    ) == Some(false)
-            })
+            effective
+                .iter()
+                .skip(i + 1)
+                .any(|b| a.owner != b.owner && returns_compatible(a, b) == Some(false))
         });
         let defaults = effective.iter().filter(|m| !m.is_abstract).count();
         let abstracts = effective.len() - defaults;

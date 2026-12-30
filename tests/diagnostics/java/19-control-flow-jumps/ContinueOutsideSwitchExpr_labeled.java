@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=eb35dad18f73fb11 compiler.err.continue.outside.switch.expression@6:25
+//! verdict: javac 27.0.1.1 reject h=eb35dad18f73fb11 compiler.err.continue.outside.switch.expression@6:25
 class Foo {
     int f(int x) {
         OUT: while (true) {

@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun outer() {
+    infix fun local(x: Int): Int = x //~ K18004 local-function
+    val block = {
+        infix fun inLambda(x: Int): Int = x //~ K18004 local-function
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K18004    KInapplicableInfixModifier           'infix' function 'local' must be a member or extension function that takes a single value parameter.  5:5..5:10     "infix"
+K18004    KInapplicableInfixModifier           'infix' function 'inLambda' must be a member or extension function that takes a single value parameter.  7:9..7:14     "infix"

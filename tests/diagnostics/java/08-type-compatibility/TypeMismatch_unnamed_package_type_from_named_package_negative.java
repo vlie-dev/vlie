@@ -1,6 +1,6 @@
 //! tests: J08001 unnamed-package-type-from-named-package
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f39f2ea7b1b63dde
+//! verdict: javac 27.0.1.1 accept h=f39f2ea7b1b63dde
 // ===== file: Outer.java =====
 public class Outer {
     public interface Inner {}

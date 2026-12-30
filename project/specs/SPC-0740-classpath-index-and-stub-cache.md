@@ -51,10 +51,10 @@ states:
 
 ## Status
 
-| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/lib.rs`, `crates/vlied/src/main.rs` |
+| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/lib.rs`, `crates/vlied/src/command.rs` |
 
 ## Scope
 
@@ -341,18 +341,19 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
 - **Copy memoization and service selection:**
   `type_decl_in(db, view, tid)` resolves the declaration for the copy
   selected by `ClassViewKey` and memoizes per `(jar_index, class_path)`
-  copy so compilations seeing the same copy share one declaration.
-  File-scoped service/LSP requests (hover, go-to-definition, completion,
-  navigation) read declarations and open `vlie-lib:` archive sources
-  through the requesting file's view
-  (`class_copy_from`/`type_decl_from`). `ClassViewKey::of_archive`
-  validates and prefers a named archive, keeping the other pool entries
-  available for classes absent from that archive. Library documents and
-  resolved `SymbolId` payloads use that view to recover the exact copy
-  and its member indices. Workspace symbol and type hierarchy pool walks
-  use `ClassViewKey::POOL`. Library reference search compares shared JVM
-  or unique erased member identities across copies (`SPC-0220`,
-  `SPC-0290`).
+  copy so compilations seeing the same copy share one declaration. The
+  JVM member view shares that stub and memoizes the filtered member
+  declaration when Kotlin-only members exist. File-scoped service/LSP
+  requests (hover, go-to-definition, completion, navigation) read
+  declarations and open `vlie-lib:` archive sources through the
+  requesting file's view (`class_copy_from`/`type_decl_from`).
+  `ClassViewKey::of_archive` validates and prefers a named archive,
+  keeping the other pool entries available for classes absent from that
+  archive. Library documents and resolved `SymbolId` payloads use that
+  view to recover the exact copy and its member indices. Workspace
+  symbol and type hierarchy pool walks use `ClassViewKey::POOL`. Library
+  reference search compares shared JVM or unique erased member
+  identities across copies (`SPC-0220`, `SPC-0290`).
 - **Hierarchy equality**. The tracked `hierarchy_copies_differ` query
   compares bytecode kind, static and inner class status, readability,
   nullability defaults, type parameters and complete superclass and
@@ -527,11 +528,17 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 72` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 83` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 58` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 28` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |
 | `Table::DeclIndex` | 16-byte archive hash and the marker `kotlin classes\0`                                                                                              | rkyv-encoded `bool`: whether a class of the archive has Kotlin metadata | `DECL_INDEX_FORMAT_VERSION = 58` (`disk_cache.rs`)                                             |
+
+- The wire snapshot in `disk_cache::tests::wire_snapshot` pairs the
+  storage versions with the `xxh3_64` hash of a representative archived
+  class stub and archive index (`REQ-3526`). Both failure variants of
+  `UnreadableClass` retain their kind and reason through storage in
+  `Table::Stubs`.
 
 - **Atomic writes and concurrency (`REQ-3112`, `REQ-3516`,
   `REQ-7380`).** Each stub or index write commits in a single LMDB write
@@ -596,14 +603,17 @@ checking (detailed in `SPC-0730`):
   semantic read notes (`bad_constant_value`, `method_in_old_interface`,
   `invalid_utf8`) in `ClassStub::read_notes` / `unreadable`.
 - **Corrupt class-file detection (`REQ-7910`).**
-  `vlie_def::classpath_class_corrupt` reuses the Salsa-memoized,
+  `vlie_def::classpath_class_unloadable` reuses the Salsa-memoized,
   disk-cached `lookup_class_stub` rather than running a fresh
   read-and-parse probe per import (which doubles corpus analysis time).
-  Unparseable or truncated class files return `None` from
-  `lookup_class_stub` (reported as corrupt while sibling classes in the
-  archive continue resolving). Because corruption detection inherits the
-  stub disk cache, a stale cached stub entry can mask a class that
-  became corrupt until the cache is invalidated or cleared.
+  Unparseable or truncated class files return a minimal named stub with
+  `UnreadableClass::ParseFailed`, which `classpath_class_unloadable`
+  detects. Declaration readers and symbol indexes consume no decoded
+  facts from that stub. An unreadable entry or one containing a
+  different class returns `None`. Sibling classes in the archive
+  continue resolving. Because corruption detection inherits the stub
+  disk cache, a stale cached stub entry can mask a class that became
+  corrupt until the cache is invalidated or cleared.
 
 ### Prefetching
 

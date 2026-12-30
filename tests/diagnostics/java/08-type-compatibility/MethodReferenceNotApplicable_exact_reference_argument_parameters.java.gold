@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=340ca920262dac6c compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@34:13 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@36:13 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@38:13 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@40:14
+//! verdict: javac 27.0.1.1 reject h=340ca920262dac6c compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@34:13 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@36:13 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@38:13 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@40:14
 // An exact method reference is pertinent to applicability (JLS 15.12.2.2):
 // a candidate whose function type passes an `Integer` where the referenced
 // method takes a `String` is inapplicable, a static, a bound and an unbound

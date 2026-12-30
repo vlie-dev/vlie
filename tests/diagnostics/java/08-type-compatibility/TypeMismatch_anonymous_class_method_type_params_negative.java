@@ -1,6 +1,6 @@
 //! tests: J08001 anonymous-class-method-type-params
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cfd46513e7f0a2d2
+//! verdict: javac 27.0.1.1 accept h=cfd46513e7f0a2d2
 import java.util.Iterator;
 
 abstract class AbstractIt<T> {

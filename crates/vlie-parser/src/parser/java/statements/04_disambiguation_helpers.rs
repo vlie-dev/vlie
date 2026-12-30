@@ -109,6 +109,35 @@ fn skip_empty_dimensions(p: &mut Parser) {
     }
 }
 
+/// Whether a primitive type or an array type stands with nothing after it
+/// that could be the name it declares or the rest of an expression: `int = 5;`
+/// or `String[] ;`.
+pub(crate) fn looks_like_type_without_name(p: &mut Parser) -> bool {
+    let primitive = is_primitive_type_kw(p.current());
+    if !primitive && !p.at(SyntaxKind::IDENT) {
+        return false;
+    }
+    let cp = p.checkpoint();
+    p.bump();
+    while !primitive && p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
+        p.bump();
+        p.bump();
+    }
+    let element_end = p.current_pos();
+    skip_empty_dimensions(p);
+    let is_type = primitive || p.current_pos() > element_end;
+    let goes_on = matches!(
+        p.current(),
+        SyntaxKind::IDENT
+            | SyntaxKind::AT
+            | SyntaxKind::DOT
+            | SyntaxKind::COLON_COLON
+            | SyntaxKind::L_BRACKET
+    ) || crate::parser::java::declarations::keyword_as_name(p.current()).is_some();
+    p.rollback(cp);
+    is_type && !goes_on
+}
+
 /// Heuristic: does the current position look like a local variable declaration?
 /// - `Ident<...> Ident` → generic type + name → local var
 /// - `Ident[] Ident` → array type + name → local var
@@ -303,12 +332,6 @@ pub(crate) fn looks_like_foreach(p: &mut Parser) -> bool {
                 p.rollback(cp);
                 return true;
             }
-        }
-        // Missing colon: IDENT IDENT pattern (type name variable) with no colon between them
-        // Treat as for-each so ExpectedIn (J01012) fires instead of misclassifying as for-init.
-        if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::IDENT {
-            p.rollback(cp);
-            return true;
         }
     }
     p.rollback(cp);

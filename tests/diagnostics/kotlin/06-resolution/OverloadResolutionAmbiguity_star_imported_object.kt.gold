@@ -1,0 +1,78 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=c70b06fdd87c56c1 OVERLOAD_RESOLUTION_AMBIGUITY@45:17 OVERLOAD_RESOLUTION_AMBIGUITY@46:18 UNRESOLVED_REFERENCE@46:25 OVERLOAD_RESOLUTION_AMBIGUITY@47:16 UNRESOLVED_REFERENCE@47:23 OVERLOAD_RESOLUTION_AMBIGUITY@48:17 UNRESOLVED_REFERENCE@48:24 OVERLOAD_RESOLUTION_AMBIGUITY@49:19 OVERLOAD_RESOLUTION_AMBIGUITY@50:21 UNRESOLVED_REFERENCE@50:29 OVERLOAD_RESOLUTION_AMBIGUITY@51:21 OVERLOAD_RESOLUTION_AMBIGUITY@52:27 UNRESOLVED_REFERENCE@52:39 NONE_APPLICABLE@53:18 UNRESOLVED_REFERENCE@53:24 OVERLOAD_RESOLUTION_AMBIGUITY@54:10 OVERLOAD_RESOLUTION_AMBIGUITY@55:15 UNRESOLVED_REFERENCE@56:23 UNRESOLVED_REFERENCE@57:19 OVERLOAD_RESOLUTION_AMBIGUITY@60:19
+// Two star imports declare the names, so each use as a value, before a dot, and
+// before `::` is ambiguous. One report stands at the name, and none at what is
+// selected from it. A class without a companion object is no value at all, and a
+// call finds no function and no single class.
+// ===== file: a.kt =====
+package a
+
+object Shared {
+    val value = 1
+    fun call() = 1
+}
+class Companioned {
+    companion object {
+        val value = 1
+    }
+}
+class Plain {
+    class Nested
+}
+// ===== file: b.kt =====
+package b
+
+object Shared {
+    val value = 1
+    fun call() = 1
+}
+class Companioned {
+    companion object {
+        val value = 1
+    }
+}
+class Plain {
+    class Nested
+}
+// ===== file: main.kt =====
+package app
+
+import a.*
+import b.*
+
+fun take(value: Any) {}
+
+fun use() {
+    val whole = Shared //~ K06008 star-imported-object
+    val member = Shared.value //~ K06008 star-imported-object
+    val call = Shared.call() //~ K06008 star-imported-object
+    val chain = Shared.value.toString().length //~ K06008 star-imported-object
+    val literal = Shared::class //~ K06008 star-imported-object
+    val reference = Shared::value //~ K06008 star-imported-object
+    val companion = Companioned //~ K06008 star-imported-object
+    val companionMember = Companioned.value //~ K06008 star-imported-object
+    val nested = Plain.Nested() //~ K06008 star-imported-object
+    take(Shared) //~ K06008 star-imported-object
+    println("$Shared") //~ K06008 star-imported-object
+    val constructed = Plain() //~ K06004 value
+    val missing = Missing //~ K06004 value
+}
+
+val initializer = Shared //~ K06008 star-imported-object
+
+## Diagnostics
+  (count: 14)
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  45:17..45:23  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  46:18..46:24  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  47:16..47:22  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  48:17..48:23  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  49:19..49:25  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  50:21..50:27  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Companioned' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  51:21..51:32  "Companioned"
+K06008    KOverloadResolutionAmbiguity         'Companioned' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  52:27..52:38  "Companioned"
+K06008    KOverloadResolutionAmbiguity         'Plain' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  53:18..53:23  "Plain"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  54:10..54:16  "Shared"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  55:15..55:21  "Shared"
+K06004    KUnresolvedReference                 Unresolved reference 'Plain'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  56:23..56:30  "Plain()"
+K06004    KUnresolvedReference                 Unresolved reference 'Missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  57:19..57:26  "Missing"
+K06008    KOverloadResolutionAmbiguity         'Shared' is ambiguous: more than one candidate fits equally well. Qualify or import the name, or add an explicit type or cast, to select one.  60:19..60:25  "Shared"

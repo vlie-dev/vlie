@@ -1,7 +1,7 @@
 //! tests: J09016 safe-varargs-callee
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=5b4be1358d323397
+//! verdict: javac 27.0.1.1 accept h=5b4be1358d323397
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;

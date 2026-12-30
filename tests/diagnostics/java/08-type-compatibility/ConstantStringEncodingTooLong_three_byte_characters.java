@@ -1,5 +1,5 @@
 //! tests: J08041 three-byte-characters
-//! verdict: javac 25.0.5 reject h=a10cdedfdfaefcec compiler.err.limit.string.overflow@5:1
+//! verdict: javac 27.0.1.1 reject h=a10cdedfdfaefcec compiler.err.limit.string.overflow@5:1
 // B12 is 40,960 characters, under the 65,535 a string may have, but each
 // takes three bytes in the class file.
 class Overflow {

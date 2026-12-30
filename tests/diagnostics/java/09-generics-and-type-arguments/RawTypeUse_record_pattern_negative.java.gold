@@ -2,7 +2,7 @@
 //! tests: J09010 record-pattern
 //! expect: none
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=77f9dfb46b41f546
+//! verdict: javac 27.0.1.1 accept h=77f9dfb46b41f546
 class Patterns {
     interface Shape<T> { }
 

@@ -165,6 +165,8 @@ impl VlieDatabase {
                     .lint_generated(old.lint_generated(self))
                     .rule_params(old.rule_params(self).clone())
                     .group_overrides(old.group_overrides(self).clone())
+                    .path_lints(old.path_lints(self).clone())
+                    .baseline(old.baseline(self))
                     .new(db);
                     (root.clone(), config)
                 })
@@ -409,6 +411,16 @@ mod tests {
         );
         db.set_external_diagnostics(ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([])));
         let unused_group = vlie_common::DiagnosticGroup::parse("unused").unwrap();
+        let path_lints = vlie_common::PathLints::new(
+            SmolStr::new("/w"),
+            SmolStr::default(),
+            vlie_common::PathGlobs::compile(vec!["gen/**".to_owned()]).unwrap(),
+            Box::default(),
+        );
+        let baseline = Arc::new(crate::Baseline::new(
+            std::path::Path::new("/w"),
+            std::path::Path::new("/w"),
+        ));
         db.set_diagnostics_config(
             DiagnosticsConfig::builder(
                 BTreeSet::from(["J03001".to_string()]),
@@ -425,6 +437,8 @@ mod tests {
                 BTreeMap::from([(SmolStr::new("max"), vlie_common::RuleParamValue::Int(120))]),
             )]))
             .group_overrides(BTreeMap::from([(unused_group, None)]))
+            .path_lints(path_lints.clone())
+            .baseline(Some(Arc::clone(&baseline)))
             .new(&db),
         );
         db.set_extension_host(
@@ -490,6 +504,8 @@ mod tests {
             Some(&vlie_common::RuleParamValue::Int(120))
         );
         assert_eq!(config.group_overrides(n).get(&unused_group), Some(&None));
+        assert_eq!(config.path_lints(n), &path_lints);
+        assert_eq!(config.baseline(n), Some(baseline));
         assert!(n.active_extensions().enable.contains(&module));
         assert_eq!(n.extension_config_files().unwrap().root(n), &module);
     }

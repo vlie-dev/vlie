@@ -1,7 +1,7 @@
 //! tests: J20002 non-constant-loop-condition
 //! tests: J20002 if-without-else-throws
 //! expect: none
-//! verdict: javac 25.0.5 accept h=44a78dd2af6754da
+//! verdict: javac 27.0.1.1 accept h=44a78dd2af6754da
 class E extends RuntimeException {} class C {
   int x;
   { x = 1; }

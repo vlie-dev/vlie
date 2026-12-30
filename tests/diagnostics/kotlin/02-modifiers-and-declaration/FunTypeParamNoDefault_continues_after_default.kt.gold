@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a692d434d9140ca8 UNSUPPORTED@2:32
+typealias Callback = (x: Int = 1, y: String) -> Int
+                          // ^ K02002 continues-after-default
+val ok: Int = 1
+
+## Diagnostics
+  (count: 1)
+K02002    KFunTypeParamNoDefault               Function-type parameters cannot have default values. Remove '= <expr>' — defaults are only allowed in function declarations.  2:30..2:31    "="

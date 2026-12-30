@@ -10,6 +10,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::environment::{EnvironmentImport, SyncEnvironment};
+use super::redact::Redactor;
+
 /// How long one build-tool invocation may run before the sync kills it and
 /// fails with [`SyncError::Timeout`] (REQ-1130).
 ///
@@ -90,10 +93,7 @@ pub enum SyncError {
     #[error("the sync built a project model that breaks a rule, so none was written: {0}")]
     InvalidModel(#[from] super::refinement::ModelViolation),
     /// The caller and the user trust list did not authorize this build root.
-    #[error(
-        "this workspace isn't trusted, so its {build_tool} build won't run; \
-         run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model"
-    )]
+    #[error("this workspace isn't trusted, so its {build_tool} build won't run")]
     Untrusted {
         /// Name of the build tool that would have run.
         build_tool: &'static str,
@@ -172,16 +172,12 @@ pub enum SyncError {
         /// Why setting its permissions failed.
         reason: std::io::Error,
     },
-    /// The build tool needed the network to resolve the build and couldn't
-    /// reach it (REQ-1140).
-    #[error("network required but unavailable: {detail}; {}", network_hint(*offline))]
-    NetworkUnavailable {
-        /// The line of the build tool's output that names the failure.
-        detail: String,
-        /// Whether the sync already ran offline, so only building the
-        /// project once can fill the caches.
-        offline: bool,
-    },
+    /// The build tool couldn't download what the build needs (REQ-1140).
+    #[error("{}", super::download::listed(.0))]
+    Download(Vec<super::download::DownloadFailure>),
+    /// The client's environment import gave no environment.
+    #[error(transparent)]
+    Environment(#[from] super::environment::EnvironmentError),
     /// A build-tool invocation ran past [`SyncOptions::timeout`] and was
     /// killed (REQ-1130).
     #[error("{tool} did not finish within {} s and was killed", after.as_secs())]
@@ -208,7 +204,8 @@ impl SyncError {
         matches!(self, Self::Untrusted { .. })
     }
 
-    /// The user-facing message for a workspace trust refusal.
+    /// The user-facing statement of a workspace trust refusal. The caller
+    /// appends the remedies it offers (REQ-0757).
     pub fn refusal_message(&self) -> Option<String> {
         self.is_untrusted().then(|| format!("vlie: {self}"))
     }
@@ -220,18 +217,6 @@ impl SyncError {
     /// read as complete while missing what the run was for.
     pub(super) fn ends_sync(&self) -> bool {
         matches!(self, Self::Timeout { .. } | Self::NoJvm | Self::Cancelled)
-    }
-}
-
-/// What a sync that couldn't reach the network suggests: an offline sync,
-/// which resolves from the local caches, unless it ran offline already, and
-/// building the project once with its own tool, which fills them.
-fn network_hint(offline: bool) -> &'static str {
-    if offline {
-        "build the project once with its own build tool so its dependencies are cached"
-    } else {
-        "run `vlie sync --offline` to resolve from the local caches, or build the project once \
-         with its own build tool so its dependencies are cached"
     }
 }
 
@@ -316,6 +301,11 @@ pub struct SyncOptions {
     /// Hook notified right before an automatic sync launches a build tool.
     on_start: Option<SyncStartHook>,
     cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// What the sync's lookups and build tools see of the client's
+    /// environment.
+    environment: SyncEnvironment,
+    /// Hides the credentials the sync knows of in what its tools print.
+    redactor: Redactor,
 }
 
 impl SyncOptions {
@@ -339,6 +329,8 @@ impl SyncOptions {
             progress: None,
             on_start: None,
             cancel: None,
+            environment: SyncEnvironment::of_process(),
+            redactor: Redactor::default(),
         }
     }
 
@@ -374,7 +366,21 @@ impl SyncOptions {
                 .targets
                 .clone_from(&self.settings.bazel.targets);
         }
+        if !self.settings.environment.is_empty() {
+            settings.environment.clone_from(&self.settings.environment);
+        }
         settings.validate()?;
+        options.environment = self.environment.allowed(&settings.environment);
+        options.redactor = Redactor::of(
+            &options.environment,
+            &settings.environment,
+            settings
+                .maven
+                .properties
+                .iter()
+                .chain(&settings.gradle.properties),
+            root,
+        );
         options.offline = self
             .settings
             .offline
@@ -425,6 +431,32 @@ impl SyncOptions {
         self.cache_root
             .clone()
             .unwrap_or_else(vlie_common::user_cache_dir)
+    }
+
+    /// Run the sync in `environment` in place of this process's.
+    pub fn with_environment(mut self, environment: SyncEnvironment) -> Self {
+        self.environment = environment;
+        self
+    }
+
+    /// Add what `import` names to the sync's environment.
+    ///
+    /// # Errors
+    ///
+    /// [`SyncError::Environment`] when the file or the shell gives none.
+    pub fn import_environment(mut self, import: &EnvironmentImport) -> Result<Self, SyncError> {
+        if *import != EnvironmentImport::default() {
+            self.environment = self.environment.import(import, &self.project_dir)?;
+        }
+        Ok(self)
+    }
+
+    pub(super) fn sync_environment(&self) -> &SyncEnvironment {
+        &self.environment
+    }
+
+    pub(super) fn redactor(&self) -> &Redactor {
+        &self.redactor
     }
 
     /// Stop the sync when its caller sets `cancel`.
@@ -490,6 +522,7 @@ impl SyncOptions {
     /// Hand an informational progress line to the progress sink, or log it
     /// through `tracing` when there is none.
     pub(crate) fn report_info(&self, message: &str) {
+        let message = &*self.redactor.redact(message);
         match &self.progress {
             Some(sink) => (sink.0)(message),
             None => tracing::info!("{message}"),
@@ -499,6 +532,7 @@ impl SyncOptions {
     /// Hand a warning line to the progress sink, or log it through
     /// `tracing` when there is none.
     pub(crate) fn report_warn(&self, message: &str) {
+        let message = &*self.redactor.redact(message);
         match &self.progress {
             Some(sink) => (sink.0)(message),
             None => tracing::warn!("{message}"),

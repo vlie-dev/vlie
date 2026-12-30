@@ -309,7 +309,6 @@ impl WatchSession {
             self.findings
                 .iter()
                 .flat_map(|(&id, reported)| reported.iter().map(move |d| (id, d))),
-            self.config,
             class_files,
             None,
             &self.working_set,

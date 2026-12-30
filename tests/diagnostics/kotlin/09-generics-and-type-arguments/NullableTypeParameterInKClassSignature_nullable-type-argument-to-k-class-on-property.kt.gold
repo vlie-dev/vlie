@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=78a452c8d96890dd UPPER_BOUND_VIOLATED@5:15
+//! tests: K09013 nullable-type-argument-to-k-class-on-property
+import kotlin.reflect.KClass
+
+val k: KClass<String?>? = null
+           // ^^^^^^^ K09013
+
+## Diagnostics
+  (count: 1)
+K09013    KNullableTypeParameterInKClassSignature  Type argument 'String' to 'KClass' cannot be nullable. Use the non-nullable type.  5:15..5:22    "String?"

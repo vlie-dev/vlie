@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=4df4195ede33b9d6 compiler.err.ref.ambiguous@7:9
+//! verdict: javac 27.0.1.1 reject h=4df4195ede33b9d6 compiler.err.ref.ambiguous@7:9
 interface Left { class M {} }
 interface Right { class M {} }
 class Both implements Left, Right {}

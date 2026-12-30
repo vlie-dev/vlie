@@ -1,7 +1,7 @@
 ## Source
 //! tests: J24011 overloaded-concrete-dispatch
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=df4cd081f4035632 compiler.warn.possible.this.escape.location@32:21 compiler.warn.possible.this.escape@35:17 compiler.warn.possible.this.escape@66:19
+//! verdict: javac 27.0.1.1 accept h=df4cd081f4035632 compiler.warn.possible.this.escape.location@32:21 compiler.warn.possible.this.escape@35:17 compiler.warn.possible.this.escape@66:19
 // ===== file: p/OverloadedDispatch.java =====
 package p;
 

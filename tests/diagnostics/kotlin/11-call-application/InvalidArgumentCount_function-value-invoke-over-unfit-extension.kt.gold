@@ -1,0 +1,31 @@
+## Source
+//! tests: K11002 function-value-invoke-over-unfit-extension
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class Tag
+
+operator fun Tag.invoke(n: Int): Int = n
+
+fun written(plain: () -> Int, one: (Int) -> Int) {
+    plain.invoke(1) //~ K11002
+    one.invoke() //~ K11002
+    one.invoke("") //~ K11003
+    one.invoke(1)
+}
+
+fun nullable(plain: (() -> Int)?) {
+    plain?.invoke(1) //~ K11002
+}
+
+fun parenthesized() {
+    val sum = 1.(fun() = 1)() != 2 //~ K11002
+}
+
+## Diagnostics
+  (count: 5)
+K11002    KInvalidArgumentCount                'invoke' expects 0 arguments, but 1 was supplied. Add or remove arguments to match 'invoke'.  10:5..10:20   "plain.invoke(1)"
+K11002    KInvalidArgumentCount                'invoke' expects 1 argument, but 0 were supplied. Add or remove arguments to match 'invoke'.  11:5..11:17   "one.invoke()"
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  12:5..12:19   "one.invoke("")"
+K11002    KInvalidArgumentCount                'invoke' expects 0 arguments, but 1 was supplied. Add or remove arguments to match 'invoke'.  17:5..17:21   "plain?.invoke(1)"
+K11002    KInvalidArgumentCount                'invoke' expects 0 arguments, but 1 was supplied. Add or remove arguments to match 'invoke'.  21:15..21:30  "1.(fun() = 1)()"

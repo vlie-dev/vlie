@@ -1,6 +1,6 @@
 //! tests: J22017 qualified-nested-constant
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fb384eeaa9a0dfc5
+//! verdict: javac 27.0.1.1 accept h=fb384eeaa9a0dfc5
 // `TypeName.Identifier` names a constant variable when the type name is
 // itself qualified (JLS 6.5.5.2, 15.29): a constant of an enum and of a
 // class nested in a member interface, named through that interface, is a

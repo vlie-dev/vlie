@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=9124b2fb21cf86e8 compiler.err.cant.apply.symbols(-,kindname.method)@15:9 compiler.err.lambda.body.neither.value.nor.void.compatible@15:27 compiler.err.cant.apply.symbol(compiler.misc.infer.no.conforming.assignment.exists,kindname.method)@24:9 compiler.err.lambda.body.neither.value.nor.void.compatible@24:24
+//! verdict: javac 27.0.1.1 reject h=9124b2fb21cf86e8 compiler.err.cant.apply.symbols(-,kindname.method)@15:9 compiler.err.lambda.body.neither.value.nor.void.compatible@15:27 compiler.err.cant.apply.symbol(compiler.misc.infer.no.conforming.assignment.exists,kindname.method)@24:9 compiler.err.lambda.body.neither.value.nor.void.compatible@24:24
 import java.util.function.Consumer;
 import java.util.function.Function;
 

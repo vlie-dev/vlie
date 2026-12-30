@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-30
 states:
   [
     REQ-1680,
@@ -498,7 +498,7 @@ Java infix binding powers (`java/expressions/01_binding_powers.rs`):
 Entry point `kotlin::declarations::parse_source_file(p)` under
 `crates/vlie-parser/src/parser/kotlin/`:
 
-- Modules: `newlines.rs`,
+- Modules: `newlines.rs`, `lists.rs`,
   `declarations/01_source_file.rs`–`10_init_block.rs`,
   `expressions/01_public_api.rs`–`09_label.rs`,
   `statements/00_block_and_dispatch.rs`–`04_control_body.rs`,
@@ -551,9 +551,11 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `suspend (T).(A) -> B`, `A?.() -> B`, `context(C) () -> D`),
   parenthesized types, and definitely-non-null types (`T & Any`,
   `REQ-8092`), `in`/`out` variance and `*` star projections
-  (`REQ-8093`), and `where` constraint lists (`REQ-8094`), whose last
-  constraint ends at a `,`, a body or initializer, a newline, or a
-  same-line `get`/`set` accessor.
+  (`REQ-8093`), whose variance comes before the annotations of the type,
+  and `where` constraint lists (`REQ-8094`), in which a constraint ends
+  at a `,`, a newline, the declaration's body, initializer, `by`
+  delegate, `contract` clause or accessor, a modifier or keyword of the
+  next declaration, or the bracket around the declaration.
 - **Expressions**: Pratt loop covering all 14 Kotlin precedence levels
   (`REQ-8095`) with prefix parsing, postfix suffixes (calls, indexing
   with an optional trailing comma, member/safe access including the

@@ -1,5 +1,5 @@
 //! tests: J04001 private-field-hiding-inherited-field
-//! verdict: javac 25.0.5 reject h=c83d85001863d86f compiler.err.report.access@26:24 compiler.err.report.access@28:13
+//! verdict: javac 27.0.1.1 reject h=c83d85001863d86f compiler.err.report.access@26:24 compiler.err.report.access@28:13
 // A superclass's private field hides the protected field its own
 // superclass declares, so a subclass inherits neither, and with no other
 // field of the name in scope a simple name, read on its own or as the

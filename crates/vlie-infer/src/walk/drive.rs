@@ -58,6 +58,15 @@ pub(super) enum PostStep<'db> {
         target: ExprId<'db>,
         value: ExprId<'db>,
     },
+    /// A Kotlin assignment's value once its target is typed, in a
+    /// compilation whose assignment plugin may turn the assignment into a
+    /// call, which the value is then an argument of rather than a value of
+    /// the target's type, `expected`.
+    KotlinAssignValue {
+        target: ExprId<'db>,
+        value: ExprId<'db>,
+        expected: InferTy<'db>,
+    },
     /// The result of `&&`, `||`, `&` or `|`, the operators that narrow their
     /// right operand ([`super::flow::narrows_rhs`]), once the right operand
     /// is typed under the left operand's narrowings.
@@ -68,6 +77,9 @@ pub(super) enum PostStep<'db> {
         /// The left operand's type, read before the right operand ran.
         lhs_ty: InferTy<'db>,
     },
+    /// A Kotlin equality's bare right operand, once the left operand is
+    /// typed: it names a value of that type, or is typed as written.
+    EqualityOperand { lhs: ExprId<'db>, rhs: ExprId<'db> },
     /// An `if`'s else branch, or its result when it has none, once its
     /// then branch is typed.
     IfAfterThen {
@@ -100,7 +112,8 @@ pub(super) enum PostStep<'db> {
         expr: ExprId<'db>,
         /// The index of the arm just typed.
         arm: u32,
-        /// The result type folded from the arms before this one.
+        /// The result type folded from the arms before this one. A Kotlin
+        /// `when` leaves it alone and joins its entries at the end.
         result: InferTy<'db>,
         /// Whether the switch's type starts from the first arm's (JLS 15.28.1).
         lub_from_first: bool,
@@ -267,12 +280,31 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             };
             sched_child_with_expected(stack, value, Expected::of_argument(expected));
         }
+        PostStep::KotlinAssignValue {
+            target,
+            value,
+            expected,
+        } => {
+            if super::assign_plugin::takes(ctx, target) {
+                sched_child(stack, value);
+            } else {
+                sched_child_with_expected(stack, value, Expected::Type(expected));
+            }
+        }
         PostStep::NarrowingAfterRhs {
             expr,
             rhs,
             op,
             lhs_ty,
         } => super::flow::post_narrowing_rhs(ctx, expr, rhs, op, lhs_ty),
+        PostStep::EqualityOperand { lhs, rhs } => {
+            let lhs_ty = ctx.expr_ty(lhs);
+            let lhs_ty = ctx.table.shallow_resolve(lhs_ty);
+            match super::resolve::resolve_context_operand(ctx, rhs, &lhs_ty) {
+                Some(ty) => ctx.in_progress.record_expr(rhs, ty),
+                None => sched_operand(stack, rhs, false),
+            }
+        }
         PostStep::AssertAfterMessage {
             expr,
             message,

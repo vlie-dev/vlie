@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=e953da4005528461 compiler.err.ref.ambiguous@19:16
+//! verdict: javac 27.0.1.1 reject h=e953da4005528461 compiler.err.ref.ambiguous@19:16
 // ===== file: work/Failure.java =====
 package work;
 

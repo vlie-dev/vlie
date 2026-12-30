@@ -504,8 +504,8 @@ impl<'a, 'db> Coverage<'a, 'db> {
         let Some(root) = self.class_id(selector) else {
             return Some(None);
         };
-        if vlie_salsa::resolve_target_versions(self.db, self.from).java
-            < vlie_common::JavaVersion::V17
+        if !vlie_common::JavaFeature::SealedClasses
+            .parsed_in(&vlie_salsa::resolve_target_versions(self.db, self.from))
         {
             return Some(None);
         }

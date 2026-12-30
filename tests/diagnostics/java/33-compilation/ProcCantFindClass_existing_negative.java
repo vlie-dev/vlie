@@ -1,7 +1,8 @@
+//! release: 25
 //! tests: J33045 class-name-operands-that-name-classes
 //! options: -processor p.Any -proc:only Use java.util.Map$Entry
 //! expect: none
-//! verdict: javac 25.0.5 accept h=44ff6e87f98be7e8
+//! verdict: javac 25.0.5 accept h=3508ebcd0792164e
 // ===== file: classpath/procs/p/Any.java =====
 package p;
 

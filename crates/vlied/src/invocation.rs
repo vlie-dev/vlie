@@ -196,3 +196,37 @@ fn refuse_other_build(handoff: &Handoff) -> Result<(), i32> {
     ));
     Err(2)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie::cli::LogFormat;
+
+    #[test]
+    fn foreground_options_are_order_independent_and_reject_duplicates() {
+        for args in [
+            &["--verbose", "--log-format", "json"][..],
+            &["--log-format", "json", "--verbose"],
+        ] {
+            let mut args = args.iter().copied().map(OsString::from).collect();
+            let (listen, verbose, format) = options(&mut args, true).unwrap();
+            assert!(listen.is_none());
+            assert!(verbose);
+            assert_eq!(format, LogFormat::Json);
+        }
+        for args in [
+            &["--verbose", "--verbose"][..],
+            &["--log-format", "json", "--log-format", "json"],
+            &["--log-format"],
+            &["--log-format", "text"],
+            &["--listen"],
+            &["--allow-root"],
+            &["--token-file", "token"],
+        ] {
+            let mut args = args.iter().copied().map(OsString::from).collect();
+            assert!(matches!(options(&mut args, true), Err(2)));
+        }
+        let mut args = vec![OsString::from("--verbose")];
+        assert!(matches!(options(&mut args, false), Err(2)));
+    }
+}

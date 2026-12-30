@@ -1,0 +1,39 @@
+## Source
+//! tests: J05006 field-without-a-platform-library
+//! tests: J05005 local-without-a-platform-library
+//! tests: J05007 method-without-a-platform-library
+//! workspace-classpath: no-jdk
+//! compilation: J33062
+//! verdict: javac 27.0.1.1 reject h=9fb1441f01ed6f8f compiler.err.already.defined(-,kindname.variable)@9:41 compiler.err.already.defined(-,kindname.variable)@12:44 compiler.err.already.defined(-,kindname.variable)@16:45 compiler.err.already.defined(-,kindname.method)@19:43
+// Without a platform library, `String` is unresolved where it is used. Two
+// declarations of one name still conflict, whatever their types are.
+class OneUnresolved { int value; String value; }
+//                               ^ J06007
+//                                      ^ J05006
+class BothUnresolved { String text; String text; }
+//                     ^ J06007
+//                                  ^ J06007
+//                                         ^ J05006
+class Locals { void f() { int count; String count; } }
+//                                   ^ J06007
+//                                          ^ J05005
+class Methods { void f(String a) { } void f(String b) { } }
+//                     ^ J06007
+//                                        ^ J05007
+//                                          ^ J06007
+
+## Diagnostics
+  (count: 10)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  9:34..9:40    "String"
+J05006    FieldAlreadyDefined                  This class already declares a field named 'value'. Rename one of them.  9:41..9:46    "value"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  12:24..12:30  "String"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  12:37..12:43  "String"
+J05006    FieldAlreadyDefined                  This class already declares a field named 'text'. Rename one of them.  12:44..12:48  "text"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  16:38..16:44  "String"
+J05005    VariableAlreadyDefined               A variable named 'count' is already in scope here. Rename this one.  16:45..16:50  "count"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  19:24..19:30  "String"
+J05007    MethodAlreadyDefined                 This class already declares 'f' with the same parameter types. Remove one, or change its parameters.  19:43..19:44  "f"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  19:45..19:51  "String"
+
+## Compilation diagnostics
+J33062 Workspace 'default' has compilations missing JDK. Configure the platform library to enable complete analysis.

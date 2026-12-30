@@ -1,5 +1,5 @@
 //! tests: J27012 unnamed-pattern-outside-record-pattern
-//! verdict: javac 25.0.5 reject h=e5f981f6e21807b9 compiler.err.use.of.underscore.not.allowed.non.variable@7:29 compiler.err.use.of.underscore.not.allowed.non.variable@9:39 compiler.err.use.of.underscore.not.allowed.non.variable@11:41 compiler.err.not.exhaustive.statement@16:9 compiler.err.use.of.underscore.not.allowed.non.variable@17:18
+//! verdict: javac 27.0.1.1 reject h=e5f981f6e21807b9 compiler.err.use.of.underscore.not.allowed.non.variable@7:29 compiler.err.use.of.underscore.not.allowed.non.variable@9:39 compiler.err.use.of.underscore.not.allowed.non.variable@11:41 compiler.err.not.exhaustive.statement.details@16:9 compiler.err.use.of.underscore.not.allowed.non.variable@17:18
 @interface Marker {}
 
 class Patterns {

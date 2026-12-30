@@ -1,6 +1,6 @@
 ## Source
 //! enable: J54003
-//! verdict: javac 25.0.5 accept h=836f5cfea0b9ed01
+//! verdict: javac 27.0.1.1 accept h=836f5cfea0b9ed01
 class ManualPrimitiveHashCode {
     long value;
 

@@ -1,5 +1,5 @@
 //! tests: J04011 member-through-class-of-unread-module
-//! verdict: javac 25.0.5 reject h=46de84aed0ed1048 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@37:23 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@39:30
+//! verdict: javac 27.0.1.1 reject h=46de84aed0ed1048 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@37:23 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@39:30
 // ===== file: apia/module-info.java =====
 module apia {
     exports api1;

@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=12fc34b587f497ae WRONG_NUMBER_OF_TYPE_ARGUMENTS@4:15 INITIALIZER_TYPE_MISMATCH@9:20
+//! tests: K09002 non-generic-recovery
+class C {
+    val x: Int<String> = 0
+           // ^^^^^^^^ K09002
+}
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K09002    KWrongNumberOfTypeArguments          0 type argument(s) expected for 'Int'. Supply the correct number of type arguments.  4:15..4:23    "<String>"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:22..9:28    ""text""

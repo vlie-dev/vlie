@@ -129,6 +129,9 @@ impl Frames {
                 .split_once(": ")
                 .ok_or_else(|| io::Error::other("invalid LSP frame header"))?;
             if name.eq_ignore_ascii_case("Content-Length") {
+                if length.is_some() {
+                    return Err(io::Error::other("duplicate LSP content length"));
+                }
                 length = Some(value.parse::<usize>().map_err(io::Error::other)?);
             }
         }
@@ -447,6 +450,8 @@ fn apply_changes(document: &mut Value, params: &Value, encoding: Encoding) {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -601,5 +606,142 @@ mod tests {
             )
         );
         assert_eq!(message.into_bytes(), bytes);
+    }
+
+    #[test]
+    fn malformed_frames_are_rejected() {
+        for bad in [
+            b"Content-Type: application/vscode-jsonrpc\r\n\r\n{}".as_slice(),
+            b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}".as_slice(),
+            b"Content-Length: nope\r\n\r\n{}".as_slice(),
+            b"Content-Length: 18446744073709551615\r\n\r\n{}".as_slice(),
+            b"BadHeader\r\n\r\n{}".as_slice(),
+        ] {
+            let mut frames = Frames::default();
+            frames.extend(bad);
+            assert!(frames.next().is_err(), "{bad:?}");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn frames_never_panic_on_arbitrary_bytes_and_reconstruct_across_any_split(
+            arbitrary in proptest::collection::vec(any::<u8>(), 0..256),
+            bodies in proptest::collection::vec("[a-zA-Z0-9 _é中😀]{0,32}", 1..5),
+            chunk_sizes in proptest::collection::vec(1usize..17usize, 1..32),
+        ) {
+            let mut probe = Frames::default();
+            probe.extend(&arbitrary);
+            while let Ok(Some(_)) = probe.next() {}
+
+            let messages: Vec<Value> = bodies
+                .iter()
+                .map(|body| notification("test", json!(body)))
+                .collect();
+            let mut stream = Vec::new();
+            for message in &messages {
+                stream.extend_from_slice(&frame(message));
+            }
+
+            let mut whole = Frames::default();
+            whole.extend(&stream);
+            let mut expected = Vec::new();
+            while let Some(msg) = whole.next().unwrap() {
+                expected.push(msg.into_bytes());
+            }
+
+            let mut chunked = Frames::default();
+            let mut actual = Vec::new();
+            let mut pos = 0;
+            let mut step = 0;
+            while pos < stream.len() {
+                let len = chunk_sizes[step % chunk_sizes.len()].min(stream.len() - pos);
+                chunked.extend(&stream[pos..pos + len]);
+                pos += len;
+                step += 1;
+                while let Some(msg) = chunked.next().unwrap() {
+                    actual.push(msg.into_bytes());
+                }
+            }
+            prop_assert_eq!(actual, expected);
+        }
+
+        #[test]
+        fn apply_changes_matches_plain_string_edit_in_every_encoding(
+            lines in proptest::collection::vec("[a-z0-9 é中😀]{0,12}", 1..5),
+            crlf in proptest::collection::vec(any::<bool>(), 4),
+            start_line_raw in 0usize..5,
+            start_col_raw in 0usize..16,
+            end_line_raw in 0usize..5,
+            end_col_raw in 0usize..16,
+            replacement in "[a-z0-9 é中😀\\n]{0,12}",
+        ) {
+            let mut text = String::new();
+            let mut line_starts = Vec::with_capacity(lines.len());
+            for (idx, line) in lines.iter().enumerate() {
+                line_starts.push(text.len());
+                text.push_str(line);
+                if idx + 1 < lines.len() {
+                    text.push_str(if crlf[idx] { "\r\n" } else { "\n" });
+                }
+            }
+
+            let clamp = |l: usize, c: usize| -> (usize, usize) {
+                let l = l % lines.len();
+                let chars = lines[l].chars().count();
+                let c = c % (chars + 1);
+                (l, c)
+            };
+            let (mut sl, mut sc) = clamp(start_line_raw, start_col_raw);
+            let (mut el, mut ec) = clamp(end_line_raw, end_col_raw);
+            if (sl, sc) > (el, ec) {
+                std::mem::swap(&mut sl, &mut el);
+                std::mem::swap(&mut sc, &mut ec);
+            }
+
+            let byte_and_units = |line_idx: usize, char_col: usize, enc: Encoding| -> (usize, usize) {
+                let line = &lines[line_idx];
+                let mut byte = line_starts[line_idx];
+                let mut units = 0;
+                for ch in line.chars().take(char_col) {
+                    byte += ch.len_utf8();
+                    units += match enc {
+                        Encoding::Utf8 => ch.len_utf8(),
+                        Encoding::Utf16 => ch.len_utf16(),
+                        Encoding::Utf32 => 1,
+                    };
+                }
+                (byte, units)
+            };
+
+            let (start_byte, _) = byte_and_units(sl, sc, Encoding::Utf8);
+            let (end_byte, _) = byte_and_units(el, ec, Encoding::Utf8);
+            let mut expected = text.clone();
+            expected.replace_range(start_byte..end_byte, &replacement);
+
+            for encoding in [Encoding::Utf8, Encoding::Utf16, Encoding::Utf32] {
+                let (_, start_char) = byte_and_units(sl, sc, encoding);
+                let (_, end_char) = byte_and_units(el, ec, encoding);
+                let mut doc = json!({
+                    "uri": "file:///A.java",
+                    "languageId": "java",
+                    "version": 1,
+                    "text": text,
+                });
+                let params = json!({
+                    "textDocument": {"uri": "file:///A.java", "version": 2},
+                    "contentChanges": [{
+                        "range": {
+                            "start": {"line": sl, "character": start_char},
+                            "end": {"line": el, "character": end_char},
+                        },
+                        "text": replacement,
+                    }],
+                });
+                apply_changes(&mut doc, &params, encoding);
+                prop_assert_eq!(doc["text"].as_str(), Some(expected.as_str()));
+                prop_assert_eq!(doc["version"].as_i64(), Some(2));
+            }
+        }
     }
 }

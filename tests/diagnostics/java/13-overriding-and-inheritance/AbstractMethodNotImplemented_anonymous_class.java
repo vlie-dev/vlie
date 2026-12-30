@@ -1,6 +1,6 @@
 //! tests: J13008 anonymous-class-creation
 //! tests: J13008 anonymous-class-in-anonymous-method
-//! verdict: javac 25.0.5 reject h=bc20410bbe9802ab compiler.err.does.not.override.abstract@19:31 compiler.err.does.not.override.abstract@23:48 compiler.err.does.not.override.abstract@27:56 compiler.err.does.not.override.abstract@35:49
+//! verdict: javac 27.0.1.1 reject h=bc20410bbe9802ab compiler.err.does.not.override.abstract@19:31 compiler.err.does.not.override.abstract@23:48 compiler.err.does.not.override.abstract@27:56 compiler.err.does.not.override.abstract@35:49
 // javac checks an anonymous class like any class that isn't abstract, and
 // reports it at its body's `{`.
 import java.util.AbstractList;

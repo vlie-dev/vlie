@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=cc9303dbef845c06 compiler.err.ref.ambiguous@19:9 compiler.err.ref.ambiguous@21:9
+//! verdict: javac 27.0.1.1 reject h=cc9303dbef845c06 compiler.err.ref.ambiguous@19:9 compiler.err.ref.ambiguous@21:9
 // An implicitly typed lambda as a switch expression's result is no more
 // pertinent than the lambda alone, so both overloads apply and neither
 // parameter is a subtype of the other: each call is ambiguous, as javac

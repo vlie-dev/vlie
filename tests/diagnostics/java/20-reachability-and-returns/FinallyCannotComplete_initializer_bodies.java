@@ -1,6 +1,6 @@
 //! tests: J20008 initializer-bodies
 //! xlint: finally
-//! verdict: javac 25.0.5 accept h=2a28b5877dcfea0a compiler.warn.finally.cannot.complete@12:9 compiler.warn.finally.cannot.complete@22:13 compiler.warn.finally.cannot.complete@34:9
+//! verdict: javac 27.0.1.1 accept h=2a28b5877dcfea0a compiler.warn.finally.cannot.complete@12:9 compiler.warn.finally.cannot.complete@22:13 compiler.warn.finally.cannot.complete@34:9
 class FinallyInInitializers {
     int count;
 

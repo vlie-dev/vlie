@@ -1,0 +1,27 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=075a6bad505d2a84 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@4:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@6:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@8:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@10:11 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@12:16 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@14:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@14:11
+//! tests: K10001 call-into-cycle
+//! tests: K10001 mutual-recursion
+fun a() = b()
+     // ^^^^^ K10001 mutual-recursion
+fun b() = a()
+     // ^^^^^ K10001 mutual-recursion
+fun d() = a()
+       // ^^^ K10001 call-into-cycle
+fun g() = d()
+       // ^^^ K10001 call-into-cycle
+fun e(): Int = a()
+            // ^^^ K10001 call-into-cycle
+fun h() { a() }
+       // ^^^ K10001 call-into-cycle
+     // ^ K10001 call-into-cycle
+
+## Diagnostics
+  (count: 7)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  4:9..4:14     "= b()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'b' depends on itself. Declare an explicit return type.  6:9..6:14     "= a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  8:11..8:14    "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'd' depends on itself. Declare an explicit return type.  10:11..10:14  "d()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  12:16..12:19  "a()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  14:9..14:10   "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  14:11..14:14  "a()"

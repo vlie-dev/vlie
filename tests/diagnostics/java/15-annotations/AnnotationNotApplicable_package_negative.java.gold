@@ -1,7 +1,7 @@
 ## Source
 //! tests: J15002 package-targeted
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d42ed011023990b9
+//! verdict: javac 27.0.1.1 accept h=d42ed011023990b9
 // ===== file: shapes/OnPackage.java =====
 package shapes;
 

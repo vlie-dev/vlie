@@ -1,5 +1,5 @@
 //! tests: J08001 enum-constant-body-method
-//! verdict: javac 25.0.5 reject h=0a16e366890a6fc6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:24
+//! verdict: javac 27.0.1.1 reject h=0a16e366890a6fc6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:24
 enum Mode {
     FAST {
         @Override

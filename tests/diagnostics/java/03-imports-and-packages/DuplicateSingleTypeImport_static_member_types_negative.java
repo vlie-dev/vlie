@@ -1,5 +1,5 @@
 //! tests: J03003 two-single-static-imports-of-one-member-type-name
-//! verdict: javac 25.0.5 accept h=e21898f4eab287bf
+//! verdict: javac 27.0.1.1 accept h=e21898f4eab287bf
 // ===== file: x/Flags.java =====
 package x;
 public class Flags { public static class On {} }

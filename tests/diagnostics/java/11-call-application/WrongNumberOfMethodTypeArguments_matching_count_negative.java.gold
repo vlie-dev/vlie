@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11007 type-argument-count-matches
 //! expect: none
-//! verdict: javac 25.0.5 accept h=86b51c7ac6d8dc60
+//! verdict: javac 27.0.1.1 accept h=86b51c7ac6d8dc60
 class Generic {
     static <T> T one(T value) { return value; }
 

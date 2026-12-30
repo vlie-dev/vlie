@@ -2,7 +2,7 @@
 id: SPC-1740
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states: [REQ-6701]
 ---
 
@@ -16,7 +16,7 @@ states: [REQ-6701]
 | Implemented codes | `1` (`K23001`; severity: `1` error, `0` warnings)                          |
 | Reserved codes    | `0`                                                                        |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                           |
-| Gold fixtures     | `11` (`K23001`: 11)                                                        |
+| Gold fixtures     | One per condition under [Conditions](#conditions)                          |
 | Emitting crate    | `vlie-infer` (`src/walk/expr.rs`, registered in `crates/vlied/src/lib.rs`) |
 
 ## Scope
@@ -39,8 +39,10 @@ parameter types.
   not visible), so a nullable `Throwable?` and the `null` literal
   (`Nothing?`) are reported, while a user or classpath subtype of
   `Throwable` is accepted. A `throw` operand of type `Nothing` is
-  accepted, and a `catch` parameter of type `Nothing` or `Nothing?` is
-  reported.
+  accepted. A `catch` parameter of type `Nothing?` is reported, and one
+  of type `Nothing` is reported where the language feature
+  `ProhibitNothingAsCatchParameter` is on (language version 2.1 and
+  later).
 - Following the Kotlin catalog's sound-subset policy (`SPC-1500`),
   nothing is reported when `Throwable` does not resolve (including for a
   numeric literal), or when the type is an error type, an unsolved
@@ -79,7 +81,8 @@ no lint category, and `Counterpart::Kotlinc` in
   that fails the subtype test (a primitive, `Unit`, `String`, a class
   that does not extend `Throwable`, `Throwable?`, or `null`). The same
   test applies to the declared type of each `catch` parameter, which
-  also rejects `Nothing` and `Nothing?`. (REQ-6701)
+  also rejects `Nothing?`, and `Nothing` from language version 2.1.
+  (REQ-6701)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/expr.rs`); anchored on the `throw`
   operand expression, or on the name of the `catch` parameter.
@@ -88,6 +91,42 @@ no lint category, and `Counterpart::Kotlinc` in
 - **Counterpart**: `kotlinc["THROWABLE_TYPE_MISMATCH", "TYPE_MISMATCH"]`
   in `kind.rs`: kotlinc reports a bad `throw` operand as `TYPE_MISMATCH`
   and a bad `catch` parameter as `THROWABLE_TYPE_MISMATCH`.
+
+### Conditions
+
+| Code     | Condition                 | Kind      | What the fixture shows                                                      |
+| -------- | ------------------------- | --------- | --------------------------------------------------------------------------- |
+| `K23001` | `int-literal`             | fires     | `throw 42`.                                                                 |
+| `K23001` | `string-literal`          | fires     | `throw "boom"`.                                                             |
+| `K23001` | `null-literal`            | fires     | `throw null`.                                                               |
+| `K23001` | `value-read-once`         | fires     | A `Boolean` parameter that only the `throw` reads.                          |
+| `K23001` | `nullable-throwable`      | fires     | A `Throwable?` operand.                                                     |
+| `K23001` | `user-class`              | fires     | A constructor call of a class outside `Throwable`.                          |
+| `K23001` | `anonymous-object`        | fires     | An object expression.                                                       |
+| `K23001` | `call-result`             | fires     | A call that returns `String`.                                               |
+| `K23001` | `catch-parameter`         | fires     | A `String` catch parameter.                                                 |
+| `K23001` | `catch-user-class`        | fires     | A catch parameter of a user class.                                          |
+| `K23001` | `catch-nullable`          | fires     | A `Throwable?` catch parameter.                                             |
+| `K23001` | `catch-nothing`           | fires     | A `Nothing` catch parameter.                                                |
+| `K23001` | `catch-nothing-at-2-1`    | gate      | A `Nothing` catch parameter at language version 2.1.                        |
+| `K23001` | `catch-nothing-below-2-1` | gate      | A `Nothing` catch parameter at language version 2.0.                        |
+| `K23001` | `user-subclass`           | near-miss | A user subclass of an exception.                                            |
+| `K23001` | `type-parameter`          | near-miss | An operand of a type parameter bounded by `Throwable`.                      |
+| `K23001` | `jdk-exception`           | near-miss | A library exception.                                                        |
+| `K23001` | `catch-throwable-subtype` | near-miss | Catch parameters of `Throwable` subtypes, read in their blocks.             |
+| `K23001` | `nothing-operand`         | near-miss | A `throw` of a `throw`.                                                     |
+| `K23001` | `nothing-value`           | near-miss | A call that returns `Nothing`.                                              |
+| `K23001` | `assigned-value`          | near-miss | A `var` of a nullable type assigned a `Throwable`.                          |
+| `K23001` | `elvis-narrowed`          | near-miss | An operand narrowed by `?: return`.                                         |
+| `K23001` | `is-check-narrowed`       | near-miss | An operand narrowed by `check` or `is`.                                     |
+| `K23001` | `safe-call-narrowed`      | near-miss | An operand narrowed by a safe call test.                                    |
+| `K23001` | `this-narrowed`           | near-miss | A narrowed `this`.                                                          |
+| `K23001` | `narrowed-call-argument`  | near-miss | A generic call on a narrowed value, and a narrowed `when` subject variable. |
+| `K23001` | `typealias-supertype`     | near-miss | A supertype named through a type alias.                                     |
+| `K23001` | `unresolved-type`         | unknown   | The operand type does not resolve.                                          |
+| `K23001` | `unresolved-supertype`    | unknown   | The supertype of the operand class does not resolve.                        |
+| `K23001` | `jdk-class`               | binary    | A JDK class outside `Throwable` is thrown.                                  |
+| `K23001` | `recovery`                | recovery  | The catch parameter keeps its declared type, and a later error is reported. |
 
 ## Failure paths
 

@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=ce2c667a20d4fc79 COMPONENT_FUNCTION_ON_NULLABLE@5:18 COMPONENT_FUNCTION_ON_NULLABLE@5:18
+//! tests: K12010 var
+fun f(p: Pair?) {
+    var q: Pair? = p
+    val (a, b) = q
+              // ^ K12010
+}
+
+class Pair(val first: Int, val second: Int) {
+    operator fun component1(): Int = first
+    operator fun component2(): Int = second
+}
+
+## Diagnostics
+  (count: 1)
+K12010    KComponentFunctionOnNullable         Cannot destructure a nullable value. Guard with a null check before destructuring.  5:18..5:19    "q"

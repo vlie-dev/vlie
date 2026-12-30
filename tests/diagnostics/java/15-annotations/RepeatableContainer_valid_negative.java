@@ -2,7 +2,7 @@
 //! tests: J15026 container-beside-one-annotation
 //! tests: J15027 container-applicable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3cbcebceafcdc539
+//! verdict: javac 27.0.1.1 accept h=3cbcebceafcdc539
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Inherited;

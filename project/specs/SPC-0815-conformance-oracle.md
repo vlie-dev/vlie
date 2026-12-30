@@ -143,7 +143,9 @@ compilers twice per input.
 The default, `--isolate`, `--kotlin-testdata`, and `--project` modes all
 compare diagnostics through `oracle::report::compare`
 (`crates/vlie-oracle/src/oracle/report.rs`), using the shared parsers in
-`oracle::parse` and runtime key map in `oracle::keymap`.
+`oracle::parse` and the runtime key map `vlie_common::CompilerKeyMap`
+(`crates/vlie-common/src/diagnostics/keymap.rs`), which `oracle::keymap`
+looks parsed diagnostics up in.
 
 - **Parsed levels.** Only `error` and `warning` diagnostics enter
   comparison on either side; compiler notes and Vlie
@@ -214,6 +216,20 @@ compare diagnostics through `oracle::report::compare`
 - Each descriptor contributes at least one compiler key or explicitly
   declares `Counterpart::VlieOnly`. The oracle counts compiler keys
   absent from `KeyMap` in `unmapped_keys`.
+- `CompilerKeyMap::outside_comparison` names the keys that say nothing
+  of the source, each with its reason, and every comparison leaves their
+  diagnostics out: `incubating.modules`, which says that javac was
+  started with an incubator module.
+- The check of a fixture against its recorded verdict (`SPC-0790`)
+  classifies a key only javac reports as withheld when a requirement
+  keeps Vlie from reporting it there, and records the requirement:
+  `REQ-2723` for the seven codes flow analysis reports for no body with
+  a recovery node (`J20001`, `J20003`, `J20006`, `J20007`, `J22001`,
+  `J50002`, `J50003`), `REQ-5352` for an error that follows from an
+  Error value, and `REQ-4076`, `REQ-1112`, `REQ-1113`, `REQ-4759`,
+  `REQ-6846`, `REQ-5053`, `REQ-5105` and `REQ-9650` for the errors the
+  table in `SPC-0790` lists. Any other key only javac reports fails the
+  fixture. The oracle's own counts hold a withheld key as `missed`.
 
 ### Default and `--isolate` file mode
 
@@ -588,7 +604,7 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 - **Pinned javac (`REQ-9793`, `REQ-9794`).** Every mode that invokes
   `javac` (default/`--isolate` with Java inputs, `--project`, and
   `--javac-examples`) resolves the exact version pinned in
-  `tests/oracle/reference.toml` (currently `25.0.5`).
+  `tests/oracle/reference.toml` (currently `27.0.1.1`).
   `jdk::reference_jdk` checks `--java`, `JAVA_HOME`, `PATH`, and
   `~/.cache/vlie/jdk/<version>` in order, accepting a JDK only when
   `javac -version` matches the pinned version verbatim. No JDK, build
@@ -632,8 +648,8 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 - Below release 9, javac emits `has.been.deprecated` on imports of
   same-compilation source classes marked only `@Deprecated` depending on
   command-line file order (`SPC-1830`, `REQ-5722`).
-- Pinned javac 25 can emit `compiler.err.cant.attach.type.annotations`
-  on class files whose type annotations reference `runtimeOnly` classes
-  absent from the compile classpath (whereas a project's own javac 21
-  build accepts them); `--project` classifies those lines as `setup`
-  rather than failing the build.
+- `javac` can emit `compiler.err.cant.attach.type.annotations` on class
+  files whose type annotations reference `runtimeOnly` classes absent
+  from the compile classpath (whereas a project's own javac 21 build
+  accepts them); `--project` classifies those lines as `setup` rather
+  than failing the build.

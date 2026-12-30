@@ -1,0 +1,21 @@
+## Source
+//! tests: J01073 method-reference
+//! verdict: javac 27.0.1.1 reject h=5fc14c2b2672bf12 compiler.err.not.stmt@6:9 compiler.err.not.stmt@11:9
+// javac's tree of a method reference stands at its first token, not at `::`.
+class Main {
+    void oneLine() {
+        Main::new;
+//~^ J01073
+    }
+
+    void severalLines(Main other) {
+        other
+//~^ J01073
+            ::toString;
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  6:9..6:18     "Main::new"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  11:9..13:23   "other\n//~^ J01073\n            ::toString"

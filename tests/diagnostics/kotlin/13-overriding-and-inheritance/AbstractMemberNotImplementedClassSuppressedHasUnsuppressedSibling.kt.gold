@@ -1,0 +1,16 @@
+## Source
+//! tests: K13005 abstract-member-suppressed-by-kotlinc-class-name
+//! verdict: kotlinc 2.4.20 reject h=11d137faae833d4d ABSTRACT_MEMBER_NOT_IMPLEMENTED@10:1
+interface Contract {
+    fun required(): Int
+}
+
+@Suppress("ABSTRACT_MEMBER_NOT_IMPLEMENTED")
+class ClassSuppressed : Contract
+
+class UnsuppressedSibling : Contract
+   // ^^^^^^^^^^^^^^^^^^^ K13005
+
+## Diagnostics
+  (count: 1)
+K13005    KAbstractMemberNotImplemented        Class 'UnsuppressedSibling' is not abstract and does not implement abstract member 'required'. Implement it, or mark 'UnsuppressedSibling' abstract.  10:7..10:26   "UnsuppressedSibling"

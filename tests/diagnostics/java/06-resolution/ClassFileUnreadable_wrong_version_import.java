@@ -1,10 +1,10 @@
 //! tests: J06009 class-file-two-major-versions-newer
-//! verdict: javac 25.0.5 reject h=6b64daac615a3f99 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@16:19
-// A single-type import of a class built for Java 27, major version 71: javac
-// 25's `TypeEnter` completes the imported class and reports `cant.access` at
+//! verdict: javac 27.0.1.1 reject h=f8386d5ae20cf9d4 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@16:19
+// A single-type import of a class built for Java 29, major version 73: javac
+// 27's `TypeEnter` completes the imported class and reports `cant.access` at
 // the import.
 // ===== file: classfiles/com/example/Gate.class =====
-cafebabe00000047000e0a000200030700040c000500060100106a617661
+cafebabe00000049000e0a000200030700040c000500060100106a617661
 2f6c616e672f4f626a6563740100063c696e69743e010003282956070008
 010010636f6d2f6578616d706c652f47617465010004436f646501000f4c
 696e654e756d6265725461626c650100016601000a536f7572636546696c

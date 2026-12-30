@@ -2,7 +2,7 @@
 //! tests: J28018 parameter-list-never-closed
 //! tests: J28018 type-arguments-never-closed
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 reject h=29dcea5ca57cb990 compiler.err.dc.unterminated.signature@8:26 compiler.err.dc.unterminated.signature@13:32
+//! verdict: javac 27.0.1.1 reject h=29dcea5ca57cb990 compiler.err.dc.unterminated.signature@8:26 compiler.err.dc.unterminated.signature@13:32
 /** Checks. */
 interface Checks {
     /** Doc.

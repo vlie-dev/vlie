@@ -9,6 +9,29 @@ mod support;
 
 use support::{copy_javac_manifest, vlie_corpus_bin};
 
+/// REQ-8871: listing a project uses the workspace cache from any cwd.
+#[test]
+fn check_corpus_list_uses_the_workspace_root() {
+    let tmp = tempfile::tempdir().unwrap();
+    let output = Command::new(vlie_corpus_bin())
+        .current_dir(tmp.path())
+        .args(["check-corpus", "--list", "--project", "guava"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let expected = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("tests/.cache/check-corpus/guava");
+    assert!(expected.is_absolute());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        expected.to_str().unwrap()
+    );
+}
+
 /// REQ-9954: `vlie-corpus corpus check` runs without a `tracing` subscriber,
 /// so an invalid or out-of-range `VLIE_STACK_SIZE` still prints its fallback
 /// warning once on stderr while checking files on the default stack.
@@ -305,4 +328,21 @@ fn corpus_compare_rejects_unreadable_and_malformed_reports() {
             .status
             .success()
     );
+}
+
+#[test]
+fn detached_child_records_error_at_entry_point() {
+    let output = Command::new(vlie_corpus_bin())
+        .args([
+            "check-corpus",
+            "--detached-child",
+            "--project",
+            "no-such-project",
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("no corpus project"), "{stderr}");
+    assert_eq!(stderr.lines().last(), Some("check-corpus exit: 1"));
 }

@@ -1,0 +1,14 @@
+## Source
+//! tests: K18002 unresolved-type
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class V {
+    operator fun plus(o: Missing): V = this //~ K06001 unresolved-type-in-param-and-return
+    operator fun getValue(a: Any?, p: Absent) = 1 //~ K06001 unresolved-type-in-param-and-return
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  6:26..6:33    "Missing"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Absent' in type position. Import the type, add the dependency, or correct the name.  7:39..7:45    "Absent"

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13023 overrides-through-type-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8d30bfaf21c2e8c3
+//! verdict: javac 27.0.1.1 accept h=8d30bfaf21c2e8c3
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Comparator;

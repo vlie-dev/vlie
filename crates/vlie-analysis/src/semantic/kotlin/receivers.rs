@@ -25,7 +25,8 @@ use vlie_salsa::TypeId;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-fn is_class_like(kind: SyntaxKind) -> bool {
+/// Whether a Kotlin node introduces a class or anonymous object scope.
+pub(super) fn is_class_like(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_OBJECT_LITERAL

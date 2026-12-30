@@ -30,14 +30,15 @@ use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::builder::KotlinInputs;
-use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, UnreachableResult};
+use crate::when_coverage::WhenCoverage;
+use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, SwitchCoverage, UnreachableResult};
 
 /// The inputs of a Java graph beyond the body.
 pub(crate) struct JavaInputs<'a, 'db> {
     pub(crate) fim: Arc<FileImportMap<'db>>,
     pub(crate) scopes: Cow<'a, BodyScopes<'db>>,
     pub(crate) constants: Arc<BodyConstants<'db>>,
-    pub(crate) expected_exhaustive: FxHashSet<ExprId<'db>>,
+    pub(crate) switches: SwitchCoverage<'db>,
 }
 
 impl<'a, 'db> JavaInputs<'a, 'db> {
@@ -50,13 +51,8 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
         infer: &InferenceResult<'db>,
     ) -> Self {
         let fim = vlie_resolve::file_import_map(db, sf);
-        let expected_exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
-            db,
-            vlie_def::ClassViewKey::of_file(db, func.file(db)),
-            &bwsm.body,
-            infer,
-        );
-        let is_enhanced = |switch| expected_exhaustive.contains(&switch);
+        let switches = SwitchCoverage::of_body(db, func, bwsm, infer);
+        let is_enhanced = |switch| switches.expected_exhaustive.contains(&switch);
         let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
         let constants = vlie_resolve::constant::body_constants_with(db, func, bwsm, &facts);
         let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm, &is_enhanced);
@@ -64,18 +60,13 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
             fim,
             scopes,
             constants,
-            expected_exhaustive,
+            switches,
         }
     }
 
     /// The graph of `body` from these inputs.
     pub(crate) fn graph(&self, body: &vlie_hir::Body<'db>) -> Cfg<'db> {
-        crate::cfg(
-            body,
-            &self.scopes,
-            &self.constants,
-            &self.expected_exhaustive,
-        )
+        crate::cfg(body, &self.scopes, &self.constants, &self.switches)
     }
 
     fn into_owned(self) -> JavaInputs<'db, 'db> {
@@ -83,7 +74,7 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
             fim: self.fim,
             scopes: Cow::Owned(self.scopes.into_owned()),
             constants: self.constants,
-            expected_exhaustive: self.expected_exhaustive,
+            switches: self.switches,
         }
     }
 }
@@ -95,15 +86,30 @@ impl<'db> KotlinInputs<'db> {
         bwsm: &BodyWithSourceMap<'db>,
         infer: &InferenceResult<'db>,
     ) -> Self {
+        let mut exhaustive = FxHashSet::default();
+        let mut missing_cases = Vec::new();
+        for (when, coverage) in
+            crate::when_coverage::kotlin_when_coverage(db, func.file(db), bwsm, infer)
+        {
+            match coverage {
+                WhenCoverage::Exhaustive => {
+                    exhaustive.insert(when);
+                }
+                WhenCoverage::Missing { finite } => missing_cases.push((when, finite)),
+                WhenCoverage::Unknown => {}
+            }
+        }
         Self {
-            exhaustive: crate::exhaustiveness::exhaustive_whens(db, func.file(db), bwsm, infer),
+            exhaustive,
+            missing_cases,
             nothing_calls: nothing_calls(db, bwsm, infer),
         }
     }
 }
 
 /// The Kotlin graph of a lowered body. A compound assignment writes its local
-/// unless inference selects an assignment operator; when inference leaves the
+/// unless inference selects an assignment operator, as it does for a plain
+/// assignment that a compiler plugin turns into a call; when inference leaves the
 /// choice open, only a `var` can take the value operator, which reassigns it.
 /// A lambda is called in place when inference found a `callsInPlace` contract
 /// that runs it at least once.
@@ -113,12 +119,15 @@ pub(crate) fn kotlin_body_cfg<'db>(
     inputs: &KotlinInputs<'db>,
 ) -> Cfg<'db> {
     crate::builder::kotlin_cfg(
-        &bwsm.body,
-        &bwsm.scopes,
+        bwsm,
         &|assignment, b| match infer.compound_assign_operator(assignment) {
             Some(vlie_hir::CompoundAssignOperator::Assign) => false,
             Some(vlie_hir::CompoundAssignOperator::Value) => true,
-            None => bwsm.body.bindings[b].is_mutable,
+            // A plain assignment writes unless inference made it a call.
+            None => {
+                matches!(bwsm.body.exprs[assignment], Expr::Assign { .. })
+                    || bwsm.body.bindings[b].is_mutable
+            }
         },
         &|lambda| infer.is_called_in_place(lambda),
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),

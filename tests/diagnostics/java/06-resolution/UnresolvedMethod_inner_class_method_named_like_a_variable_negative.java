@@ -1,6 +1,6 @@
 //! tests: J06005 inner-class-method-named-like-a-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=62958cef2832a408
+//! verdict: javac 27.0.1.1 accept h=62958cef2832a408
 // A simple name in an expression names a variable (JLS 6.5.6.1), so a method
 // of an anonymous or local class named like a field or a parameter outside
 // it never hides that variable: `delegate.entrySet()` reads the field and

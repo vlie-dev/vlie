@@ -1,0 +1,35 @@
+## Source
+//! tests: J08001 erroneous-operand
+//! verdict: javac 27.0.1.1 reject h=21cd80dc1f07915b compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@7:28 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@9:32 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@11:21 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@13:20 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@15:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@17:26 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@19:18
+// An operation on an erroneous operand is erroneous too, whatever type its
+// operator gives, so nothing around it is reported.
+class TypeMismatch_erroneous_operand_negative {
+    void run(int count) {
+        int joined = "a" + missing;
+//                         ^ J06004
+        int compared = count < missing;
+//                             ^ J06004
+        int equal = missing == count;
+//                  ^ J06004
+        int both = missing && true;
+//                 ^ J06004
+        int negated = !missing;
+//                     ^ J06004
+        String sum = 1 + missing;
+//                       ^ J06004
+        take(1 + missing, "text");
+//               ^ J06004
+    }
+
+    void take(int count, int price) {}
+}
+
+## Diagnostics
+  (count: 7)
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  7:28..7:35    "missing"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  9:32..9:39    "missing"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  11:21..11:28  "missing"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  13:20..13:27  "missing"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  15:24..15:31  "missing"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  17:26..17:33  "missing"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  19:18..19:25  "missing"

@@ -1,9 +1,10 @@
 ## Source
+//! release: 25
 //! tests: J33041 supported-type-strings-that-are-patterns
 //! options: -proc:full -processor p.WellFormed
 //! xlint: processing
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9f4685df3799380b
+//! verdict: javac 25.0.5 accept h=d7acb205ecd218b4
 // ===== file: classpath/procs/p/WellFormed.java =====
 package p;
 

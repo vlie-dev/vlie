@@ -1,6 +1,6 @@
 //! tests: J43001 off-by-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f5e73038447575e1
+//! verdict: javac 27.0.1.1 accept h=f5e73038447575e1
 import java.util.Optional;
 
 class OptionalAsFieldOrParameterType {

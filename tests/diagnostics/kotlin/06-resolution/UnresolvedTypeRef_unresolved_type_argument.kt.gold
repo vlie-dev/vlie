@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=ab9feb43a6aee9f4 UNRESOLVED_REFERENCE@3:25 UNRESOLVED_REFERENCE@3:51
+//! tests: K06001 unresolved-type-argument
+fun collect(items: List<Gadget>, out: Map<String, Sprocket>) {
+                     // ^^^^^^ K06001
+                                               // ^^^^^^^^ K06001
+    val size: Int = 0
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Gadget' in type position. Import the type, add the dependency, or correct the name.  3:25..3:31    "Gadget"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Sprocket' in type position. Import the type, add the dependency, or correct the name.  3:51..3:59    "Sprocket"

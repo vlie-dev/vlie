@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fafb11e6083dd702 THROWABLE_TYPE_MISMATCH@5:14 TYPE_PARAMETER_IN_CATCH_CLAUSE@5:14 INITIALIZER_TYPE_MISMATCH@11:20
+//! tests: K09014 recovery
+fun <T> f() {
+    try {
+    } catch (e: T) {
+             // ^ K09014
+    }
+}
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K09014    KTypeParameterInCatchClause          Type parameter 'T' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype.  5:17..5:18    "T"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  11:22..11:28  ""text""

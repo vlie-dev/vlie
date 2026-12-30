@@ -1,5 +1,5 @@
 //! tests: J04002 member-through-class-of-unexported-package
-//! verdict: javac 25.0.5 reject h=f024f8b714919140 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@30:26
+//! verdict: javac 27.0.1.1 reject h=f024f8b714919140 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@30:26
 // ===== file: apib/module-info.java =====
 module apib {
     exports api2;

@@ -109,7 +109,7 @@ such as unknown types and missing methods on that type.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/lib.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlied/src/lib.rs,
-  tests/diagnostics/java/01-syntax/ExpectedExpr_saturated_parse.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 
 The pipeline SHOULD cap a file at the parse availability level when it
@@ -238,7 +238,7 @@ Hovering a local variable MUST show its inferred type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover/tests.rs]
+- tests: [crates/vlie-service/src/hover.rs]
 
 Hovering a method call or a class name MUST show the method's full
 signature or the class declaration together with its Javadoc or KDoc
@@ -250,7 +250,7 @@ comment, rendering `@param` and `@return` tags.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover/tests.rs]
+- tests: [crates/vlie-service/src/hover.rs]
 
 Hover content MUST be valid CommonMark markdown.
 

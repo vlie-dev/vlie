@@ -77,7 +77,7 @@ struct ActiveRecorder {
     generation: u64,
     started: Instant,
     sender: Option<mpsc::SyncSender<TraceMessage>>,
-    dropped: AtomicU64,
+    dropped: Arc<AtomicU64>,
     seen_threads: FxHashSet<u64>,
     writer: Option<JoinHandle<io::Result<()>>>,
 }
@@ -125,6 +125,18 @@ impl ActiveRecorder {
             args: record.args,
         });
     }
+
+    /// Close the event queue and let its writer append the final loss count
+    /// after every retained event has been drained.
+    fn finish(mut self) -> io::Result<()> {
+        drop(self.sender.take());
+        if let Some(writer) = self.writer.take() {
+            return writer
+                .join()
+                .map_err(|_| io::Error::other("trace writer thread panicked"))?;
+        }
+        Ok(())
+    }
 }
 
 enum TraceMessage {
@@ -132,10 +144,6 @@ enum TraceMessage {
         pid: u32,
         tid: u64,
         name: String,
-    },
-    Dropped {
-        pid: u32,
-        count: u64,
     },
     Complete {
         name: &'static str,
@@ -400,7 +408,7 @@ impl RequestTrace {
         }
     }
 
-    /// Records the session kind (`check`, `lsp`, `mcp`, `worker`, `control`).
+    /// Records the session kind (`check`, `script`, `lsp`, `mcp`, `worker`, `control`).
     pub(crate) fn set_session_kind(&self, kind: &'static str) {
         self.0.state.lock().session_kind = Some(kind);
     }
@@ -791,15 +799,17 @@ impl TraceGuard {
         }
         let file = File::create(output)?;
         let (sender, receiver) = mpsc::sync_channel(TRACE_QUEUE_CAPACITY);
+        let dropped = Arc::new(AtomicU64::new(0));
+        let writer_dropped = dropped.clone();
         let writer = std::thread::Builder::new()
             .name("vlie-trace-writer".to_owned())
-            .spawn(move || write_trace(file, &receiver))?;
+            .spawn(move || write_trace(file, &receiver, &writer_dropped))?;
         let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         *active = Some(ActiveRecorder {
             generation,
             started: Instant::now(),
             sender: Some(sender),
-            dropped: AtomicU64::new(0),
+            dropped,
             seen_threads: FxHashSet::default(),
             writer: Some(writer),
         });
@@ -846,21 +856,8 @@ fn stop_recording() -> io::Result<()> {
         active.take()
     };
     tracing::callsite::rebuild_interest_cache();
-    let Some(mut recorder) = recorder else {
-        return Ok(());
-    };
-    let dropped = recorder.dropped.load(Ordering::Relaxed);
-    if dropped > 0 {
-        recorder.send(TraceMessage::Dropped {
-            pid: std::process::id(),
-            count: dropped,
-        });
-    }
-    drop(recorder.sender.take());
-    if let Some(writer) = recorder.writer.take() {
-        return writer
-            .join()
-            .map_err(|_| io::Error::other("trace writer thread panicked"))?;
+    if let Some(recorder) = recorder {
+        recorder.finish()?;
     }
     Ok(())
 }
@@ -905,7 +902,11 @@ fn emit_in_flight_request(
     );
 }
 
-fn write_trace(file: File, receiver: &mpsc::Receiver<TraceMessage>) -> io::Result<()> {
+fn write_trace(
+    file: File,
+    receiver: &mpsc::Receiver<TraceMessage>,
+    dropped: &AtomicU64,
+) -> io::Result<()> {
     let mut writer = BufWriter::new(file);
     writer.write_all(b"{\"traceEvents\":[\n")?;
     let mut first = true;
@@ -924,20 +925,6 @@ fn write_trace(file: File, receiver: &mpsc::Receiver<TraceMessage>) -> io::Resul
                         pid,
                         tid,
                         args: ThreadNameArgs { name: &name },
-                    },
-                )?;
-            }
-            TraceMessage::Dropped { pid, count } => {
-                serde_json::to_writer(
-                    &mut writer,
-                    &DroppedEvent {
-                        name: "vlie_trace_dropped",
-                        ph: "M",
-                        pid,
-                        tid: 0,
-                        args: DroppedArgs {
-                            dropped_events: count,
-                        },
                     },
                 )?;
             }
@@ -966,6 +953,26 @@ fn write_trace(file: File, receiver: &mpsc::Receiver<TraceMessage>) -> io::Resul
             }
         }
     }
+    // The channel is closed, so no producer can increment the count again.
+    // The loss marker does not compete for a slot in the bounded event queue.
+    let count = dropped.load(Ordering::Relaxed);
+    if count > 0 {
+        if !first {
+            writer.write_all(b",\n")?;
+        }
+        serde_json::to_writer(
+            &mut writer,
+            &DroppedEvent {
+                name: "vlie_trace_dropped",
+                ph: "M",
+                pid: std::process::id(),
+                tid: 0,
+                args: DroppedArgs {
+                    dropped_events: count,
+                },
+            },
+        )?;
+    }
     writer.write_all(b"\n]}\n")?;
     writer.flush()
 }
@@ -975,6 +982,41 @@ mod tests {
     use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
+
+    #[test]
+    fn trace_finish_delivers_the_loss_marker_after_a_full_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("trace.json");
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let dropped = Arc::new(AtomicU64::new(0));
+        let recorder = ActiveRecorder {
+            generation: 1,
+            started: Instant::now(),
+            sender: Some(sender),
+            dropped: dropped.clone(),
+            seen_threads: FxHashSet::default(),
+            writer: None,
+        };
+        // No receiver runs until the producer closes its full queue. Every
+        // subsequent event is lost, and the final marker must still arrive.
+        for tid in 0..10 {
+            recorder.send(TraceMessage::ThreadName {
+                pid: 1,
+                tid,
+                name: "test".into(),
+            });
+        }
+        recorder.finish().unwrap();
+        write_trace(File::create(&output).unwrap(), &receiver, &dropped).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+        let events = json["traceEvents"].as_array().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["name"], "thread_name");
+        assert_eq!(events[0]["tid"], 0);
+        assert_eq!(events[1]["name"], "vlie_trace_dropped");
+        assert_eq!(events[1]["args"]["dropped_events"], 9);
+    }
 
     #[test]
     fn a_child_span_never_ends_after_its_parent_once_truncated() {
@@ -997,7 +1039,19 @@ mod tests {
             assert!(!is_recording());
             assert_eq!(max_level(), Some(LevelFilter::OFF));
 
+            assert_eq!(
+                TraceGuard::start(Path::new("relative.json"))
+                    .err()
+                    .unwrap()
+                    .kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert!(TraceGuard::start(dir.path()).is_err());
             let guard = TraceGuard::start(&output).unwrap();
+            assert_eq!(
+                TraceGuard::start(&output).err().unwrap().kind(),
+                io::ErrorKind::AlreadyExists
+            );
             assert!(is_recording());
             assert_eq!(max_level(), Some(LevelFilter::DEBUG));
 

@@ -827,4 +827,27 @@ mod tests {
         .unwrap();
         assert!(from_env_var.is_some());
     }
+
+    #[test]
+    fn method_names_and_log_generations_round_trip() {
+        for method in [Method::Command, Method::Lsp, Method::LspReconnect] {
+            assert_eq!(Method::from_name(method.name()), Some(method));
+            assert_eq!(method.is_lsp(), !matches!(method, Method::Command));
+        }
+        assert_eq!(Method::from_name("unknown"), None);
+
+        let base = Path::new("/tmp/vlied.log");
+        assert_eq!(log_generation(base, 0), PathBuf::from("/tmp/vlied.log"));
+        assert_eq!(log_generation(base, 1), PathBuf::from("/tmp/vlied.log.1"));
+        assert_eq!(log_generation(base, 2), PathBuf::from("/tmp/vlied.log.2"));
+
+        let missing = tempfile::tempdir().unwrap().path().join("absent/vlied.log");
+        assert!(share_log(&missing).unwrap().is_none());
+
+        let Message::Progress { id, payload } = input_credit(INPUT_WINDOW).unwrap() else {
+            panic!("expected progress message");
+        };
+        assert_eq!(id, CALL_ID);
+        assert_eq!(from_payload::<usize>(&payload).unwrap(), INPUT_WINDOW);
+    }
 }

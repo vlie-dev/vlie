@@ -6,10 +6,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use super::build_inputs::{BuildInputs, resolved};
-use super::config::ProjectConfig;
+use super::config::{MODEL_FEATURES, ProjectConfig};
 use super::hashes::build_files_and_inputs;
 use super::model_file::PROJECT_CONFIG_PATH;
 
@@ -29,21 +28,21 @@ const ROOT_DESCRIPTORS: [&str; 8] = [
 /// Freshness of a published model against the build files a sync reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Freshness {
-    /// No build file changed since the last sync.
+    /// Recorded hashes match and the model has current sync information.
     Current,
-    /// At least one build file changed since the last sync.
+    /// Build files changed or the model lacks current sync information.
     Stale {
         /// The build files that were edited, added or removed, ordered by
-        /// their recorded key, each joined to the workspace root.
+        /// their recorded key, each joined to the workspace root. The model
+        /// itself anchors staleness when only its recorded information is missing.
         changed: Vec<PathBuf>,
     },
-    /// The model records neither build-file hashes nor a sync time, so
-    /// nothing says whether it is current.
+    /// No usable model exists.
     Unknown,
 }
 
 impl Freshness {
-    /// The files that changed, none unless the model is stale.
+    /// Paths contributing to staleness, empty unless the model is stale.
     #[must_use]
     pub fn changed(&self) -> &[PathBuf] {
         match self {
@@ -54,7 +53,7 @@ impl Freshness {
 }
 
 /// Compare the build files of `root` with what `model` records. A model
-/// without hashes is stale when a build file is newer than its `synced_at`.
+/// without hashes or with an older feature level is stale.
 #[must_use]
 pub fn model_freshness(root: &Path, model: &ProjectConfig) -> Freshness {
     check_model(root, Some(model)).0
@@ -89,29 +88,17 @@ pub(super) fn compare(
         keys.sort_unstable();
         keys.into_iter().map(|key| root.join(key)).collect()
     } else {
-        let Some(synced) = model
-            .synced_at
-            .as_deref()
-            .and_then(|at| at.parse::<jiff::Timestamp>().ok())
-            .and_then(|at| SystemTime::try_from(at).ok())
-        else {
-            return Freshness::Unknown;
-        };
-        current
-            .keys()
-            .map(|key| root.join(key))
-            .filter(|file| {
-                std::fs::metadata(file)
-                    .and_then(|meta| meta.modified())
-                    .is_ok_and(|modified| modified > synced)
-            })
-            .collect()
+        Vec::new()
     };
-    if changed.is_empty() {
-        Freshness::Current
-    } else {
-        Freshness::Stale { changed }
+    if !changed.is_empty() {
+        return Freshness::Stale { changed };
     }
+    if model.model_features < MODEL_FEATURES || model.build_files.is_none() {
+        return Freshness::Stale {
+            changed: vec![root.join(PROJECT_CONFIG_PATH)],
+        };
+    }
+    Freshness::Current
 }
 
 /// The files a stale model's diagnostic goes on: the changed build files that

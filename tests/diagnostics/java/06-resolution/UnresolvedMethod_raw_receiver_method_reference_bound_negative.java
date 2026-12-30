@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bced838963def87d
+//! verdict: javac 27.0.1.1 accept h=bced838963def87d
 import java.util.Optional;
 
 class A {

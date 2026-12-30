@@ -1,6 +1,6 @@
 //! tests: J27010 compact-source-file-member-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=196e45a8b7e562bb
+//! verdict: javac 27.0.1.1 accept h=196e45a8b7e562bb
 // ===== file: Script.java =====
 record Point(int x, int y) {}
 

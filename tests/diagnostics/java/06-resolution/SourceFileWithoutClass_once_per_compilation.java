@@ -1,6 +1,6 @@
 //! tests: J06010 once-per-compilation
 //! expect: none
-//! verdict: javac 25.0.5 reject h=e1384e1b7971f6e7 compiler.err.cant.access(compiler.misc.bad.source.file.header,-)@10:6
+//! verdict: javac 27.0.1.1 reject h=e1384e1b7971f6e7 compiler.err.cant.access(compiler.misc.bad.source.file.header,-)@10:6
 // ===== file: sourcepath/p/A.java =====
 package q;
 

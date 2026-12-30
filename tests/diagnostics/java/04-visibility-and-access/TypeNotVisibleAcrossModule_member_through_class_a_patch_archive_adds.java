@@ -1,7 +1,7 @@
-//! source: 25
+//! source: 27
 //! options: --add-exports java.base/sun.nio.ch=ALL-UNNAMED
 //! tests: J04002 member-through-class-of-package-a-patch-archive-adds
-//! verdict: javac 25.0.5 reject h=41da834538a5281a compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported.from.unnamed,-)@27:33 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported.from.unnamed,-)@32:40
+//! verdict: javac 27.0.1.1 reject h=210408fb57befe89 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported.from.unnamed,-)@27:33 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported.from.unnamed,-)@32:40
 // ===== file: patcharchive/java.base/newpkg/Extra.java =====
 // The archive patches `newpkg` and `sun.nio.ch.Added` into `java.base`. The
 // options export `sun.nio.ch` to the unnamed module and not `newpkg`, so the

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=cba19795c622f811 compiler.err.service.implementation.is.inner@9:34
+//! verdict: javac 27.0.1.1 reject h=cba19795c622f811 compiler.err.service.implementation.is.inner@9:34
 // ===== file: m/p/Codec.java =====
 package p; public interface Codec {}
 // ===== file: m/q/Outer.java =====

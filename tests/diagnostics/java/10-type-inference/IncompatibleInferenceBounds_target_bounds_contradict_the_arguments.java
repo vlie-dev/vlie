@@ -1,5 +1,5 @@
 //! tests: J10002 target-bounds-contradict-the-arguments
-//! verdict: javac 25.0.5 reject h=489836070148adf6 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@14:30 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@17:19 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@21:27 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@22:33 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@23:30
+//! verdict: javac 27.0.1.1 reject h=489836070148adf6 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@14:30 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@17:19 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@21:27 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@22:33 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@23:30
 // A generic invocation whose target's constraint reduces, but whose bounds
 // then contradict the arguments', fails its inference at the invocation,
 // once; a return type that can't fit the target at all is the assignment's

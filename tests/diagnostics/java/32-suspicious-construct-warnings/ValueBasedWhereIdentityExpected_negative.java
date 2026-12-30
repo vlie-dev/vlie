@@ -1,6 +1,6 @@
 //! tests: J32006 identity-not-required-or-not-value-based
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0457543b0180c762
+//! verdict: javac 27.0.1.1 accept h=0457543b0180c762
 import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Optional;

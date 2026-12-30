@@ -1,6 +1,6 @@
 //! tests: J22004 distinct-values
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2ab25c6b43e322ed
+//! verdict: javac 27.0.1.1 accept h=2ab25c6b43e322ed
 class D {
     static final int TWO = 1 + 1;
 

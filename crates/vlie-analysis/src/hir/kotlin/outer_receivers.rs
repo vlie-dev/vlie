@@ -6,8 +6,8 @@
 //! class around it has.
 //!
 //! The rule reads the names each lowered body resolves, and what inference
-//! found out about the receivers of the lambdas around them. A name that
-//! anything known or unknown could bind nearer is no finding.
+//! found out about the receivers of the lambdas around them. A known
+//! nearer binding or an incomplete classpath leaves no finding.
 
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
@@ -198,13 +198,18 @@ fn inaccessible_owner<'db>(
     {
         return None;
     }
-    let reachable = nested
+    // On a complete classpath an unresolved written supertype contributes
+    // no receiver, as FIR's error supertype does. An incomplete workspace
+    // may still acquire a nearer declaration when its dependencies load.
+    let incomplete = db
+        .classpath_completeness()
+        .is_some_and(|cc| cc.is_incomplete(db, file));
+    let reachable = nested.iter().any(|&class| {
+        has_member(class) || (incomplete && !vlie_infer::supertypes_resolved(db, cx.view(), class))
+    }) || outer
         .iter()
-        .any(|&class| has_member(class) || !vlie_infer::supertypes_resolved(db, cx.view(), class))
-        || outer
-            .iter()
-            .filter_map(|&class| vlie_def::companion_type_id(db, class))
-            .any(has_member)
+        .filter_map(|&class| vlie_def::companion_type_id(db, class))
+        .any(has_member)
         || !answering(vlie_resolve::resolve_name_in_class(
             db,
             &imports,

@@ -1,0 +1,27 @@
+## Source
+//! tests: J01077 declaration-over-several-lines
+//! verdict: javac 27.0.1.1 reject h=cbc1ba5a6f5fd76c compiler.err.variable.not.allowed@10:13 compiler.err.class.not.allowed@14:13 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@15:19
+// The error stands at the name declared, or at a type declaration's keyword.
+class Bodies {
+    void f(boolean flag) {
+        if (flag)
+            @Deprecated
+//          ^ J01077
+            int
+            count = 1;
+        while (flag)
+            @Deprecated
+//          ^ J01075
+            class Local {}
+        if (flag) String = 3;
+//                ^ J08006
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J01077    JVariableNotAllowed                  A variable declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }'.  7:13..10:23   "@Deprecated\n//          ^ J01077\n            int\n            count = 1;"
+          reported  10:13
+J01075    JStatementNotExpected                A type declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }', or move it out.  12:13..14:27  "@Deprecated\n//          ^ J01075\n            class Local {}"
+          reported  14:13
+J08006    UnexpectedType                       Unexpected type: 'String' is a type, but a value is required here. Reference a static member, or use '.class'.  15:19..15:25  "String"

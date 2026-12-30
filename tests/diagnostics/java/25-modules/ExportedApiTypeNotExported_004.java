@@ -1,6 +1,6 @@
 //! tests: J25021 record-members
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=08e5ffa86d737103 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@17:19 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@20:12 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@22:16
+//! verdict: javac 27.0.1.1 accept h=08e5ffa86d737103 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@17:19 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@20:12 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@22:16
 // ===== file: m/module-info.java =====
 module m {
     exports m.api;

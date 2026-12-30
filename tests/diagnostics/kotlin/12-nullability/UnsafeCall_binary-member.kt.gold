@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=c61981b554110e8b UNSAFE_CALL@3:34
+//! tests: K12004 binary-member
+fun f(x: java.time.Duration?) = x.toMillis() //~ K12004
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Duration?'. Use '?.', assert non-null with '!!', or guard with a null check.  3:33..3:34    "x"

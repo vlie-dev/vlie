@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11001 local-class-super-call-finds-a-constructor
 //! expect: none
-//! verdict: javac 25.0.5 accept h=56824777ebd82cfb
+//! verdict: javac 27.0.1.1 accept h=56824777ebd82cfb
 // A local class's constructors call the constructors of the superclass its
 // `extends` clause names: a generic class's with its argument, a sibling
 // local class's, an inner class's, a variable-arity one, the JDK's, and the

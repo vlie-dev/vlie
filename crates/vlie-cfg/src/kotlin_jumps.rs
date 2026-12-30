@@ -6,10 +6,11 @@
 
 use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::queries::item_tree;
 use vlie_def::{InlineParamKind, Modifiers};
 use vlie_hir::{
     BindingId, BodyOwner, BodyWithSourceMap, ConventionSiteKind, DefKind, Expr, ExprId,
-    FunctionLoc, HirNode, InferenceResult, LabelId, Pat, StmtId, each_child,
+    FunctionLoc, HirNode, InferenceResult, InnerMember, LabelId, Pat, StmtId, each_child,
 };
 use vlie_infer::InlineCallee;
 use vlie_salsa::{Db, resolve_target_versions};
@@ -38,6 +39,60 @@ pub(crate) fn collect<'db>(
     .walk();
 }
 
+/// Whether `expr`, a HIR `Expr::Lambda`, is a local named function or an
+/// anonymous function, not a lambda literal.
+pub(crate) fn is_function_literal(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>) -> bool {
+    has_source_kind(bwsm, expr, |kind| {
+        matches!(
+            kind,
+            SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
+        )
+    })
+}
+
+/// Whether `expr` is written as a `{ .. }` block.
+pub(crate) fn is_block(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>) -> bool {
+    has_source_kind(bwsm, expr, |kind| kind == SyntaxKind::KT_BLOCK)
+}
+
+fn has_source_kind(
+    bwsm: &BodyWithSourceMap<'_>,
+    expr: ExprId<'_>,
+    test: impl Fn(SyntaxKind) -> bool,
+) -> bool {
+    bwsm.source_map
+        .expr_map_back
+        .get(expr)
+        .and_then(|p| p.as_ref())
+        .is_some_and(|ptr| test(ptr.kind))
+}
+
+/// The property name and written type of the getter whose body `func` is, or
+/// `None` for any other body.
+pub(crate) fn getter_type<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    tree: &vlie_def::ItemTree,
+) -> Option<(vlie_def::Name, Option<vlie_def::TypeRef>)> {
+    let inner = func.inner_step(db).map(|step| step.member);
+    let is_getter = matches!(inner, Some(InnerMember::Accessor { setter: false, .. }))
+        || matches!(func.owner(db), BodyOwner::Accessor { setter: false, .. }) && inner.is_none();
+    if !is_getter {
+        return None;
+    }
+    let property = match func.property_item(db, tree) {
+        Some(property) => std::borrow::Cow::Borrowed(property),
+        None => std::borrow::Cow::Owned(vlie_hir::inner_property_item(db, func)?),
+    };
+    let ty = property
+        .accessors
+        .iter()
+        .find(|accessor| !accessor.setter)
+        .and_then(|getter| getter.return_type.clone())
+        .or_else(|| property.type_ref.clone());
+    Some((property.name.clone(), ty))
+}
+
 /// A frame on the jump-resolution stack: an enclosing loop, or a lambda /
 /// anonymous-function boundary.
 enum Frame {
@@ -55,7 +110,10 @@ enum Frame {
     /// `return` inside it always targets that function itself (see
     /// [`DiagnosticKind::KReturnNotAllowed`]), and a `break`/`continue` can
     /// never cross it to reach a loop outside.
-    LocalFunction,
+    LocalFunction {
+        /// Whether it has an expression body and no written return type.
+        implicit_expression_body: bool,
+    },
 }
 
 enum Task<'db> {
@@ -138,6 +196,23 @@ impl<'a, 'db> Walker<'a, 'db> {
                 tasks.push(Task::Visit(*body));
                 tasks.push(Task::PushFrame(Frame::Loop(*label)));
             }
+            // A label that no loop has is K19004 or K19005 of the syntax
+            // analysis, and lowers to no label.
+            Expr::Break { value, .. }
+                if self
+                    .bwsm
+                    .source_map
+                    .unresolved_jump_labels
+                    .contains_key(&expr) =>
+            {
+                tasks.extend(value.map(Task::Visit));
+            }
+            Expr::Continue { .. }
+                if self
+                    .bwsm
+                    .source_map
+                    .unresolved_jump_labels
+                    .contains_key(&expr) => {}
             Expr::Break { label, value } => {
                 tasks.push(Task::CheckJump {
                     expr,
@@ -188,7 +263,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             }
             Expr::Lambda { .. } => {
                 let frame = if self.is_local_function_literal(expr) {
-                    Frame::LocalFunction
+                    self.local_function_frame(expr)
                 } else {
                     Frame::Lambda { transparent: false }
                 };
@@ -220,12 +295,22 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// callee's `inline`/`noinline`/`crossinline` modifiers.
     fn lambda_frame(&self, arg: ExprId<'db>, call_expr: ExprId<'db>, arg_index: usize) -> Frame {
         if self.is_local_function_literal(arg) {
-            return Frame::LocalFunction;
+            return self.local_function_frame(arg);
         }
         let transparent = self
             .lambda_arg_is_inline_transparent(call_expr, arg_index)
             .unwrap_or(false);
         Frame::Lambda { transparent }
+    }
+
+    fn local_function_frame(&self, literal: ExprId<'db>) -> Frame {
+        let implicit_expression_body = matches!(
+            &self.bwsm.body.exprs[literal],
+            Expr::Lambda { return_type: None, body, .. } if !is_block(self.bwsm, *body)
+        );
+        Frame::LocalFunction {
+            implicit_expression_body,
+        }
     }
 
     /// Whether `expr` (a HIR `Expr::Lambda`) was lowered from a Kotlin
@@ -235,17 +320,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// shapes lower to the same `Expr::Lambda` node, so the distinction is
     /// read back from the body source map's CST pointer.
     fn is_local_function_literal(&self, expr: ExprId<'db>) -> bool {
-        self.bwsm
-            .source_map
-            .expr_map_back
-            .get(expr)
-            .and_then(|p| p.as_ref())
-            .is_some_and(|ptr| {
-                matches!(
-                    ptr.kind,
-                    SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
-                )
-            })
+        is_function_literal(self.bwsm, expr)
     }
 
     /// Flag a `break`/`continue` whose target loop can only be reached by
@@ -274,7 +349,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 // outside it is unreachable, same as reaching no loop at all
                 // (handled by the structural K19001/K19002 outside-loop
                 // checks, not here).
-                Frame::LocalFunction => break,
+                Frame::LocalFunction { .. } => break,
                 Frame::Loop(loop_label) => {
                     // Unlabeled jump → nearest loop; labeled jump → the loop
                     // carrying that label.
@@ -312,29 +387,75 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// every lambda frame crossed to get there was inline-transparent) — or,
     /// first, a non-transparent lambda frame, which makes the return illegal.
     ///
+    /// A legal return that crosses a lambda to reach a function with an
+    /// expression body and no written return type is K20002 once both
+    /// return-in-expression-body features are on; syntax analysis reports the
+    /// returns that cross none.
+    ///
     /// Reads a clean body only (`self.clean_parse`).
     fn check_return(&mut self, ret: ExprId<'db>, frames: &[Frame]) {
         if !self.clean_parse {
             return;
         }
+        let mut crossed_lambda = false;
+        let mut target = None;
         for frame in frames.iter().rev() {
             match frame {
                 // A local return to the enclosing named/anonymous function
                 // itself: always legal.
-                Frame::LocalFunction => return,
-                Frame::Lambda { transparent: true } => continue,
+                Frame::LocalFunction {
+                    implicit_expression_body,
+                } => {
+                    target = Some(*implicit_expression_body);
+                    break;
+                }
+                Frame::Lambda { transparent: true } => crossed_lambda = true,
                 Frame::Lambda { transparent: false } => {
-                    if let Some(range) = self.expr_range(ret) {
-                        self.out
-                            .push(Diagnostic::new(DiagnosticKind::KReturnNotAllowed, range));
-                    }
+                    self.report(DiagnosticKind::KReturnNotAllowed, ret);
                     return;
                 }
                 Frame::Loop(_) => {}
             }
         }
         // Every frame crossed (if any) was an inline-transparent lambda: a
-        // legal non-local return to the enclosing function.
+        // legal return to the target function.
+        if crossed_lambda
+            && target.unwrap_or_else(|| self.body_has_implicit_expression_type())
+            && self.returns_through_lambdas_forbidden()
+        {
+            self.report(DiagnosticKind::KReturnInFunctionWithExpressionBody, ret);
+        }
+    }
+
+    /// Whether the body under analysis is a function's or a getter's
+    /// expression body with no written return type.
+    fn body_has_implicit_expression_type(&self) -> bool {
+        let Some(sf) = self.db.lookup_file(self.func.file(self.db)) else {
+            return false;
+        };
+        let tree = item_tree(self.db, sf);
+        if let Some(function) = self.func.declaration(self.db, tree) {
+            return function.has_expression_body && function.return_type.is_none();
+        }
+        getter_type(self.db, self.func, tree).is_some_and(|(_, ty)| ty.is_none())
+            && self
+                .bwsm
+                .body
+                .body_expr
+                .is_some_and(|body| !is_block(self.bwsm, body))
+    }
+
+    fn returns_through_lambdas_forbidden(&self) -> bool {
+        let versions = resolve_target_versions(self.db, self.func.file(self.db));
+        versions.kotlin_feature_enabled("AllowReturnInExpressionBodyWithExplicitType")
+            && versions
+                .kotlin_feature_enabled("ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases")
+    }
+
+    fn report(&mut self, kind: DiagnosticKind, expr: ExprId<'db>) {
+        if let Some(range) = self.expr_range(expr) {
+            self.out.push(Diagnostic::new(kind, range));
+        }
     }
 
     fn expr_range(&self, expr: ExprId<'db>) -> Option<rowan::TextRange> {
@@ -366,7 +487,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         }
         for frame in frames.iter().rev() {
             match frame {
-                Frame::LocalFunction | Frame::Lambda { transparent: false } => return false,
+                Frame::LocalFunction { .. } | Frame::Lambda { transparent: false } => return false,
                 Frame::Lambda { transparent: true } | Frame::Loop(_) => {}
             }
         }

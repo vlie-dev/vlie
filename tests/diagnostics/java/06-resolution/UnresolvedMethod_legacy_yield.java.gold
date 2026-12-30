@@ -1,6 +1,6 @@
 ## Source
 //! release: 11
-//! verdict: javac 25.0.5 reject h=1828f26ef1f8192f compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@5:9 compiler.warn.invalid.yield@5:9
+//! verdict: javac 27.0.1.1 reject h=1828f26ef1f8192f compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@5:9 compiler.warn.invalid.yield@5:9
 class A {
     void f() {
         yield(1);

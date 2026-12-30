@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Whether Kotlin code may write a property: a property that is readable can
+//! Whether Kotlin code may write a property or an implicit parameter: a property that is readable can
 //! have a setter that is not (`private set`), which an assignment, an
 //! increment and a compound assignment that writes back all call. The
 //! property of a Java getter has the setter the class pairs with it, or none.
 
 use smol_str::SmolStr;
-use vlie_def::Visibility;
-use vlie_hir::{Expr, ExprId};
+use vlie_def::{MemberDecl, MemberDeclKind, Modifiers, Visibility, queries::item_tree};
+use vlie_hir::{BodyOwner, Expr, ExprId, InnerMember};
 use vlie_resolve::ResolvedName;
-use vlie_salsa::DeclOrigin;
+use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::context::InferenceContext;
 
@@ -24,6 +24,9 @@ pub(super) enum Write {
     /// `++`, `--` and a compound assignment that writes back call the getter
     /// and then the setter.
     Update,
+    /// A compound assignment whose operator isn't decided, which may write
+    /// back.
+    Undecided,
 }
 
 /// Report K04003 when the setter of the property `target` names is hidden
@@ -42,28 +45,102 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
             _ => break,
         };
     }
+    // The parameter a lambda declares no list for is never assignable.
+    if write != Write::Undecided && super::implicit_it::implicit_it(ctx, target).is_some() {
+        report_read_only(ctx, target, SmolStr::new_static("it"));
+        return;
+    }
     if let Some(property) = ctx.java_properties.remove(&target) {
         write_java_property(ctx, target, &property, write);
         return;
     }
-    let property = match ctx.in_progress.field_resolutions.get(target) {
-        Some(Some(member)) => Some(*member),
-        _ => match ctx.in_progress.path_resolutions.get(target) {
-            Some(ResolvedName::Member {
-                owner,
-                member_index,
-            }) => Some((*owner, *member_index)),
-            _ => None,
-        },
+    if let Some(ResolvedName::ScriptProperty { file, item_index }) =
+        ctx.in_progress.path_resolutions.get(target).cloned()
+    {
+        if write == Write::Assign {
+            let api = vlie_salsa::kotlin_api_version(ctx.db, ctx.func.file(ctx.db));
+            let avail = vlie_def::script_property_api_availability(ctx.db, file, item_index);
+            if avail.available_at(api, vlie_def::KotlinApiUseSite::Read)
+                && !avail.available_at(api, vlie_def::KotlinApiUseSite::Write)
+            {
+                let prop_name = ctx
+                    .db
+                    .lookup_file(file)
+                    .and_then(
+                        |sf| match ctx.declarations(sf).items.get(item_index as usize) {
+                            Some(vlie_def::Item::Property(p)) => {
+                                Some(SmolStr::new(p.name.as_str()))
+                            }
+                            _ => None,
+                        },
+                    )
+                    .unwrap_or_default();
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KUnresolvedReference,
+                        ctx.selected_name_range(target),
+                        [prop_name],
+                    ));
+            }
+        }
+        return;
+    }
+    let property = match ctx.in_progress.path_resolutions.get(target) {
+        // Writing an extension property is checked where it resolves.
+        Some(ResolvedName::Extension { .. }) => None,
+        _ => written_member(ctx, target),
     };
     let Some((owner, member_index)) = property else {
         return;
     };
-    let DeclOrigin::Source(declared) = owner.origin(ctx.db) else {
-        return;
-    };
+    if write == Write::Assign {
+        let from = ctx.func.file(ctx.db);
+        if vlie_resolve::is_kotlin_member_available(
+            ctx.db,
+            owner,
+            member_index,
+            from,
+            vlie_def::KotlinApiUseSite::Read,
+        ) && !vlie_resolve::is_kotlin_member_available(
+            ctx.db,
+            owner,
+            member_index,
+            from,
+            vlie_def::KotlinApiUseSite::Write,
+        ) {
+            let prop_name = if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+                match members.get(member_index as usize) {
+                    Some(vlie_def::MemberItem::Property(p)) => SmolStr::new(p.name.as_str()),
+                    _ => SmolStr::default(),
+                }
+            } else {
+                ctx.type_decl(owner)
+                    .member(ctx.db, member_index)
+                    .map(|m| SmolStr::new(m.name.as_str()))
+                    .unwrap_or_default()
+            };
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KUnresolvedReference,
+                    ctx.selected_name_range(target),
+                    [prop_name],
+                ));
+            return;
+        }
+    }
     let decl = ctx.type_decl(owner);
     let Some(member) = decl.member(ctx.db, member_index) else {
+        return;
+    };
+    if is_read_only(&member) && !initializes(ctx, target) {
+        if write != Write::Undecided {
+            report_read_only(ctx, target, SmolStr::new(member.name.as_str()));
+        }
+        return;
+    }
+    let DeclOrigin::Source(declared) = owner.origin(ctx.db) else {
         return;
     };
     let Some(setter) = member.setter_visibility else {
@@ -97,6 +174,77 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
     );
 }
 
+/// The member the property access `target` resolved to, with the class that
+/// declares it; an extension property's is the class holding it.
+pub(super) fn written_member<'db>(
+    ctx: &InferenceContext<'db>,
+    target: ExprId<'db>,
+) -> Option<(TypeId<'db>, u32)> {
+    match ctx.in_progress.field_resolutions.get(target) {
+        Some(Some(member)) => Some(*member),
+        _ => match ctx.in_progress.path_resolutions.get(target)? {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => Some((*owner, *member_index)),
+            _ => None,
+        },
+    }
+}
+
+/// Whether no code but an initializer may assign `member`: a Kotlin `val`,
+/// a `final` Java field or an enum constant. A `lateinit val` is its
+/// declaration's own error.
+pub(super) fn is_read_only(member: &MemberDecl) -> bool {
+    match member.kind {
+        MemberDeclKind::Property { is_var, .. } => {
+            !is_var && !member.modifiers.contains(Modifiers::LATEINIT)
+        }
+        MemberDeclKind::Field { .. } => member.modifiers.contains(Modifiers::FINAL),
+        MemberDeclKind::EnumConstant { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether `target` names a property of the implicit or `this` receiver in a
+/// body that initializes, which flow analysis checks. Every body that is
+/// neither a function nor an accessor may be such an initializer.
+fn initializes<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
+    if let Expr::FieldAccess { receiver, .. } = &ctx.bwsm.body.exprs[target]
+        && !matches!(ctx.bwsm.body.exprs[*receiver], Expr::This { .. })
+    {
+        return false;
+    }
+    let is_accessor = matches!(ctx.func.owner(ctx.db), BodyOwner::Accessor { .. })
+        || ctx
+            .func
+            .inner_step(ctx.db)
+            .is_some_and(|step| matches!(step.member, InnerMember::Accessor { .. }));
+    let is_function = ctx
+        .db
+        .lookup_file(ctx.func.file(ctx.db))
+        .is_some_and(|file| {
+            let tree = item_tree(ctx.db, file);
+            ctx.func.declaration(ctx.db, tree).is_some()
+        });
+    !is_accessor && !is_function
+}
+
+/// Report K21002 for the write `target` makes to the read-only `name`.
+fn report_read_only<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, name: SmolStr) {
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KValReassignment,
+            ctx.selected_name_range(target),
+            [name],
+        ));
+}
+
 /// Resolve the write `target` makes to `property` to the setter it calls.
 /// Report K21002 when the property has none, and K04003 when the body being
 /// typed can access the getter and not the setter. A hidden getter is
@@ -126,7 +274,7 @@ fn write_java_property<'db>(
                 .call_resolutions
                 .insert(target, Some((owner, member_index)));
         }
-        Write::Update => {
+        Write::Update | Write::Undecided => {
             ctx.update_setters.insert(target, (owner, member_index));
         }
     }

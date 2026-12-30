@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=d43387f4e1a8bdec compiler.err.cant.resolve.args(-,kindname.constructor)@12:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:19
+//! verdict: javac 27.0.1.1 reject h=d43387f4e1a8bdec compiler.err.cant.resolve.args(-,kindname.constructor)@12:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:19
 class Shape {
     Shape(int side) {
     }

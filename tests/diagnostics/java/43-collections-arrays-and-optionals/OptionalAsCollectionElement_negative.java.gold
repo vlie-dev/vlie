@@ -2,7 +2,7 @@
 //! tests: J43005 optional-outside-collection
 //! expect: none
 //! enable: J43005
-//! verdict: javac 25.0.5 accept h=e58fb9ed877e2ec0
+//! verdict: javac 27.0.1.1 accept h=e58fb9ed877e2ec0
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;

@@ -2,7 +2,7 @@
 id: SPC-0530
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2150,
@@ -113,9 +113,11 @@ from Java names.
 - `KotlinBuiltinDecl` models each builtin's package, `DeclKind`,
   open/abstract modality (`open` on `Any` and `Throwable`, `abstract` on
   `Number` and `Enum`), supertypes with their type arguments, and type
-  parameters with their variance. `kotlin.Any` also declares its three
-  universal methods (`equals`, `hashCode`, `toString`); other stand-ins
-  declare no members:
+  parameters with their variance and declared bounds. `Enum<E>` models
+  its recursive bound `E : Enum<E>`. Each unsigned array implements
+  `Collection` of its corresponding unsigned element type. `kotlin.Any`
+  also declares its three universal methods (`equals`, `hashCode`,
+  `toString`); other stand-ins declare no members:
   - `kotlin`: `Any`, `Unit`, `Nothing`, `Number`, the signed and
     unsigned integers, `Float`, `Double`, `Char`, `Boolean`,
     `CharSequence`, `Comparable`, `String`, `Enum`, `Throwable`,
@@ -172,7 +174,11 @@ a `ClassStub` with:
   `ClassStub::interfaces` (REQ-2158).
 - Its constructors, functions and properties. A property adds a
   `Property` member and the getter, and for a `var` the setter, a Java
-  caller names.
+  caller names. A Kotlin `object` (including `kotlin.Unit`) also adds a
+  JVM `public static final INSTANCE` field of the object's own type
+  (modeled on both `.kotlin_builtins` stubs and stdlib-less
+  `KotlinBuiltinDecl` for `kotlin.Unit`), which Java callers resolve and
+  Kotlin member lookup hides (`hide_kotlin_fields`).
 - The decoded metadata in `ClassStub::kotlin_info`, which Kotlin callers
   read types and nullability from.
 
@@ -326,6 +332,44 @@ call shape accounts for omitted default arguments in Kotlin extensions
 (SPC-0550). A getter among the Java members reads as a property,
 `error.localizedMessage`.
 
+A concrete Java implementation of a mapped property accessor remains a
+value-read candidate even when its override replaces the mapped
+ancestor's method in member lookup.
+`java_property::is_direct_read_accessor` checks the declaring Java class
+and its supertype closure for a mapped class that declares a
+zero-argument instance method of that name and whose Kotlin counterpart
+declares the property. A method named like a property with a different
+JVM getter name does not qualify as its accessor (REQ-9716).
+
+Java member signature enhancement takes nullability from overridden
+Kotlin declarations, including the mapped Kotlin supertypes found via
+`kotlin_side`. The override table identifies matching inherited member
+signatures with the type arguments the overriding owner supplies to each
+supertype. Enhancement expands aliases and reads a vararg element as an
+element of its non-null array. A plain Kotlin type variable keeps the
+nullability of its replacement, so `ArrayList<String>.add` rejects null
+while `ArrayList<String?>.add` accepts it. A Java subclass that
+specializes a supertype with an unannotated Java reference type retains
+that platform argument. Explicit Java non-null qualifiers use `T & Any`.
+
+Enhancement merges inherited qualifiers at each signature position
+before applying them. A non-null qualifier prevails over a nullable one
+at the covariant return root. Conflicting rigid qualifiers on parameters
+or nested arguments leave that position flexible. Existing explicit
+nullability and warning-mode enhancements retain precedence. Both
+candidate and return-only member reads use signature enhancement.
+
+`member_parameters::java_enhancements` supplies predefined JDK
+qualifiers to source and class-file declarations, including the
+additional mapped collection methods and their functional interface
+signatures, such as `Map.computeIfAbsent`, `computeIfPresent`,
+`compute`, `merge`, `replaceAll`, and `removeIf`. Overrides inherit
+their qualifiers through the owning class's substitution of the
+predefined signature. The return of `computeIfAbsent` takes the map
+value argument's nullability. Qualifiers apply to nested SAM arguments
+as well as outer parameter and return types. Ordinary unannotated Java
+occurrences retain platform nullability (SPC-0510).
+
 `String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the
 array classes are subtypes of `java.io.Serializable` to Kotlin, and an
 array is a `java.lang.Cloneable` and a `kotlin.Cloneable`
@@ -381,7 +425,10 @@ source signatures (`enhance_java_member_signature`,
 (`DeclProvider::java_member_nullability_info`): `strict` updates the
 type directly, `ignore` leaves it flexible, and `warn` keeps the
 flexible type for inference while attaching a `WarningEnhancement`
-(`SPC-0500`) checked for `K12013`–`K12017` (`SPC-1630`).
+(`SPC-0500`) checked for `K12013`–`K12017` (`SPC-1630`). In a strict
+`@NullMarked` scope an unannotated type variable is as null as its type
+argument, so `identity<String>(null)` is rejected where a platform
+variable would accept it.
 
 Java's primitive-member diagnostic (`J08003`) runs on Java files only.
 

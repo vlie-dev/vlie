@@ -71,8 +71,8 @@ pub struct Cfg<'db> {
     /// colon-form group's arm is a block with no source of its own, because
     /// it runs the groups it falls into after its own.
     pub switch_arm_blocks: Box<[(ExprId<'db>, ExprId<'db>)]>,
-    /// Switch-*expression* nodes with no yielding arm (every arm throws/returns)
-    /// — `SwitchExpressionNoResultExpressions`.
+    /// Switch-*expression* nodes with no `yield` and no expression arm:
+    /// `SwitchExpressionNoResultExpressions`.
     pub switch_no_result: Box<[ExprId<'db>]>,
     /// The graphs of the lambda bodies this body contains, each reached by a
     /// [`CfgOp::Nested`] at the point the lambda appears. A lambda body runs
@@ -181,9 +181,12 @@ pub enum CfgOp<'db> {
     ResourceOpen(BindingId<'db>),
     /// The matching close of a [`CfgOp::ResourceOpen`].
     ResourceClose(BindingId<'db>),
-    /// The block lies on the edge a constant condition can't take (JLS
-    /// 16.1.1): every local is definitely assigned and definitely unassigned
-    /// along it, though the edge stays reachable.
+    /// The block lies on an edge no run takes, though 14.22 keeps the code it
+    /// leads to reachable: the one a constant condition can't take (JLS
+    /// 16.1.1), the one past a switch expression whose arms all end abruptly,
+    /// or the one out of the last group of a switch expression that isn't
+    /// exhaustive. Every local is definitely assigned and definitely unassigned
+    /// along it.
     Vacuous,
     /// A local's declaration is reached: from here the local is neither
     /// definitely assigned nor possibly assigned, so a local declared in a
@@ -216,7 +219,9 @@ pub enum Terminator<'db> {
     /// `switch` / `when` over `scrutinee`. Each arm carries the pattern it
     /// matched (when known) and its target block. `default` is the
     /// fall-through taken when no arm matches (absent when the match is
-    /// syntactically exhaustive via a wildcard arm).
+    /// syntactically exhaustive via a wildcard arm). A Java switch expression
+    /// none of whose arms gives a value has the [vacuous](CfgOp::Vacuous)
+    /// edge past it here.
     Switch {
         scrutinee: ExprId<'db>,
         arms: Box<[(Option<PatId<'db>>, BasicBlockId<'db>)]>,

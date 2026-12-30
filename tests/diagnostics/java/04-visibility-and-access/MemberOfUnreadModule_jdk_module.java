@@ -1,5 +1,5 @@
 //! tests: J04011 member-through-class-of-unread-jdk-module
-//! verdict: javac 25.0.5 reject h=101ea05d118c5fa0 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@25:30
+//! verdict: javac 27.0.1.1 reject h=101ea05d118c5fa0 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@25:30
 // ===== file: apib/module-info.java =====
 module apib {
     requires java.sql;

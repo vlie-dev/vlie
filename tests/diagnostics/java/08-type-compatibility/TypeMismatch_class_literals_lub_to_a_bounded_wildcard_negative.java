@@ -1,6 +1,6 @@
 //! tests: J08001 class-literals-lub-to-a-bounded-wildcard
 //! expect: none
-//! verdict: javac 25.0.5 accept h=33eaf21b0332c906
+//! verdict: javac 27.0.1.1 accept h=33eaf21b0332c906
 import static java.util.Arrays.asList;
 
 import java.util.List;

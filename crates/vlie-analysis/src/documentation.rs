@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Resolution of documentation declaration links in source files (SPC-0282).
+//! A Java reference names what javac names with it ([`java`]); a KDoc link
+//! is read by its own rules.
+
+pub mod java;
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
@@ -9,6 +13,7 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_def::{Name, TypeRef};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxToken;
+use vlie_parser::doc_comment::comment_starting_at;
 use vlie_salsa::{Db, SourceFile, TypeId};
 
 use crate::navigation;
@@ -17,56 +22,60 @@ use crate::navigation;
 pub enum DocTarget<'db> {
     /// A declaration with a semantic symbol.
     Symbol(DefKind<'db>),
-    /// A value parameter of the documented declaration.
-    Parameter(navigation::NavTarget),
+    /// A declaration with no symbol of its own here: a value parameter of
+    /// the documented declaration, or a member of an anonymous class.
+    Local(navigation::NavTarget),
 }
 
 /// Tests a member's signature against an optional written parameter list.
 pub type SignatureMatch =
     fn(&dyn Db, &vlie_def::TypeDecl, &vlie_def::MemberDecl, Option<&str>) -> bool;
 
-/// Ranges of declaration links in a documentation comment.
-pub fn references(token: &SyntaxToken, language: Language) -> impl Iterator<Item = TextRange> + '_ {
+/// Ranges of declaration links in the documentation comment that starts at
+/// `token`: of a Java comment, the references javac reads in it.
+pub fn references(token: &SyntaxToken, language: Language) -> Vec<TextRange> {
+    if language == Language::Java {
+        return java_references(token);
+    }
+    if token.kind() != SyntaxKind::DOC_COMMENT {
+        return Vec::new();
+    }
     let text = token.text();
-    let marker = if language == Language::Java { '@' } else { '[' };
-    text.match_indices(marker).filter_map(move |(at, _)| {
-        let rest = &text[at + 1..];
-        let (name, start) = if marker == '[' {
-            let (name, tail) = rest.split_once(']')?;
+    text.match_indices('[')
+        .filter_map(|(at, _)| {
+            let (name, tail) = text[at + 1..].split_once(']')?;
             if tail.starts_with(['[', '(']) {
                 return None;
             }
-            (name, at + 1)
-        } else {
-            let (tag, rest) = rest.split_at(rest.find(char::is_whitespace)?);
-            if !(tag == "see" || (matches!(tag, "link" | "linkplain") && text[..at].ends_with('{')))
+            let path = name.split('(').next()?;
+            if path.is_empty()
+                || !path
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '.' | '#' | '$' | '_' | '`'))
             {
                 return None;
             }
-            let rest = rest.trim_start();
-            let end = rest
-                .find(|c: char| c.is_whitespace() || matches!(c, '}' | '(' | '*'))
-                .unwrap_or(rest.len());
-            let name = if rest[end..].starts_with('(') {
-                &rest[..=rest.find(')')?]
-            } else {
-                &rest[..end]
-            };
-            (name, text.len() - rest.len())
-        };
-        let path = name.split('(').next()?;
-        if path.is_empty()
-            || !path
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '.' | '#' | '$' | '_' | '`'))
-        {
-            return None;
-        }
-        Some(TextRange::at(
-            token.text_range().start() + TextSize::try_from(start).ok()?,
-            TextSize::of(name),
-        ))
-    })
+            Some(TextRange::at(
+                token.text_range().start() + TextSize::try_from(at + 1).ok()?,
+                TextSize::of(name),
+            ))
+        })
+        .collect()
+}
+
+fn java_references(token: &SyntaxToken) -> Vec<TextRange> {
+    let Some(comment) = comment_starting_at(token).and_then(|c| c.parse()) else {
+        return Vec::new();
+    };
+    let start = token.text_range().start();
+    let mut ranges: Vec<TextRange> = comment
+        .items()
+        .iter()
+        .filter_map(|item| java::reference_of(item, start))
+        .map(|(_, range)| range)
+        .collect();
+    ranges.sort_by_key(|range| range.start());
+    ranges
 }
 
 /// Where the documentation reference `reference` of the doc comment `doc`
@@ -78,6 +87,15 @@ pub fn resolve_reference<'db>(
     reference: &str,
     accepts: SignatureMatch,
 ) -> Option<DocTarget<'db>> {
+    if file.language(db) == Language::Java {
+        // The reference of the comment written as `reference` is.
+        let written = |text: &str| -> String { text.split_whitespace().collect() };
+        let content = file.content(db);
+        let range = java_references(doc)
+            .into_iter()
+            .find(|range| written(&content[*range]) == written(reference))?;
+        return java_reference_at(db, file, range);
+    }
     let token = doc.clone();
     let imports = vlie_resolve::file_import_map(db, file);
     let context = std::iter::successors(token.next_token(), SyntaxToken::next_token)
@@ -109,15 +127,102 @@ pub fn resolve_reference<'db>(
         return scope.member(path, member);
     }
     if !reference.contains(['.', '('])
-        && let Some(target) = scope.parameter(reference)
+        && let Some(target) = parameter(db, file, &context, reference)
     {
-        return Some(DocTarget::Parameter(target));
+        return Some(DocTarget::Local(target));
     }
     if let Some(id) = resolve(reference) {
         return Some(DocTarget::Symbol(DefKind::Type(id)));
     }
     let (path, member) = reference.rsplit_once('.').unwrap_or(("", reference));
     scope.member(path, member)
+}
+
+/// Where the Java documentation reference that spans `range` leads, or
+/// `None` where no reference of `file` spans it, or it names no declaration.
+pub fn java_reference_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    range: TextRange,
+) -> Option<DocTarget<'db>> {
+    let targets = java::doc_reference_targets(db, file);
+    java_target(db, file, targets.at(range)?)
+}
+
+/// The declaration a Java reference's `target` is, one with a place to go.
+pub(crate) fn java_target<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    target: &java::JavaDocTarget<'db>,
+) -> Option<DocTarget<'db>> {
+    use java::JavaDocTarget;
+    match target {
+        JavaDocTarget::Type(id) => Some(DocTarget::Symbol(DefKind::Type(*id))),
+        JavaDocTarget::Member { owner, index, .. } => {
+            let view = navigation::view_of(db, file);
+            let member = vlie_def::type_decl_in(db, view, *owner).member(db, *index)?;
+            let symbol = crate::symbol::member_symbol(*owner, &member);
+            Some(DocTarget::Symbol(crate::symbol::declared_symbol(
+                db, view, &symbol,
+            )))
+        }
+        JavaDocTarget::Local { range } => Some(DocTarget::Local(navigation::NavTarget {
+            file: file.file_id(db),
+            full_range: *range,
+            focus_range: *range,
+        })),
+        _ => None,
+    }
+}
+
+/// The parameter of the declaration around `context` that `name` names.
+fn parameter(
+    db: &dyn Db,
+    file: SourceFile,
+    context: &SyntaxToken,
+    name: &str,
+) -> Option<navigation::NavTarget> {
+    let declaration = context.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::METHOD_DECL
+                | SyntaxKind::CONSTRUCTOR_DECL
+                | SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                | SyntaxKind::KT_CLASS_DECL
+                | SyntaxKind::RECORD_DECL
+        )
+    })?;
+    let parameter = declaration
+        .descendants()
+        .filter(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::PARAM
+                    | SyntaxKind::KT_PARAM
+                    | SyntaxKind::KT_CLASS_PARAM
+                    | SyntaxKind::RECORD_COMPONENT
+            )
+        })
+        .find(|n| {
+            navigation::header_name(n).is_some_and(|t| t.text() == name)
+                && !n.ancestors().take_while(|a| a != &declaration).any(|a| {
+                    matches!(
+                        a.kind(),
+                        SyntaxKind::BLOCK
+                            | SyntaxKind::KT_BLOCK
+                            | SyntaxKind::CLASS_BODY
+                            | SyntaxKind::KT_CLASS_BODY
+                            | SyntaxKind::LAMBDA_EXPR
+                            | SyntaxKind::KT_LAMBDA_EXPR
+                    )
+                })
+        })?;
+    Some(navigation::NavTarget {
+        file: file.file_id(db),
+        full_range: navigation::declaration_range(&parameter),
+        focus_range: navigation::header_name(&parameter)?.text_range(),
+    })
 }
 
 /// Where a documentation reference is read: the file, the declaration the
@@ -132,51 +237,6 @@ struct DocScope<'a, 'db> {
 }
 
 impl<'db> DocScope<'_, 'db> {
-    /// The parameter of the documented declaration that `name` names.
-    fn parameter(&self, name: &str) -> Option<navigation::NavTarget> {
-        let declaration = self.context.parent_ancestors().find(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::METHOD_DECL
-                    | SyntaxKind::CONSTRUCTOR_DECL
-                    | SyntaxKind::KT_FUN_DECL
-                    | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                    | SyntaxKind::KT_CLASS_DECL
-                    | SyntaxKind::RECORD_DECL
-            )
-        })?;
-        let parameter = declaration
-            .descendants()
-            .filter(|n| {
-                matches!(
-                    n.kind(),
-                    SyntaxKind::PARAM
-                        | SyntaxKind::KT_PARAM
-                        | SyntaxKind::KT_CLASS_PARAM
-                        | SyntaxKind::RECORD_COMPONENT
-                )
-            })
-            .find(|n| {
-                navigation::header_name(n).is_some_and(|t| t.text() == name)
-                    && !n.ancestors().take_while(|a| a != &declaration).any(|a| {
-                        matches!(
-                            a.kind(),
-                            SyntaxKind::BLOCK
-                                | SyntaxKind::KT_BLOCK
-                                | SyntaxKind::CLASS_BODY
-                                | SyntaxKind::KT_CLASS_BODY
-                                | SyntaxKind::LAMBDA_EXPR
-                                | SyntaxKind::KT_LAMBDA_EXPR
-                        )
-                    })
-            })?;
-        Some(navigation::NavTarget {
-            file: self.file.file_id(self.db),
-            full_range: navigation::declaration_range(&parameter),
-            focus_range: navigation::header_name(&parameter)?.text_range(),
-        })
-    }
-
     /// The member `member` of the type `path` names, or, with no path, of
     /// the types around the comment, their supertypes, then the Kotlin
     /// top-level functions and properties the file sees.

@@ -1,6 +1,6 @@
 ## Source
 //! tests: J06007 qualified-type-in-body-class-signature
-//! verdict: javac 25.0.5 reject h=c61735da5bcd0b62 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@16:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@18:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@20:16 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@22:14 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@24:14 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@27:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@33:17
+//! verdict: javac 27.0.1.1 reject h=c61735da5bcd0b62 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@16:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@18:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@20:16 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@22:14 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@24:14 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@27:31 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@33:17
 // A qualified type in a local or anonymous class's signature reads its head
 // in the class's scope (JLS 6.5.5.2): a member type that a class, or a type
 // variable's bound, doesn't declare is reported at its name, and a type an

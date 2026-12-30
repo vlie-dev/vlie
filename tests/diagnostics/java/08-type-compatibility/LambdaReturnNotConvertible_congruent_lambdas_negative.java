@@ -1,6 +1,6 @@
 //! tests: J08009 congruent-lambdas
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cb8adda2331c7df5
+//! verdict: javac 27.0.1.1 accept h=cb8adda2331c7df5
 import java.util.function.Function;
 import java.util.function.Supplier;
 

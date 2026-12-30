@@ -1,6 +1,6 @@
 ## Source
 //! tests: J08001 lambda-argument-of-overloaded-call
-//! verdict: javac 25.0.5 reject h=315fd44548c1015e compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@43:45 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@45:49 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@47:42 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@49:38 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@51:47 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@53:42
+//! verdict: javac 27.0.1.1 reject h=315fd44548c1015e compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@43:45 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@45:49 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@47:42 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@49:38 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@51:47 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@53:42
 // A lambda argument with no target while overload resolution runs, because
 // the candidates disagree at its position or it is a variable-arity
 // argument, is attributed against the method or constructor selected, so a

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25022 own-package-exported-to-named-modules
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=4447eaba40a10194 compiler.warn.leaks.not.accessible.unexported.qualified(-,kindname.class)@23:12
+//! verdict: javac 27.0.1.1 accept h=4447eaba40a10194 compiler.warn.leaks.not.accessible.unexported.qualified(-,kindname.class)@23:12
 // ===== file: other/module-info.java =====
 module other {
     requires m;

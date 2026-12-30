@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09011 anonymous-or-local-raw-supertype
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=0cce61ab2e76e7cd compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@29:17 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:18 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@34:39 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@34:39 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@34:54 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@42:29 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@45:26
+//! verdict: javac 27.0.1.1 accept h=0cce61ab2e76e7cd compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@29:17 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:18 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@34:39 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@34:39 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@34:54 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@42:29 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@45:26
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;

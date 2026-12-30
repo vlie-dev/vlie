@@ -76,6 +76,8 @@ fn check(
     }
     let model = serde_json::json!({
         "version": 3,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "module_edges_complete": true,
         "modules": modules
     });

@@ -31,13 +31,36 @@
 //! ## VisibleNames (Value) ← from .visible_names()
 //! ## VisibleNames (Type)  ← from .visible_names()
 //! ```
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Each recorded error needs a Vlie error of its own codes on its line. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::each_recorded_error_of_a_shared_key_is_checked_on_its_own` |
+//! | A missed or extra error line disagrees. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::a_rejected_fixture_fails_on_a_missed_or_extra_error_line` |
+//! | Rejected options leave Vlie's errors in the files uncompared, and no others. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::rejected_options_say_nothing_of_the_files` |
+//! | A withheld key is recorded with its requirement, and another still fails. | a pure data structure or algorithm | REQ-5351 | `agreement::tests::a_withheld_key_is_recorded_and_another_still_fails` |
+//! | Reachability is withheld in a body with a recovery node, and in no other. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::reachability_is_withheld_only_in_the_body_with_a_recovery_node` |
+//! | An error that follows from a missing operand is withheld, and one at a whole construct isn't. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_at_a_construct_without_its_operand_is_withheld` |
+//! | A diagnostic over two lines answers the recorded errors of one of them. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::a_diagnostic_answers_one_line` |
+//! | An error at a reported name is withheld. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_at_a_reported_name_is_withheld` |
+//! | An error of a descriptor is withheld only without its module declaration. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_of_a_descriptor_is_withheld_only_without_its_module` |
+//! | A check of a type that isn't resolved is withheld. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_check_of_an_unresolved_type_is_withheld` |
+//! | A module-dependent error is withheld when a module it compares is unknown. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_module_dependent_error_is_withheld_when_a_module_is_unknown` |
+//! | An unresolved name is withheld under an incomplete class path. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_unresolved_name_is_withheld_under_an_incomplete_class_path` |
+//! | An illegal character is withheld where its bytes are undecodable. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_illegal_character_is_withheld_where_it_is_undecodable` |
+//! | A key outside the comparison disagrees with nothing. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::a_key_outside_the_comparison_disagrees_with_nothing` |
+//! | A recorded key no descriptor maps is named. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::an_unmapped_recorded_key_is_named_whatever_its_level` |
+//! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `worker::tests::a_panic_is_reported_with_its_message_and_place` |
 
 #![expect(
     clippy::unwrap_used,
     reason = "the gold harness runs only inside tests, where a failed unwrap fails the fixture"
 )]
 
+pub mod agreement;
 pub mod annotations;
+mod config;
 pub mod diag;
 pub mod header;
 pub mod hir;
@@ -47,16 +70,19 @@ pub mod lex_parse;
 pub mod module_path;
 pub mod resolve;
 mod test_modules;
+mod unwind;
+mod withheld;
 mod worker;
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use rowan::TokenAtOffset;
-use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, TargetVersions};
+use vlie_common::{Diagnostic, FileId, Language, TargetVersions};
 use vlie_common::{FixtureFile, split_multi_file_fixture};
 use vlie_salsa::{SourceFile, TestDb};
 
+pub use agreement::{Agreement, LocatedDiagnostic, compare_with_verdict};
 pub use annotations::{AnnotationError, Expectation, Mismatch};
 pub use diag::{FileText, LineCol};
 pub use header::{FixtureHeader, HeaderError};
@@ -419,6 +445,14 @@ impl GoldWriter {
             .partition(|f| f.class_path_class().is_some());
         let class_files = module_path::class_directory(&class_files)
             .map_err(|message| HeaderError { line: 1, message })?;
+        // A `classpath/<name>.jar` file is a JAR put on the class path as its
+        // bytes are.
+        let (jars, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(|f| f.prebuilt_jar().is_some());
+        class_path.extend(
+            module_path::prebuilt_jars(&jars)
+                .map_err(|message| HeaderError { line: 1, message })?,
+        );
         // ADR-0570: a file under `sourcepath/` lies on the source path,
         // which javac reads on demand and compiles nothing of as given.
         let (source_path_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
@@ -694,6 +728,9 @@ impl GoldWriter {
         // `-XXLanguage:...`, `-nowarn`) into the file's compilation, as a synced
         // module does.
         let mut kotlin_args = header.kotlin_args.clone();
+        if let Some(version) = header.api_version {
+            kotlin_args.push(format!("-api-version={version}"));
+        }
         if let Some(module) = &header.kotlin_module_name {
             kotlin_args.push(format!("-module-name={module}"));
         }
@@ -856,59 +893,7 @@ impl GoldWriter {
             let versions = vlie_salsa::LanguageVersions::new(db.db(), BTreeMap::new(), versions);
             db.db_mut().set_language_versions(versions);
         }
-        // `processors:` enables each named bundled plugin, as a build that
-        // runs its processor does (ADR-0686).
-        if !header.processors.is_empty() {
-            let sources = vlie_starlark::StarlarkHost::bundled_sources();
-            let enable = header
-                .processors
-                .iter()
-                .map(smol_str::SmolStr::new)
-                .collect();
-            let host = vlie_starlark::StarlarkHost::from_sources(&sources).map_err(|error| {
-                HeaderError {
-                    line: 1,
-                    message: error.to_string(),
-                }
-            })?;
-            db.db_mut()
-                .set_extension_host(std::sync::Arc::new(host), enable, Default::default());
-        }
-        // An `xlint:` option Vlie reads from no compilation's options turns
-        // its warnings on through the configuration, each at its own level.
-        let configured: Vec<&String> = header
-            .xlint
-            .iter()
-            .filter(|x| x.starts_with('-') && !x.starts_with("-XD") && !x.starts_with("-Xdoclint"))
-            .collect();
-        // `enable:` and `disable:` set per-code configuration.
-        if !configured.is_empty() || !header.enable.is_empty() || !header.disable.is_empty() {
-            let overrides: BTreeMap<String, vlie_common::Severity> = DiagnosticKind::ALL
-                .iter()
-                .filter(|kind| {
-                    header.enable.contains(kind)
-                        || kind
-                            .javac_lint()
-                            .is_some_and(|lint| configured.iter().any(|x| *x == lint))
-                })
-                .map(|kind| (kind.code().to_string(), kind.default_severity()))
-                .collect();
-            let config = vlie_salsa::DiagnosticsConfig::new(
-                db.db(),
-                header
-                    .disable
-                    .iter()
-                    .map(|kind| kind.code().to_string())
-                    .collect(),
-                Default::default(),
-                overrides,
-                Default::default(),
-                true,
-                None,
-                None,
-            );
-            db.db_mut().set_diagnostics_config(config);
-        }
+        config::apply_fixture_config(&mut db, &header)?;
         Ok(GoldWriter {
             source: source.to_string(),
             files,
@@ -1122,6 +1107,18 @@ impl GoldWriter {
     pub fn start_of(&self, diag: &Diagnostic) -> LineCol {
         self.file_text(self.primary_index())
             .line_col(u32::from(diag.range.start()) as usize)
+    }
+
+    /// Where `diag`, a diagnostic of the embedded file at `index`, lies in
+    /// the whole fixture, for comparison with the recorded verdict.
+    pub fn locate(&self, index: usize, diag: &Diagnostic) -> LocatedDiagnostic {
+        let text = self.file_text(index);
+        LocatedDiagnostic {
+            code: diag.code(),
+            severity: diag.kind.default_severity(),
+            start_line: text.line_col(u32::from(diag.range.start()) as usize).line,
+            javac_line: text.line_col(u32::from(diag.reported_at()) as usize).line,
+        }
     }
 
     /// Whether `diag`, a diagnostic of the primary file, starts on a

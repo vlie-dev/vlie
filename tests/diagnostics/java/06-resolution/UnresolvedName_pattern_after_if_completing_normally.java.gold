@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=ff593b3ef54dd00d compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@12:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@20:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@30:18
+//! verdict: javac 27.0.1.1 reject h=ff593b3ef54dd00d compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@12:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@20:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@30:18
 // JLS 6.3.2.2: `if (!(o instanceof String s)) S` introduces `s` after the
 // statement only when S can't complete normally (JLS 14.22). Here S can, and
 // so can the then branch of a positive test, so neither `s` is in scope.

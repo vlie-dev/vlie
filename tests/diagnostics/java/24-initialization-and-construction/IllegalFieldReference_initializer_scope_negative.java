@@ -1,6 +1,6 @@
 //! tests: J24001 initializer-scope-exemptions
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2830ef2858980024
+//! verdict: javac 27.0.1.1 accept h=2830ef2858980024
 class C {
     static int earlier = 1;
     int instance = later;

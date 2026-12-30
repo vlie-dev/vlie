@@ -2,7 +2,7 @@
 //! tests: J28019 overriding-or-unread-declaration
 //! expect: none
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=d1894ede1e8e8b84
+//! verdict: javac 27.0.1.1 accept h=d1894ede1e8e8b84
 /** Checks. */
 class Checks implements Runnable, Comparable<Checks> {
     /** Builds one. */

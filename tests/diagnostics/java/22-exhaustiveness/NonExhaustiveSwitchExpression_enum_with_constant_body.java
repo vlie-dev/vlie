@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=f0e1f0046a861217 compiler.err.not.exhaustive@6:16
+//! verdict: javac 27.0.1.1 reject h=f0e1f0046a861217 compiler.err.not.exhaustive.details@6:16
 class Shapes {
     enum Shape { SQUARE { int sides() { return 4; } }, CIRCLE; int sides() { return 0; } }
 

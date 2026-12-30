@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=5f234830e0a48630 compiler.err.ref.ambiguous@6:25
+//! verdict: javac 27.0.1.1 reject h=5f234830e0a48630 compiler.err.ref.ambiguous@6:25
 class Grand { static int X; }
 class Parent extends Grand {}
 interface Other { int X = 1; }

@@ -7,12 +7,16 @@ use std::path::Path;
 use std::process::Command;
 
 #[cfg(unix)]
-const GRADLE_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Gradle build won't run; \
-                              run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
+const GRADLE_SYNC_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Gradle build won't run; \
+                                   run 'vlie sync --trust' to trust it";
 
 #[cfg(unix)]
-const MAVEN_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Maven build won't run; \
-                             run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
+const MAVEN_SYNC_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Maven build won't run; \
+                                  run 'vlie sync --trust' to trust it";
+
+#[cfg(unix)]
+const GRADLE_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Gradle build won't run; \
+                              run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
 
 fn vlie_with_config(xdg_config: &Path) -> Command {
     let mut cmd = crate::vlie_command();
@@ -146,7 +150,10 @@ fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), GRADLE_REFUSAL);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim(),
+        GRADLE_SYNC_REFUSAL
+    );
     assert!(
         !gradle_ws.path().join("sync-count.log").exists(),
         "untrusted gradlew must never execute"
@@ -163,19 +170,21 @@ fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), MAVEN_REFUSAL);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim(),
+        MAVEN_SYNC_REFUSAL
+    );
     assert!(
         !maven_ws.path().join("ran.log").exists(),
         "untrusted mvnw must never execute"
     );
 }
 
-/// Never-synced workspaces and legacy `.vlie/project.json` files without
-/// recorded `build_files` hashes answer normally in `vlie check` and refuse
-/// nothing even when untrusted.
+/// Never-synced workspaces answer normally; a legacy model without hashes
+/// reports staleness and requires trust before an automatic sync.
 #[cfg(unix)]
 #[test]
-fn unsynced_and_legacy_project_json_answer_without_refusal() {
+fn unsynced_and_legacy_project_json_respect_trust() {
     let xdg = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
     write_fake_gradle_workspace(ws.path(), None);
@@ -193,7 +202,7 @@ fn unsynced_and_legacy_project_json_answer_without_refusal() {
     );
     assert!(!ws.path().join("sync-count.log").exists());
 
-    // Legacy `.vlie/project.json` without `build_files`: treated as current.
+    // Legacy `.vlie/project.json` without `build_files`: stale.
     fs::create_dir_all(ws.path().join(".vlie")).unwrap();
     fs::write(
         ws.path().join(".vlie/project.json"),
@@ -204,12 +213,20 @@ fn unsynced_and_legacy_project_json_answer_without_refusal() {
         .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), GRADLE_REFUSAL);
+    let skipped = vlie_with_config(xdg.path())
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--project",
+            ws.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(skipped.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&skipped.stdout).contains("Project model is stale"));
     assert!(!ws.path().join("sync-count.log").exists());
 }
 
@@ -258,7 +275,7 @@ fn trust_cli_grants_lists_revokes_and_rejects_in_workspace_or_missing_home() {
     assert_eq!(forged_sync.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&forged_sync.stderr).trim(),
-        GRADLE_REFUSAL
+        GRADLE_SYNC_REFUSAL
     );
     let inside_trust = vlie_with_config(&inside_xdg)
         .args([
@@ -469,7 +486,10 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
         .unwrap();
     assert_eq!(synced.status.code(), Some(0));
     let stderr = String::from_utf8_lossy(&synced.stderr);
-    assert!(stderr.contains("Build files changed; synced"), "{stderr}");
+    assert!(
+        stderr.contains("Project model was stale; synced"),
+        "{stderr}"
+    );
     assert!(
         stderr.contains("Synced build model before check."),
         "{stderr}"
@@ -917,7 +937,10 @@ fn check_reports_skipped_workspace_extensions_until_granted() {
     fs::create_dir_all(&extension).unwrap();
     fs::create_dir_all(root.join("p")).unwrap();
     // A complete project model keeps unresolved-member diagnostics enabled.
-    let model = serde_json::json!({"version": 2, "modules": [{
+    let model = serde_json::json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": []

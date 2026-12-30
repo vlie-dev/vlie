@@ -1,6 +1,6 @@
 //! tests: J08001 lambda-result-call-joins-enclosing-call-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=746c00db006c598d
+//! verdict: javac 27.0.1.1 accept h=746c00db006c598d
 // The joint solve gives the chain the type javac infers, so the next
 // lambda's parameter has `Resp`'s members, and a lambda whose every result
 // is a generic call, or that returns `null` beside one, still fits.

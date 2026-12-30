@@ -2,7 +2,7 @@
 //! tests: J11009 no-unchecked-conversion
 //! expect: none
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=e5f439b7c2e2b7d3
+//! verdict: javac 27.0.1.1 accept h=e5f439b7c2e2b7d3
 import java.util.function.Consumer;
 import java.util.function.Function;
 

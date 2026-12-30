@@ -161,7 +161,14 @@ flowchart TD
   (`FunctionLoc::declared`), gives `None` and
   `K10001 KRecursionInImplicitTypes`. A function that only calls into a
   cycle is not itself recursive; `K10001` reports at its call instead
-  (`SPC-1610`). No return memo stores the transitive closure.
+  (`SPC-1610`). No return memo stores the transitive closure. A read
+  counts only for a chosen candidate. A property that call resolution
+  reads and rejects, because its value does not take the call, adds no
+  edge, so `val f = f()` beside `fun f() = 42.f()` calls the extension
+  and reports nothing. While a cycle is still being solved, a property
+  whose inferred type reads as an error on a path that may cycle counts
+  as depending on itself, so no call means it: `val m = make()` beside
+  `fun make() = this.m { 1 }` calls an extension `m`.
 - A Kotlin function that writes no return type and has no expression
   body returns `Unit`, a top-level function and a member alike.
 - The same fixpoint gives an implicitly typed Kotlin property the type
@@ -321,9 +328,14 @@ fail silently).
   receiver fits (`choose_receiver`, `walk/bare_call.rs`). When no
   extension in scope takes `x`, the call binds one that takes `x` but
   that its visibility hides and reports `K04002`; otherwise it reports
-  `K06011` when one extension of the name is in a scope the file
-  declares or writes, `K11003` when several are, and `K06004` when only
-  default imports have one (`SPC-1570`).
+  `K06011` when one candidate of the name takes another receiver,
+  `K11003` when several do, and `K06004` when there is none or only
+  default imports have one. The candidates are the extensions in the
+  scopes the file declares or writes, and, counted as one however many
+  there are, the values of a function type with a receiver: an implicit
+  receiver's accessible property or a value in scope (`SPC-1570`). A
+  property read or write that no member or extension answers reports by
+  the same rule over the extension properties and functions of the name.
 - **Kotlin members out of reach** (`kotlin_member_hidden`,
   `kotlin_property_hidden`, `walk/resolve.rs`): An extension in scope
   comes before a member that the body can't access and before a private
@@ -351,7 +363,23 @@ fail silently).
   or an extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
   members come first, followed by applicable local extension functions
-  and extension-function values, including captured bindings. Member
+  and extension-function values, including captured bindings and an
+  implicit lambda parameter `it` of extension-function type, in `x.it()`
+  and `x?.it()`. The same applicability check admits named and implicit
+  values, and rejects nullable values until recovery, which reports
+  `K12006` for a null value or receiver, or the argument's own mismatch.
+  Such a value applies after the receiver's members, those of its
+  type-parameter bounds included. The written receiver must fit the
+  function type's receiver, and its remaining parameters receive the
+  written arguments. An inapplicable declared or implicit parameter
+  leaves enclosing parameters eligible, including captured parameters in
+  class members. Infix calls require a function declaration. Where none
+  takes an infix call, recovery selects the value as a dotted call does,
+  records it as the callee, gives the call its result type, and reports
+  the value's own mismatch or else `K06004`. An implicit receiver's
+  accessible property of a function type with a receiver that takes the
+  explicit one competes at that receiver's level, after its member
+  extensions and before every farther declaration (`SPC-0550`). Member
   extension properties compete at their implicit dispatch-receiver
   levels when the value has its own applicable `invoke` or function
   type. A top-level extension property precedes a same-level top-level
@@ -359,15 +387,21 @@ fail silently).
   extension `invoke` follows applicable functions. Both explicit and
   implicit extension receivers can supply the property value. Class
   arguments from the dispatch receiver, including inherited arguments,
-  substitute the property's extension receiver and result types. A local
-  whose value can't be called hides no function of its name.
+  substitute the property's extension receiver and result types. A
+  property of an implicit receiver, an extension's too, is called at its
+  type there, under the smart casts of the call site. A value whose own
+  `invoke` operators don't take the arguments, or can't be accessed,
+  hides no function of its name.
 - **Kotlin extension properties** (`walk/extension_property.rs`): The
   nearest level of the implicit-receiver tower and then of the lexical
   scopes with a property that takes the receiver supplies it. Among the
   properties of one name at that level, the most specific extension
   receiver wins by the rule that selects among overloaded functions, and
   an ambiguous level takes the first one. A receiver of a Java platform
-  type `T!` takes a property of `T` or of `T?`. A nullable receiver is
+  type `T!` takes a property of `T` or of `T?`, and it takes an
+  extension function, operator or callable reference declared on `T` the
+  same way, whether the value comes from a Java method, a field, a
+  synthetic property or a collection element. A nullable receiver is
   matched as written, so `T?` and a nullable type parameter take it, and
   then `K12004` isn't reported. When no property takes it, the access
   resolves as if it were non-null and reports `K12004`.
@@ -399,33 +433,44 @@ fail silently).
   resolution yields only a non-value member, without widening bare
   function-call receiver lookup) or the getter `getName()` of an
   implicit receiver of a Java class, before any declaration outside that
-  receiver and before an extension property on it (`REQ-9917`). When an
-  inner implicit receiver offers only an inaccessible member or Java
-  getter for `name` and no accessible getter or extension answers on
-  that receiver, `extension_property::before` defers the nearest
-  inaccessible candidate as a fallback and continues searching outer
-  receivers and lexical bindings, returning the fallback only when no
-  accessible value answers anywhere in scope (`REQ-9716`); `infer_path`
-  checks member visibility on `ImplicitProperty::Declared` so a fallback
-  to an inaccessible source member reports `K04002` (class-file members
-  get no Kotlin access check). An assignment to the bare `name` writes
-  the same property (`REQ-9971`). Kotlin bare-path resolution
-  (`path_candidates`) uses Kotlin variable lookup with a use-site
-  visibility predicate when needed, so only accessible value candidates
-  (locals, fields, properties, and enum constants) compete; a method,
-  local or captured function declaration, or top-level function sharing
-  the name never shadows a Java synthetic getter, an extension property,
-  or an outer property. Kotlin instance receivers (explicit, implicit
+  receiver and before an extension property on it (`REQ-9917`). Kotlin
+  bare-path resolution (`path_candidates`) uses Kotlin variable lookup
+  for local bindings and matching Kotlin value lookup with a use-site
+  visibility predicate for other candidates. Ordinary functions,
+  including local and captured functions, leave later value candidates
+  and implicit receivers open. Java record component accessors and Java
+  methods exposed as properties by a mapped Kotlin class count as value
+  candidates, including the concrete overrides of mapped accessors
+  (`SPC-0530`). A receiver can supply a synthetic property or an
+  applicable extension property beside a same-named method. A function
+  candidate remains available for recovery after value and classifier
+  lookup, or package lookup for a dotted qualifier (`REQ-9716`). An
+  explicit call uses the call tower. When an inner implicit receiver
+  offers only an inaccessible member or Java getter for `name` and no
+  accessible getter or extension answers on that receiver,
+  `extension_property::before` defers the nearest inaccessible candidate
+  as a fallback and continues searching outer receivers and lexical
+  bindings, returning the fallback only when no accessible value answers
+  anywhere in scope (`REQ-9716`). An accessible record or
+  mapped-property accessor prevents recovery to an inaccessible member,
+  such as a record backing field. `infer_path` checks member visibility
+  on `ImplicitProperty::Declared` so a fallback to an inaccessible
+  source member reports `K04002` (class-file members get no Kotlin
+  access check). An assignment to the bare `name` writes the same
+  property (`REQ-9971`). Kotlin instance receivers (explicit, implicit
   extension, implicit lambda, smart-cast, and callable-property) exclude
-  Java `static` fields, enum constants, and Kotlin class-level static
-  properties (`FieldScope::InstanceOnly`) before candidate selection. An
-  object or companion property with a static JVM backing field remains
-  an instance property. Static-only members cannot shadow an extension
-  or outer property. Class-name qualifiers select the static scope
+  Java `static` fields, Java and Kotlin enum constants, and Kotlin
+  class-level static properties (`FieldScope::InstanceOnly`) before
+  candidate selection. An object or companion property with a static JVM
+  backing field remains an instance property. Static-only members cannot
+  shadow a synthetic or extension property or an outer declaration, and
+  an enum constant read through an instance value is unresolved.
+  Class-name qualifiers select the static scope
   (`FieldScope::StaticOnly`) before considering the companion, even when
-  a same-named instance property exists. A bare name inside a Kotlin
-  subclass of a Java class falls back to an inherited static field only
-  after synthetic and extension properties. Both source and binary enum
+  a same-named instance property exists; a bare entry name resolves in
+  its enum's own scopes, and a bare name inside a Kotlin subclass of a
+  Java class falls back to an inherited static field only after
+  synthetic and extension properties. Both source and binary enum
   constants have the non-null type of their enum. On compiled Kotlin
   classes with decoded `@Metadata`, `TypeDecl::members_named_in`
   excludes JVM `Field` entries for Kotlin readers, so both class-name
@@ -588,9 +633,10 @@ During fixup:
   `java_property_calls`, `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a
-  functional interface), `class_facts`, `class_implicit_params` (what a
-  Kotlin `it` names where the body declares each local or anonymous
-  class, `SPC-0560`), `smart_casts`, and `value_callees`.
+  functional interface), `class_facts`, `class_implicit_params` (the
+  name-read result and ordered dotted-call candidates of `it` where the
+  body declares each local or anonymous class, `SPC-0560`),
+  `smart_casts`, and `value_callees`.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
   property of a Java getter, `vlie-infer` (`walk/setter_access.rs`)

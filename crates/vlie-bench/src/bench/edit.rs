@@ -29,7 +29,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use vlie_common::SyntaxKind;
 use vlie_common::counters::WorkCount;
@@ -90,6 +90,7 @@ impl EditKind {
 }
 
 pub(crate) fn run(args: EditArgs) -> Result<()> {
+    ensure!(args.runs > 0, "--runs must be at least 1");
     let root = probe::workspace_root()?;
     // Opening runs the `vlie` binary and editing runs the analyzer linked into
     // this one, so both come from this build's profile: a run measures one
@@ -283,9 +284,9 @@ fn open_figures(
     args: &EditArgs,
 ) -> Result<Vec<Figure>> {
     let (mut total, mut fixed, mut analysis) = (Vec::new(), Vec::new(), Vec::new());
-    for _ in 0..args.runs.max(1) {
+    for _ in 0..args.runs {
         if args.cold {
-            probe::clear_stub_cache();
+            probe::clear_stub_cache()?;
         }
         let mut command = std::process::Command::new(binary);
         command
@@ -365,7 +366,7 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
         let text: Arc<str> = Arc::from(text);
         let (mut to_file, mut to_project) = (Vec::new(), Vec::new());
         let (mut file_work, mut project_work) = (Vec::new(), Vec::new());
-        for _ in 0..args.runs.max(1) {
+        for _ in 0..args.runs {
             let before = vlie_analysis::counters::work_counts();
             let started = Instant::now();
             session.set_text(edited, text.clone());
@@ -650,5 +651,19 @@ mod tests {
             project[0].name,
             "body:project:rerun:inference:bodies_inferred"
         );
+    }
+
+    #[test]
+    fn run_rejects_zero_runs() {
+        let args = EditArgs {
+            project: None,
+            runs: 0,
+            cold: false,
+            jobs: None,
+            all_diagnostics: false,
+            check: false,
+            label: None,
+        };
+        assert!(run(args).unwrap_err().to_string().contains("--runs"));
     }
 }

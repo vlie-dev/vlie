@@ -1,6 +1,6 @@
 //! tests: J11003 member-type-by-type-import-on-demand
 //! expect: none
-//! verdict: javac 25.0.5 accept h=26f2d73fca6c9ba4
+//! verdict: javac 27.0.1.1 accept h=26f2d73fca6c9ba4
 package app;
 
 import java.util.concurrent.Flow.*;

@@ -1,7 +1,7 @@
 //! from: error-prone/UPlaceholderStatement.java
 //! tests: J08009 poly-switch-lambda
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bcd637341f4ded0a
+//! verdict: javac 27.0.1.1 accept h=bcd637341f4ded0a
 import java.util.List;
 import java.util.Optional;
 

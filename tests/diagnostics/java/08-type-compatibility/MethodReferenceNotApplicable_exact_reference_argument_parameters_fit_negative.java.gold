@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08010 exact-reference-argument-parameters-fit
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ca8b4319bd8ec013
+//! verdict: javac 27.0.1.1 accept h=ca8b4319bd8ec013
 // An exact method reference whose method takes the function type's
 // parameters, by subtyping, boxing or as an unbound receiver, applies, and
 // one whose parameter is a candidate's type variable waits for inference. A

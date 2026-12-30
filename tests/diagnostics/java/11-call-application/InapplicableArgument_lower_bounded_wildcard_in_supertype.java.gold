@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11003 lower-bounded-wildcard-in-supertype
-//! verdict: javac 25.0.5 reject h=937afceb913ec3c4 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:16
+//! verdict: javac 27.0.1.1 reject h=937afceb913ec3c4 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:16
 import java.util.concurrent.Callable;
 
 interface Materializable {}

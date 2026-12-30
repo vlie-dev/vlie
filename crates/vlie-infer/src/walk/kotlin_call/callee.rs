@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a Kotlin call passes its arguments to, before their types are known: a
+//! function, or the value a name holds.
+
+use vlie_hir::ExprId;
+use vlie_resolve::ConventionName;
+use vlie_types::{InferTy, Type, TypeKind};
+
+use crate::context::{Expected, InferenceContext};
+use crate::walk::call::{CalledValue, called_through_receiver, value_in_scope};
+use crate::walk::func::resolve_call_targets;
+
+use super::Targets;
+
+/// What a Kotlin call passes its arguments to.
+pub(super) enum Callee<'a, 'db> {
+    /// A function of this name: a member or an extension of the receiver's
+    /// type, or without a receiver, one in scope.
+    Function(Option<InferTy<'db>>, &'a str),
+    /// A value of a function type, which declares these parameters.
+    Value(Vec<Type<'db>>),
+}
+
+impl<'db> Callee<'_, 'db> {
+    /// What the callee expects of each argument, as far as the types
+    /// `known_arg_tys` of the arguments typed so far tell. Empty when it is
+    /// no function of the name that takes the arguments.
+    pub(super) fn expected(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
+    ) -> Targets<'db> {
+        match self {
+            Self::Function(receiver, name) => {
+                resolve_call_targets(ctx, expr_id, receiver.as_ref(), name, args, known_arg_tys)
+                    .unwrap_or_else(|| Targets::recovery(ctx, args, Vec::new()))
+            }
+            Self::Value(params) => Targets::recovery(
+                ctx,
+                args,
+                params
+                    .iter()
+                    .map(|&param| Expected::Type(InferTy::Resolved(param)))
+                    .collect(),
+            ),
+        }
+    }
+
+    /// The targets of the one function the call chooses before attributing
+    /// its pending lambdas. A value of a function type has no overloads.
+    pub(super) fn chosen(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
+    ) -> Option<Vec<Expected<'db>>> {
+        match self {
+            Self::Function(receiver, name) => crate::walk::func::chosen_expected_types(
+                ctx,
+                expr_id,
+                receiver.as_ref(),
+                name,
+                args,
+                known_arg_tys,
+            ),
+            Self::Value(_) => None,
+        }
+    }
+
+    /// Whether the callee takes arguments of the types `known_arg_tys`, as
+    /// far as they are known.
+    pub(super) fn takes(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
+    ) -> bool {
+        match self {
+            Self::Function(receiver, name) => crate::walk::func::takes_known_args(
+                ctx,
+                expr_id,
+                receiver.as_ref(),
+                name,
+                args,
+                known_arg_tys,
+            ),
+            Self::Value(params) => {
+                let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
+                params
+                    .iter()
+                    .zip(known_arg_tys)
+                    .all(|(&param, known)| known.is_none_or(|ty| checker.is_assignable(ty, param)))
+            }
+        }
+    }
+
+    /// The argument positions at which the functions the call can mean
+    /// expect different types.
+    pub(super) fn disagreements(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
+    ) -> Vec<bool> {
+        match self {
+            Self::Function(receiver, name) => crate::walk::func::positions_candidates_disagree_on(
+                ctx,
+                expr_id,
+                receiver.as_ref(),
+                name,
+                args,
+                known_arg_tys,
+            ),
+            Self::Value(_) => vec![false; args.len()],
+        }
+    }
+}
+
+/// A Kotlin call as it is written, before the types of its arguments are known.
+pub(super) struct CallSite<'a, 'db> {
+    pub(super) expr_id: ExprId<'db>,
+    pub(super) receiver: Option<ExprId<'db>>,
+    pub(super) name: &'a str,
+    pub(super) args: &'a [ExprId<'db>],
+    /// The types of the arguments typed so far.
+    pub(super) known_args: &'a [Option<Type<'db>>],
+    /// An unknown type for each argument.
+    pub(super) no_known_args: &'a [Option<Type<'db>>],
+}
+
+impl<'db> CallSite<'_, 'db> {
+    /// Whether `callee` takes the arguments by their shape.
+    fn fits(&self, ctx: &InferenceContext<'db>, callee: &Callee<'_, 'db>) -> bool {
+        callee.takes(ctx, self.expr_id, self.args, self.no_known_args)
+    }
+
+    /// Whether `callee` says what the arguments are, though the call may not
+    /// mean it.
+    fn recovers(&self, ctx: &InferenceContext<'db>, callee: &Callee<'_, 'db>) -> bool {
+        !callee
+            .expected(ctx, self.expr_id, self.args, self.no_known_args)
+            .types
+            .is_empty()
+    }
+}
+
+/// What the call `site`, on a receiver of the type `receiver_ty`, passes its
+/// arguments to. A call of a value, `it` or a property of the receiver, calls
+/// the function its function type describes, or else the `invoke` operator of
+/// its class. Any other name without a receiver is looked up in the scopes
+/// around the call, which hold values and functions alike. A value that only
+/// a top-level extension `invoke` calls comes after every function of the
+/// name, and one that a scoped extension `invoke` calls comes with the value.
+pub(super) fn callee<'a, 'db>(
+    ctx: &InferenceContext<'db>,
+    site: &CallSite<'a, 'db>,
+    receiver_ty: Option<InferTy<'db>>,
+) -> Callee<'a, 'db> {
+    let args = site.args;
+    if crate::walk::flow::is_java(ctx) || args.is_empty() {
+        return Callee::Function(receiver_ty, site.name);
+    }
+    let called = |ty: InferTy<'db>| CalledValue {
+        ty,
+        takes_receiver: false,
+    };
+    let scoped = |ty: &InferTy<'db>| {
+        matches!(ty, InferTy::Resolved(value)
+            if crate::walk::invoke::scoped_extension_so_far(ctx, site.expr_id, *value, &[]))
+    };
+    let value = match (site.receiver, &receiver_ty) {
+        (None, _) => match crate::walk::implicit_it::implicit_it(ctx, site.expr_id) {
+            Some(it) => crate::walk::implicit_it::callee_type(ctx, site.expr_id, it)
+                .map(|ty| called(InferTy::Resolved(ty))),
+            None => value_in_scope(ctx, site.expr_id, site.name)
+                .filter(|ty| scoped(ty) || !site.fits(ctx, &Callee::Function(None, site.name)))
+                .map(called),
+        },
+        // A literal is an object of its default type.
+        (Some(_), Some(ty)) if !matches!(ty, InferTy::Var(_)) => {
+            let ty = crate::walk::overload::arg_type(ctx, ty);
+            called_through_receiver(
+                ctx,
+                site.expr_id,
+                site.receiver,
+                ty,
+                site.name,
+                args,
+                site.known_args,
+            )
+        }
+        _ => None,
+    };
+    let function = Callee::Function(receiver_ty, site.name);
+    let Some(CalledValue {
+        ty: InferTy::Resolved(value),
+        takes_receiver,
+    }) = value
+    else {
+        return function;
+    };
+    // A type that is not known yet names no `invoke`.
+    if matches!(
+        value.kind(ctx.db),
+        TypeKind::Error | TypeKind::InferVar { .. }
+    ) {
+        return function;
+    }
+    if let TypeKind::Function {
+        receiver, params, ..
+    } = value.kind(ctx.db)
+    {
+        // An extension function type takes its receiver before the call's dot
+        // or as the first argument.
+        return match receiver {
+            Some(own) if !takes_receiver && args.len() == params.len() + 1 => Callee::Value(
+                std::iter::once(*own)
+                    .chain(params.iter().copied())
+                    .collect(),
+            ),
+            _ if args.len() == params.len() => Callee::Value(params.to_vec()),
+            _ => function,
+        };
+    }
+    let invoke = |class: Type<'db>| {
+        Callee::Function(
+            Some(InferTy::Resolved(class)),
+            ConventionName::Invoke.as_str(),
+        )
+    };
+    let classes = crate::walk::receivers::member_classes(ctx, value);
+    let own = classes.iter().copied().find(|&class| {
+        !crate::walk::bare_call::invoke_candidates(ctx, site.expr_id, class, args).is_empty()
+    });
+    if let Some(class) = own {
+        return invoke(class);
+    }
+    if site.receiver.is_none() && scoped(&InferTy::Resolved(value)) {
+        return invoke(value);
+    }
+    let mut callees = vec![function];
+    // An extension `invoke` takes a value of a type variable too, which is of
+    // no class of its own.
+    let itself = (!classes.contains(&value)).then_some(value);
+    callees.extend(classes.into_iter().chain(itself).map(invoke));
+    // Where nothing takes the call, a callee it can't access still says what
+    // its arguments are.
+    let chosen = callees
+        .iter()
+        .position(|callee| site.fits(ctx, callee))
+        .or_else(|| callees.iter().position(|callee| site.recovers(ctx, callee)))
+        .unwrap_or(0);
+    callees.swap_remove(chosen)
+}

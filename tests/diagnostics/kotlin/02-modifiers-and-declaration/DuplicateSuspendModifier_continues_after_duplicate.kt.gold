@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a9bcbf1192675736 REPEATED_MODIFIER@2:20
+typealias Action = suspend suspend () -> Unit
+                        // ^^^^^^^ K02001 continues-after-duplicate
+val ok: Int = 1
+
+## Diagnostics
+  (count: 1)
+K02001    KDuplicateSuspendModifier            The 'suspend' modifier appears more than once in this function type. Remove the duplicate.  2:28..2:35    "suspend"

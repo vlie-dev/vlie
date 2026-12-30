@@ -233,8 +233,55 @@ impl<'db> CallSelection<'db> {
 /// same `site` reads it rather than select again.
 pub(crate) struct ReceiverSelection<'db> {
     pub(in crate::walk) site: Type<'db>,
-    pub(in crate::walk) candidates: Vec<ResolvedName<'db>>,
     pub(in crate::walk) selection: CallSelection<'db>,
+    /// The applicability diagnosis, established before invocation inference
+    /// and retained for the checks that need the invocation's final type.
+    pub(in crate::walk) diagnosis: super::CallDiagnosis<'db>,
+}
+
+impl<'db> ReceiverSelection<'db> {
+    /// Diagnose the selected overloads before attributing the invocation
+    /// through its candidate. As for a bare call, a rejected overload set
+    /// is typed only for recovery (JLS 15.12.2).
+    pub(in crate::walk) fn diagnosed(
+        ctx: &mut InferenceContext<'db>,
+        call: &crate::walk::call::ReceiverCall<'_, 'db>,
+        site: Type<'db>,
+        candidates: &[ResolvedName<'db>],
+        selection: CallSelection<'db>,
+    ) -> Self {
+        selection.record_navigation_candidates(
+            ctx,
+            call.expr_id,
+            candidates.iter().cloned(),
+            call.args,
+        );
+        // A selected but inaccessible method's access error can be folded
+        // into an overload error by the applicability diagnosis.
+        if let Some(candidate) = selection.typed_candidate(call.args.len())
+            && let ResolvedName::Member {
+                owner,
+                member_index,
+            } = candidate.name
+        {
+            crate::walk::resolve::check_member_visible(ctx, owner, member_index, call.expr_id);
+        }
+        let diagnosis = super::diagnose_call_application(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            candidates,
+            &selection,
+            call.args,
+            call.arg_tys,
+            None,
+        );
+        Self {
+            site,
+            selection,
+            diagnosis,
+        }
+    }
 }
 
 /// Whether arguments `args` whose types, `pertinent`, didn't wholly resolve

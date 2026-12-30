@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -52,6 +53,13 @@ impl Default for Records {
     }
 }
 
+/// A loaded record file alongside its resolved path and raw text.
+pub(super) struct LoadedRecords {
+    pub path: Option<PathBuf>,
+    pub text: Option<String>,
+    pub records: Records,
+}
+
 /// How `uninstall` leaves one configuration file.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Removal {
@@ -65,7 +73,7 @@ pub(super) struct Removal {
 
 impl Records {
     /// The record's path, `None` without a home directory.
-    pub(super) fn path(env: &HostEnv) -> Option<std::path::PathBuf> {
+    pub(super) fn path(env: &HostEnv) -> Option<PathBuf> {
         LOCATION.resolve(env)
     }
 
@@ -143,13 +151,29 @@ impl Records {
             .is_some_and(|record| text.is_some_and(|text| record.written == digest(text)))
     }
 
-    pub(super) fn load(env: &HostEnv) -> Result<Self, String> {
-        let text = match Self::path(env).map(std::fs::read_to_string) {
-            Some(Ok(text)) => Some(text),
-            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-            _ => None,
+    pub(super) fn load_with_text(env: &HostEnv) -> Result<LoadedRecords, String> {
+        let path = Self::path(env);
+        let text = match &path {
+            Some(path) => match std::fs::read_to_string(path) {
+                Ok(text) => Some(text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            },
+            None => None,
         };
-        Self::parse(text.as_deref())
+        let records = Self::parse(text.as_deref()).map_err(|error| {
+            let display_path = path.as_deref().unwrap_or(Path::new(""));
+            format!("{}: {error}", display_path.display())
+        })?;
+        Ok(LoadedRecords {
+            path,
+            text,
+            records,
+        })
+    }
+
+    pub(super) fn load(env: &HostEnv) -> Result<Self, String> {
+        Self::load_with_text(env).map(|loaded| loaded.records)
     }
 
     /// Drops what is known about `path`.
@@ -242,5 +266,78 @@ mod tests {
 
         assert_eq!(manual.after.as_deref(), Some("removed"));
         assert!(!manual.drop_backup);
+    }
+
+    #[test]
+    fn parse_rejects_malformed_json_and_unsupported_schema_version() {
+        assert_eq!(Records::parse(None).unwrap(), Records::default());
+        assert!(Records::parse(Some("{not json")).is_err());
+        let bad_version = r#"{"schema_version": 99, "configs": {}}"#;
+        let err = Records::parse(Some(bad_version)).unwrap_err();
+        assert!(err.contains("99"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn removal_restores_from_backup_and_falls_back_when_original_unrecoverable() {
+        let mut records = Records::default();
+        records.wrote(Path::new(PATH), Some("orig-bytes"), "patched", false, true);
+
+        // When unpatched text differs from original, restore from matching `.bak`.
+        let restored = removal(&records, "patched", Some("orig-bytes"));
+        assert_eq!(restored.after.as_deref(), Some("orig-bytes"));
+        assert!(restored.drop_backup);
+        assert!(!restored.back_up);
+
+        // When neither unpatched text nor `.bak` matches original, keep only entry removal + backup.
+        let fallback = removal(&records, "patched", None);
+        assert_eq!(fallback.after.as_deref(), Some("removed"));
+        assert!(!fallback.drop_backup);
+        assert!(fallback.back_up);
+    }
+
+    #[test]
+    fn load_missing_and_malformed_record_includes_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = HostEnv::new(
+            crate::agent_setup::agents::TargetOs::Linux,
+            dir.path(),
+            Vec::new(),
+        );
+        assert_eq!(Records::load(&env).unwrap(), Records::default());
+
+        let record_path = Records::path(&env).unwrap();
+        std::fs::create_dir_all(record_path.parent().unwrap()).unwrap();
+        std::fs::write(&record_path, "{broken").unwrap();
+        let err = Records::load(&env).unwrap_err();
+        assert!(
+            err.contains(&record_path.display().to_string()),
+            "expected path in error: {err}"
+        );
+    }
+
+    #[test]
+    fn records_render_and_parse_roundtrip_property() {
+        let mut state: u64 = 0x1234_2744_ABCD;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            state
+        };
+        for case in 0..20 {
+            let mut records = Records::default();
+            let count = 1 + (next() as usize % 5);
+            for i in 0..count {
+                let path = PathBuf::from(format!("/tmp/case-{case}/cfg-{i}.json"));
+                let has_before = (next() & 1) == 0;
+                let backed_up = has_before && (next() & 1) == 0;
+                let before = has_before.then(|| format!("before-{case}-{i}"));
+                let after = format!("after-{case}-{i}");
+                records.wrote(&path, before.as_deref(), &after, false, backed_up);
+            }
+            let rendered = records.render().expect("non-empty records render");
+            let parsed = Records::parse(Some(&rendered)).unwrap();
+            assert_eq!(parsed, records, "case {case}");
+        }
     }
 }

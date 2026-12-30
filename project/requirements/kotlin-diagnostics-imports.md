@@ -13,10 +13,8 @@ revised: 2026-12-23
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_003.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/ReflectiveFunctionImports.kt]
+  [tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_missing_type.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_reflective_function_imports.kt]
 
 When a Kotlin import target resolves to no declaration on the classpath
 or in source, the import map MUST report K03001 UnresolvedImport.
@@ -28,9 +26,8 @@ or in source, the import map MUST report K03001 UnresolvedImport.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/03-imports-and-packages/PackageCannotBeImported.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/PackageCannotBeImported_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/PackageCannotBeImported_003.kt]
+  [tests/diagnostics/kotlin/03-imports-and-packages/PackageCannotBeImported_classpath_package.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/PackageCannotBeImported_source_package.kt]
 
 When an explicit Kotlin import binds to a package rather than a
 classifier or callable, the import map MUST report K03002
@@ -43,10 +40,9 @@ PackageCannotBeImported.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_003.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt]
+  [tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_instance_function.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_instance_property.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt]
 
 When a Kotlin import names only instance functions or properties whose
 parent is a class that is not an object, the import map MUST report
@@ -59,9 +55,8 @@ K03003 CannotBeImported.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/03-imports-and-packages/CannotAllUnderImportFromSingleton.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/CannotAllUnderImportFromSingleton_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/CannotAllUnderImportFromSingleton_003.kt]
+  [tests/diagnostics/kotlin/03-imports-and-packages/CannotAllUnderImportFromSingleton_star_import_from_object.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/CannotAllUnderImportFromSingleton_star_import_from_object_in_jar.kt]
 
 When a Kotlin on-demand star import targets an object declaration, the
 import map MUST report K03004 CannotAllUnderImportFromSingleton.
@@ -70,16 +65,16 @@ import map MUST report K03004 CannotAllUnderImportFromSingleton.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_003.kt]
+  [tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_two_jdk_types.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_alias_and_nested_class.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_two_source_types.kt]
 
-When two explicit Kotlin imports in one file bind distinct targets to
-the same simple name, the import map MUST report K03005
-ConflictingImport at the later directive.
+When two explicit Kotlin imports in one file bind different classes or
+typealiases, nested ones included, to the same simple name, the import
+map MUST report K03005 ConflictingImport at the later directive.
 
 ## REQ-5706
 
@@ -88,9 +83,9 @@ ConflictingImport at the later directive.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_003.kt]
+  [tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_disabled_by_config.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_file_suppressed.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_operator_aliased_to_operator.kt]
 
 When a Kotlin import aliases an operator-convention name to a different
 operator-convention name, the import map MUST report K03006
@@ -103,9 +98,8 @@ OperatorRenamedOnImport.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_003.kt,
+  [tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_duplicate_source_class.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_duplicate_source_class_with_alias.kt,
   tests/it/kotlin_source_sets.rs]
 
 When a named Kotlin import resolves to more than one distinct top-level

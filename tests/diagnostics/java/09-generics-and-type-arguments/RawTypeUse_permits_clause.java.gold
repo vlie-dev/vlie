@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09010 permits-clause
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=c66b57672c22795b compiler.warn.raw.class.use@11:50
+//! verdict: javac 27.0.1.1 accept h=c66b57672c22795b compiler.warn.raw.class.use@11:50
 // A `permits` clause names classes, not types, so a generic subclass named
 // there is no raw use, while the same class's raw `implements Comparable` is
 // one (JLS 8.1.6, REQ-5816). junit's `DynamicNode.Configuration` is the

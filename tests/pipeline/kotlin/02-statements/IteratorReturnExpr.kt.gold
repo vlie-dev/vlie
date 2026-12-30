@@ -9,7 +9,9 @@ class C {
 }
 
 ## Diagnostics
-  (count: 0)
+  (count: 2)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'foo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  2:5..2:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'bar' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  3:5..3:13     "operator"
 
 ## Lexer
 KT_CLASS_KW                  5  "class"

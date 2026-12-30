@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fdf6e9412ee4af3e WRONG_NUMBER_OF_TYPE_ARGUMENTS@3:13 INITIALIZER_TYPE_MISMATCH@7:20
+//! tests: K09002 recovery
+fun f(m: Map<Int>) {}
+         // ^^^^^ K09002
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K09002    KWrongNumberOfTypeArguments          2 type argument(s) expected for 'Map'. Supply the correct number of type arguments.  3:13..3:18    "<Int>"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""

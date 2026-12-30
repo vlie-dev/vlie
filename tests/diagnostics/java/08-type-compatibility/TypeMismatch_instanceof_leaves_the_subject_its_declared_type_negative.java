@@ -1,6 +1,6 @@
 //! tests: J08001 instanceof-leaves-the-subject-its-declared-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f8278c9000745d9e
+//! verdict: javac 27.0.1.1 accept h=f8278c9000745d9e
 import java.lang.reflect.InvocationTargetException;
 
 class Unwrap {

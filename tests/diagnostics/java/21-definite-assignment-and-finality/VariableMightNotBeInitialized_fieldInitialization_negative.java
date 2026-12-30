@@ -1,6 +1,6 @@
 //! tests: J21001 field-initialization-paths
 //! expect: none
-//! verdict: javac 25.0.5 accept h=91b35cec47c8bcba
+//! verdict: javac 27.0.1.1 accept h=91b35cec47c8bcba
 class B {
     final int y;
     { y = 2; }

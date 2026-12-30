@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=a325f2fa6b72991f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@41:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@42:31 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@43:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@44:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@45:31 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@46:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@47:25
+//! verdict: javac 27.0.1.1 reject h=a325f2fa6b72991f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@41:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@42:31 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@43:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@44:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@45:31 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@46:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@47:25
 import java.util.ArrayList;
 import java.util.List;
 

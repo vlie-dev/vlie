@@ -6,7 +6,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::parser::{SyntaxNode, SyntaxToken};
 
 type SyntaxElement = rowan::NodeOrToken<SyntaxNode, SyntaxToken>;
@@ -159,7 +159,26 @@ impl SyntaxCheck for SwitchLabelStructure {
     fn visit(
         &self,
         node: &SyntaxNode,
+        parent_map: &ParentMap,
+        file: FileId,
+        language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        self.visit_with_context(
+            node,
+            parent_map,
+            &SyntaxContext::new(Default::default()),
+            file,
+            language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
         _parent_map: &ParentMap,
+        context: &SyntaxContext,
         _file: FileId,
         _language: Language,
         out: &mut Vec<Diagnostic>,
@@ -186,7 +205,32 @@ impl SyntaxCheck for SwitchLabelStructure {
             }
             return;
         }
-        let case_labels: Vec<Vec<Label>> = cases.iter().map(labels).collect();
+        let case_labels: Vec<Vec<Label>> = cases
+            .iter()
+            .map(|case| {
+                let parsed = labels(case);
+                // A default inside a case label list requires pattern switch.
+                // The parser's feature error precedes attribution of that
+                // label list, so it contributes no labels to these checks.
+                let case_default = case
+                    .children_with_tokens()
+                    .find(|e| !e.kind().is_trivia())
+                    .is_some_and(|e| e.kind() == SyntaxKind::CASE_KW)
+                    && parsed
+                        .iter()
+                        .any(|label| matches!(label, Label::Default(_)));
+                if case_default
+                    && !super::version_gates::feature_available(
+                        vlie_common::JavaFeature::PatternMatchingSwitch,
+                        context,
+                    )
+                {
+                    Vec::new()
+                } else {
+                    parsed
+                }
+            })
+            .collect();
         let mut seen_default = false;
         for labels in &case_labels {
             for label in labels {

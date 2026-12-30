@@ -1,6 +1,6 @@
 //! tests: J11006 strict-phase-wins
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e6236bbb5feab409
+//! verdict: javac 27.0.1.1 accept h=e6236bbb5feab409
 // JLS 15.12.2.2: phase 1 (strict invocation) admits a widening primitive
 // conversion but not boxing, so `f(String, long, long)` applies to
 // `(String, int, int)` in phase 1 and its boxing-only sibling

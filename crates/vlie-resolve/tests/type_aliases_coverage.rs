@@ -506,6 +506,7 @@ class OuterGeneric<T> {
         file: use_file,
         enclosing: &[],
         type_params: &[],
+        header: None,
     };
     let fim = file_import_map(db.db(), use_sf);
 

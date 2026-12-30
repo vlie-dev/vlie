@@ -1,6 +1,6 @@
 //! tests: J06006 receiver-takes-no-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3097375e016f7f6a
+//! verdict: javac 27.0.1.1 accept h=3097375e016f7f6a
 import java.util.function.BiFunction;
 
 class Euler {

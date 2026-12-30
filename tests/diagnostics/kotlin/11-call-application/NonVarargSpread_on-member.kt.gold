@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f8347cd44aed3af1 NON_VARARG_SPREAD@6:11 ARGUMENT_TYPE_MISMATCH@6:12
+//! tests: K11008 on-member
+class C {
+    fun f(n: Int) {}
+    fun g(xs: IntArray) {
+        f(*xs)
+       // ^^^ K11008
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11008    KNonVarargSpread                     The spread operator '*' can only be applied in a vararg position. Remove '*', or call a vararg function.  6:11..6:14    "*xs"

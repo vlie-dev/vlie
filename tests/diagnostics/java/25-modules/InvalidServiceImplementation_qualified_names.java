@@ -1,5 +1,5 @@
 //! tests: J25010 qualified-implementation-not-a-subtype
-//! verdict: javac 25.0.5 reject h=4277a40319625bde compiler.err.service.implementation.must.be.subtype.of.service.interface@8:42
+//! verdict: javac 27.0.1.1 reject h=4277a40319625bde compiler.err.service.implementation.must.be.subtype.of.service.interface@8:42
 // ===== file: m/p/S.java =====
 package p; public interface S {}
 // ===== file: m/q/Impl.java =====

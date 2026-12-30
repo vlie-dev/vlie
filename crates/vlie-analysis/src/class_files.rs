@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, Language};
+use vlie_common::{Diagnostic, DiagnosticKind, Language, Severity};
 use vlie_def::{ClassItem, ImportItem, Item, MemberItem, TypeRef};
 use vlie_hir::DefKind;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{CheckedFiles, Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Type, TypeArg, TypeKind};
 
 use crate::compilation::CompilationDiagnostic;
@@ -474,24 +474,20 @@ impl CompletedClassFiles {
     /// Evaluate the per-compilation class-file diagnostics for all recorded
     /// compilations.
     pub fn diagnostics(&self, db: &dyn Db) -> Vec<CompilationDiagnostic> {
-        let by_module = db.compiler_options().map(|o| o.by_module(db));
         let mut out = Vec::new();
-        for ((module, _), entry) in &self.compilations {
-            let module = module
-                .clone()
-                .filter(|m| by_module.is_some_and(|b| b.contains_key(m)));
+        for entry in self.compilations.values() {
             let classes: FxHashSet<&(DeclOrigin, vlie_salsa::FqName)> =
                 entry.by_file.values().flatten().collect();
             let classes: Vec<TypeId<'_>> = classes
                 .into_iter()
                 .map(|(origin, fqn)| TypeId::new(db, origin.clone(), fqn.clone()))
                 .collect();
+            let from = entry.sample;
+            let module = crate::options_module(db, from);
+            let versions = vlie_salsa::resolve_target_versions(db, from);
+            let levels = ClassFileLevels::of(db, from, entry.by_file.keys().copied(), &versions);
             collect_compilation_class_file_diagnostics(
-                db,
-                &module,
-                entry.sample,
-                classes,
-                &mut out,
+                db, &module, from, &versions, &levels, classes, &mut out,
             );
         }
         out
@@ -526,73 +522,109 @@ pub fn class_file_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
     completed.into_diagnostics(db).into()
 }
 
+/// The codes of the checks that read class files.
+const CLASS_FILE_KINDS: &[DiagnosticKind] = &[
+    DiagnosticKind::ClassFileBigMajorVersion,
+    DiagnosticKind::ClassFileFutureAttribute,
+    DiagnosticKind::ClassFileInvalidUtf8,
+    DiagnosticKind::PreviewClassFileDisabled,
+    DiagnosticKind::PreviewClassFileUse,
+    DiagnosticKind::UnknownEnumConstantReason,
+    DiagnosticKind::UnknownEnumConstant,
+];
+
+/// The class-file checks that run for one compilation, each with the level
+/// its findings are reported at.
+struct ClassFileLevels(Vec<(DiagnosticKind, Severity)>);
+
+impl ClassFileLevels {
+    /// The levels in the compilation of `from`, or, where the project model
+    /// names none, in `files`, the files that complete its class files. A
+    /// class file has no source file, so whether the build generates a file
+    /// decides nothing.
+    fn of(
+        db: &dyn Db,
+        from: vlie_salsa::FileId,
+        files: impl Iterator<Item = vlie_salsa::FileId>,
+        versions: &vlie_common::TargetVersions,
+    ) -> Self {
+        let javac = vlie_salsa::javac_options_of(db, from);
+        let compilation = db
+            .file_compilations()
+            .and_then(|compilations| compilations.compilation_of(db, from));
+        let mut listed: Vec<vlie_salsa::FileId> = Vec::new();
+        let files = match &compilation {
+            Some(id) => CheckedFiles::Compilations(std::slice::from_ref(id)),
+            None => {
+                listed.extend(files);
+                listed.sort_unstable();
+                CheckedFiles::Files(&listed)
+            }
+        };
+        let level = |&kind| {
+            vlie_salsa::compilation_level(db, files, kind, &javac, versions).map(|l| (kind, l))
+        };
+        Self(CLASS_FILE_KINDS.iter().filter_map(level).collect())
+    }
+
+    fn get(&self, kind: DiagnosticKind) -> Option<Severity> {
+        self.0
+            .iter()
+            .find(|(on, _)| *on == kind)
+            .map(|&(_, level)| level)
+    }
+}
+
 fn collect_compilation_class_file_diagnostics<'db>(
     db: &'db dyn Db,
     module: &Option<SmolStr>,
     from: vlie_salsa::FileId,
+    versions: &vlie_common::TargetVersions,
+    levels: &ClassFileLevels,
     mut classes: Vec<TypeId<'db>>,
     out: &mut Vec<CompilationDiagnostic>,
 ) {
-    let versions = vlie_salsa::resolve_target_versions(db, from);
     // Each code that is on is checked once per compilation, over every
     // class file it reads.
-    for kind in [
-        DiagnosticKind::ClassFileBigMajorVersion,
-        DiagnosticKind::ClassFileFutureAttribute,
-        DiagnosticKind::ClassFileInvalidUtf8,
-        DiagnosticKind::PreviewClassFileDisabled,
-        DiagnosticKind::PreviewClassFileUse,
+    for &(kind, _) in &levels.0 {
+        vlie_common::counters::record_check(kind);
+    }
+    // One look at an annotation's constants serves both enum codes, since
+    // which of them a constant gets follows from the ones before it, so it is
+    // skipped only where both are off.
+    let reads_enums = [
         DiagnosticKind::UnknownEnumConstantReason,
         DiagnosticKind::UnknownEnumConstant,
-    ] {
-        if compilation_check_enabled(db, from, kind, &versions) {
-            vlie_common::counters::record_check(kind);
-        }
-    }
+    ]
+    .into_iter()
+    .any(|kind| levels.get(kind).is_some());
     classes.sort_by_key(|t| binary_name(db, *t));
     // The enum classes the compilation has failed to find, which javac
     // marks missing on the first failure.
     let mut missing: FxHashSet<SmolStr> = FxHashSet::default();
     for tid in classes {
-        let diagnostics = read_notes_diagnostics(db, from, tid, &versions)
-            .into_iter()
-            .chain(enum_constant_diagnostics(
+        let mut found = read_notes_diagnostics(db, from, tid, versions);
+        if reads_enums {
+            found.extend(enum_constant_diagnostics(
                 db,
                 from,
                 tid,
-                &versions,
+                versions,
                 &mut missing,
             ));
-        for diagnostic in diagnostics {
-            out.push(CompilationDiagnostic {
-                module: module.clone(),
-                diagnostic,
-            });
+        }
+        for diagnostic in found {
+            out.extend(
+                levels
+                    .get(diagnostic.kind)
+                    .map(|severity| CompilationDiagnostic {
+                        module: module.clone(),
+                        diagnostic,
+                        severity,
+                    }),
+            );
         }
     }
-}
-
-/// Whether the check that reports `kind` runs for the class files of the
-/// compilation of `from`. A class file has no source file, so where `from`
-/// lies, in a generated source directory or not, decides nothing.
-fn compilation_check_enabled(
-    db: &dyn Db,
-    from: vlie_salsa::FileId,
-    kind: DiagnosticKind,
-    versions: &vlie_common::TargetVersions,
-) -> bool {
-    let javac = vlie_salsa::javac_options_of(db, from);
-    let module = db
-        .module_assignments()
-        .and_then(|assignments| assignments.module_of(db, from));
-    vlie_salsa::check_enabled_in_compilation(
-        db,
-        module.as_ref(),
-        Some(from),
-        kind,
-        &javac,
-        versions,
-    )
 }
 
 /// The diagnostics javac gives while it reads the class file of `tid` in a
@@ -615,9 +647,7 @@ fn read_notes_diagnostics(
     let name = SmolStr::new(binary_name(db, tid));
     let mut out = Vec::new();
     let mut push = |kind: DiagnosticKind, args: Vec<SmolStr>| {
-        if compilation_check_enabled(db, from, kind, versions) {
-            out.push(Diagnostic::of_compilation(kind, args));
-        }
+        out.push(Diagnostic::of_compilation(kind, args));
     };
     // The compiling JDK's javac reads one major version past its own with
     // a warning (REQ-9473).
@@ -714,16 +744,14 @@ fn enum_constant_diagnostics(
             .as_ref()
             .filter(|a| type_of_binary_name(db, from, a).is_some())
             .map_or_else(|| file_name(&own), |a| file_name(a));
-        if compilation_check_enabled(db, from, kind, versions) {
-            out.push(Diagnostic::of_compilation(
-                kind,
-                vec![
-                    reading,
-                    SmolStr::new(enum_class.replace('$', ".")),
-                    constant.constant.clone(),
-                ],
-            ));
-        }
+        out.push(Diagnostic::of_compilation(
+            kind,
+            vec![
+                reading,
+                SmolStr::new(enum_class.replace('$', ".")),
+                constant.constant.clone(),
+            ],
+        ));
     }
     out
 }
@@ -855,6 +883,128 @@ mod tests {
             kinds.contains(&DiagnosticKind::UnknownEnumConstantReason),
             "{kinds:?}"
         );
+    }
+
+    /// The enum constants a class file's annotations name are looked up only
+    /// where one of the two codes about them is on in a file of the
+    /// compilation (REQ-7420), and each is reported at its own level.
+    #[test]
+    fn enum_constants_are_looked_up_only_where_a_code_about_them_is_on() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use vlie_common::{LevelTable, PathGlobs, PathLints, PathOverride};
+
+        let reason = DiagnosticKind::UnknownEnumConstantReason;
+        let unknown = DiagnosticKind::UnknownEnumConstant;
+        let globs = |glob: &str| PathGlobs::compile(vec![glob.to_owned()]).unwrap();
+        let entry = |levels: &[(DiagnosticKind, Option<Severity>)]| {
+            let entry = PathOverride {
+                files: globs("app/**"),
+                levels: Arc::new(LevelTable {
+                    rules: levels
+                        .iter()
+                        .map(|&(kind, level)| (kind.code().to_owned(), level))
+                        .collect(),
+                    ..LevelTable::default()
+                }),
+            };
+            PathLints::new("".into(), "".into(), PathGlobs::default(), [entry].into())
+        };
+        let excluded =
+            |glob: &str| PathLints::new("".into(), "".into(), globs(glob), Box::default());
+        let hint = Some(Severity::Hint);
+        for (path_lints, looked_up, expected) in [
+            (
+                PathLints::default(),
+                true,
+                vec![(reason, Severity::Warning), (unknown, Severity::Warning)],
+            ),
+            (excluded("app/**"), false, vec![]),
+            (entry(&[(reason, None), (unknown, None)]), false, vec![]),
+            // A file of the declaring module says nothing about `app`.
+            (
+                excluded("lib/**"),
+                true,
+                vec![(reason, Severity::Warning), (unknown, Severity::Warning)],
+            ),
+            // With one code off, the other keeps the constants it had.
+            (
+                entry(&[(reason, None), (unknown, hint)]),
+                true,
+                vec![(unknown, Severity::Hint)],
+            ),
+            (
+                entry(&[(unknown, None)]),
+                true,
+                vec![(reason, Severity::Warning)],
+            ),
+        ] {
+            let logs = Arc::new(parking_lot::Mutex::new(None));
+            let mut db = TestDb::with_logs(Arc::clone(&logs));
+            let mut add = |path: &str, text: &str| db.add_file_at(path, text, Language::Java);
+            // `app` sees `Seen` without a constant `Gone`, and not `Hidden`.
+            let (_, hidden) = add("base/p/Hidden.java", "package p; public enum Hidden { X }");
+            let (_, seen) = add("lib/p/Seen.java", "package p; public enum Seen { X }");
+            let (_, ann) = add(
+                "lib/p/Ann.java",
+                "package p; import java.lang.annotation.*; \
+                 @Retention(RetentionPolicy.RUNTIME) public @interface Ann { \
+                 Hidden h(); Seen s(); }",
+            );
+            let annotated = "package p; public class C { \
+                 @Ann(h = Hidden.X, s = Seen.Gone) public void m() {} }";
+            let (c_file, c) = add("lib/p/C.java", annotated);
+            let (user_file, user) = add("app/U.java", "class U { p.C c; }");
+            db.seal_workspace();
+            let [base, lib, app] = [":base", ":lib", ":app"].map(SmolStr::new);
+            let assignments = vlie_salsa::ModuleAssignments::new(
+                db.db(),
+                BTreeMap::from([
+                    (hidden, base.clone()),
+                    (seen, lib.clone()),
+                    (ann, lib.clone()),
+                    (c, lib.clone()),
+                    (user, app.clone()),
+                ]),
+                BTreeMap::from([
+                    (base.clone(), Vec::new()),
+                    (lib.clone(), vec![base]),
+                    (app, vec![lib]),
+                ]),
+            );
+            db.db_mut().set_module_assignments(assignments);
+            let config = vlie_salsa::DiagnosticsConfig::builder(
+                BTreeSet::new(),
+                BTreeSet::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                true,
+                None,
+                None,
+            )
+            .path_lints(path_lints.clone())
+            .new(db.db());
+            db.db_mut().set_diagnostics_config(config);
+
+            let mut completed = CompletedClassFiles::new();
+            completed.record_file(db.db(), user_file);
+            // An edit makes the annotations of `C` be read again where the
+            // evaluation asks for them.
+            db.set_file_text(c_file, &annotated.replace("m()", "n()"));
+            *logs.lock() = Some(Vec::new());
+            let found: Vec<_> = completed
+                .diagnostics(db.db())
+                .into_iter()
+                .map(|d| (d.diagnostic.kind, d.severity))
+                .collect();
+            let ran = logs.lock().take().unwrap();
+            assert_eq!(found, expected, "{path_lints:?}");
+            assert_eq!(
+                ran.iter()
+                    .any(|event| event.contains("source_class_notes(")),
+                looked_up,
+                "{path_lints:?}: {ran:?}"
+            );
+        }
     }
 
     /// REQ-6902: an accumulator kept across batches replaces a file's

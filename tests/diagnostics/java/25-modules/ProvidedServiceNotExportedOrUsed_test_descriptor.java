@@ -1,5 +1,5 @@
 //! tests: J25019 test-descriptor-provides-without-exporting
-//! verdict: javac 25.0.5 accept h=2463fa50fbbbcc12 compiler.warn.service.provided.but.not.exported.or.used@27:5
+//! verdict: javac 27.0.1.1 accept h=2463fa50fbbbcc12 compiler.warn.service.provided.but.not.exported.or.used@27:5
 // ===== file: m/module-info.java =====
 // MODULE: :main ->
 module m {

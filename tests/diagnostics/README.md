@@ -84,8 +84,9 @@ The gold then shows the diagnostics before and after the edit.
 
 The fixture can also open with `//!` header lines:
 
-- `//! release:` sets the Java release and `//! language-version:` the
-  Kotlin language version the fixture is analyzed at.
+- `//! release:` sets the Java release, `//! language-version:` the
+  Kotlin language version, and `//! api-version:` the Kotlin API version
+  the fixture is analyzed at.
 - `//! verdict:` holds javac's verdict on the fixture, which
   `cargo xtask verdict` records with the JDK
   `tests/oracle/reference.toml` pins: accept or reject, a hash of the
@@ -110,6 +111,14 @@ The fixture can also open with `//!` header lines:
 - `//! disable:` turns off configurable codes by their diagnostic code,
   as a per-rule configuration entry does. A code cannot appear in both
   `enable:` and `disable:`.
+- `//! lint-exclude:` lists the globs of `[lint].exclude`, separated by
+  spaces, matched against the paths of the fixture's file markers.
+- `//! lint-override:` is one `[[lint.overrides]]` entry: a glob, then
+  what it sets as `<name>=<level>` words, such as
+  `src/test/** unused=off J50002=warning`. A name is a code, a theme
+  slug or a diagnostic group, and a level is `off`, `hint`,
+  `information`, `warning` or `error`. Repeat the line for more entries,
+  which apply in order.
 - In Kotlin fixtures, place `// MODULE: app -> lib` after the file
   marker for an ordinary dependency. Use `friend:lib` for direct friend
   access or `refines:lib` for source-set refinement in the dependency
@@ -145,7 +154,8 @@ The fixture can also open with `//!` header lines:
   processor the fixture's compilation runs: the harness enables each
   one, and `cargo xtask verdict` compiles the fixture with `-proc:full`
   and the processor's archive on the processor path, the version
-  `tests/oracle/reference.toml` pins under `[processors]`. A fixture
+  `tests/oracle/reference.toml` pins under `[processors]`, or under
+  `[processors.releases.<release>]` for the fixture's release. A fixture
   declares the processor's annotation types it uses as source files of
   its own, such as `lombok/Getter.java`, because the harness's class
   path holds only the JDK and the Kotlin standard library; Lombok also
@@ -197,7 +207,7 @@ misplaces the error for every reader.
 cargo test --workspace --test diagnostics                 # check
 UPDATE_EXPECT=1 cargo test --workspace --test diagnostics # regenerate every .gold
 cargo test --workspace --test diagnostics -- 01-syntax    # one theme
-cargo xtask verdict --java "$JAVA25/bin/java" tests/diagnostics/java/01-syntax  # record javac's verdicts
+cargo xtask verdict --java "$JAVA27/bin/java" tests/diagnostics/java/01-syntax  # record javac's verdicts
 ```
 
 Spell the commands with `--workspace`, because `-p vlie-testsuite`
@@ -209,12 +219,14 @@ To add a test, drop a `<Name>.<lang>` file with its annotations in the
 right theme folder, record its verdict when it is a Java fixture, and
 regenerate. The verdict command needs the JDK version
 `tests/oracle/reference.toml` pins for the fixture’s target and refuses
-another. Pass `--java` with the matching JDK launcher for explicit Java
-26 and 27 targets. Fixtures without an explicit newer target continue to
-use the default reference compiler. The runner is a custom
-`libtest_mimic` harness that names each test by the fixture's path, so
-one broken fixture never hides another, and a substring filter scopes a
-run to one theme.
+another. A fixture at `//! release: 25` or `//! release: 26` needs javac
+25 or 26, so pass `--java` with that JDK's launcher. Pin a fixture to 25
+when javac 27 reports something Vlie doesn't follow yet, with an issue
+for the difference, and to 26 for its preview features. Every other
+fixture uses the default reference compiler, javac 27. The runner is a
+custom `libtest_mimic` harness that names each test by the fixture's
+path, so one broken fixture never hides another, and a substring filter
+scopes a run to one theme.
 
 ## Coverage
 

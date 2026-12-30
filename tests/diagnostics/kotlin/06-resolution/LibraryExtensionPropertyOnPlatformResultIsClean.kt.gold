@@ -1,0 +1,23 @@
+## Source
+//! verdict: kotlinc 2.4.20 accept h=3ee6e6f1aeda4ddd
+import java.nio.file.Path
+import kotlin.io.path.extension
+import kotlin.io.path.name
+import kotlin.io.path.nameWithoutExtension
+
+fun byMethod(p: Path): String = p.resolve("a").name //~ K46001
+fun byGetter(p: Path): String = p.parent.name //~ K46001
+fun chained(p: Path): String = p.resolve("a").normalize().extension //~ K46001
+//~^ K46001
+fun typed(p: Path): String {
+    val child: Path = p.resolve("a") //~ K46001
+    return child.nameWithoutExtension
+}
+
+## Diagnostics
+  (count: 5)
+K46001    KPlatformTypeCoercion                Java platform type 'Path!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  7:33..7:52    "p.resolve("a").name"
+K46001    KPlatformTypeCoercion                Java platform type 'Path!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  8:33..8:46    "p.parent.name"
+K46001    KPlatformTypeCoercion                Java platform type 'Path!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  9:32..9:58    "p.resolve("a").normalize()"
+K46001    KPlatformTypeCoercion                Java platform type 'Path!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  9:32..9:68    "p.resolve("a").normalize().extension"
+K46001    KPlatformTypeCoercion                Java platform type 'Path!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  12:23..12:37  "p.resolve("a")"

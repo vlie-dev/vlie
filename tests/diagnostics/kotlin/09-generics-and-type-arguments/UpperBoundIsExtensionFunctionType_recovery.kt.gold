@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f18dbc92b23e5931 UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE@3:23 INITIALIZER_TYPE_MISMATCH@7:20
+//! tests: K09012 recovery
+fun <T> f() where T : String.() -> Unit = Unit
+  // ^ K09012
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K09012    KUpperBoundIsExtensionFunctionType   Upper bound of type parameter 'T' cannot be an extension function type. Use a plain function type or class bound.  3:6..3:7      "T"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=218031f40c04ec2d compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@13:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@22:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@31:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@40:18
+//! verdict: javac 27.0.1.1 reject h=218031f40c04ec2d compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@13:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@22:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@31:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@40:18
 // JLS 6.3.2.3 to 6.3.2.5: a loop introduces what its condition introduces
 // when false only when no reachable `break` targets the loop, because a
 // `break` leaves the loop with the condition unchecked.

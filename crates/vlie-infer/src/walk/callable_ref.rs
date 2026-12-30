@@ -30,9 +30,10 @@ use crate::context::{CallableRefMeta, Expected, InferenceContext};
 use self::candidates::{
     CallableCandidates, CallableKind, RefCandidate, RefSite, collect_candidates,
 };
+use self::declarations::ConstructorFailure;
 use self::matching::{
     MatchedCandidate, SelectionOutcome, is_concrete_type, match_candidate, result_type_for,
-    select_matched, single_candidate_fallback_type, standalone_params,
+    select_matched, standalone_params,
 };
 use self::target::{
     ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of, peel_alias,
@@ -52,6 +53,25 @@ pub(super) enum CallableRefFit<'db> {
     Unknown,
 }
 
+impl<'db> CallableRefFit<'db> {
+    /// Type evidence for the candidate's constraint system. A successful
+    /// adaptation supplies its matched signature, even when the expression
+    /// was provisionally typed against a different target.
+    pub(super) fn constraint_type(
+        self,
+        ctx: &InferenceContext<'db>,
+        arg: ExprId<'db>,
+        param: Type<'db>,
+        actual: Type<'db>,
+    ) -> Type<'db> {
+        match self {
+            Self::Adapted(ty) => ty,
+            Self::Direct(ty) if actual.has_error(ctx.db) => ty,
+            _ => reflected_type_for_target(ctx, arg, param, actual),
+        }
+    }
+}
+
 /// What the name of a Kotlin reference with no receiver resolves to in the
 /// scope of the reference `expr_id`.
 pub(super) fn referenced_names<'db>(
@@ -66,7 +86,7 @@ pub(super) fn referenced_names<'db>(
         .get(&expr_id)
         .copied()
         .unwrap_or(ctx.bwsm.scopes.root);
-    vlie_resolve::resolve_name_in_body(
+    vlie_resolve::resolve_reference_name_in_body(
         ctx.db,
         ctx.fim(),
         ctx.func,
@@ -230,7 +250,7 @@ fn formal_for_arg<'db>(
 /// Lift an unadapted Kotlin callable reference's function type to its exact
 /// reflective class (`KFunctionN` / `KSuspendFunctionN` / `KPropertyN` /
 /// `KMutablePropertyN`). Adapted references stay plain function types.
-pub(super) fn reflected_type_of_reference<'db>(
+fn reflected_type_of_reference<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     ty: Type<'db>,
@@ -277,7 +297,9 @@ pub(super) fn reflected_type_for_target<'db>(
     param: Type<'db>,
     actual: Type<'db>,
 ) -> Type<'db> {
-    if !matches!(ctx.bwsm.body.exprs[arg], Expr::MethodRef { .. }) {
+    if !matches!(ctx.bwsm.body.exprs[arg], Expr::MethodRef { .. })
+        || !matches!(actual.kind(ctx.db), TypeKind::Function { .. })
+    {
         return actual;
     }
     let param = peel_alias(ctx.db, param);
@@ -287,7 +309,7 @@ pub(super) fn reflected_type_for_target<'db>(
     if !crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base) {
         return actual;
     }
-    super::branches::reference_type(ctx, arg, actual)
+    reflected_type_of_reference(ctx, arg, actual)
 }
 
 /// Read-only check of whether the Kotlin callable reference `expr_id` fits a
@@ -344,6 +366,17 @@ pub(super) fn check_against_target<'db>(
         .into_iter()
         .filter_map(|c| match_candidate(ctx, c, &expected))
         .collect();
+    // When an expected input parameter is still an unsolved type variable,
+    // multiple candidates can match only because the parameter subtype check
+    // was skipped; committing to a narrower or non-extension overload before
+    // that variable is known can contradict a later constraint.
+    let has_unsolved_input = expected
+        .params
+        .as_deref()
+        .is_some_and(|ps| ps.iter().any(|&p| !is_concrete_type(ctx, p)));
+    if has_unsolved_input && matched.len() > 1 {
+        return CallableRefFit::Unknown;
+    }
     match select_matched(ctx, matched) {
         SelectionOutcome::Unique(best) => {
             let ty = result_type_for(ctx, &best, Some(&expected));
@@ -415,22 +448,60 @@ fn infer_with_expected<'db>(
     let expected_first = expected
         .and_then(|e| e.params.as_deref())
         .and_then(|p| p.first().copied());
+    let site = RefSite {
+        expr_id,
+        receiver,
+        resolved_receiver,
+        type_ref,
+        method_name,
+        expected_first_param: expected_first,
+    };
     let CallableCandidates {
         candidates,
+        constructor_failure,
         candidates_complete,
-    } = collect_candidates(
-        ctx,
-        &RefSite {
-            expr_id,
-            receiver,
-            resolved_receiver,
-            type_ref,
-            method_name,
-            expected_first_param: expected_first,
-        },
-    );
+    } = collect_candidates(ctx, &site);
 
     if candidates.is_empty() {
+        if diagnose && (candidates_complete || candidates::has_api_hidden_target(ctx, &site)) {
+            match constructor_failure {
+                Some(ConstructorFailure::Inaccessible {
+                    owner,
+                    member_index,
+                    visibility,
+                }) => {
+                    if let Some(member_index) = member_index {
+                        ctx.in_progress
+                            .method_ref_resolutions
+                            .insert(expr_id, Some((owner, member_index)));
+                    } else {
+                        ctx.in_progress
+                            .path_resolutions
+                            .insert(expr_id, ResolvedName::Type(owner));
+                    }
+                    super::call::report_inaccessible_constructor(ctx, expr_id, owner, visibility);
+                }
+                Some(ConstructorFailure::NonInstantiable(kind)) => {
+                    let range = if kind == vlie_common::DiagnosticKind::KSealedClassInstantiated {
+                        ctx.expr_diagnostic_range(expr_id)
+                    } else {
+                        ctx.selected_name_range(expr_id)
+                    };
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::new(kind, range));
+                }
+                None => {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::KUnresolvedReference,
+                            ctx.selected_name_range(expr_id),
+                            [SmolStr::new(method_name)],
+                        ));
+                }
+            }
+        }
         return ctx.error_ty();
     }
 
@@ -467,22 +538,13 @@ fn infer_with_expected<'db>(
         SelectionOutcome::None => {}
     }
 
-    // Single non-generic candidate that didn't match the expected type:
-    // return its best-effort signature so callers (initializer K08001, generic
-    // call K10004, integer-literal adaptation, or call-site K11003) diagnose
-    // or solve against it accurately.
+    // A single non-generic candidate that fails target matching still has
+    // its declared reflective type. Only a successful match may adapt its
+    // signature to the expected callable type.
     if let Some(single) = fallback_single
         && single.type_params.is_none()
     {
-        let _ret = single.ret.read(ctx);
-        if let Some(member) = single.member {
-            ctx.in_progress
-                .method_ref_resolutions
-                .insert(expr_id, Some(member));
-        }
-        ctx.kotlin_callable_refs
-            .insert(expr_id, meta_of_candidate(&single, false));
-        return InferTy::Resolved(single_candidate_fallback_type(ctx, &single, expected));
+        return infer_standalone(ctx, expr_id, vec![single]);
     }
 
     // Overloaded callable reference where concrete candidates fit no overload
@@ -565,25 +627,16 @@ fn infer_standalone<'db>(
     if candidate.type_params.is_some() {
         return ctx.error_ty();
     }
-    let ret = candidate.ret.read(ctx);
-    if let Some(member) = candidate.member {
-        ctx.in_progress
-            .method_ref_resolutions
-            .insert(expr_id, Some(member));
-    }
-    ctx.kotlin_callable_refs
-        .insert(expr_id, meta_of_candidate(&candidate, false));
-    let params = standalone_params(ctx, &candidate);
-    InferTy::Resolved(Type::new(
-        ctx.db,
-        TypeKind::Function {
-            receiver: None,
-            params: params.into(),
-            ret,
-            suspend: candidate.suspend,
-        },
-        Nullability::NotNull,
-    ))
+    let winner = MatchedCandidate {
+        params: standalone_params(ctx, &candidate),
+        ret: candidate.ret.probe(),
+        suspend: candidate.suspend,
+        candidate,
+        adapted: false,
+        omitted_defaults: 0,
+    };
+    record_winner(ctx, expr_id, &winner);
+    InferTy::Resolved(result_type_for(ctx, &winner, None))
 }
 
 /// Whether the function `name` is a `suspend` one; `None` when neither its

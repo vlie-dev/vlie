@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 captured-values-convert
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b00f8501460b66b4
+//! verdict: javac 27.0.1.1 accept h=b00f8501460b66b4
 // A value whose type is a capture, or carries one, converts and operates as
 // its bounds allow: unboxing, concatenation, iteration, `throw`, `switch`,
 // comparison, member calls, `synchronized`, lambdas, inference and

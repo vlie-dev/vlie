@@ -1,6 +1,6 @@
 //! tests: J11009 both-inherited
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=c005dca00c9a5802 compiler.warn.potentially.ambiguous.overload@15:10 compiler.warn.potentially.ambiguous.overload@18:1 compiler.warn.potentially.ambiguous.overload@21:1 compiler.warn.potentially.ambiguous.overload@26:1 compiler.warn.potentially.ambiguous.overload@33:10
+//! verdict: javac 27.0.1.1 accept h=c005dca00c9a5802 compiler.warn.potentially.ambiguous.overload@15:10 compiler.warn.potentially.ambiguous.overload@18:1 compiler.warn.potentially.ambiguous.overload@21:1 compiler.warn.potentially.ambiguous.overload@26:1 compiler.warn.potentially.ambiguous.overload@33:10
 import java.util.function.Consumer;
 import java.util.function.Function;
 

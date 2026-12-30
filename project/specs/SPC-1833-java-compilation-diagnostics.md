@@ -2,7 +2,7 @@
 id: SPC-1833
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1448,
@@ -176,6 +176,10 @@ Compiler rule (`SPC-1000`). Across the 64 descriptors:
 - **Project model notice (1, `Information`, not configurable,
   `Counterpart::VlieOnly`):** `J33063`.
 
+In the condition tables below, the verdict column is the recorded
+verdict of the javac each fixture's release pins: javac 27.0.1.1, or
+javac 25.0.5 for a fixture at `//! release: 25`.
+
 ### J33001 UnsupportedEncoding
 
 A build module whose javac arguments pass `-encoding` with a name that
@@ -187,7 +191,7 @@ reference JDK (case-insensitively, matching `Charset.forName`) reports
 ref: `compiler.err.unsupported.encoding`. Message:
 `"The compiler option '-encoding {0}' names a character set the Java platform doesn't support, so javac reads no source file of this module. Name a supported encoding, such as UTF-8."`
 
-| Condition                       | Fixture                                   | javac 25        |
+| Condition                       | Fixture                                   | verdict         |
 | ------------------------------- | ----------------------------------------- | --------------- |
 | unknown-encoding-name           | `UnsupportedEncoding.java`                | reports the key |
 | an-alias-of-a-supported-charset | `UnsupportedEncoding_alias_negative.java` | accepts         |
@@ -206,11 +210,12 @@ files and options (REQ-6902). An off-by-default warning counts only when
 its lint is enabled, and warnings suppressed by `-nowarn` do not count.
 Only reported warnings count: a configurable warning in a generated file
 does not run or report unless `[lint].generated` is on, so by default it
-raises no `J33002` (`SPC-0250`). Level: Error. javac ref:
-`compiler.err.warnings.and.werror`. Message:
+raises no `J33002` (`SPC-0250`), and neither does a warning that
+`[lint].exclude` or `[[lint.overrides]]` turns off in its file. Level:
+Error. javac ref: `compiler.err.warnings.and.werror`. Message:
 `"This module's compilation reports warnings, and '-Werror' makes javac fail on them. Fix the warnings, or drop '-Werror'."`
 
-| Condition                                 | Fixture                                                  | javac 25        |
+| Condition                                 | Fixture                                                  | verdict         |
 | ----------------------------------------- | -------------------------------------------------------- | --------------- |
 | a-lint-warning-and-no-error               | `WarningsWithWerror.java`                                | reports the key |
 | a-warning-on-by-default                   | `WarningsWithWerror_default_warning.java`                | reports the key |
@@ -230,7 +235,7 @@ at source levels up to 8. Level: Error. javac ref:
 `compiler.err.no.java.lang`. Message:
 `"The boot class path of this module names no entry, so javac finds no package 'java.lang'. Give it the platform's classes, or drop the boot class path option."`
 
-| Condition                          | Fixture                             | javac 25        |
+| Condition                          | Fixture                             | verdict         |
 | ---------------------------------- | ----------------------------------- | --------------- |
 | empty-boot-class-path              | `NoJavaLang.java`                   | reports the key |
 | source-8-without-a-boot-class-path | `NoJavaLang_source_8_negative.java` | accepts         |
@@ -244,7 +249,7 @@ or project-model placement, read from `ModulePlacements`) reports
 `compiler.err.too.many.patched.modules`. Message:
 `"This module's compilation holds files patched into several modules, {0}, and without a module source path javac compiles one module. Compile each patched module apart, or use a module source path."`
 
-| Condition                    | Fixture                                          | javac 25        |
+| Condition                    | Fixture                                          | verdict         |
 | ---------------------------- | ------------------------------------------------ | --------------- |
 | files-of-two-patched-modules | `TooManyPatchedModules.java`                     | reports the key |
 | files-of-one-patched-module  | `TooManyPatchedModules_one_module_negative.java` | accepts         |
@@ -260,11 +265,10 @@ level from `LanguageVersions` (using the first file of the compilation,
 or the workspace level when `CompilerOptions` is absent). When no
 `-target` overrides it, the target level equals the source level. All
 five codes are `Warning` diagnostics in javac's `options` lint category
-(on by default). The stage applies `check_enabled_in_compilation` using
-the compilation's workspace folder configuration (`SPC-0250`,
-`SPC-0266`).
+(on by default). The stage applies `compilation_level` to the files of
+the compilations it checks (`SPC-0250`).
 
-- **Level 8 (`Source.MIN` / `Target.MIN` in javac 25):** Reports
+- **Level 8 (`Source.MIN` / `Target.MIN` in javac 27):** Reports
   `J33005 ObsoleteSourceLevel`, `J33006 ObsoleteTargetLevel`, and
   `J33007 ObsoleteLevelSuppression`, whether set via `-source 8` or
   `--release 8` (REQ-6906, REQ-6907, REQ-6908). javac refs:
@@ -287,13 +291,13 @@ the compilation's workspace folder configuration (`SPC-0250`,
   `J33009`. A module whose compilations all target Java 9 or newer
   against a build toolchain JDK other than the workspace JDK
   (`REQ-9985`) uses that JDK as `--system` (matching how the conformance
-  oracle runs javac 25 for such builds, `REQ-7063`) and also never fires
+  oracle runs javac 27 for such builds, `REQ-7063`) and also never fires
   `J33009` (REQ-5710; covered by bootstrap test
   `a_toolchain_platform_is_the_modules_system`). javac ref:
   `compiler.warn.source.no.system.modules.path`. Message:
   `"Source level {0} without '--release' compiles against this JDK's modules, not those of Java {0}, so the code may call an API the older release lacks. Use '--release {0}'."`
 
-| Code     | Condition                 | Fixture                                                    | javac 25         |
+| Code     | Condition                 | Fixture                                                    | verdict          |
 | -------- | ------------------------- | ---------------------------------------------------------- | ---------------- |
 | `J33005` | source-8-without-release  | `ObsoleteSourceLevel.java`                                 | reports the key  |
 | `J33006` | source-8-without-release  | `ObsoleteSourceLevel.java`                                 | reports the key  |
@@ -308,7 +312,7 @@ the compilation's workspace folder configuration (`SPC-0250`,
 | `J33007` | options-lint-turned-off   | `ObsoleteSourceLevel_options_lint_off_negative.java`       | accepts silently |
 | `J33009` | source-17-without-release | `SourceLevelWithoutSystemModules.java`                     | reports the key  |
 | `J33009` | release-17                | `SourceLevelWithoutSystemModules_release_17_negative.java` | accepts silently |
-| `J33009` | source-25-without-release | `SourceLevelWithoutSystemModules_source_25_negative.java`  | accepts silently |
+| `J33009` | source-27-without-release | `SourceLevelWithoutSystemModules_source_27_negative.java`  | accepts silently |
 
 Every other fixture compiled at level 8 lists these three or four codes
 in its `//! compilation:` header to match javac's recorded verdict.
@@ -319,8 +323,11 @@ javac validates options before parsing files (`Arguments.validate`, file
 manager `handleOptions`, and `Modules`), terminating compilation on
 error. Unlike javac, Vlie still analyzes the compilation's source files
 when an option error fires so editors remain responsive while the build
-is misconfigured. `vlie_salsa::JavacOptions` parses every option checked
-here, and all option checks stay inside the single
+is misconfigured. The descriptors of the codes javac reports there
+(`J33005`–`J33018`, `J33054`, and `J33064`) name `JavacStage::Options`,
+so the comparison with a recorded verdict reads no answer about the
+files from an Error of theirs. `vlie_salsa::JavacOptions` parses every
+option checked here, and all option checks stay inside the single
 `compilation_diagnostics` query (reading `CompilerOptions`,
 `module_graph`, module-path descriptors, and `vlie_stubs::jar_services`
 without reading non-`module-info.java` source texts) rather than
@@ -361,28 +368,33 @@ places no files and emits no `J25046`).
   compiler's own floor. `J33054` takes precedence for a conflicting
   target. Each message names that minimum as the compilation's own
   javac's, so groups compiled by different JDKs report different
-  minimums. The gold harness compiles every fixture with javac 25.0.5,
-  which can't state an older compiler, so `crates/vlied/src/lib.rs`
-  verifies the legacy rule on project models reduced from joda-time,
-  cglib, and reactive-streams-jvm.
+  minimums. The gold harness compiles each fixture with javac 27.0.1.1
+  or an older release pin, which can't state an older compiler, so
+  `crates/vlied/src/lib.rs` verifies the legacy rule on project models
+  reduced from joda-time, cglib, and reactive-streams-jvm.
 - **Per-compilation deduplication:** A build module is any module with
   entries in `CompilerOptions::by_module` or `by_compilation`, which
   bootstrap gives every module of a project model; each check reads the
   compilation's own arguments when recorded and falls back to the build
-  module's otherwise. `option_groups` groups a module's compilations by
-  javac options, target versions, compiler pinning, compiled modules,
-  and patched modules. It skips compilations without Java files
-  (REQ-6956). Findings across distinct groups merge by multiset maximum
-  (`merge_findings`): a diagnostic found by two groups is reported once
-  on the build module's descriptor, whereas a diagnostic found twice
-  within a single group keeps both occurrences. Class-path checks
-  (`J33024`, `J33036`–`J33042`, `J33044`–`J33046`, and `J33053`) run
-  once per compilation against that compilation's class view in search
-  order and deduplicate per module, with the default compilation and
-  modules with no recorded compilations using `ClassViewKey::POOL`.
-  Per-module merging on the build descriptor would change if
-  compilation-level diagnostics were reported per compilation instead of
-  per module.
+  module's otherwise. `vlie_analysis::options_module` gives the module a
+  file's compilation reports for, and none for a file that compiles with
+  the default options, which the default run checks at the level of
+  those files. `-Werror` and class-file findings use the same rule.
+  `option_groups` groups a module's compilations by javac options,
+  target versions, compiler pinning, compiled modules, and patched
+  modules. It skips compilations without Java files (REQ-6956). Findings
+  across distinct groups merge by multiset maximum (`merge_findings`): a
+  diagnostic found by two groups is reported once on the build module's
+  descriptor, at the most severe level either group's files give it,
+  whereas a diagnostic found twice within a single group keeps both
+  occurrences. Class-path checks (`J33024`, `J33036`–`J33042`,
+  `J33044`–`J33046`, and `J33053`) run once per compilation against that
+  compilation's class view in search order, each finding at the level of
+  that compilation's files, and deduplicate per module, with the default
+  compilation and modules with no recorded compilations using
+  `ClassViewKey::POOL`. Per-module merging on the build descriptor would
+  change if compilation-level diagnostics were reported per compilation
+  instead of per module.
 - **Processor path and plugins:** Bootstrap resolves relative
   `-processorpath` entries against the build module's directory and
   fingerprints existing archives into
@@ -396,26 +408,26 @@ places no files and emits no `J25046`).
   the string constant returned by `getName` (or its nearest superclass
   implementation).
 
-| Code     | Name                                 | Level   | Lint      | Fires when                                                                                                                                                                                                                                                                    | javac ref                                                            | Requirement        |
-| -------- | ------------------------------------ | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------ |
-| `J33010` | IllegalArgumentForOption             | Error   | —         | `--module-source-path` has a `*` that is not a whole segment after a separator, two `*` in one segment, or unbalanced braces; the value takes no effect                                                                                                                       | `compiler.err.illegal.argument.for.option`                           | REQ-6913           |
-| `J33011` | ModuleSourcePathRequiredWithModule   | Error   | —         | `-m` is passed with a class output directory and without an accepted `--module-source-path`                                                                                                                                                                                   | `compiler.err.modulesourcepath.must.be.specified.with.dash.m.option` | REQ-6914           |
-| `J33012` | ModuleNotFoundInModuleSourcePath     | Error   | —         | `-m` has a class output directory and names a module holding no workspace file on the module source path                                                                                                                                                                      | `compiler.err.module.not.found.in.module.source.path`                | REQ-6915           |
-| `J33013` | OptionRemovedSource                  | Error   | —         | source is below the effective minimum                                                                                                                                                                                                                                         | `compiler.err.option.removed.source`                                 | REQ-6916           |
-| `J33014` | OptionRemovedTarget                  | Error   | —         | `-target` is below the effective minimum and at least the source level                                                                                                                                                                                                        | `compiler.err.option.removed.target`                                 | REQ-6917           |
-| `J33015` | ProcessorPathWithProcessorModulePath | Error   | —         | both `-processorpath` and `--processor-module-path` are passed                                                                                                                                                                                                                | `compiler.err.processorpath.no.processormodulepath`                  | REQ-6918           |
-| `J33016` | AddOpensIgnored                      | Warning | `options` | `--add-opens` is passed                                                                                                                                                                                                                                                       | `compiler.warn.addopens.ignored`                                     | REQ-6919           |
-| `J33017` | BadModuleNameForOption               | Error   | —         | `--add-modules` or `--limit-modules` names a value rejected by `SourceVersion.isName`                                                                                                                                                                                         | `compiler.err.bad.name.for.option`                                   | REQ-6920           |
-| `J33018` | BadNameForOptionIgnored              | Warning | `always`  | `--add-exports` or `--add-reads` names a module or package rejected by `SourceVersion.isName`                                                                                                                                                                                 | `compiler.warn.bad.name.for.option`                                  | REQ-6921           |
-| `J33019` | AddExportsWithRelease                | Error   | —         | `--release` is combined with `--add-exports` from a known system module                                                                                                                                                                                                       | `compiler.err.add.exports.with.release`                              | REQ-6922           |
-| `J33020` | AddReadsWithRelease                  | Error   | —         | `--release` is combined with `--add-reads` for a known system module                                                                                                                                                                                                          | `compiler.err.add.reads.with.release`                                | REQ-6923           |
-| `J33021` | ModuleForOptionNotFound              | Warning | `options` | `--add-exports`, `--add-reads`, or `--limit-modules` names a module the compilation does not observe                                                                                                                                                                          | `compiler.warn.module.for.option.not.found`                          | REQ-6924           |
-| `J33022` | AllModulePathInvalid                 | Error   | —         | `--add-modules ALL-MODULE-PATH` is passed while compiling a named module                                                                                                                                                                                                      | `compiler.err.addmods.all.module.path.invalid`                       | REQ-6925           |
-| `J33023` | PackageClashFromRequiresInUnnamed    | Error   | —         | two explicit modules read by the unnamed module export the same package unqualified                                                                                                                                                                                           | `compiler.err.package.clash.from.requires.in.unnamed`                | REQ-6926           |
-| `J33024` | PluginNotFound                       | Error   | —         | `-Xplugin:` names a plugin matched by no `com.sun.source.util.Plugin` provider on the processor path (or class path when no processor path is set)                                                                                                                            | `compiler.err.plugin.not.found`                                      | REQ-6927           |
-| `J33054` | SourceTargetConflict                 | Error   | —         | without `--release`, `-target` is below a source level of 8 or newer; `Arguments.validate` stops there so later option and level checks do not fire                                                                                                                           | `compiler.err.source.target.conflict`                                | REQ-6954           |
-| `J33055` | PathElementNotFound                  | Warning | `path`    | an element of `--module-path`, `--patch-module`, `-classpath`, `-processorpath`, `-sourcepath`, or the boot class path does not exist (under `-Xlint:path` / `-Xlint:all`); bootstrap stats each element and archive manifest `Class-Path` entry into `missing_path_elements` | `compiler.warn.path.element.not.found`                               | REQ-6960, REQ-6966 |
-| `J33064` | OutputDirRequiredWithModule          | Error   | —         | `-m` or `--module` is passed with a class output location known to be absent                                                                                                                                                                                                  | `compiler.err.output.dir.must.be.specified.with.dash.m.option`       | REQ-6970           |
+| Code     | Name                                 | Level   | Lint      | Fires when                                                                                                                                                                                                                                                                    | javac ref                                                                                    | Requirement        |
+| -------- | ------------------------------------ | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------ |
+| `J33010` | IllegalArgumentForOption             | Error   | —         | `--module-source-path` has a `*` that is not a whole segment after a separator, two `*` in one segment, or unbalanced braces; the value takes no effect                                                                                                                       | `compiler.err.illegal.argument.for.option`                                                   | REQ-6913           |
+| `J33011` | ModuleSourcePathRequiredWithModule   | Error   | —         | `-m` is passed with a class output directory and without an accepted `--module-source-path`                                                                                                                                                                                   | `compiler.err.modulesourcepath.must.be.specified.with.dash.m.option`                         | REQ-6914           |
+| `J33012` | ModuleNotFoundInModuleSourcePath     | Error   | —         | `-m` has a class output directory and names a module holding no workspace file on the module source path                                                                                                                                                                      | `compiler.err.module.not.found.in.module.source.path`                                        | REQ-6915           |
+| `J33013` | OptionRemovedSource                  | Error   | —         | source is below the effective minimum                                                                                                                                                                                                                                         | `compiler.err.option.removed.source`                                                         | REQ-6916           |
+| `J33014` | OptionRemovedTarget                  | Error   | —         | `-target` is below the effective minimum and at least the source level                                                                                                                                                                                                        | `compiler.err.option.removed.target`                                                         | REQ-6917           |
+| `J33015` | ProcessorPathWithProcessorModulePath | Error   | —         | both `-processorpath` and `--processor-module-path` are passed                                                                                                                                                                                                                | `compiler.err.processorpath.no.processormodulepath`                                          | REQ-6918           |
+| `J33016` | AddOpensIgnored                      | Warning | `options` | `--add-opens` is passed                                                                                                                                                                                                                                                       | `compiler.warn.addopens.ignored`                                                             | REQ-6919           |
+| `J33017` | BadModuleNameForOption               | Error   | —         | `--add-modules` or `--limit-modules` names a value rejected by `SourceVersion.isName`                                                                                                                                                                                         | `compiler.err.bad.name.for.option`                                                           | REQ-6920           |
+| `J33018` | BadNameForOptionIgnored              | Warning | `always`  | `--add-exports` or `--add-reads` names a module or package rejected by `SourceVersion.isName`                                                                                                                                                                                 | `compiler.warn.bad.name.for.option`                                                          | REQ-6921           |
+| `J33019` | AddExportsWithRelease                | Error   | —         | `--release` is combined with `--add-exports` from a known system module                                                                                                                                                                                                       | `compiler.err.add.exports.with.release`                                                      | REQ-6922           |
+| `J33020` | AddReadsWithRelease                  | Error   | —         | `--release` is combined with `--add-reads` for a known system module                                                                                                                                                                                                          | `compiler.err.add.reads.with.release`                                                        | REQ-6923           |
+| `J33021` | ModuleForOptionNotFound              | Warning | `options` | `--add-exports`, `--add-reads`, or `--limit-modules` names a module the compilation does not observe                                                                                                                                                                          | `compiler.warn.module.for.option.not.found`                                                  | REQ-6924           |
+| `J33022` | AllModulePathInvalid                 | Error   | —         | `--add-modules ALL-MODULE-PATH` is passed while compiling a named module                                                                                                                                                                                                      | `compiler.err.addmods.all.module.path.invalid`                                               | REQ-6925           |
+| `J33023` | PackageClashFromRequiresInUnnamed    | Error   | —         | two explicit modules read by the unnamed module export the same package unqualified                                                                                                                                                                                           | `compiler.err.package.clash.from.requires.in.unnamed`                                        | REQ-6926           |
+| `J33024` | PluginNotFound                       | Error   | —         | `-Xplugin:` names a plugin matched by no `com.sun.source.util.Plugin` provider on the processor path (or class path when no processor path is set)                                                                                                                            | `compiler.err.plugin.not.found`                                                              | REQ-6927           |
+| `J33054` | SourceTargetConflict                 | Error   | —         | without `--release`, `-target` is below a source level of 8 or newer; `Arguments.validate` stops there so later option and level checks do not fire                                                                                                                           | `compiler.err.source.target.conflict`                                                        | REQ-6954           |
+| `J33055` | PathElementNotFound                  | Warning | `path`    | an element of `--module-path`, `--patch-module`, `-classpath`, `-processorpath`, `-sourcepath`, or the boot class path does not exist (under `-Xlint:path` / `-Xlint:all`); bootstrap stats each element and archive manifest `Class-Path` entry into `missing_path_elements` | `compiler.warn.path.element.not.found`                                                       | REQ-6960, REQ-6966 |
+| `J33064` | OutputDirRequiredWithModule          | Error   | —         | `-m` or `--module` is passed with a class output location known to be absent                                                                                                                                                                                                  | `compiler.err.output.dir.must.be.specified.with.dash.m.option`, `compiler.err.no.output.dir` | REQ-6970           |
 
 In a confined daemon attachment (`SPC-0755`), the project model loader
 translates and validates compiler path options before classpath
@@ -423,7 +435,7 @@ scanning. Manifest `Class-Path` traversal reports and skips entries
 outside the workspace and mapped library grants. The remaining admitted
 entries participate in the path-element diagnostics.
 
-| Code     | Condition                                        | Fixture                                                                 | javac 25              |
+| Code     | Condition                                        | Fixture                                                                 | verdict               |
 | -------- | ------------------------------------------------ | ----------------------------------------------------------------------- | --------------------- |
 | `J33010` | module-source-path-with-a-misplaced-star         | `IllegalArgumentForOption.java`                                         | reports the key       |
 | `J33010` | module-source-path-with-mismatched-braces        | `IllegalArgumentForOption_mismatched_braces.java`                       | reports the key       |
@@ -440,6 +452,7 @@ entries participate in the path-element diagnostics.
 | `J33016` | add-opens-given                                  | `AddOpensIgnored.java`                                                  | reports the key       |
 | `J33016` | no-add-opens                                     | `AddOpensIgnored_absent_negative.java`                                  | accepts silently      |
 | `J33017` | add-modules-and-limit-modules-bad-names          | `BadModuleNameForOption.java`                                           | reports the key       |
+| `J33017` | bad-module-name-with-a-type-error                | `BadModuleNameForOption_type_error_in_a_file.java`                      | reports the key alone |
 | `J33017` | valid-module-names                               | `BadNameForOption_valid_negative.java`                                  | accepts silently      |
 | `J33018` | add-exports-and-add-reads-bad-names              | `BadNameForOptionIgnored.java`                                          | reports the key       |
 | `J33019` | add-exports-from-a-system-module-with-release    | `AddExportsWithRelease.java`                                            | reports the key       |
@@ -467,7 +480,9 @@ entries participate in the path-element diagnostics.
 
 `-m` or `--module` requires a class output directory. javac checks this
 before module source path validation, reporting
-`compiler.err.output.dir.must.be.specified.with.dash.m.option`.
+`compiler.err.output.dir.must.be.specified.with.dash.m.option`. With a
+module source path javac also reports `compiler.err.no.output.dir` for
+the same missing directory, which `J33064` answers too.
 
 ### Conditions
 
@@ -576,7 +591,7 @@ and processor; all other cases and `J33043` come from the capture
 | `J33042` | ProcessorUnmatchedOptions             | Warning | `always`     | an `-A` option is supported by no processor (where all options are decidable from class files); else captured                                                                                                               | `compiler.warn.proc.unmatched.processor.options`           | REQ-6943, REQ-6938 |
 | `J33043` | ProcessorAnnotationsWithoutProcessors | Warning | `processing` | captured from the build's javac                                                                                                                                                                                             | `compiler.warn.proc.annotations.without.processors`        | REQ-6938           |
 
-| Code     | Condition                                                 | Fixture                                                       | javac 25         |
+| Code     | Condition                                                 | Fixture                                                       | verdict          |
 | -------- | --------------------------------------------------------- | ------------------------------------------------------------- | ---------------- |
 | `J33036` | named-processor-is-no-processor                           | `ProcessorWrongType.java`                                     | reports the key  |
 | `J33037` | package-private-processor                                 | `ProcessorCantInstantiate.java`                               | reports the key  |
@@ -633,9 +648,10 @@ wrote, stored in `ExternalDiagnostics::generated_classes`
 (`GeneratedClassFile`, keyed by each `.class` file's own content hash so
 a resync that rewrites the file invalidates the stub cache), and
 `compilation_diagnostics` validates them live via
-`vlie_stubs::lookup_class_stub` and `ClassStub::rejected_at`. Generated
-class files are never added to any compilation's class path, because
-adding `-d` would duplicate compiled workspace source classes.
+`vlie_stubs::lookup_class_stub` and `ClassStub::rejected_at`, including
+parse failures recorded on the unreadable stub. Generated class files
+are never added to any compilation's class path, because adding `-d`
+would duplicate compiled workspace source classes.
 
 | Code     | Name                            | Level   | Lint     | Fires when                                                                               | javac ref                                                       | Requirement |
 | -------- | ------------------------------- | ------- | -------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------- |
@@ -644,7 +660,7 @@ adding `-d` would duplicate compiled workspace source classes.
 | `J33046` | ProcPackageDoesNotExist         | Warning | `always` | under `-XDprocess.packages`, a name operand names neither a class nor a package          | `compiler.warn.proc.package.does.not.exist`                     | REQ-6946    |
 | `J33047` | GeneratedClassFileUnreadable    | Error   | —        | a processor-generated class file fails stub-reader validation matching javac's rejection | `compiler.err.cant.access(bad.class.file.header)`               | REQ-6947    |
 
-| Code     | Condition                                  | Fixture                                          | javac 25         |
+| Code     | Condition                                  | Fixture                                          | verdict          |
 | -------- | ------------------------------------------ | ------------------------------------------------ | ---------------- |
 | `J33044` | class-name-operand-without-processing      | `ProcClassNamesWithoutProcessing.java`           | reports the key  |
 | `J33044` | class-name-operand-under-proc-none         | `ProcClassNamesWithoutProcessing_proc_none.java` | reports the key  |
@@ -752,21 +768,22 @@ once in binary-name order.
 - **Unknown annotation enum constants (`J33056`, `J33057`):** Enum
   constants named in class-file annotations (on classes, fields,
   methods, parameters, types, or element defaults) are stored in
-  `ReadNotes::annotation_enum_constants` (excluding `ct.sym` markers
-  such as `PreviewFeature+Annotation`) and resolved during completion
-  (REQ-6968). The first lookup for a missing enum class reports
-  `J33056 UnknownEnumConstantReason` (`Warning`, lint `always`); every
-  subsequent lookup for that missing enum class, as well as any missing
-  constant on a found enum class, reports `J33057 UnknownEnumConstant`
-  (`Warning`, lint `always`). Each warning names the class file being
-  read: the annotation interface's class file when found (including for
-  an element's `default` value, where
+  `ReadNotes::annotation_enum_constants` (excluding the JDK's own
+  markers under `jdk.internal`, such as `PreviewFeature`) and resolved
+  during completion (REQ-6968). With both codes off for the compilation,
+  no constant is resolved. The first lookup for a missing enum class
+  reports `J33056 UnknownEnumConstantReason` (`Warning`, lint `always`);
+  every subsequent lookup for that missing enum class, as well as any
+  missing constant on a found enum class, reports
+  `J33057 UnknownEnumConstant` (`Warning`, lint `always`). Each warning
+  names the class file being read: the annotation interface's class file
+  when found (including for an element's `default` value, where
   `AnnotationEnumConstant::annotation` is `None`), or the annotated
   class file otherwise. javac refs:
   `compiler.warn.unknown.enum.constant.reason`,
   `compiler.warn.unknown.enum.constant`.
 
-| Code     | Condition                                                          | Fixture                                                                                                                          | javac 25         |
+| Code     | Condition                                                          | Fixture                                                                                                                          | verdict          |
 | -------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | `J33056` | enum-class-of-an-annotation-value-not-found                        | `UnknownEnumConstantReason.java`                                                                                                 | reports the key  |
 | `J33056` | enum-constant-found                                                | `UnknownEnumConstantReason_enum_found_negative.java`                                                                             | accepts silently |
@@ -837,7 +854,7 @@ Lint: `always` (on by default). javac ref:
 `compiler.warn.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
 
-| Code     | Condition                             | Fixture                                                                                                 | javac 25         |
+| Code     | Condition                             | Fixture                                                                                                 | verdict          |
 | -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------- |
 | `J33059` | lombok-flag-usage-error               | `ExtensionError_lombok_flag_usage.java`                                                                 | reports an error |
 | `J33060` | lombok-accessors-prefix-mismatch      | `ExtensionWarning_lombok_prefix_mismatch.java`                                                          | warns            |
@@ -872,22 +889,27 @@ folder's configuration. Level: Warning. Counterpart: Vlie-only.
 Fixtures: `MissingPlatformLibrary.java` (`missing-jdk`) and
 `MissingKotlinStdlib.kt` (`missing-kotlin-stdlib`). In a compilation
 whose classpath is otherwise complete, a missing JDK also leaves
-`String` unresolved (`J06007`), as the missing-JDK fixture records. The
-configuration warning identifies the cause; baseline matching omits the
-workspace label and keeps the missing library names (`SPC-0760`). The
-use-site finding follows the resolution rules (SPC-1140). Both
-advisories have no compiler counterpart and no source position. The CLI
-reports them with its compilation diagnostics and the LSP delivers them
-on the build descriptor or through a once-per-active-fault notification
-when no descriptor is available.
+`String` unresolved (`J06007`), as
+`MissingPlatformLibrary_use_site.java` records. The configuration
+warning identifies the cause; baseline matching omits the workspace
+label and keeps the missing library names (`SPC-0760`). The use-site
+finding follows the resolution rules (SPC-1140). Both advisories have no
+compiler counterpart and no source position. The CLI reports them with
+its compilation diagnostics and the LSP delivers them on the build
+descriptor or through a once-per-active-fault notification when no
+descriptor is available.
 
 ### J33063 ProjectModelStale
 
-The build files changed since the last sync and no sync has brought the
-model up to date (`REQ-1132`). It goes on a changed build file, not on a
-module's build descriptor, and `vlie-common`'s descriptor table is its
-only analysis-side part: `vlie check` and the language server emit it
-from `vlie-project`'s freshness verdict (`SPC-0160`). javac reports no
+The published model is stale when build files changed since its last
+sync, it lacks recorded hashes, or its `model_features` level is below
+the running sync level (`REQ-1132`). When no sync brings it up to date,
+the diagnostic goes on changed build files that still exist. If every
+changed file was removed, it goes on the root build descriptor or
+`.vlie/project.json`. If only model information is missing, it goes on
+`.vlie/project.json`. `vlie-common`'s descriptor table is its only
+analysis-side part. `vlie check` and the language server emit it from
+`vlie-project`'s freshness verdict (`SPC-0160`). javac reports no
 counterpart, so no gold fixture compiles it; `tests/it/trust_cli.rs`,
 `crates/vlie-lsp/tests/it/session.rs` and
 `crates/vlie-project/tests/it/freshness.rs` cover it. Level:

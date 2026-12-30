@@ -1,0 +1,16 @@
+## Source
+//! tests: K06011 extension-property-on-other-platform-receiver
+//! verdict: kotlinc 2.4.20 reject h=34f9035a6e0cd2a6 UNRESOLVED_REFERENCE_WRONG_RECEIVER@7:59
+import javax.swing.JScrollBar
+
+class Sync {
+    private val JScrollBar.percentValue: Float? get() = null
+    private fun read(bar: JScrollBar): Float? = bar.model.percentValue
+    //                                          ^^^^^^^^^^^^^^^^^^^^^^ K06011
+    //                                          ^^^^^^^^^^^^^^^^^^^^^^ K46001
+}
+
+## Diagnostics
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'BoundedRangeModel!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  7:49..7:71    "bar.model.percentValue"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'percentValue' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  7:49..7:71    "bar.model.percentValue"

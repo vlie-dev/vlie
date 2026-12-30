@@ -640,6 +640,30 @@ fn a_java_setter_of_a_primitive_leaves_the_inherited_one_of_its_box() {
     assert_eq!(setter.as_deref(), Some("Base"));
 }
 
+/// The same holds for a call by name: the inherited method that takes an
+/// `Integer` stays a member, so a nullable argument has a method to go to.
+#[test]
+fn a_java_method_of_a_primitive_leaves_the_inherited_one_of_its_box() {
+    let mut db = TestDb::new();
+    let java = "package p;\npublic class J {\n\
+        public static class Base { public void put(Integer c) {} }\n\
+        public static class Sub extends Base { public void put(int c) {} }\n}\n";
+    let kotlin = "package q\nimport p.J\nfun f(s: J.Sub, c: Int?) { s.put(c) }\n";
+    db.add_file_at("src/p/J.java", java, vlie_salsa::Language::Java);
+    let (file, _) = db.add_file_at("src/q/Put.kt", kotlin, vlie_salsa::Language::Kotlin);
+    db.seal_workspace();
+    let db = db.db();
+    let func = *vlie_hir::file_functions(db, file)
+        .last()
+        .expect("a function");
+    let codes: Vec<_> = vlie_infer::inference(db, func)
+        .diagnostics
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert_eq!(codes, []);
+}
+
 /// A Java static field is not a member of an instance receiver, so reading
 /// `red` through an explicit or implicit instance receiver reads `getRed()`.
 #[test]

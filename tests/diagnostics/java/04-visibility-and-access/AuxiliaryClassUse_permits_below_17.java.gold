@@ -1,0 +1,24 @@
+## Source
+//! release: 16
+//! tests: J04007 auxiliary-class-in-permits-clause-below-17
+//! xlint: auxiliaryclass
+//! verdict: javac 27.0.1.1 reject h=cb079ff6cb9963d7 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.sealed.classes,-)@11:1 compiler.err.sealed.class.must.have.subclasses@11:8 compiler.err.expected@11:15 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@15:17
+// ===== file: p/Y.java =====
+package p;
+public class Y {}
+class Helper {}
+// ===== file: p/U.java =====
+package p;
+sealed class A permits Helper {}
+//~^ J27003
+//~^^ J14017
+//~^^^ J01021
+class B extends Helper {}
+
+## Diagnostics
+  (count: 3)
+J27003    JSealedClassBelowMinVersion          sealed classes require Java 17 or newer             11:1..11:7    "sealed"
+J14017    SealedTypeWithoutSubtypes            Sealed type 'A' permits no subtype. Declare a subtype that extends it, or remove 'sealed'.  11:1..11:15   "sealed class A"
+          reported  11:8
+J01021    JExpectedLBrace                      An opening brace '{' is required here to start a block or body. Add '{'.  11:16..11:23  "permits"
+          reported  11:15

@@ -19,7 +19,7 @@ use vlie_def::{Item, MemberItem, queries::item_tree};
 use vlie_hir::{FieldInit, FieldInitBody, FunctionLoc, JavaFieldInitLowering};
 use vlie_salsa::{Db, SourceFile};
 
-use crate::{FinalViolation, definite_assignment, final_write_violations};
+use crate::{FinalViolation, SwitchCoverage, definite_assignment, final_write_violations};
 
 /// The field-initialization diagnostics of every class of a Java `file`,
 /// member classes at any depth included, without repeats: a read in an
@@ -154,6 +154,50 @@ fn synthetic_expected_exhaustive<'db>(
     exhaustive
 }
 
+/// The switch expressions in `bwsm` whose original in a body of `sf` is one
+/// of its [`SwitchCoverage::uncovered_groups`], matched as
+/// [`synthetic_expected_exhaustive`] matches a switch statement.
+fn synthetic_uncovered_groups<'db>(
+    db: &'db dyn Db,
+    sf: SourceFile,
+    bwsm: &vlie_hir::BodyWithSourceMap<'db>,
+) -> FxHashSet<vlie_hir::ExprId<'db>> {
+    let mut pending: Vec<_> = crate::exhaustiveness::group_switch_expressions(bwsm)
+        .filter_map(|(switch, ..)| {
+            let ptr = bwsm.source_map.expr_map_back.get(switch)?.clone()?;
+            Some((switch, ptr))
+        })
+        .collect();
+    let mut uncovered = FxHashSet::default();
+    let origins = vlie_hir::file_functions(db, sf)
+        .into_iter()
+        .chain(vlie_hir::file_field_initializers(db, sf));
+    for origin in origins {
+        if pending.is_empty() {
+            break;
+        }
+        let body = vlie_hir::function_body(db, origin);
+        if !pending
+            .iter()
+            .any(|(_, ptr)| body.source_map.expr_map.contains_key(ptr))
+        {
+            continue;
+        }
+        let infer = vlie_infer::inference(db, origin);
+        let of_origin = crate::exhaustiveness::uncovered_groups(db, origin, &body, &infer);
+        pending.retain(|(switch, ptr)| {
+            let Some(original) = body.source_map.expr_map.get(ptr) else {
+                return true;
+            };
+            if of_origin.contains(original) {
+                uncovered.insert(*switch);
+            }
+            false
+        });
+    }
+    uncovered
+}
+
 fn check<'db>(
     db: &'db dyn Db,
     loc: FunctionLoc<'db>,
@@ -165,14 +209,17 @@ fn check<'db>(
         return Vec::new();
     };
     let fim = vlie_resolve::file_import_map(db, sf);
-    let expected_exhaustive = synthetic_expected_exhaustive(db, sf, bwsm);
-    let is_enhanced = |switch| expected_exhaustive.contains(&switch);
+    let switches = SwitchCoverage {
+        expected_exhaustive: synthetic_expected_exhaustive(db, sf, bwsm),
+        uncovered_groups: synthetic_uncovered_groups(db, sf, bwsm),
+    };
+    let is_enhanced = |switch| switches.expected_exhaustive.contains(&switch);
     let facts = vlie_resolve::SwitchFacts::new(loc, &is_enhanced);
     // A constant condition folds here as in a method body (JLS 15.29, 16):
     // `while (ON) { x = 1; break; }` assigns `x` on every exit.
     let constants = vlie_resolve::constant::constants_of_body_with(db, loc, bwsm, &facts);
     let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, loc, bwsm, &is_enhanced);
-    let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &expected_exhaustive);
+    let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &switches);
     let fields: FxHashSet<_> = init.fields.iter().map(|(b, _)| *b).collect();
     let name = |b: vlie_hir::BindingId<'_>| bwsm.body.bindings[b].name.clone();
     // A delegated constructor's assignments report at its invocation.
@@ -216,7 +263,14 @@ fn check<'db>(
 
     if !init.delegates {
         let candidates: Vec<_> = init.fields.iter().map(|(b, _)| *b).collect();
-        for b in crate::definite_assignment::unassigned_at_normal_completion(&cfg, &candidates) {
+        // A compact constructor assigns each component its body leaves alone,
+        // so only one it assigns on some paths is reported.
+        let unassigned = if init.compact {
+            crate::definite_assignment::partly_assigned_at_normal_completion(&cfg, &candidates)
+        } else {
+            crate::definite_assignment::unassigned_at_normal_completion(&cfg, &candidates)
+        };
+        for b in unassigned {
             let declared = init.fields.iter().find(|(f, _)| *f == b).map(|(_, r)| *r);
             let (code, at) = match kind {
                 FieldInit::Constructor(_) | FieldInit::PluginConstructor(_) => {

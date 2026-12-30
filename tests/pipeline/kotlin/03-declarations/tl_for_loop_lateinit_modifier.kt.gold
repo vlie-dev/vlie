@@ -5,7 +5,7 @@ fun f(l: List<String>) {
 
 ## Diagnostics
   (count: 1)
-K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  2:10..2:18    "lateinit"
+K02006    KModifierNotAllowedInForParam        Modifiers are not allowed on a for-loop variable binding. Remove the modifier.  2:10..2:18    "lateinit"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -78,7 +78,8 @@ KT_SOURCE_FILE
         L_PAREN "("
         KT_PARAM
           KT_MODIFIER_LIST
-            IDENT "lateinit"
+            ERROR
+              IDENT "lateinit"
           KT_NAME
             WHITESPACE " "
             IDENT "x"

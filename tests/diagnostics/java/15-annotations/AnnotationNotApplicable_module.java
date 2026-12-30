@@ -1,5 +1,5 @@
 //! tests: J15002 module-not-targeted
-//! verdict: javac 25.0.5 reject h=fcea7f262791d95b compiler.err.annotation.type.not.applicable@14:1
+//! verdict: javac 27.0.1.1 reject h=fcea7f262791d95b compiler.err.annotation.type.not.applicable@14:1
 // ===== file: m/q/OnPackage.java =====
 package q;
 

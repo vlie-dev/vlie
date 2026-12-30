@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=64f44d92f51fd49f compiler.err.invalid.repeatable.annotation.not.applicable.in.context@12:10
+//! verdict: javac 27.0.1.1 reject h=64f44d92f51fd49f compiler.err.invalid.repeatable.annotation.not.applicable.in.context@12:10
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Repeatable;
 import java.lang.annotation.Target;

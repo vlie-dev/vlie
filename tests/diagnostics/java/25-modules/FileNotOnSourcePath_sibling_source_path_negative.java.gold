@@ -3,7 +3,7 @@
 //! expect: none
 //! module-options: :app -sourcepath sourcepath/named
 //! module-options: :other -sourcepath sourcepath/plain
-//! verdict: javac 25.0.5 reject h=67247c2664d531b3 compiler.err.file.sb.on.source.or.patch.path.for.module@14:1
+//! verdict: javac 27.0.1.1 reject h=67247c2664d531b3 compiler.err.file.sb.on.source.or.patch.path.for.module@14:1
 // ===== file: sourcepath/named/module-info.java =====
 module m { }
 // ===== file: sourcepath/plain/r/Unused.java =====

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1a5dad97102d305a compiler.err.name.clash.same.erasure.no.override@10:20 compiler.err.name.clash.same.erasure.no.override@21:14
+//! verdict: javac 27.0.1.1 reject h=1a5dad97102d305a compiler.err.name.clash.same.erasure.no.override@10:20 compiler.err.name.clash.same.erasure.no.override@21:14
 class Shapes {
     static class Ordered implements Comparable<Ordered> {
         public int compareTo(Ordered other) {

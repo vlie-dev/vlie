@@ -1,6 +1,6 @@
 //! tests: J13004 class-type-variable-return
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cb6f1d9fca293efd
+//! verdict: javac 27.0.1.1 accept h=cb6f1d9fca293efd
 // The overridden method returns its declaring class's type *variable* `C`,
 // which `Impl` binds to `Node` — a correct covariant override. `C` was resolved
 // as a class name, so the unrelated class `C` that happens to be visible in the

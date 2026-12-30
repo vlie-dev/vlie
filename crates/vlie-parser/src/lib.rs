@@ -36,6 +36,11 @@
 //! | Incremental `TokenCache` edits preserve exact tokens, offsets, lexer diagnostics, and checkpoints across edits. | incremental recomputation | REQ-1650 | `token_cache::tests::sequential_edits_preserve_exact_equivalence_and_checkpoints` |
 //! | Every declaration kind that carries modifiers has a row in the modifier table for each context it can appear in. | pure data structure or algorithm | REQ-4209 | `analysis::java::modifier::tests::modifier_table_has_a_row_for_every_declaration_kind` |
 //! | Text block stripping decides trailing whitespace and inconsistent indentation as `String::stripIndent` does. | pure data structure or algorithm | REQ-4081 | `analysis::java::text_block::tests::stripped_closing_line_and_content_trailers_count` |
+//! | The end of a Java file is reported after the errors before it. | pure data structure or algorithm | — | `parser::java::tests::the_end_of_the_file_is_reported_after_an_error_before_it` |
+//! | A lexical error in a closed comment ends no file early. | pure data structure or algorithm | — | `parser::java::tests::an_error_in_a_closed_comment_leaves_the_end_of_the_file_alone` |
+//! | Both parse modes read a Java body whose opening brace is missing up to its closing one. | pure data structure or algorithm | — | `parser::java::tests::a_body_without_its_brace_is_read_whole` |
+//! | A comma beside a missing name stands for a Java variable. | pure data structure or algorithm | — | `parser::java::tests::a_comma_stands_for_a_variable_without_a_name` |
+//! | A rejected `var` array reports the `;` missing after it once, past an error in its initializer. | pure data structure or algorithm | REQ-4101 | `queries::tests::a_rejected_var_array_reports_its_missing_semicolon_once` |
 //! | The root traversal frame survives every pop. | pure data structure or algorithm | REQ-7605 | `analysis::context::tests::syntax_validator_frame_stack_preserves_root` |
 //! | Built-in checks complete on arbitrary and mutated source trees. | property over generated input | REQ-7605 | `analysis::tests::syntax_validator_handles_malformed_sources` |
 //! | A check emits identical diagnostics inside and outside the full check set. | pure data structure or algorithm | REQ-1862 | `analysis::tests::syntax_validator_checks_are_independent` |

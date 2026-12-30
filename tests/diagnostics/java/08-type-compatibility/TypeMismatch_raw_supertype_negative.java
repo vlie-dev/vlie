@@ -1,6 +1,6 @@
 //! tests: J08001 raw-supertype
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d9e7dafeb001f7dc
+//! verdict: javac 27.0.1.1 accept h=d9e7dafeb001f7dc
 import java.util.List;
 import java.util.concurrent.Callable;
 

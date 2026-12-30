@@ -16,11 +16,17 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | The nearest source view shadows the same file along a compilation chain and follows membership changes | incremental recomputation | REQ-7028 | `decl_queries::tests::shared_source_view_shadows_its_dependency_copy` |
+//! | The nearest declaring view shadows a shared Kotlin source through refinement | pure data structure or algorithm | REQ-7028 | `decl_queries::tests::shared_kotlin_source_view_shadows_through_refinement` |
+//! | The nearest declaring view shadows a shared source across modules | pure data structure or algorithm | REQ-7028 | `decl_queries::tests::shared_source_view_shadows_across_modules` |
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
 //! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `jvm_names::tests::module_names_follow_kotlinc_normalization` |
 //! | A file ranks by the first source path entry whose directory holds it. | pure data structure or algorithm | REQ-9509 | `source_path::tests::a_file_ranks_by_the_first_entry_whose_directory_holds_it` |
 //! | Library Kotlin metadata inner-class aliases preserve enclosing outer types and parameters. | bytecode decoding | REQ-6953 | `type_aliases::tests::library_metadata_inner_class_alias_preserves_outer_type` |
 //! | Library Kotlin metadata lowering decodes context parameters, rejects absent aliases, and propagates budget limits to the root. | bytecode decoding | REQ-6953 | `type_aliases::tests::library_metadata_context_params_absent_alias_and_budget_propagation` |
+//! | Kotlin callable availability follows the reader's API version. | pure data structure or algorithm | REQ-2515 | `decl_queries::tests::classpath_package_members_obey_binary_kotlin_api_availability` |
+//! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `decl_provider::tests::bytecode_jvm_view_excludes_kotlin_only_members` |
+//! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `decl_provider::kotlin_api::tests::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 
 mod actuals;
 mod api_declarations;
@@ -65,7 +71,9 @@ pub use collector::{
     kotlin_primary_constructor_property_names, kotlin_property_item_from_node,
     method_item_from_node,
 };
-pub use collector::{extract_import_spans, extract_item_tree, kotlin_annotation_entry};
+pub use collector::{
+    extract_import_spans, extract_item_tree, implied_permits, kotlin_annotation_entry,
+};
 pub use collector::{
     java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,
     java_type_params, java_type_ref, java_variable_arity, kotlin_merge_where_constraints,
@@ -74,22 +82,26 @@ pub use collector::{
 pub use compact_unit::item_tree_of_text;
 pub use compilation_scope::{CompilationScope, same_compilation};
 pub use contracts::{ContractCond, ContractEffect, ContractParam, ContractReturn};
+pub use decl_provider::SYNTHETIC_ENUM_ENTRIES_INDEX;
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, FieldScope, InlineParamKind, ItemLoc,
-    JavaMemberNullabilityInfo, KotlinBuiltinDecl, KotlinDeclaration, KotlinMemberDeclaration,
-    MemberDecl, MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg,
-    TypeDecl, TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
-    inline_param_kind, is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin,
-    jvm_mapped_name, kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
+    JavaMemberNullabilityInfo, KotlinApiAvailability, KotlinApiUseSite, KotlinBuiltinDecl,
+    KotlinDeclaration, KotlinMemberDeclaration, MemberDecl, MemberDeclKind, MembersNamed,
+    SinceKotlinVersion, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl, TypeDeclKind,
+    TypeParamDecl, class_member, compute_fqn, function_item, inline_param, inline_param_kind,
+    is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name,
+    kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
     kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref, navigate_class_item,
-    same_mapped_type, shown_java_members, stub_type_ref_to_def_type_ref,
+    same_mapped_type, script_property_api_availability, shown_java_members,
+    source_api_availability, source_property_api_availability, stub_type_ref_to_def_type_ref,
+    top_level_fn_api_availability, type_alias_api_availability,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, CompilationView, DeclaredMember, FileTypes,
     NestedLookup, ScopedTypeIndex, SourceView, TypeIndex, ViewDependence, archives_in,
     auxiliary_class_file, class_copies, class_copy_decl_of, class_copy_from, class_copy_in,
     class_copy_named, class_file_unreadable, class_item_for_fqn, class_view,
-    classpath_class_corrupt, classpath_class_missing_dependency, classpath_package_member,
+    classpath_class_missing_dependency, classpath_class_unloadable, classpath_package_member,
     classpath_package_members, classpath_type_id, classpath_type_id_from, companion_type_id,
     companion_type_id_in, compilation_sees, copies_differ, declarations_in, declared_member,
     declared_member_loc, declared_nested_type_id, declared_nested_type_id_in, declaring_language,
@@ -116,7 +128,9 @@ pub use item_tree::{
 pub use kotlin_args::{
     ArgumentMappingError, LastArgument, MappedParam, map_kotlin_arguments, map_kotlin_call_args,
 };
-pub use module_imports::{archive_module_named, module_import_packages};
+pub use module_imports::{
+    archive_module_named, module_import_packages, owning_module_info_file, package_info_file,
+};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
 pub use override_visibility::overridden_visibility;
 pub use source_callables::{
@@ -132,13 +146,15 @@ pub use source_path::reads_from_source;
 pub use type_aliases::{
     AliasError, ClassifierLookup, ClassifierScope, ExpandedAlias, ExpandedAliasType,
     ExpandedFunctionType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_DEPTH, MAX_ALIAS_EXPANSION_NODES,
-    MAX_TYPE_REF_NODES, TypeAliasDecl, TypeAliasLoc, aliased_type, aliased_with_params,
-    class_and_enclosing, declared_type_alias, enclosing_type_alias_named,
-    expand_enclosing_type_alias, expand_type_alias, expand_type_alias_loc,
-    expand_type_alias_loc_resolved, expanded_alias_decl, lookup_kotlin_classifier,
-    lookup_kotlin_classifier_including_inaccessible, package_type_alias, source_alias_at,
-    source_alias_item, source_type_alias, type_alias_decl, type_alias_in_scope, type_alias_name,
-    type_alias_named,
+    MAX_TYPE_REF_NODES, TypeAliasDecl, TypeAliasLoc, alias_on_cycle, aliased_type,
+    aliased_with_params, class_and_enclosing, classifier_in_declaration_scope,
+    companion_classifier_scope, declared_type_alias, enclosing_type_alias_named,
+    enclosing_type_alias_named_in_header, expand_enclosing_type_alias, expand_type_alias,
+    expand_type_alias_loc, expand_type_alias_loc_resolved, expanded_alias_decl,
+    lookup_kotlin_classifier, lookup_kotlin_classifier_including_inaccessible, package_type_alias,
+    resolve_kotlin_classifier, source_alias_at, source_alias_item, source_type_alias,
+    star_imported_classifier, type_alias_decl, type_alias_in_declaration_scope,
+    type_alias_in_scope, type_alias_name, type_alias_named, value_of_ambiguous_classifier,
 };
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;

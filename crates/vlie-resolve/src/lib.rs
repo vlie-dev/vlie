@@ -82,7 +82,7 @@ pub use hierarchy::{
 };
 pub use import_map::{
     FileImportMap, declaring_file_name, file_import_map, import_map_with, resolution_diagnostics,
-    set_memo_capacity,
+    set_memo_capacity, uncompletable_prefix,
 };
 pub use receivers::{
     MemberUse, bound_offers_member, class_inherits_member_type, class_on_path,
@@ -92,16 +92,21 @@ pub use receivers::{
     type_var_offers_member,
 };
 pub use resolve::{
-    CapturedLocal, ResolutionFacts, SwitchFacts, UseSite, WrittenFacts, capture_scope,
+    CaptureSite, CapturedLocal, ResolutionFacts, SwitchFacts, UseSite, WrittenFacts, capture_scope,
     capture_site, captured_local, class_layers, enclosing_type_ids,
-    extension_properties_of_dispatch, is_inherited, is_inherited_by, is_visible, java_file_scope,
-    members_over_type_closure, members_over_type_closure_any, package_class,
-    resolve_callee_in_body, resolve_extension_in_body, resolve_extension_in_body_any,
-    resolve_extension_in_written_scopes, resolve_extension_property_in_body,
-    resolve_kotlin_call_in_body, resolve_kotlin_variable_in_body,
-    resolve_kotlin_variable_in_body_any, resolve_matching_kotlin_variable_in_body,
-    resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_body_any,
-    resolve_name_in_class, resolve_path, visible_by_origin, visible_names_at, without_functions,
+    extension_properties_of_dispatch_for_use, has_api_hidden_unqualified_reference, is_inherited,
+    is_inherited_by, is_kotlin_callable_available, is_kotlin_callable_available_at,
+    is_kotlin_member_available, is_visible, java_file_scope, members_over_type_closure,
+    members_over_type_closure_any, package_callable_class, package_class,
+    resolve_callable_type_name, resolve_callee_in_body, resolve_extension_in_body,
+    resolve_extension_in_body_any, resolve_extension_in_written_scopes,
+    resolve_extension_property_in_body, resolve_extension_property_in_body_for_use,
+    resolve_extension_property_in_written_scopes, resolve_kotlin_call_in_body,
+    resolve_kotlin_variable_in_body, resolve_kotlin_variable_in_body_any,
+    resolve_kotlin_variable_in_body_any_for_use, resolve_kotlin_variable_in_body_for_use,
+    resolve_matching_kotlin_variable_in_body, resolve_matching_value_in_body, resolve_name_in_body,
+    resolve_name_in_body_any, resolve_name_in_class, resolve_path, resolve_reference_name_in_body,
+    visible_by_origin, visible_names_at, without_functions,
 };
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, ScopeData, ScopeIdx, ScopeKind,

@@ -156,7 +156,14 @@ impl super::scan::Scanner<'_> {
         if !had_text {
             self.text_start = self.bp as isize;
         }
+        let (leaf, block) = (self.blocks().leaf, self.blocks().block_id);
         self.update_blocks();
+        if leaf != Leaf::Paragraph || self.blocks().block_id != block {
+            self.paragraph_text = false;
+        }
+        if self.blocks().leaf == Leaf::Paragraph && !self.paragraph_text {
+            self.link_definition();
+        }
         if self.blocks().leaf == Leaf::IndentedCode {
             if had_text && prev_last != -1 {
                 self.pending(prev_last, nodes);

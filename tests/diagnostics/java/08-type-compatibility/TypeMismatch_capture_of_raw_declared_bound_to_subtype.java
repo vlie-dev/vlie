@@ -1,5 +1,5 @@
 //! tests: J08001 capture-of-raw-declared-bound-to-subtype
-//! verdict: javac 25.0.5 reject h=e13ab4ed9e7ad481 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:43
+//! verdict: javac 27.0.1.1 reject h=e13ab4ed9e7ad481 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:43
 // The capture of `?` for `T extends Collection` is a `Collection`, which no
 // assignment makes a `List`.
 import java.util.Collection;

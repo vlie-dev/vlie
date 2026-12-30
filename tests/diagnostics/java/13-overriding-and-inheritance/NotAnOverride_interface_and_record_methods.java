@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=076af4c50f2cd0ca compiler.err.method.does.not.override.superclass@3:5 compiler.err.method.does.not.override.superclass@15:5 compiler.err.method.does.not.override.superclass@31:5 compiler.err.method.does.not.override.superclass@46:5
+//! verdict: javac 27.0.1.1 reject h=076af4c50f2cd0ca compiler.err.method.does.not.override.superclass@3:5 compiler.err.method.does.not.override.superclass@15:5 compiler.err.method.does.not.override.superclass@31:5 compiler.err.method.does.not.override.superclass@46:5
 interface Cloner {
     @Override
 //  ^ J13012 interface-overrides-protected-object-method

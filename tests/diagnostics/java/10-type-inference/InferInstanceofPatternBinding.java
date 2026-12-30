@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c4d4a3f894fd9a46
+//! verdict: javac 27.0.1.1 accept h=c4d4a3f894fd9a46
 package test;
 
 class Animal {

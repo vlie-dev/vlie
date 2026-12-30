@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09014 safe-varargs-array-converted
 //! xlint: varargs
-//! verdict: javac 25.0.5 accept h=4309bf2ddf29ff16 compiler.warn.varargs.unsafe.use.varargs.param@9:36 compiler.warn.varargs.unsafe.use.varargs.param@11:24 compiler.warn.varargs.unsafe.use.varargs.param@13:26 compiler.warn.varargs.unsafe.use.varargs.param@15:31 compiler.warn.varargs.unsafe.use.varargs.param@17:29 compiler.warn.varargs.unsafe.use.varargs.param@20:23 compiler.warn.varargs.unsafe.use.varargs.param@28:20 compiler.warn.varargs.unsafe.use.varargs.param@34:20
+//! verdict: javac 27.0.1.1 accept h=4309bf2ddf29ff16 compiler.warn.varargs.unsafe.use.varargs.param@9:36 compiler.warn.varargs.unsafe.use.varargs.param@11:24 compiler.warn.varargs.unsafe.use.varargs.param@13:26 compiler.warn.varargs.unsafe.use.varargs.param@15:31 compiler.warn.varargs.unsafe.use.varargs.param@17:29 compiler.warn.varargs.unsafe.use.varargs.param@20:23 compiler.warn.varargs.unsafe.use.varargs.param@28:20 compiler.warn.varargs.unsafe.use.varargs.param@34:20
 import java.util.List;
 
 class Holder {

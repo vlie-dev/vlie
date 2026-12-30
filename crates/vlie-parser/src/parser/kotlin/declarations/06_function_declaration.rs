@@ -115,7 +115,7 @@ pub(super) fn parse_contract_clause(p: &mut Parser) -> bool {
 }
 
 /// Parse a function's block body or `= expr` body, skipping it in diet mode.
-fn parse_fun_body(p: &mut Parser) {
+pub(super) fn parse_fun_body(p: &mut Parser) {
     if p.at(SyntaxKind::L_BRACE) {
         if p.is_diet() {
             p.diet_skip_block();

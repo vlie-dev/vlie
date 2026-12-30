@@ -1,6 +1,6 @@
 //! tests: J31006 wrong-parameters
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=482f2187cb1e8d90 compiler.warn.serial.method.parameter.type@8:18 compiler.warn.serial.method.one.arg@10:18 compiler.warn.serial.method.no.args@12:39 compiler.warn.serial.method.no.args@14:29
+//! verdict: javac 27.0.1.1 accept h=482f2187cb1e8d90 compiler.warn.serial.method.parameter.type@8:18 compiler.warn.serial.method.one.arg@10:18 compiler.warn.serial.method.no.args@12:39 compiler.warn.serial.method.no.args@14:29
 import java.io.*;
 
 class Stream implements Serializable {

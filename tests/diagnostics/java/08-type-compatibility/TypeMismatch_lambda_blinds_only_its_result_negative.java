@@ -1,6 +1,6 @@
 //! tests: J08001 lambda-blinds-only-its-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cbf78139fd5a915a
+//! verdict: javac 27.0.1.1 accept h=cbf78139fd5a915a
 // A class file's `<K1 extends K, V1 extends V> Builder<K1, V1>
 // weigher(Weigher<? super K1, ? super V1>)` called with `(k, v) -> 1` on a
 // `Builder<Integer, Integer>`: the lambda's parameters are what `K1` and

@@ -1,6 +1,6 @@
 //! tests: J11006 inner-generic-method-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9c34ec9c396dc752
+//! verdict: javac 27.0.1.1 accept h=9c34ec9c396dc752
 import java.util.List;
 
 interface Tree {}

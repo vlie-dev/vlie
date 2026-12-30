@@ -65,12 +65,20 @@ pub struct DiagnosticContext {
     /// the code's own stage.
     pub javac_stage: Option<JavacStage>,
     /// The offset at which javac reports the diagnostic, where that isn't
-    /// its own start: a syntax error javac's parser checks only once it has
-    /// read its whole construct, such as `var a = 1, b;` reported at `var`
-    /// after the declarators, or a modifier error javac reports at the
+    /// its own start, such as a modifier error javac reports at the
     /// declaration's name (ADR-0530). `None` means the diagnostic's own
     /// start.
     pub reported_at: Option<rowan::TextSize>,
+    /// The start of the token javac's parser stands at when it makes the
+    /// check, for a syntax error it checks only once it has read the whole
+    /// construct, such as `var a = 1, b;` reported at `var` after the
+    /// declarators. `None` for every other diagnostic.
+    pub checked_at: Option<rowan::TextSize>,
+    /// Whether javac makes the check before it attributes the tree it
+    /// reports at, so its error comes before every error that attributing
+    /// that tree finds. `false` for every other diagnostic, which javac
+    /// finds while or after it attributes the tree.
+    pub before_attribution: bool,
     /// The text a quick fix puts in place of a range, for a diagnostic whose
     /// fix is a plain rewrite the analysis already computed. `None` for
     /// every diagnostic without one.
@@ -272,8 +280,7 @@ impl Diagnostic {
     }
 
     /// Records that javac reports this diagnostic at `offset`, outside the
-    /// start of its own range: a syntax error javac's parser reports once it
-    /// has read past the construct, or a modifier error javac reports at the
+    /// start of its own range, such as a modifier error javac reports at the
     /// declaration's name (builder-style, ADR-0530).
     pub fn with_reported_at(mut self, offset: rowan::TextSize) -> Self {
         if offset != self.range.start() {
@@ -289,6 +296,34 @@ impl Diagnostic {
             .as_ref()
             .and_then(|c| c.reported_at)
             .unwrap_or(self.range.start())
+    }
+
+    /// Records that javac's parser stands at the token starting at `offset`
+    /// when it makes this check, past the construct it checks
+    /// (builder-style). It orders the errors of a parse and is no position
+    /// the diagnostic is reported at.
+    pub fn with_checked_at(mut self, offset: rowan::TextSize) -> Self {
+        self.context.get_or_insert_default().checked_at = Some(offset);
+        self
+    }
+
+    /// The offset [`Self::with_checked_at`] set, or `None` for a diagnostic
+    /// javac finds where it reports it.
+    pub fn checked_at(&self) -> Option<rowan::TextSize> {
+        self.context.as_ref().and_then(|c| c.checked_at)
+    }
+
+    /// Records that javac makes this check before it attributes the tree it
+    /// reports at (builder-style). It decides which error of a position is
+    /// kept and shows in no output.
+    pub fn with_before_attribution(mut self) -> Self {
+        self.context.get_or_insert_default().before_attribution = true;
+        self
+    }
+
+    /// Whether [`Self::with_before_attribution`] marked this diagnostic.
+    pub fn before_attribution(&self) -> bool {
+        self.context.as_ref().is_some_and(|c| c.before_attribution)
     }
 
     /// Returns the machine-readable code string (e.g., `"J01065"`).

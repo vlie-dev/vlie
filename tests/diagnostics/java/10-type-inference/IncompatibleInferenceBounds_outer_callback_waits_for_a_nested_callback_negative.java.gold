@@ -1,7 +1,7 @@
 ## Source
 //! tests: J10002 outer-callback-waits-for-a-nested-callback
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d2eaee16a839039b
+//! verdict: javac 27.0.1.1 accept h=d2eaee16a839039b
 // `t -> t.length()` takes `T`, which `make`'s `U` equals, and `U` is the
 // output of `make`'s own callback: across the whole inference context the
 // nested callback goes first, so `T` is `String` when the outer one is

@@ -46,9 +46,9 @@ pub(super) struct Reconcile<'a> {
     pub mode: ApplyMode,
     /// Agents recorded as users of the installed skills.
     pub owners: &'a [&'a str],
-    /// The changes a write was approved with: no file is replaced unless it
-    /// still holds the content the approval saw.
-    pub approved: Option<&'a [FileDiff]>,
+    /// Exact raw-byte SHA-256 digests observed during the approved preview: no
+    /// file is replaced or pruned unless its bytes still match.
+    pub approved_digests: Option<&'a BTreeMap<PathBuf, String>>,
 }
 
 /// Brings `dir` to `bundle`. The caller holds the directory lock to write.
@@ -69,7 +69,7 @@ where
         prune,
         mode,
         owners,
-        approved,
+        approved_digests,
     } = options;
     let write = mode == ApplyMode::Write;
     let existing_manifest = read_manifest(dir)?;
@@ -134,18 +134,12 @@ where
             continue;
         };
 
-        let approved_sha = approved.map(|changes| {
-            changes
-                .iter()
-                .find(|change| change.path == target)
-                .and_then(|change| change.before.as_ref())
-                .map_or_else(
-                    || desired_sha.clone(),
-                    |before| sha256_hex(before.as_bytes()),
-                )
-        });
-        let expected_sha = match (&approved_sha, force) {
-            (Some(sha), _) => Some(sha.as_str()),
+        let expected_sha = match (approved_digests, force) {
+            (Some(digests), _) => Some(
+                digests
+                    .get(&target)
+                    .map_or(desired_sha.as_str(), String::as_str),
+            ),
             (None, true) => None,
             (None, false) => Some(old_entry.sha256.as_str()),
         };
@@ -157,6 +151,9 @@ where
             let current = read_confined_regular_file_if_exists(dir, &target)?.unwrap_or_default();
             let outcome = classify_replacement(&current, expected_sha, stamped.as_bytes());
             if outcome == ReplaceOutcome::Replaced {
+                report
+                    .before_digests
+                    .insert(target.clone(), sha256_hex(&current));
                 report.changes.push(FileDiff {
                     path: target,
                     before: Some(String::from_utf8_lossy(&current).into_owned()),
@@ -218,14 +215,27 @@ where
                 Some(disk_bytes) => {
                     let disk_sha = sha256_hex(&disk_bytes);
                     if disk_sha == old_entry.sha256 || force {
+                        if write
+                            && approved_digests.is_some_and(|digests| {
+                                digests.get(&target).map(String::as_str) != Some(disk_sha.as_str())
+                            })
+                        {
+                            return Err(SkillsError::Conflict { path: target });
+                        }
                         if !write {
+                            report.before_digests.insert(target.clone(), disk_sha);
                             report.changes.push(FileDiff {
                                 path: target,
                                 before: Some(String::from_utf8_lossy(&disk_bytes).into_owned()),
                                 after: None,
                             });
                             report.removed.push(old_path.clone());
-                        } else if remove_confined_file(dir, old_path)? {
+                        } else if remove_confined_file(
+                            dir,
+                            old_path,
+                            Some(disk_sha.as_str()),
+                            |p| before_persist(p),
+                        )? {
                             report.removed.push(old_path.clone());
                         }
                         working_manifest.files.remove(old_path);
@@ -282,6 +292,18 @@ pub(super) fn remove_installed(
     owners: Option<&[&str]>,
     mode: ApplyMode,
 ) -> Result<UninstallReport, SkillsError> {
+    remove_installed_with_hook(dir, owners, mode, &mut |_| Ok(()))
+}
+
+pub(super) fn remove_installed_with_hook<H>(
+    dir: &Path,
+    owners: Option<&[&str]>,
+    mode: ApplyMode,
+    before_remove: &mut H,
+) -> Result<UninstallReport, SkillsError>
+where
+    H: FnMut(&Path) -> io::Result<()>,
+{
     let write = mode == ApplyMode::Write;
     let Some(mut manifest) = read_manifest(dir)? else {
         return Ok(UninstallReport::default());
@@ -318,20 +340,24 @@ pub(super) fn remove_installed(
         match read_confined_regular_file_if_exists(dir, &target)? {
             None => {
                 if write {
-                    let _ = remove_confined_file(dir, &rel_path)?;
+                    let _ = remove_confined_file(dir, &rel_path, None, |_| Ok(()))?;
                     manifest.files.remove(&rel_path);
                     write_manifest(dir, &manifest)?;
                 }
             }
             Some(disk_bytes) => {
-                if sha256_hex(&disk_bytes) == entry.sha256 {
+                let disk_sha = sha256_hex(&disk_bytes);
+                if disk_sha == entry.sha256 {
                     if write {
-                        if remove_confined_file(dir, &rel_path)? {
+                        if remove_confined_file(dir, &rel_path, Some(entry.sha256.as_str()), |p| {
+                            before_remove(p)
+                        })? {
                             report.removed.push(rel_path.clone());
                         }
                         manifest.files.remove(&rel_path);
                         write_manifest(dir, &manifest)?;
                     } else {
+                        report.before_digests.insert(target.clone(), disk_sha);
                         report.changes.push(FileDiff {
                             path: target,
                             before: Some(String::from_utf8_lossy(&disk_bytes).into_owned()),

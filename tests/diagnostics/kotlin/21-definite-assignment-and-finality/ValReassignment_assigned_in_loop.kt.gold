@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun loop(c: Boolean) {
+    val x: Int
+    while (c) {
+        x = 1 //~ K21002 assigned-in-loop
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  6:9..6:14     "x = 1"

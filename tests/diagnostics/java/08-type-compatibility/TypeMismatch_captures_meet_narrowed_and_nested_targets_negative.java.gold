@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 captures-meet-narrowed-and-nested-targets
 //! expect: none
-//! verdict: javac 25.0.5 accept h=74c6282a5be0634e
+//! verdict: javac 27.0.1.1 accept h=74c6282a5be0634e
 // A capture converts to its bound however the target's nullness was
 // narrowed, here by a loop's `b != null`, since a Java type has none (JLS
 // 4.1); and a diamond inside a generic call whose result meets the target

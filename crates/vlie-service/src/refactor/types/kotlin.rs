@@ -3,7 +3,6 @@
 
 //! A type as a Kotlin type node.
 
-use vlie_common::KotlinVersion;
 use vlie_parser::ast::kotlin::make::{
     self, FunctionType, FunctionTypeParameter, Identifier, Projection, TypeSegment,
 };
@@ -13,9 +12,6 @@ use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use super::scope::{NameScope, is_anonymous};
 use super::{MAX_DEPTH, Unrepresentable};
-
-/// The first language version that writes `T & Any`.
-const DEFINITELY_NON_NULL_SINCE: KotlinVersion = KotlinVersion::new(1, 7);
 
 struct Writer<'a, 'db> {
     db: &'db dyn Db,
@@ -106,25 +102,21 @@ impl<'db> Writer<'_, 'db> {
                 Ok(KtType::KtUserType(make::simple_type(&identifier(&name)?)))
             }
             TypeKind::Alias { expansion, .. } => self.node(*expansion),
-            TypeKind::Intersection(parts) => {
-                let version = vlie_salsa::resolve_target_versions(db, self.file.file_id(db)).kotlin;
-                match &**parts {
-                    &[variable, any]
-                        if version >= DEFINITELY_NON_NULL_SINCE
-                            && matches!(variable.kind(db), TypeKind::TypeParam { .. })
-                            && self
-                                .kotlin_reading(any)
-                                .is_bare(db, WellKnownType::KotlinAny) =>
-                    {
-                        let variable = self.non_null(variable)?;
-                        let any = self.non_null(self.kotlin_reading(any))?;
-                        Ok(KtType::KtDefinitelyNonNullType(
-                            make::definitely_non_null_type(&variable, &any),
-                        ))
-                    }
-                    _ => Err(Unrepresentable::Intersection),
+            TypeKind::Intersection(parts) => match &**parts {
+                &[variable, any]
+                    if matches!(variable.kind(db), TypeKind::TypeParam { .. })
+                        && self
+                            .kotlin_reading(any)
+                            .is_bare(db, WellKnownType::KotlinAny) =>
+                {
+                    let variable = self.non_null(variable)?;
+                    let any = self.non_null(self.kotlin_reading(any))?;
+                    Ok(KtType::KtDefinitelyNonNullType(
+                        make::definitely_non_null_type(&variable, &any),
+                    ))
                 }
-            }
+                _ => Err(Unrepresentable::Intersection),
+            },
             TypeKind::Error
             | TypeKind::Primitive(_)
             | TypeKind::Array(_)

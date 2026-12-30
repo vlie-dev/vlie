@@ -1,6 +1,6 @@
 //! tests: J11003 anonymous-class-does-not-inherit-interface-static
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7518dc58363c01cb
+//! verdict: javac 27.0.1.1 accept h=7518dc58363c01cb
 interface Log {
     static boolean check(int a) { return a > 0; }
     boolean isEnabled(String s);

@@ -3,7 +3,7 @@
 //! expect: none
 //! xlint: deprecation
 //! options: -Xlint:-dep-ann
-//! verdict: javac 25.0.5 accept h=0a907c91a5323cef
+//! verdict: javac 27.0.1.1 accept h=0a907c91a5323cef
 // javac suppresses `deprecation` inside a declaration its doc comment
 // deprecates, as inside one `@Deprecated` marks (`Lint.augment`).
 // ===== file: p/Legacy.java =====

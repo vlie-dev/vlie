@@ -1,6 +1,6 @@
 ## Source
 //! kotlin-module-name: core-lib
-//! verdict: javac 25.0.5 reject h=af0184f287993682 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@11:10
+//! verdict: javac 27.0.1.1 reject h=af0184f287993682 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@11:10
 // ===== file: Sample.kt =====
 class Sample(internal var count: Int) {
     internal fun echo(): Int = count

@@ -14,18 +14,22 @@ use crate::receivers::resolve_type_ref_to_id_in_class_scope;
 /// The direct subtypes `tid` permits, as code in `from_file` sees them, or
 /// `None` when `tid` isn't sealed there or is declared in Kotlin source.
 ///
-/// A source type lists them in its `permits` clause, or, with none, permits
-/// every class and interface of its own compilation unit that directly
-/// extends or implements it (JLS 8.1.6, 9.1.4). A class file lists them in
-/// its `PermittedSubclasses` attribute. A permitted name that doesn't resolve
-/// is left out. Sealed types arrived in Java 17: below it javac parses no
-/// `sealed` modifier and reads no `PermittedSubclasses`, so nothing is sealed.
+/// A source type lists them in its `permits` clause when its declaring file's
+/// release parses `sealed` classes (`JavaFeature::SealedClasses.parsed_in`),
+/// or, with none (or where the clause isn't parsed), permits every class and
+/// interface of its own compilation unit that directly extends or implements
+/// it (JLS 8.1.6, 9.1.4). A class file lists them in its `PermittedSubclasses`
+/// attribute. A permitted name that doesn't resolve is left out. Where
+/// `from_file`'s release doesn't parse sealed classes, javac reads no
+/// `PermittedSubclasses` and treats nothing as sealed.
 pub fn permitted_subtypes<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
     from_file: vlie_salsa::FileId,
 ) -> Option<Vec<TypeId<'db>>> {
-    if vlie_salsa::resolve_target_versions(db, from_file).java < vlie_common::JavaVersion::V17 {
+    if !vlie_common::JavaFeature::SealedClasses
+        .parsed_in(&vlie_salsa::resolve_target_versions(db, from_file))
+    {
         return None;
     }
     permitted_subtypes_with_completeness(db, tid, from_file).map(|(types, _)| types)
@@ -73,4 +77,127 @@ pub fn permitted_subtypes_with_completeness<'db>(
         .collect();
     let complete = types.len() == cls.permits.len();
     Some((types, complete))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use vlie_common::{JavaVersion, TargetVersions};
+    use vlie_salsa::{LanguageVersions, TestDb};
+
+    use super::{permitted_subtypes, permitted_subtypes_with_completeness};
+    use crate::import_map::file_import_map;
+    use crate::resolve_type_ref_to_id;
+
+    #[test]
+    fn permitted_subtypes_uses_implied_list_when_declaring_file_ignores_permits() {
+        let mut db = TestDb::new();
+        let (shape_sf, shape_file) = db.add_java(
+            "sealed class Shape permits Circle {}\n\
+             final class Circle extends Shape {}\n\
+             final class Square extends Shape {}\n",
+        );
+        let (_reader_sf, reader_file) = db.add_java("class Use {}\n");
+        db.seal_workspace();
+
+        let mut per_file = BTreeMap::new();
+        per_file.insert(
+            shape_file,
+            TargetVersions {
+                java: JavaVersion::V16,
+                java_compiler: JavaVersion::V25,
+                ..TargetVersions::default()
+            },
+        );
+        per_file.insert(
+            reader_file,
+            TargetVersions {
+                java: JavaVersion::V17,
+                java_compiler: JavaVersion::V25,
+                ..TargetVersions::default()
+            },
+        );
+        let lv = LanguageVersions::new(db.db(), per_file, TargetVersions::default());
+        db.db_mut().set_language_versions(lv);
+
+        let map = file_import_map(db.db(), shape_sf);
+        let shape_id = resolve_type_ref_to_id(
+            db.db(),
+            &map,
+            &vlie_def::TypeRef::named(Vec::new(), vlie_def::Name::new("Shape")),
+        )
+        .expect("Shape TypeId");
+
+        // Within the release-16 file itself, nothing is sealed.
+        assert!(permitted_subtypes(db.db(), shape_id, shape_file).is_none());
+
+        // From a release-17 reader (or Kotlin via `permitted_subtypes_with_completeness`),
+        // the declaring file's unread `permits Circle` is replaced by the
+        // compilation unit's implied subtypes `[Circle, Square]`.
+        let (types, complete) =
+            permitted_subtypes_with_completeness(db.db(), shape_id, reader_file)
+                .expect("permitted subtypes");
+        assert!(complete);
+        let names: Vec<_> = types
+            .iter()
+            .map(|id| {
+                id.fqn(db.db())
+                    .class_path
+                    .last()
+                    .unwrap()
+                    .as_str()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(names, vec!["Circle", "Square"]);
+        assert_eq!(
+            permitted_subtypes(db.db(), shape_id, reader_file),
+            Some(types)
+        );
+    }
+
+    #[test]
+    fn permitted_subtypes_reads_written_clause_in_compiler_preview_release() {
+        let mut db = TestDb::new();
+        let (shape_sf, shape_file) = db.add_java(
+            "sealed class Shape permits Circle {}\n\
+             final class Circle extends Shape {}\n\
+             final class Square extends Shape {}\n",
+        );
+        db.seal_workspace();
+
+        let lv = LanguageVersions::new(
+            db.db(),
+            BTreeMap::new(),
+            TargetVersions {
+                java: JavaVersion::V16,
+                java_compiler: JavaVersion::V16,
+                ..TargetVersions::default()
+            },
+        );
+        db.db_mut().set_language_versions(lv);
+
+        let map = file_import_map(db.db(), shape_sf);
+        let shape_id = resolve_type_ref_to_id(
+            db.db(),
+            &map,
+            &vlie_def::TypeRef::named(Vec::new(), vlie_def::Name::new("Shape")),
+        )
+        .expect("Shape TypeId");
+
+        let types = permitted_subtypes(db.db(), shape_id, shape_file).expect("sealed in preview");
+        let names: Vec<_> = types
+            .iter()
+            .map(|id| {
+                id.fqn(db.db())
+                    .class_path
+                    .last()
+                    .unwrap()
+                    .as_str()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(names, vec!["Circle"]);
+    }
 }

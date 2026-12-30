@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=61aef2045071203f compiler.err.invalid.case.label.combination@5:24 compiler.err.invalid.case.label.combination@12:21 compiler.err.invalid.case.label.combination@19:21
+//! verdict: javac 27.0.1.1 reject h=61aef2045071203f compiler.err.invalid.case.label.combination@5:24 compiler.err.invalid.case.label.combination@12:21 compiler.err.invalid.case.label.combination@19:21
 class T {
     void a(Integer i) {
         switch (i) {

@@ -92,6 +92,7 @@ that entered it, so a phase's figure is the same at `--jobs 1` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlied/src/lib.rs]
 
 Above one worker, `vlie check` MUST print stub decode as thread time and
 file analysis as wall time separately, and compute lines per second
@@ -104,7 +105,7 @@ against the phase's wall time, never against `analysis - decode`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs, crates/vlied/src/lib.rs,
-  crates/vlied/src/main.rs]
+  crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 On request, `vlie check` MUST report the time and the counted work of
 each analysis phase, lexing, parsing, item tree, resolution, inference,

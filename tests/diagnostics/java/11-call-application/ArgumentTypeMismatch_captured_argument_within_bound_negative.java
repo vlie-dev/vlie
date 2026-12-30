@@ -1,6 +1,6 @@
 //! tests: J11003 captured-argument-within-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=944e73ba6acd2561
+//! verdict: javac 27.0.1.1 accept h=944e73ba6acd2561
 // A captured argument still meets a parameter its bounds satisfy: a wildcard
 // parameter, a bound the capture's upper bound is a subtype of, and a
 // generic method that infers from it.

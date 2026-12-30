@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=46e08a120bd7b9d4 NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER@3:19 INITIALIZER_TYPE_MISMATCH@7:20
+//! tests: K09010 recovery
+fun <T> f() where X : Number = Unit
+               // ^ K09010
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K09010    KNameInConstraintIsNotATypeParameter  'X' in the where-clause constraint is not a type parameter of this declaration. Use a declared type parameter name.  3:19..3:20    "X"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""

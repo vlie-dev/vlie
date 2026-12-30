@@ -22,6 +22,22 @@ fun f(factory: Factory) {
  // ^^^^^^^^^^^^^^^^^^^^ K46001
 }
 
+fun <T> T.asValue(): T = this
+fun <T : Any> T.boundedValue(): T = this
+fun Box?.acceptNullable() {}
+fun Box.acceptNonNull() {}
+
+fun extensions(factory: Factory) {
+    val box = factory.make()
+    box.asValue()
+    box.boundedValue()
+    box.asValue<Box>() //~ K46001
+    box.acceptNullable()
+    box.acceptNonNull() //~ K46001
+}
+
 ## Diagnostics
-  (count: 1)
+  (count: 3)
 K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  20:5..20:25   "factory.make().use()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:5..33:23   "box.asValue<Box>()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  35:5..35:24   "box.acceptNonNull()"

@@ -1,7 +1,7 @@
 //! tests: J20008 finally-completes
 //! expect: none
 //! xlint: finally
-//! verdict: javac 25.0.5 accept h=fc8bd03042964fc0
+//! verdict: javac 27.0.1.1 accept h=fc8bd03042964fc0
 class Cleanup {
     int value() {
         try {

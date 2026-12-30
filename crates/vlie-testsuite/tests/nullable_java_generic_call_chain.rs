@@ -45,11 +45,11 @@ fn assert_or_empty_resolves(writer: &GoldWriter, function: &str) {
 #[test]
 fn direct_call_chain_resolves_nullable_map_extension() {
     let source = include_str!(
-        "../../../tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainDirect.kt"
+        "../../../tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nullable_java_generic_call_chain_direct.kt"
     );
     let writer = GoldWriter::new(
         source,
-        "NullableJavaGenericCallChainDirect.kt",
+        "UnresolvedReference_nullable_java_generic_call_chain_direct.kt",
         Language::Kotlin,
     );
     assert_or_empty_resolves(&writer, "typed");
@@ -59,11 +59,11 @@ fn direct_call_chain_resolves_nullable_map_extension() {
 #[test]
 fn try_finally_call_chain_resolves_nullable_map_extension() {
     let source = include_str!(
-        "../../../tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainFinally.kt"
+        "../../../tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nullable_java_generic_call_chain_finally.kt"
     );
     let writer = GoldWriter::new(
         source,
-        "NullableJavaGenericCallChainFinally.kt",
+        "UnresolvedReference_nullable_java_generic_call_chain_finally.kt",
         Language::Kotlin,
     );
     assert_or_empty_resolves(&writer, "readMap");
@@ -72,11 +72,11 @@ fn try_finally_call_chain_resolves_nullable_map_extension() {
 #[test]
 fn explicit_nullable_witness_survives_future_get() {
     let source = include_str!(
-        "../../../tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainDirect.kt"
+        "../../../tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nullable_java_generic_call_chain_direct.kt"
     );
     let writer = GoldWriter::new(
         source,
-        "NullableJavaGenericCallChainDirect.kt",
+        "UnresolvedReference_nullable_java_generic_call_chain_direct.kt",
         Language::Kotlin,
     );
     let db = writer.test_db().db();

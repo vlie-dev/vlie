@@ -1,7 +1,7 @@
 ## Source
 //! tests: J30002 override-of-deprecated-method
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=ca0b435a77e5317d compiler.warn.has.been.deprecated@28:19 compiler.warn.has.been.deprecated@34:17
+//! verdict: javac 27.0.1.1 accept h=ca0b435a77e5317d compiler.warn.has.been.deprecated@28:19 compiler.warn.has.been.deprecated@34:17
 // A method that overrides a deprecated one uses it: the superclass's
 // implementation, and a method of an interface the class implements.
 // ===== file: lib/Monitor.java =====

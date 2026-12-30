@@ -1,0 +1,220 @@
+## Source
+// The branches of one expression decide each other's open type arguments,
+// whichever comes first and whichever class builds them.
+open class Both<A, B>(val a: A, val b: B)
+
+class Sub<A, B>(a: A, b: B) : Both<A, B>(a, b)
+
+fun joins(n: Int) {
+    val first = when (n) {
+        0 -> Pair(emptyList(), listOf("x"))
+        1 -> Pair(listOf(1), emptyList())
+        else -> Pair(listOf(2), listOf("y"))
+    }
+    val last = when (n) {
+        0 -> Pair(listOf(1), emptyList())
+        1 -> Pair(emptyList(), listOf("x"))
+        else -> Pair(listOf(2), listOf("y"))
+    }
+    val inherited = when (n) {
+        0 -> Both(emptyList(), listOf("x"))
+        1 -> Sub(listOf(1), emptyList())
+        else -> Both(listOf(2), listOf("y"))
+    }
+    val nullable = when (n) {
+        0 -> Pair(emptyList(), listOf<String?>("x"))
+        1 -> Pair(listOf(1), emptyList())
+        else -> Pair(listOf(2), listOf("y"))
+    }
+    val invariant = when (n) {
+        0 -> Pair(mutableListOf(), mutableListOf("x"))
+        1 -> Pair(mutableListOf(1), mutableListOf())
+        else -> Pair(mutableListOf(2), mutableListOf("y"))
+    }
+    val nested = when (n) {
+        0 -> listOf(Pair(emptyList(), "x"))
+        1 -> listOf(Pair(listOf(1), "z"))
+        else -> emptyList()
+    }
+    val chained =
+        if (n == 0) {
+            Pair(emptyList(), listOf("x"))
+        } else if (n == 1) {
+            Pair(listOf(1), emptyList())
+        } else {
+            Pair(listOf(2), listOf("y"))
+        }
+    val caught =
+        try {
+            Pair(emptyList(), listOf("x"))
+        } catch (e: IllegalStateException) {
+            Pair(listOf(1), emptyList())
+        } catch (e: Exception) {
+            Pair(listOf(2), listOf("y"))
+        }
+}
+
+## Inference: Both.<init>
+  (no expressions)
+
+## Inference: Sub.<init>
+  (no expressions)
+
+## Inference: joins
+  266..267    "n"                   Path                Int
+  270..280    ""                    Literal             Int
+  289..300    "emptyList()"         Call                List<<error>>
+  <no range>  <?>                   Literal             String
+  309..312    "\"x\""               StringConcat        String
+  301..313    " listOf(\"x\")"      Call                List<String>
+  283..314    " Pair(emptyList(), listOf(\"x\"))"  Call                Pair<List<<error>>, List<String>>
+  314..324    ""                    Literal             Int
+  340..341    "1"                   Literal             Int
+  333..342    "listOf(1)"           Call                List<Int>
+  343..355    " emptyList()"        Call                List<<error>>
+  327..356    " Pair(listOf(1), emptyList())"  Call                Pair<List<Int>, List<<error>>>
+  385..386    "2"                   Literal             Int
+  378..387    "listOf(2)"           Call                List<Int>
+  <no range>  <?>                   Literal             String
+  396..399    "\"y\""               StringConcat        String
+  388..400    " listOf(\"y\")"      Call                List<String>
+  372..401    " Pair(listOf(2), listOf(\"y\"))"  Call                Pair<List<Int>, List<String>>
+  259..407    " when (n) {"         Match               Pair<List<Int>, List<String>>
+  429..430    "n"                   Path                Int
+  433..443    ""                    Literal             Int
+  459..460    "1"                   Literal             Int
+  452..461    "listOf(1)"           Call                List<Int>
+  462..474    " emptyList()"        Call                List<<error>>
+  446..475    " Pair(listOf(1), emptyList())"  Call                Pair<List<Int>, List<<error>>>
+  475..485    ""                    Literal             Int
+  494..505    "emptyList()"         Call                List<<error>>
+  <no range>  <?>                   Literal             String
+  514..517    "\"x\""               StringConcat        String
+  506..518    " listOf(\"x\")"      Call                List<String>
+  488..519    " Pair(emptyList(), listOf(\"x\"))"  Call                Pair<List<<error>>, List<String>>
+  548..549    "2"                   Literal             Int
+  541..550    "listOf(2)"           Call                List<Int>
+  <no range>  <?>                   Literal             String
+  559..562    "\"y\""               StringConcat        String
+  551..563    " listOf(\"y\")"      Call                List<String>
+  535..564    " Pair(listOf(2), listOf(\"y\"))"  Call                Pair<List<Int>, List<String>>
+  422..570    " when (n) {"         Match               Pair<List<Int>, List<String>>
+  597..598    "n"                   Path                Int
+  601..611    ""                    Literal             Int
+  620..631    "emptyList()"         Call                List<<error>>
+  <no range>  <?>                   Literal             String
+  640..643    "\"x\""               StringConcat        String
+  632..644    " listOf(\"x\")"      Call                List<String>
+  614..645    " Both(emptyList(), listOf(\"x\"))"  Call                Both<List<<error>>, List<String>>
+  645..655    ""                    Literal             Int
+  670..671    "1"                   Literal             Int
+  663..672    "listOf(1)"           Call                List<Int>
+  673..685    " emptyList()"        Call                List<<error>>
+  658..686    " Sub(listOf(1), emptyList())"  Call                Sub<List<Int>, List<<error>>>
+  715..716    "2"                   Literal             Int
+  708..717    "listOf(2)"           Call                List<Int>
+  <no range>  <?>                   Literal             String
+  726..729    "\"y\""               StringConcat        String
+  718..730    " listOf(\"y\")"      Call                List<String>
+  702..731    " Both(listOf(2), listOf(\"y\"))"  Call                Both<List<Int>, List<String>>
+  590..737    " when (n) {"         Match               Both<List<Int>, List<String>>
+  763..764    "n"                   Path                Int
+  767..777    ""                    Literal             Int
+  786..797    "emptyList()"         Call                List<<error>>
+  <no range>  <?>                   Literal             String
+  815..818    "\"x\""               StringConcat        String
+  798..819    " listOf<String?>(\"x\")"  Call                List<String?>
+  780..820    " Pair(emptyList(), listOf<String?>(\"x\"))"  Call                Pair<List<<error>>, List<String?>>
+  820..830    ""                    Literal             Int
+  846..847    "1"                   Literal             Int
+  839..848    "listOf(1)"           Call                List<Int>
+  849..861    " emptyList()"        Call                List<<error>>
+  833..862    " Pair(listOf(1), emptyList())"  Call                Pair<List<Int>, List<<error>>>
+  891..892    "2"                   Literal             Int
+  884..893    "listOf(2)"           Call                List<Int>
+  <no range>  <?>                   Literal             String
+  902..905    "\"y\""               StringConcat        String
+  894..906    " listOf(\"y\")"      Call                List<String>
+  878..907    " Pair(listOf(2), listOf(\"y\"))"  Call                Pair<List<Int>, List<String>>
+  756..913    " when (n) {"         Match               Pair<List<Int>, List<String?>>
+  940..941    "n"                   Path                Int
+  944..954    ""                    Literal             Int
+  963..978    "mutableListOf()"     Call                MutableList<<error>>
+  <no range>  <?>                   Literal             String
+  994..997    "\"x\""               StringConcat        String
+  979..998    " mutableListOf(\"x\")"  Call                MutableList<String>
+  957..999    " Pair(mutableListOf(), mutableListOf(\"x\"))"  Call                Pair<MutableList<<error>>, MutableList<String>>
+  999..1009   ""                    Literal             Int
+  1032..1033  "1"                   Literal             Int
+  1018..1034  "mutableListOf(1)"    Call                MutableList<Int>
+  1035..1051  " mutableListOf()"    Call                MutableList<<error>>
+  1012..1052  " Pair(mutableListOf(1), mutableListOf())"  Call                Pair<MutableList<Int>, MutableList<<error>>>
+  1088..1089  "2"                   Literal             Int
+  1074..1090  "mutableListOf(2)"    Call                MutableList<Int>
+  <no range>  <?>                   Literal             String
+  1106..1109  "\"y\""               StringConcat        String
+  1091..1110  " mutableListOf(\"y\")"  Call                MutableList<String>
+  1068..1111  " Pair(mutableListOf(2), mutableListOf(\"y\"))"  Call                Pair<MutableList<Int>, MutableList<String>>
+  933..1117   " when (n) {"         Match               Pair<MutableList<Int>, MutableList<String>>
+  1141..1142  "n"                   Path                Int
+  1145..1155  ""                    Literal             Int
+  1171..1182  "emptyList()"         Call                List<<error>>
+  <no range>  <?>                   Literal             String
+  1183..1187  " \"x\""              StringConcat        String
+  1166..1188  "Pair(emptyList(), \"x\")"  Call                Pair<<error>, String>
+  1158..1189  " listOf(Pair(emptyList(), \"x\"))"  Call                List<Pair<List<<error>>, String>>
+  1189..1199  ""                    Literal             Int
+  1222..1223  "1"                   Literal             Int
+  1215..1224  "listOf(1)"           Call                List<Int>
+  <no range>  <?>                   Literal             String
+  1225..1229  " \"z\""              StringConcat        String
+  1210..1230  "Pair(listOf(1), \"z\")"  Call                Pair<List<Int>, String>
+  1202..1231  " listOf(Pair(listOf(1), \"z\"))"  Call                List<Pair<List<Int>, String>>
+  1247..1259  " emptyList()"        Call                List<<error>>
+  1134..1265  " when (n) {"         Match               List<Pair<List<Int>, String>>
+  1296..1297  "n"                   Path                Int
+  1300..1302  " 0"                  Literal             Int
+  1296..1302  "n == 0"              BinaryOp            Boolean
+  1323..1334  "emptyList()"         Call                List<<error>>
+  <no range>  <?>                   Literal             String
+  1343..1346  "\"x\""               StringConcat        String
+  1335..1347  " listOf(\"x\")"      Call                List<String>
+  1305..1348  ""                    Call                Pair<List<<error>>, List<String>>
+  1303..1358  " {"                  Block               Pair<List<<error>>, List<String>>
+  1368..1369  "n"                   Path                Int
+  1372..1374  " 1"                  Literal             Int
+  1368..1374  "n == 1"              BinaryOp            Boolean
+  1402..1403  "1"                   Literal             Int
+  1395..1404  "listOf(1)"           Call                List<Int>
+  1405..1417  " emptyList()"        Call                List<<error>>
+  1377..1418  ""                    Call                Pair<List<Int>, List<<error>>>
+  1375..1428  " {"                  Block               Pair<List<Int>, List<<error>>>
+  1460..1461  "2"                   Literal             Int
+  1453..1462  "listOf(2)"           Call                List<Int>
+  <no range>  <?>                   Literal             String
+  1471..1474  "\"y\""               StringConcat        String
+  1463..1475  " listOf(\"y\")"      Call                List<String>
+  1435..1476  ""                    Call                Pair<List<Int>, List<String>>
+  1433..1486  " {"                  Block               Pair<List<Int>, List<String>>
+  1363..1486  " if (n == 1) {"      If                  Pair<List<Int>, List<String>>
+  1283..1486  ""                    If                  Pair<List<Int>, List<String>>
+  1535..1546  "emptyList()"         Call                List<<error>>
+  <no range>  <?>                   Literal             String
+  1555..1558  "\"x\""               StringConcat        String
+  1547..1559  " listOf(\"x\")"      Call                List<String>
+  1517..1560  ""                    Call                Pair<List<<error>>, List<String>>
+  1515..1570  " {"                  Block               Pair<List<<error>>, List<String>>
+  1630..1631  "1"                   Literal             Int
+  1623..1632  "listOf(1)"           Call                List<Int>
+  1633..1645  " emptyList()"        Call                List<<error>>
+  1605..1646  ""                    Call                Pair<List<Int>, List<<error>>>
+  1603..1656  " {"                  Block               Pair<List<Int>, List<<error>>>
+  1704..1705  "2"                   Literal             Int
+  1697..1706  "listOf(2)"           Call                List<Int>
+  <no range>  <?>                   Literal             String
+  1715..1718  "\"y\""               StringConcat        String
+  1707..1719  " listOf(\"y\")"      Call                List<String>
+  1679..1720  ""                    Call                Pair<List<Int>, List<String>>
+  1677..1730  " {"                  Block               Pair<List<Int>, List<String>>
+  1503..1730  ""                    Try                 Pair<List<Int>, List<String>>
+  241..1732   " {"                  Block               Unit

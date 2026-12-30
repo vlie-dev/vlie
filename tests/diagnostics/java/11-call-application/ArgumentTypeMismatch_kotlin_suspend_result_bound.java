@@ -1,7 +1,7 @@
 //! release: 11
 //! kotlin-module-name: suspendresults
 //! tests: J11003 kotlin-suspend-result-bound
-//! verdict: javac 25.0.5 reject h=c38e0c12feb460e6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:24 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:27
+//! verdict: javac 27.0.1.1 reject h=c38e0c12feb460e6 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:24 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:27
 // ===== file: Service.kt =====
 class Service {
     suspend fun abort(): kotlin.Nothing = error("abort")

@@ -1,7 +1,7 @@
 //! tests: J06004 enum-label-of-anonymous-class-member-enum
 //! expect: none
 //! from: jetty RFC9110QuotedStringTokenizer
-//! verdict: javac 25.0.5 accept h=bc968e892017e9f4
+//! verdict: javac 27.0.1.1 accept h=bc968e892017e9f4
 import java.util.Iterator;
 
 class Tokenizer {

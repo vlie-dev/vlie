@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 variable-arity-of-other-declared-arity
 //! expect: none
-//! verdict: javac 25.0.5 accept h=139c24abf5db09a2
+//! verdict: javac 27.0.1.1 accept h=139c24abf5db09a2
 // JLS 15.12.2.5 / javac Resolve.mostSpecific: both variable-arity candidates
 // expand symmetrically to `max(k, a.len, b.len)` so the stricter varargs tail
 // wins unambiguously in both generic and non-generic overload pairs.

@@ -1,7 +1,7 @@
 //! tests: J25021 outside-the-exported-api
 //! expect: none
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=fb0df5b5b717b3ba
+//! verdict: javac 27.0.1.1 accept h=fb0df5b5b717b3ba
 // ===== file: m/module-info.java =====
 module m {
     exports m.api;

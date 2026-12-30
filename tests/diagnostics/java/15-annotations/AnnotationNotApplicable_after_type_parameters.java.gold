@@ -1,6 +1,6 @@
 ## Source
 //! tests: J15002 after-type-parameters-not-targeted
-//! verdict: javac 25.0.5 reject h=289cf189a96a4173 compiler.err.annotation.type.not.applicable@12:9
+//! verdict: javac 27.0.1.1 reject h=289cf189a96a4173 compiler.err.annotation.type.not.applicable@12:9
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

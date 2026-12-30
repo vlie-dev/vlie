@@ -1,8 +1,0 @@
-## Source
-//! expect: none
-fun <T> f(x: Int) {
-    x
-}
-
-## Diagnostics
-  (count: 0)

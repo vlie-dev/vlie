@@ -1,6 +1,6 @@
 //! tests: J24007 method-call-with-type-arguments-through-this-or-super
 //! expect: none
-//! verdict: javac 25.0.5 accept h=69cd05c745dee44a
+//! verdict: javac 27.0.1.1 accept h=69cd05c745dee44a
 class Base {
     <T> T pick(T value) { return value; }
 }

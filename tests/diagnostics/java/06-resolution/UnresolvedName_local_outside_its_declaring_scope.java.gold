@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=fdb6efca7dd199cc compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@4:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@19:21 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@25:22
+//! verdict: javac 27.0.1.1 reject h=fdb6efca7dd199cc compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@4:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@19:21 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@25:22
 class C {
     int f(boolean c) {
         int before = later;

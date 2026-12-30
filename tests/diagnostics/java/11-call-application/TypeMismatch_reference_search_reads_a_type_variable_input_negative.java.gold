@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 reference-search-reads-a-type-variable-input
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d7e78a33e8d35a5d
+//! verdict: javac 27.0.1.1 accept h=d7e78a33e8d35a5d
 // `Objects::equals` is inexact, because `Objects` also has the `equals(Object)`
 // it inherits. Waiting in `fn2`, it is searched once `fn2`'s inputs resolve
 // to the `fmap` receiver's element type. The second, unbound search runs

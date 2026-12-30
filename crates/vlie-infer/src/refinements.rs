@@ -37,6 +37,8 @@ pub(crate) use self::writes::{
 #[derive(Clone, Default)]
 pub(crate) struct RefinementLayer<'db> {
     narrowings: FxHashMap<NarrowTarget<'db>, SmallVec<[Narrowing<'db>; 2]>>,
+    /// The other places that hold the value a place holds, both ways round.
+    aliases: FxHashMap<NarrowTarget<'db>, SmallVec<[NarrowTarget<'db>; 2]>>,
     /// No path reaches this point, so a join takes the other side's facts.
     unreachable: bool,
 }
@@ -52,12 +54,72 @@ impl<'db> RefinementLayer<'db> {
     /// a write to `a` changes what `a.b` reads.
     fn clear_target(&mut self, target: &NarrowTarget<'db>) {
         self.narrowings.remove(target);
+        self.clear_dependent_targets(target);
+    }
+
+    fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
         if self
             .narrowings
             .keys()
             .any(|place| matches!(place, NarrowTarget::Qualified { .. }))
         {
-            self.narrowings.retain(|place, _| !place.is_within(target));
+            self.narrowings
+                .retain(|place, _| place == target || !place.is_within(target));
+        }
+        // A written place no longer holds the value the others do.
+        self.aliases.retain(|place, _| !place.is_within(target));
+        self.aliases.retain(|_, others| {
+            others.retain(|other| !other.is_within(target));
+            !others.is_empty()
+        });
+    }
+
+    fn push_fact(&mut self, target: NarrowTarget<'db>, fact: Narrowing<'db>) {
+        for other in self.aliases.get(&target).into_iter().flatten() {
+            let facts = self.narrowings.entry(other.clone()).or_default();
+            if !facts.contains(&fact) {
+                facts.push(fact.clone());
+            }
+        }
+        self.narrowings.entry(target).or_default().push(fact);
+    }
+
+    /// Record that `target` now holds the value `source` does, so what is
+    /// known of either is known of both.
+    fn link(&mut self, target: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
+        let mut class: SmallVec<[NarrowTarget<'db>; 4]> = SmallVec::new();
+        for place in [target, source] {
+            for member in
+                std::iter::once(place).chain(self.aliases.get(place).into_iter().flatten())
+            {
+                if !class.contains(member) {
+                    class.push(member.clone());
+                }
+            }
+        }
+        let mut facts: SmallVec<[Narrowing<'db>; 4]> = SmallVec::new();
+        for member in &class {
+            for fact in self.narrowings.get(member).into_iter().flatten() {
+                if !facts.contains(fact) {
+                    facts.push(fact.clone());
+                }
+            }
+        }
+        for member in &class {
+            if !facts.is_empty() {
+                let own = self.narrowings.entry(member.clone()).or_default();
+                for fact in &facts {
+                    if !own.contains(fact) {
+                        own.push(fact.clone());
+                    }
+                }
+            }
+            let others = class
+                .iter()
+                .filter(|other| *other != member)
+                .cloned()
+                .collect();
+            self.aliases.insert(member.clone(), others);
         }
     }
 
@@ -67,6 +129,14 @@ impl<'db> RefinementLayer<'db> {
             for fact in facts {
                 if !entry.contains(fact) {
                     entry.push(fact.clone());
+                }
+            }
+        }
+        for (place, others) in &other.aliases {
+            let entry = self.aliases.entry(place.clone()).or_default();
+            for alias in others {
+                if !entry.contains(alias) {
+                    entry.push(alias.clone());
                 }
             }
         }
@@ -131,7 +201,14 @@ impl<'db> TypeRefinementMap<'db> {
     /// Record a narrowing for an arbitrary [`NarrowTarget`] in the current layer.
     pub(crate) fn narrow_target(&mut self, target: NarrowTarget<'db>, narrowing: Narrowing<'db>) {
         if let Some(layer) = self.layers.last_mut() {
-            layer.narrowings.entry(target).or_default().push(narrowing);
+            layer.push_fact(target, narrowing);
+        }
+    }
+
+    /// Record that `target` holds the value `source` does from here on.
+    pub(crate) fn alias(&mut self, target: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
+        if let Some(layer) = self.layers.last_mut() {
+            layer.link(target, source);
         }
     }
 
@@ -139,6 +216,14 @@ impl<'db> TypeRefinementMap<'db> {
     pub(crate) fn clear_target(&mut self, target: &NarrowTarget<'db>) {
         for layer in &mut self.layers {
             layer.clear_target(target);
+        }
+    }
+
+    /// Clear reads through a captured local that may change, preserving its
+    /// own candidate facts for the capture stability check.
+    pub(crate) fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
+        for layer in &mut self.layers {
+            layer.clear_dependent_targets(target);
         }
     }
 
@@ -168,6 +253,19 @@ impl<'db> TypeRefinementMap<'db> {
         })
     }
 
+    /// What the current layer proves `target` isn't: the types its tests
+    /// excluded and the values it compared unequal to.
+    pub(crate) fn exclusions(&self, target: &NarrowTarget<'db>) -> Vec<Narrowing<'db>> {
+        self.layers
+            .last()
+            .and_then(|layer| layer.narrowings.get(target))
+            .into_iter()
+            .flatten()
+            .filter(|fact| matches!(fact, Narrowing::IsNotType(_) | Narrowing::NotEqualTo(_)))
+            .cloned()
+            .collect()
+    }
+
     /// The facts of the current layer.
     pub(crate) fn top(&self) -> Option<&RefinementLayer<'db>> {
         self.layers.last()
@@ -187,16 +285,19 @@ impl<'db> TypeRefinementMap<'db> {
     }
 
     /// Whether a smart cast applies to `binding`, whatever its type. A type
-    /// test that failed names no type, so it casts nothing.
+    /// test or a comparison that failed names no type, so it casts nothing.
     pub(crate) fn narrows(&self, binding: BindingId<'db>) -> bool {
         self.layers.last().is_some_and(|layer| {
             layer
                 .narrowings
                 .get(&NarrowTarget::Local(binding))
                 .is_some_and(|narrowings| {
-                    narrowings
-                        .iter()
-                        .any(|narrowing| !matches!(narrowing, Narrowing::IsNotType(_)))
+                    narrowings.iter().any(|narrowing| {
+                        !matches!(
+                            narrowing,
+                            Narrowing::IsNotType(_) | Narrowing::NotEqualTo(_)
+                        )
+                    })
                 })
         })
     }
@@ -256,6 +357,19 @@ impl<'db> TypeRefinementMap<'db> {
                         if !common.is_empty() {
                             merged.narrowings.insert(target.clone(), common);
                         }
+                    }
+                }
+                for (place, then_others) in &then_layer.aliases {
+                    let Some(else_others) = else_l.aliases.get(place) else {
+                        continue;
+                    };
+                    let common: SmallVec<_> = then_others
+                        .iter()
+                        .filter(|other| else_others.contains(other))
+                        .cloned()
+                        .collect();
+                    if !common.is_empty() {
+                        merged.aliases.insert(place.clone(), common);
                     }
                 }
                 merged
@@ -521,7 +635,7 @@ fn apply_narrowing<'db>(
     match narrowing {
         Narrowing::NotNull => crate::kotlin_view::non_null(db, view, ty),
         // Kotlin has no denotable complement type. Keep any positive facts.
-        Narrowing::IsNotType(_) | Narrowing::Null => ty,
+        Narrowing::IsNotType(_) | Narrowing::NotEqualTo(_) | Narrowing::Null => ty,
         Narrowing::IsType(narrow_ty) => {
             // Both components describe the same instance, so a non-null
             // Kotlin type test or cast also makes the original type non-null.

@@ -1,6 +1,6 @@
 //! tests: J11002 lambda-skips-primitive-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b757bc1042f5af52
+//! verdict: javac 27.0.1.1 accept h=b757bc1042f5af52
 // A primitive parameter is no functional interface, so `coldest(int)` is no
 // candidate for a lambda argument (JLS 15.12.2.1), and the call passed to a
 // diamond selects `coldest(Function)`.

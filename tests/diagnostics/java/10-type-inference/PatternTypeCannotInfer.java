@@ -1,5 +1,5 @@
 //! tests: J10008 argument-outside-bound
-//! verdict: javac 25.0.5 reject h=36a4bd613652fc47 compiler.err.pattern.type.cannot.infer@9:30
+//! verdict: javac 27.0.1.1 reject h=36a4bd613652fc47 compiler.err.pattern.type.cannot.infer@9:30
 class Patterns {
     interface Shape<T> { }
 

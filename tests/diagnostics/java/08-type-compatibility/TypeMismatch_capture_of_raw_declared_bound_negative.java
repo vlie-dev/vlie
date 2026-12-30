@@ -1,6 +1,6 @@
 //! tests: J08001 capture-of-raw-declared-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9f480b67254d1ac3
+//! verdict: javac 27.0.1.1 accept h=9f480b67254d1ac3
 import java.util.Collection;
 
 // spring's `Jaxb2CollectionHttpMessageConverter<?>`: the capture of `?` for

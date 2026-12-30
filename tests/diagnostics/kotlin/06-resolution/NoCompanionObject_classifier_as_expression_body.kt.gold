@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=704192b9cee7c66b NO_COMPANION_OBJECT@5:18
+//! tests: K06009 classifier-as-expression-body
+class Foo
+
+fun get(): Any = Foo
+              // ^^^ K06009
+
+## Diagnostics
+  (count: 1)
+K06009    KNoCompanionObject                   Classifier 'Foo' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  5:18..5:21    "Foo"

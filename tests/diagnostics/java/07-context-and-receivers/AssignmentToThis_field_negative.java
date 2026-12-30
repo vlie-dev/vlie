@@ -1,6 +1,6 @@
 //! tests: J07009 field-of-this-assigned
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cc7f69e77dc9c391
+//! verdict: javac 27.0.1.1 accept h=cc7f69e77dc9c391
 class Holder {
     Holder next;
     int count;

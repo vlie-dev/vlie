@@ -1,5 +1,5 @@
 //! tests: J08007 provably-distinct-parameterizations
-//! verdict: javac 25.0.5 reject h=1964ca289d8b926a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:41 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:36
+//! verdict: javac 27.0.1.1 reject h=1964ca289d8b926a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:41 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:36
 import java.util.ArrayList;
 import java.util.List;
 

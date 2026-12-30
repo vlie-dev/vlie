@@ -311,10 +311,11 @@ impl SyntaxCheck for PropertyDeclCheck {
         }
         // K02026: a non-destructuring `val`/`var` with neither a declared type nor a
         // value source (initializer, delegate, or getter) has no way to be typed.
+        // A `when` subject can't be delegated, so its delegate gives it no type.
         if !summary.has_destructuring
             && !summary.has_type
             && !summary.has_initializer
-            && !summary.has_delegate
+            && !(summary.has_delegate && !is_when_subject(node))
             && !summary.has_getter
         {
             out.push(Diagnostic::new(
@@ -333,6 +334,11 @@ impl SyntaxCheck for PropertyDeclCheck {
             ));
         }
     }
+}
+
+fn is_when_subject(node: &SyntaxNode) -> bool {
+    node.parent()
+        .is_some_and(|parent| parent.kind() == SyntaxKind::KT_WHEN_SUBJECT)
 }
 
 /// Only a property directly owned by an interface body lacks a backing

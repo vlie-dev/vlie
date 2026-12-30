@@ -221,9 +221,9 @@ fn tools(root: &Path) -> Result<Table> {
     let legacy = capture(
         &read(root, CI)?,
         CI,
-        r"mise install gradle@([\d.]+) java@temurin-(\d+)",
+        r"mise install java@temurin-(\d+)[\s\S]*?mise install gradle@([\d.]+)",
     )?;
-    let [gradle, jdk] = legacy.as_slice() else {
+    let [jdk, gradle] = legacy.as_slice() else {
         bail!("{CI}: the legacy toolchain is incomplete");
     };
     let pinned = |pattern: &str| value(root, "mise.toml", pattern);
@@ -524,15 +524,15 @@ mod tests {
             ),
             (
                 VERSIONS,
-                "MIN: KotlinVersion = KotlinVersion::new(1, 0)",
-                "MIN: KotlinVersion = KotlinVersion::new(1, 1)",
+                "MIN: KotlinVersion = KotlinVersion::new(2, 0)",
+                "MIN: KotlinVersion = KotlinVersion::new(2, 1)",
             ),
             (
                 VERSIONS,
                 "V2_5: KotlinVersion = KotlinVersion::new(2, 5)",
                 "V2_5: KotlinVersion = KotlinVersion::new(2, 6)",
             ),
-            ("mise.toml", "temurin-25.", "temurin-26."),
+            ("mise.toml", "temurin-27.", "temurin-28."),
             ("mise.toml", "gradle = \"", "gradle = \"1"),
             ("mise.toml", "maven = \"", "maven = \"1"),
             (CI, "gradle@5.5.1", "gradle@5.6"),

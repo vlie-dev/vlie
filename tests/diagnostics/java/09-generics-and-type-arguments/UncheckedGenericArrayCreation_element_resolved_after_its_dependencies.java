@@ -1,6 +1,6 @@
 //! tests: J09016 element-resolved-after-its-dependencies
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=0421ee48475bc477 compiler.warn.unchecked.generic.array.creation@23:24
+//! verdict: javac 27.0.1.1 accept h=0421ee48475bc477 compiler.warn.unchecked.generic.array.creation@23:24
 final class Pair<A, B> implements Comparable<Pair<A, B>> {
     public int compareTo(Pair<A, B> other) {
         return 0;

@@ -1,7 +1,7 @@
 //! tests: J08022 two-signatures
 //! tests: J08022 declared-beside-inherited
 //! tests: J08022 intersection-of-two-functions
-//! verdict: javac 25.0.5 reject h=82254ef98a83918b compiler.err.prob.found.req(compiler.misc.not.a.functional.intf.1,-)@17:29 compiler.err.prob.found.req(compiler.misc.not.a.functional.intf.1,-)@20:25 compiler.err.prob.found.req(compiler.misc.not.a.functional.intf.1,-)@23:49
+//! verdict: javac 27.0.1.1 reject h=82254ef98a83918b compiler.err.prob.found.req(compiler.misc.not.a.functional.intf.1,-)@17:29 compiler.err.prob.found.req(compiler.misc.not.a.functional.intf.1,-)@20:25 compiler.err.prob.found.req(compiler.misc.not.a.functional.intf.1,-)@23:49
 import java.util.function.Consumer;
 
 class Targets {

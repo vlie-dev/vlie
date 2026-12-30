@@ -1,6 +1,6 @@
 //! tests: J11003 local-class-generic-method-shadows-superclass
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c1df4df6449bb005
+//! verdict: javac 27.0.1.1 accept h=c1df4df6449bb005
 class ActionHost {
     static class ActionReq {}
     static class ActionResp {}

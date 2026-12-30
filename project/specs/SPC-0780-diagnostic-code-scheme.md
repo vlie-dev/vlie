@@ -165,12 +165,12 @@ defaults to `Warning`, never `Error` (`REQ-9200`): `K03006`
 `ForbidParenthesizedLhsInAssignments`. Every consumer maps the four
 `Severity` variants consistently (`REQ-3410`):
 
-| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`crates/vlied/src/main.rs`) | Plain / JSON label (`crates/vlied/src/output.rs`) | SARIF 2.1.0 level (`crates/vlied/src/output.rs`, `REQ-3228`) | GitHub Actions (`crates/vlied/src/output.rs`, `REQ-8857`) | GitLab Code Quality (`crates/vlied/src/output.rs`, `REQ-8857`) |
-| ------------- | -------------------------------------------------- | -------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------- |
-| `Error`       | `Error` (1)                                        | Non-zero (default `--fail-on error`)         | `error`                                           | `error`                                                      | `error`                                                   | `major`                                                        |
-| `Warning`     | `Warning` (2)                                      | Zero by default                              | `warning`                                         | `warning`                                                    | `warning`                                                 | `minor`                                                        |
-| `Information` | `Information` (3)                                  | Zero by default                              | `information`                                     | `note`                                                       | `notice`                                                  | `info`                                                         |
-| `Hint`        | `Hint` (4)                                         | Zero by default                              | `hint`                                            | `note`                                                       | `notice`                                                  | `info`                                                         |
+| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`crates/vlied/src/command.rs`) | Plain / JSON label (`crates/vlied/src/output.rs`) | SARIF 2.1.0 level (`crates/vlied/src/output.rs`, `REQ-3228`) | GitHub Actions (`crates/vlied/src/output.rs`, `REQ-8857`) | GitLab Code Quality (`crates/vlied/src/output.rs`, `REQ-8857`) |
+| ------------- | -------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------- |
+| `Error`       | `Error` (1)                                        | Non-zero (default `--fail-on error`)            | `error`                                           | `error`                                                      | `error`                                                   | `major`                                                        |
+| `Warning`     | `Warning` (2)                                      | Zero by default                                 | `warning`                                         | `warning`                                                    | `warning`                                                 | `minor`                                                        |
+| `Information` | `Information` (3)                                  | Zero by default                                 | `information`                                     | `note`                                                       | `notice`                                                  | `info`                                                         |
+| `Hint`        | `Hint` (4)                                         | Zero by default                                 | `hint`                                            | `note`                                                       | `notice`                                                  | `info`                                                         |
 
 `DiagnosticKind::configurable_at`
 (`crates/vlie-common/src/diagnostics/meta/mod.rs`) keeps hard compiler
@@ -270,8 +270,8 @@ deduplicate in `all_diagnostics` (`J06010`, Java version-gate codes, and
 different constructs, so they never report the same one: `K04002` comes
 from inference for a use and from the import map for an import
 (`SPC-1550`), and `K21002` comes from flow analysis for a local or a
-parameter and from inference for the property of a Java getter
-(`SPC-1720`).
+parameter and from inference for a property, a Java field, an enum entry
+and the implicit `it` (`SPC-1720`).
 
 - Resolution and type failures produce absorbing `ResolvedName::Error`
   and `TypeKind::Error` values so one root cause emits one diagnostic
@@ -360,11 +360,11 @@ parameter and from inference for the property of a Java getter
   `AndroidLint` names, and `// noinspection` matches Vlie codes and
   declared `Vlie` or `AndroidLint` names. These matches require a
   configurable per-file base level (`REQ-3425`), except that Kotlin
-  `@Suppress` silences the invisible-access errors by their kotlinc
-  names (`SPC-0240`). Same-line and range markers match only
-  configurable `vlie_only` diagnostics, using the owning tool of
-  declared names for foreign markers and the comment vocabulary for
-  `// vlie:ignore` (`SPC-0240`).
+  `@Suppress` silences invisible-access errors (`K04002`–`K04004`) and
+  `K13005` by their kotlinc names (`SPC-0240`). Same-line and range
+  markers match only configurable `vlie_only` diagnostics, using the
+  owning tool of declared names for foreign markers and the comment
+  vocabulary for `// vlie:ignore` (`SPC-0240`).
 
 ### Corpus coverage tracking
 

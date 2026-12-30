@@ -2,7 +2,7 @@
 //! tests: J33049 attribute-newer-than-class-file-version
 //! xlint: classfile
 //! compilation: J33049
-//! verdict: javac 25.0.5 accept h=279c2fd29e54509f compiler.warn.future.attr@0:0
+//! verdict: javac 27.0.1.1 accept h=279c2fd29e54509f compiler.warn.future.attr@0:0
 // A record's class file relabelled major version 52, whose `Record`
 // attribute only major version 58 defines, so javac ignores it.
 // ===== file: classfiles/Rec.class =====

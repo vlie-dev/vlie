@@ -34,8 +34,12 @@ use la_arena::Arena;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use vlie_hir::{BindingId, Body, BodyScopes, Expr, ExprId, ForEachOp, LabelId, Pat, PatId, Stmt};
+use vlie_hir::{
+    BindingId, Body, BodyScopes, BodySourceMap, BodyWithSourceMap, Expr, ExprId, ForEachOp,
+    LabelId, Pat, PatId, Stmt,
+};
 
+use crate::SwitchCoverage;
 use crate::cfg::{
     BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
     compute_predecessors, empty_block,
@@ -51,19 +55,21 @@ use crate::cfg::{
 /// Functions without a body (`body.body_expr == None`) yield a trivial
 /// `entry → exit` graph.
 ///
-/// `expected_exhaustive` holds the switches that complete normally only
-/// through their arms, with no edge from the selector past them (JLS 14.22).
+/// `switches` names the switches that complete normally only through their
+/// arms, with no edge from the selector past them (JLS 14.22), and those whose
+/// last group's end gives the code after them no assignment state.
 pub fn cfg<'db>(
     body: &Body<'db>,
     scopes: &BodyScopes<'db>,
     constants: &vlie_resolve::constant::BodyConstants<'db>,
-    expected_exhaustive: &FxHashSet<ExprId<'db>>,
+    switches: &SwitchCoverage<'db>,
 ) -> Cfg<'db> {
     build_body(CfgBuilder::new(
         body,
         scopes,
         constants,
-        expected_exhaustive,
+        &switches.expected_exhaustive,
+        &switches.uncovered_groups,
         tracked_locals(body),
     ))
 }
@@ -72,6 +78,9 @@ pub fn cfg<'db>(
 #[derive(Default)]
 pub(crate) struct KotlinInputs<'db> {
     pub(crate) exhaustive: FxHashSet<ExprId<'db>>,
+    /// The `when`s with a subject and no `else` that have a value without a
+    /// branch, each with whether the subject's domain is finite.
+    pub(crate) missing_cases: Vec<(ExprId<'db>, bool)>,
     pub(crate) nothing_calls: FxHashSet<ExprId<'db>>,
 }
 
@@ -83,24 +92,26 @@ pub(crate) struct KotlinInputs<'db> {
 /// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
 /// continuation, and dead code starts from the vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
-    body: &Body<'db>,
-    scopes: &BodyScopes<'db>,
-    compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    bwsm: &BodyWithSourceMap<'db>,
+    assignment_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     inputs: &KotlinInputs<'db>,
     names_unknown_label: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cfg<'db> {
     let constants = Default::default();
+    let uncovered_groups = Default::default();
     let mut builder = CfgBuilder::new(
-        body,
-        scopes,
+        &bwsm.body,
+        &bwsm.scopes,
         &constants,
         &inputs.exhaustive,
-        tracked_locals(body),
+        &uncovered_groups,
+        tracked_locals(&bwsm.body),
     );
     builder.kotlin = Some(KotlinFlow {
-        compound_assign_rebinds,
+        source_map: &bwsm.source_map,
+        assignment_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
         nothing_calls: &inputs.nothing_calls,
@@ -191,6 +202,8 @@ struct CfgBuilder<'a, 'db> {
     constants: &'a vlie_resolve::constant::BodyConstants<'db>,
     /// Switches with no edge past their arms; see [`cfg`].
     expected_exhaustive: &'a FxHashSet<ExprId<'db>>,
+    /// See [`SwitchCoverage::uncovered_groups`].
+    uncovered_groups: &'a FxHashSet<ExprId<'db>>,
     tasks: Vec<Task<'a, 'db>>,
     /// The current expression's entry or the result left by its children.
     current: Option<BasicBlockId<'db>>,
@@ -222,10 +235,13 @@ struct CfgBuilder<'a, 'db> {
     /// Block-bodied arms of a switch *expression* that control leaves the
     /// switch from, each with its switch expression ([`Cfg::switch_arm_blocks`]).
     switch_arm_blocks: Vec<(ExprId<'db>, ExprId<'db>)>,
-    /// Switch-*expression* nodes whose join is unreachable — no arm yields a
-    /// value (every arm throws/returns): a `SwitchExpressionNoResultExpressions`
-    /// error.
+    /// Switch-*expression* nodes with no result expression (no expression
+    /// arm and no `yield`): a `SwitchExpressionNoResultExpressions` error.
     switch_no_result: Vec<ExprId<'db>>,
+    /// Each Java switch *expression*'s block that dispatches on the selector
+    /// and its join block, an inner switch before the one around it, for
+    /// [`CfgBuilder::continue_past_switch_expressions`].
+    switch_joins: Vec<(BasicBlockId<'db>, BasicBlockId<'db>)>,
     /// See [`Cfg::locals`].
     locals: Arc<[BindingId<'db>]>,
     /// See [`Cfg::declared_with_value`]. A lambda's builder takes the set
@@ -249,13 +265,15 @@ struct CfgBuilder<'a, 'db> {
 }
 
 struct KotlinFlow<'a, 'db> {
+    /// Declaration kinds distinguish local functions from local variables.
+    source_map: &'a BodySourceMap<'db>,
     /// Every `try` with a `finally`, for
     /// [`CfgBuilder::cut_uncompleted_finallys`].
     finallys: Vec<NormalFinally<'db>>,
     /// Whether the compound assignment, `binding op= value`, writes a new
     /// value to `binding`, rather than mutating the value it holds through
     /// an assignment operator such as `plusAssign`.
-    compound_assign_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    assignment_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     /// Whether the lambda is run at least once before the call it is passed
     /// to completes ([`crate::NestedGraph::called_in_place`]).
     called_in_place: &'a dyn Fn(ExprId<'db>) -> bool,
@@ -283,6 +301,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         scopes: &'a BodyScopes<'db>,
         constants: &'a vlie_resolve::constant::BodyConstants<'db>,
         expected_exhaustive: &'a FxHashSet<ExprId<'db>>,
+        uncovered_groups: &'a FxHashSet<ExprId<'db>>,
         locals: Arc<[BindingId<'db>]>,
     ) -> Self {
         let mut blocks = Arena::new();
@@ -293,6 +312,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             scopes,
             constants,
             expected_exhaustive,
+            uncovered_groups,
             tasks: Vec::new(),
             current: Some(entry),
             blocks,
@@ -309,6 +329,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             switch_join_stack: Vec::new(),
             switch_arm_blocks: Vec::new(),
             switch_no_result: Vec::new(),
+            switch_joins: Vec::new(),
             locals,
             declared_with_value: FxHashSet::default(),
             root: body.body_expr,
@@ -336,15 +357,52 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             return;
         }
         let mut reached = FxHashSet::default();
-        let mut pending = vec![self.entry];
-        while let Some(block) = pending.pop() {
-            if reached.insert(block) {
-                pending.extend(self.blocks[block].successors());
-            }
-        }
+        self.reach_from(self.entry, &mut reached);
         for f in finallys {
             if reached.contains(&f.try_entry) && !reached.contains(&f.entry) {
                 self.set_terminator(f.end, Terminator::Unreachable);
+            }
+        }
+    }
+
+    /// Continue past each Java switch expression whose selector is reached and
+    /// whose join block isn't: it has no arm, or every arm ends in a jump or
+    /// an endless loop. An expression ends no path, whatever its arms do, so
+    /// JLS 14.22 and javac's `Flow.AliveAnalyzer` take the code after it as
+    /// reachable. No arm gives that code a state, so it starts from the
+    /// vacuous one, as javac's `Flow.AssignAnalyzer` starts it.
+    fn continue_past_switch_expressions(&mut self) {
+        let joins = std::mem::take(&mut self.switch_joins);
+        if joins.is_empty() {
+            return;
+        }
+        let mut reached = FxHashSet::default();
+        self.reach_from(self.entry, &mut reached);
+        // An edge added for one switch can make a later one's selector or the
+        // join of the switch around it reachable, and the order of `joins`
+        // has both after it.
+        for (dispatch, join) in joins {
+            if !reached.contains(&dispatch) || reached.contains(&join) {
+                continue;
+            }
+            let handler = self.blocks[join].exception;
+            let vacuous = self.blocks.alloc(empty_block(handler));
+            self.emit(vacuous, CfgOp::Vacuous);
+            self.set_goto(vacuous, join);
+            if let Terminator::Switch { default, .. } = &mut self.blocks[dispatch].terminator {
+                *default = Some(vacuous);
+            }
+            self.reach_from(vacuous, &mut reached);
+        }
+    }
+
+    /// Add to `reached` the blocks `start` leads to through blocks that
+    /// aren't in it.
+    fn reach_from(&self, start: BasicBlockId<'db>, reached: &mut FxHashSet<BasicBlockId<'db>>) {
+        let mut pending = vec![start];
+        while let Some(block) = pending.pop() {
+            if reached.insert(block) {
+                pending.extend(self.blocks[block].successors());
             }
         }
     }
@@ -356,6 +414,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         declared_with_value: Arc<FxHashSet<BindingId<'db>>>,
     ) -> (Cfg<'db>, FxHashSet<BindingId<'db>>) {
         self.cut_uncompleted_finallys();
+        self.continue_past_switch_expressions();
         let predecessors = compute_predecessors(&self.blocks);
         let dead_predecessors = compute_dead_predecessors(&self.blocks);
 
@@ -462,7 +521,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Expr::LocalRef(b) => Some(*b),
             Expr::Path(p) if p.segments.len() == 1 => self
                 .scopes
-                .local_named(expr, &p.segments[0])
+                .bindings_named(self.scopes.scope_of(expr), &p.segments[0])
+                .map(|(_, binding)| binding)
+                .find(|&binding| {
+                    self.kotlin
+                        .as_ref()
+                        .is_none_or(|flow| !flow.source_map.is_kotlin_local_function(binding))
+                })
                 .or_else(|| self.property_under_construction(&p.segments[0])),
             Expr::FieldAccess { receiver, name }
                 if self.is_instance_under_construction(*receiver) =>

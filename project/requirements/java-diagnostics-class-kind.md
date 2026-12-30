@@ -465,19 +465,24 @@ release that reads no `permits` clause reports REQ-5252's code instead.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/PermittedSubtypeNotClosed_negative.java,
-  tests/diagnostics/java/14-class-kind-semantics/SealedTypeWithoutSubtypes.java]
+  tests/diagnostics/java/14-class-kind-semantics/SealedTypeWithoutSubtypes.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries_interface.java]
 
 A `sealed` class or interface whose permitted subclasses, written in
 `permits` or implied by the compilation unit, are none MUST fire J14017
 SealedTypeWithoutSubtypes over its header, because javac 25's
 `Attr.attribClass` reports
 `compiler.err.sealed.class.must.have.subclasses` for a sealed class with
-an empty permitted list (JLS 8.1.6, 9.1.4).
+an empty permitted list (JLS 8.1.6, 9.1.4). At a release that reads no
+`permits` clause, only the compilation unit implies permitted
+subclasses, because `javac` keeps the `sealed` modifier there and skips
+the clause.
 
 ## REQ-6847
 

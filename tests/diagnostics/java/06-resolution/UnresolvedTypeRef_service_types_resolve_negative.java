@@ -1,7 +1,7 @@
 //! tests: J06007 service-types-resolve
 //! tests: J06001 service-qualifier-is-a-package
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f99f72f95a99f822
+//! verdict: javac 27.0.1.1 accept h=f99f72f95a99f822
 // ===== file: m/p/Task.java =====
 package p;
 

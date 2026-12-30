@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Combined runner for the eight layer gold trees under `tests/layers/`
-//! and the reachability agreement check over `tests/diagnostics/java/`.
+//! Combined runner for the eight layer gold trees under `tests/layers/`.
 //!
 //! Each fixture has its own trial and database. Running them in one process
 //! shares the JDK and standard library indexes across all trials.
@@ -10,12 +9,10 @@
 //! Filter or regenerate a single layer dump with:
 //! `UPDATE_EXPECT=1 cargo test --workspace --test layers -- cst::`
 
-mod reachability_agreement;
-
 use libtest_mimic::Arguments;
 use vlie_common::Language;
 use vlie_gold::GoldWriter;
-use vlie_gold::layer::{layer_trials, retain_listed};
+use vlie_gold::layer::layer_trials;
 
 fn render_lexer(writer: &GoldWriter) -> String {
     (0..writer.files().len())
@@ -98,10 +95,9 @@ fn render_flow(writer: &GoldWriter) -> String {
                 Language::Java => {
                     let body = vlie_hir::function_body(db.db(), *function);
                     let infer = vlie_infer::inference(db.db(), *function);
-                    let view = vlie_def::ClassViewKey::of_file(db.db(), function.file(db.db()));
-                    let exhaustive =
-                        vlie_cfg::expected_exhaustive_switches(db.db(), view, &body.body, &infer);
-                    let is_enhanced = |switch| exhaustive.contains(&switch);
+                    let switches =
+                        vlie_cfg::SwitchCoverage::of_body(db.db(), *function, &body, &infer);
+                    let is_enhanced = |switch| switches.expected_exhaustive.contains(&switch);
                     let facts = vlie_resolve::SwitchFacts::new(*function, &is_enhanced);
                     let constants = vlie_resolve::constant::body_constants_with(
                         db.db(),
@@ -109,7 +105,7 @@ fn render_flow(writer: &GoldWriter) -> String {
                         &body,
                         &facts,
                     );
-                    vlie_cfg::cfg(&body.body, &body.scopes, &constants, &exhaustive)
+                    vlie_cfg::cfg(&body.body, &body.scopes, &constants, &switches)
                 }
                 // The Kotlin builder the flow diagnostics run, with its dead
                 // edges; a declaration with no body has the `entry -> exit`
@@ -148,8 +144,5 @@ fn main() {
     trials.extend(layer_trials("types", "types", render_types));
     trials.extend(layer_trials("flow", "flow", render_flow));
     trials.extend(layer_trials("semantic", "semantic", render_semantic));
-    let mut agreement = reachability_agreement::trials();
-    retain_listed(&mut agreement);
-    trials.extend(agreement);
     libtest_mimic::run(&args, trials).exit();
 }

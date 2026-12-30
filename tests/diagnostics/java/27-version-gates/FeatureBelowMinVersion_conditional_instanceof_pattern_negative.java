@@ -1,7 +1,7 @@
 //! release: 17
 //! tests: J27014 conditional-instanceof-pattern
 //! expect: none
-//! verdict: javac 25.0.5 accept h=33070427110295d9
+//! verdict: javac 27.0.1.1 accept h=33070427110295d9
 import java.util.Collection;
 import java.util.List;
 

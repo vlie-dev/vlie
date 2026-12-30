@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=ca84558e6406eb62 compiler.err.unreachable.stmt@9:17
+//! verdict: javac 27.0.1.1 reject h=ca84558e6406eb62 compiler.err.unreachable.stmt@9:17
 class N {
     void use(int i) {}
 

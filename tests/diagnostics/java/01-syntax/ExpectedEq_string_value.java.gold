@@ -1,10 +1,12 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=e9f71e7ae8ee2879 compiler.err.annotation.value.must.be.name.value@4:15 compiler.err.expected@4:19 compiler.err.illegal.start.of.type@4:20
+//! verdict: javac 27.0.1.1 reject h=a07dd215a7864558 compiler.err.annotation.value.must.be.name.value@4:15 compiler.err.expected@4:19
 class A {
     @interface V { String name() default ""; int a() default 0; }
-    @V(a = 1, name "two") int string; //~ J01025 element-pair-without-equals
+    @V(a = 1, name"two") int string; //~ J01025 element-pair-without-equals
+    //~^ J01101
 }
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  4:15..4:19    "name"
 J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  4:19..4:19    ""

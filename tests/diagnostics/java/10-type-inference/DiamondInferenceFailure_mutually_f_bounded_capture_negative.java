@@ -1,6 +1,6 @@
 //! tests: J10001 mutually-f-bounded-capture
 //! expect: none
-//! verdict: javac 25.0.5 accept h=44495001d194bda2
+//! verdict: javac 27.0.1.1 accept h=44495001d194bda2
 // `S` and `P` name each other in their bounds, so the capture of
 // `Show<?, ?>` bounds `CAP_S` by `Shape<CAP_S, CAP_P>` and `CAP_P` by
 // `Para<CAP_S, CAP_P, ? extends TextRun>`, every fresh variable put into

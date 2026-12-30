@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=95ed2e0f0c90c0b7 UNRESOLVED_REFERENCE@5:17
+// Kotlin hides JVM-only `INSTANCE` on `kotlin.Unit`; only Java callers
+// resolve `Unit.INSTANCE`.
+fun bad(): Unit {
+    return Unit.INSTANCE //~ K06004
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'INSTANCE'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:12..5:25    "Unit.INSTANCE"

@@ -1,0 +1,58 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=8fa749add1cdfb9d TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@3:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@5:15 INITIALIZER_TYPE_MISMATCH@10:25 UNINITIALIZED_VARIABLE@16:17 VAL_REASSIGNMENT@22:9 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@26:10 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@28:9 INITIALIZER_TYPE_MISMATCH@34:30 INITIALIZER_TYPE_MISMATCH@42:25
+//! tests: K06004 init-block-constructor-parameters-amid-errors
+fun loopA() = loopB()
+         // ^^^^^^^^^ K10001 mutual-recursion
+fun loopB() = loopA()
+         // ^^^^^^^^^ K10001 mutual-recursion
+
+class Named(name: String) {
+    init {
+        val length: Int = name
+                       // ^^^^ K08001 init-block-reads-constructor-parameter
+    }
+
+    init {
+        val unset: Int
+        println(unset)
+             // ^^^^^ K21001 init-block-local-read-before-assignment
+    }
+
+    init {
+        val fixed = 1
+        fixed = 2
+     // ^^^^^ K21002 init-block-val-reassigned
+    }
+
+    init {
+      // ^ K10001 call-into-cycle
+        loopA()
+     // ^^^^^^^ K10001 call-into-cycle
+    }
+
+    class Nested(count: Int) {
+        init {
+            val text: String = count
+                            // ^^^^^ K08001 nested-class-init-block
+        }
+    }
+}
+
+object Single {
+    init {
+        val number: Int = "one"
+                       // ^^^^^ K08001 object-init-block
+    }
+}
+
+## Diagnostics
+  (count: 9)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  3:13..3:22    "= loopB()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopB' depends on itself. Declare an explicit return type.  5:13..5:22    "= loopA()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  10:27..10:31  "name"
+K21001    KUninitializedVariable               Variable 'unset' is read before it is assigned. Assign it on every path before this use.  16:17..16:22  "unset"
+K21002    KValReassignment                     'fixed' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  22:9..22:18   "fixed = 2"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  26:10..26:11  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  28:9..28:16   "loopA()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  34:32..34:37  "count"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  42:27..42:32  ""one""

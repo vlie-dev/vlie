@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=769e85fb01b056a4 compiler.err.unreachable.stmt@8:9 compiler.err.var.might.not.have.been.initialized@11:9
+//! verdict: javac 27.0.1.1 reject h=769e85fb01b056a4 compiler.err.unreachable.stmt@8:9 compiler.err.var.might.not.have.been.initialized@11:9
 // A local the dead code after `return` declares is read there before it is
 // assigned; the dead code starts with every earlier local assigned (JLS 16).
 class VariableMightNotBeInitialized_read_in_unreachable_code {

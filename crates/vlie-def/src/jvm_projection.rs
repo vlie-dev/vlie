@@ -15,6 +15,9 @@
 //! which lives on the outer class, holds an initializer, which no name finds.
 
 mod value_classes;
+mod wildcards;
+
+use wildcards::{MappingScope, WildcardPolicy, builtin_variance, jvm_suppress_wildcards};
 
 use std::sync::Arc;
 
@@ -22,6 +25,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_salsa::{Db, SourceFile};
 
+use crate::decl_provider::DeclKind;
 use crate::item_tree::{
     ClassItem, ClassKind, ConstructorItem, FieldItem, FileAstId, FunctionItem, InitializerItem,
     Item, ItemTree, MemberItem, Modifiers, Name, Nullability, ParamItem, PrimitiveType,
@@ -138,6 +142,7 @@ fn project(
     module: Option<&str>,
     values: value_classes::ValueClasses<'_>,
 ) -> JvmProjection {
+    let file_wildcards = WildcardPolicy::Default.apply(&tree.file_annotations);
     let mut projector = Projector {
         module: module.map(jvm_names::normalize_module_name),
         inherited,
@@ -150,6 +155,9 @@ fn project(
             .unwrap_or_default(),
         appended: Vec::new(),
         names: FxHashMap::default(),
+        wildcards: file_wildcards,
+        class_scope: Vec::new(),
+        type_params: Vec::new(),
     };
     let mut items: Vec<Item> = tree
         .items
@@ -194,6 +202,9 @@ struct Projector<'a> {
     types: TypeMapper<'a>,
     package: Vec<Name>,
     appended: Vec<AppendedMember>,
+    wildcards: WildcardPolicy,
+    class_scope: Vec<Name>,
+    type_params: Vec<Name>,
 }
 
 /// The members a class projection builds: its slots, then what it appends,
@@ -213,6 +224,13 @@ impl Projector<'_> {
     /// The projection of `class`, the Kotlin class at `loc` whose class path
     /// is `path`.
     fn class(&mut self, class: &ClassItem, loc: &ItemLoc, path: &[Name]) -> ClassItem {
+        let saved_wildcards = self.wildcards;
+        let saved_scope_len = self.class_scope.len();
+        let saved_tp_len = self.type_params.len();
+        self.wildcards = self.wildcards.apply(&class.annotations);
+        self.class_scope = path.to_vec();
+        self.type_params
+            .extend(class.type_params.iter().map(|tp| tp.name.clone()));
         // An `actual` constructor has the defaults its `expect` one writes.
         let actualized;
         let class = if class.modifiers.contains(Modifiers::ACTUAL)
@@ -236,7 +254,10 @@ impl Projector<'_> {
                 .members
                 .iter()
                 .find_map(|m| match m {
-                    MemberItem::Constructor(c) => Some(self.params(&c.params)),
+                    MemberItem::Constructor(c) => {
+                        let policy = self.wildcards.apply(&c.annotations);
+                        Some(self.params(&c.params, policy))
+                    }
                     _ => None,
                 })
                 .unwrap_or_default()
@@ -284,10 +305,11 @@ impl Projector<'_> {
                     } else {
                         jvm_visibility(c.visibility)
                     };
-                    c.params = self.params(&c.params);
+                    let ctor_policy = self.wildcards.apply(&c.annotations);
+                    c.params = self.params(&c.params, ctor_policy);
                     for params in overloads {
                         let mut copy = c.clone();
-                        copy.params = self.params(&params);
+                        copy.params = self.params(&params, ctor_policy);
                         members.append(MemberItem::Constructor(copy), kotlin.clone());
                     }
                     MemberItem::Constructor(c)
@@ -360,6 +382,12 @@ impl Projector<'_> {
         if projected.visibility == Visibility::Internal {
             projected.visibility = Visibility::Public;
         }
+        // On the JVM, a top-level Kotlin `private` declaration compiles to a
+        // package-private class so same-package Java code can access it while
+        // cross-package Java callers and nested `private` classes remain barred.
+        if loc.nesting.is_empty() && projected.visibility == Visibility::Private {
+            projected.visibility = Visibility::PackagePrivate;
+        }
         projected.type_params = self.type_params(&class.type_params);
         // A class file names its superclass, `java.lang.Object` included;
         // only an interface's is left out. A Kotlin class with none written
@@ -368,7 +396,7 @@ impl Projector<'_> {
         projected.superclass = class
             .superclass
             .as_ref()
-            .map(|t| self.types.map(t, Position::Reference))
+            .map(|t| self.map_type(t, Position::Reference, WildcardPolicy::Suppress))
             .filter(|t| !is_object(t))
             .or_else(|| {
                 matches!(projected.kind, ClassKind::Class).then(|| TypeRef::Named {
@@ -382,7 +410,7 @@ impl Projector<'_> {
         projected.interfaces = class
             .interfaces
             .iter()
-            .map(|t| self.types.map(t, Position::Reference))
+            .map(|t| self.map_type(t, Position::Reference, WildcardPolicy::Suppress))
             .collect();
         let base = members.slots.len() as u32;
         for (offset, (_, kotlin)) in members.appended.iter().enumerate() {
@@ -395,6 +423,9 @@ impl Projector<'_> {
         let mut all = members.slots;
         all.extend(members.appended.into_iter().map(|(member, _)| member));
         projected.members = all.into_boxed_slice();
+        self.wildcards = saved_wildcards;
+        self.class_scope.truncate(saved_scope_len);
+        self.type_params.truncate(saved_tp_len);
         projected
     }
 
@@ -625,12 +656,17 @@ impl Projector<'_> {
             projected.name = Name::new(jvm.name.as_str());
             self.names.insert(f.ast_id, vec![jvm]);
         }
+        let saved_tp_len = self.type_params.len();
+        self.type_params
+            .extend(f.type_params.iter().map(|tp| tp.name.clone()));
+        let method_policy = self.wildcards.apply(&f.annotations);
+        let return_policy = method_policy.for_return_or_field();
         let overloads = overload_params(&written, &f.annotations);
-        projected.params = self.params(&written);
+        projected.params = self.params(&written, method_policy);
         projected.receiver_type = None;
         projected.context_params = Box::default();
         projected.return_type = match &f.return_type {
-            Some(t) => Some(self.types.map(t, Position::Return)),
+            Some(t) => Some(self.map_type(t, Position::Return, return_policy)),
             None if f.has_expression_body => None,
             None => Some(TypeRef::Primitive(PrimitiveType::Void)),
         };
@@ -639,30 +675,39 @@ impl Projector<'_> {
         // micronaut's `KotlinInterceptedMethodImpl` calls one from Java.
         let suspend = f.modifiers.contains(Modifiers::SUSPEND);
         if suspend {
-            projected.params = self.suspend_params(&projected.params, f);
+            projected.params = self.suspend_params(&projected.params, f, return_policy);
             projected.return_type = Some(named(&["java", "lang"], "Object", Box::new([])));
         }
         for params in overloads {
             let mut copy = projected.clone();
-            copy.params = self.params(&params);
+            copy.params = self.params(&params, method_policy);
             if suspend {
-                copy.params = self.suspend_params(&copy.params, f);
+                copy.params = self.suspend_params(&copy.params, f, return_policy);
             }
             members.append(MemberItem::Method(copy), kotlin.clone());
         }
+        self.type_params.truncate(saved_tp_len);
         MemberItem::Method(projected)
     }
 
     /// `params` with the continuation a `suspend` function `f` takes last:
     /// A continuation of `f`'s result, `Unit` where it writes none, and
     /// any continuation where an expression body leaves it to inference.
-    fn suspend_params(&self, params: &[ParamItem], f: &FunctionItem) -> Box<[ParamItem]> {
+    fn suspend_params(
+        &self,
+        params: &[ParamItem],
+        f: &FunctionItem,
+        return_policy: WildcardPolicy,
+    ) -> Box<[ParamItem]> {
+        let scope = self.mapping_scope();
         let args = match &f.return_type {
-            Some(t) => self.types.continuation_args(t),
+            Some(t) => self.types.continuation_args(t, return_policy, &scope),
             None if f.has_expression_body => Box::new([TypeRef::Wildcard { bound: None }]),
-            None => self
-                .types
-                .continuation_args(&named(&["kotlin"], "Unit", Box::new([]))),
+            None => self.types.continuation_args(
+                &named(&["kotlin"], "Unit", Box::new([])),
+                return_policy,
+                &scope,
+            ),
         };
         let continuation = ParamItem {
             name: Name::new("$completion"),
@@ -787,15 +832,15 @@ impl Projector<'_> {
         if p.modifiers.contains(Modifiers::CONST) {
             modifiers |= Modifiers::CONST;
         }
+        let field_policy = self.wildcards.apply(&p.annotations).for_return_or_field();
         MemberItem::Field(FieldItem {
             ast_id: p.ast_id,
             name: Name::new(name),
             visibility: jvm_visibility(p.visibility),
             modifiers,
-            type_ref: p
-                .type_ref
-                .as_ref()
-                .map_or(TypeRef::Error, |t| self.types.map(t, Position::Top)),
+            type_ref: p.type_ref.as_ref().map_or(TypeRef::Error, |t| {
+                self.map_type(t, Position::Top, field_policy)
+            }),
             annotations: p.annotations.clone(),
             has_initializer: p.has_initializer,
         })
@@ -850,14 +895,16 @@ impl Projector<'_> {
     }
 
     fn accessor_params(&self, p: &PropertyItem) -> Vec<ParamItem> {
+        let policy = self.wildcards.apply(&p.annotations);
         let mut params = p.context_params.to_vec();
         for param in &mut params {
-            param.type_ref = self.types.map(&param.type_ref, Position::Top);
+            let param_policy = policy.apply(&param.annotations);
+            param.type_ref = self.map_type(&param.type_ref, Position::Top, param_policy);
         }
         if let Some(receiver) = &p.receiver_type {
             params.push(ParamItem {
                 name: Name::new(format!("$this${}", p.name)),
-                type_ref: self.types.map(receiver, Position::Top),
+                type_ref: self.map_type(receiver, Position::Top, policy),
                 has_default: false,
                 annotations: Box::default(),
                 modifiers: Modifiers::EMPTY,
@@ -867,7 +914,11 @@ impl Projector<'_> {
     }
 
     fn getter(&mut self, p: &PropertyItem, name: SmolStr, is_static: bool) -> FunctionItem {
-        FunctionItem {
+        let saved_tp_len = self.type_params.len();
+        self.type_params
+            .extend(p.type_params.iter().map(|tp| tp.name.clone()));
+        let return_policy = self.wildcards.apply(&p.annotations).for_return_or_field();
+        let item = FunctionItem {
             ast_id: p.ast_id,
             name: Name::new(name),
             visibility: jvm_visibility(p.visibility),
@@ -880,7 +931,7 @@ impl Projector<'_> {
             return_type: p
                 .type_ref
                 .as_ref()
-                .map(|t| self.types.map(t, Position::Top)),
+                .map(|t| self.map_type(t, Position::Top, return_policy)),
             receiver_type: None,
             context_params: Box::new([]),
             annotations: p.annotations.clone(),
@@ -888,21 +939,26 @@ impl Projector<'_> {
             has_expression_body: p.type_ref.is_none(),
             has_default_value: false,
             throws: Box::new([]),
-        }
+        };
+        self.type_params.truncate(saved_tp_len);
+        item
     }
 
     fn setter(&mut self, p: &PropertyItem, name: SmolStr, is_static: bool) -> FunctionItem {
+        let saved_tp_len = self.type_params.len();
+        self.type_params
+            .extend(p.type_params.iter().map(|tp| tp.name.clone()));
+        let param_policy = self.wildcards.apply(&p.annotations);
         let param = ParamItem {
             name: Name::new("value"),
-            type_ref: p
-                .type_ref
-                .as_ref()
-                .map_or(TypeRef::Error, |t| self.types.map(t, Position::Top)),
+            type_ref: p.type_ref.as_ref().map_or(TypeRef::Error, |t| {
+                self.map_type(t, Position::Top, param_policy)
+            }),
             has_default: false,
             annotations: Box::new([]),
             modifiers: Modifiers::EMPTY,
         };
-        FunctionItem {
+        let item = FunctionItem {
             ast_id: p.ast_id,
             name: Name::new(name),
             visibility: jvm_visibility(p.setter_visibility.unwrap_or(p.visibility)),
@@ -917,7 +973,9 @@ impl Projector<'_> {
             has_expression_body: false,
             has_default_value: false,
             throws: Box::new([]),
-        }
+        };
+        self.type_params.truncate(saved_tp_len);
+        item
     }
 
     /// The element an annotation class's property `p` is: an abstract
@@ -944,12 +1002,26 @@ impl Projector<'_> {
         element
     }
 
-    fn params(&mut self, params: &[ParamItem]) -> Box<[ParamItem]> {
+    /// The names in scope where the projector maps a type now.
+    fn mapping_scope(&self) -> MappingScope<'_> {
+        MappingScope {
+            package: &self.package,
+            class_scope: &self.class_scope,
+            type_params: &self.type_params,
+        }
+    }
+
+    fn map_type(&self, t: &TypeRef, position: Position, policy: WildcardPolicy) -> TypeRef {
+        self.types.map(t, position, policy, &self.mapping_scope())
+    }
+
+    fn params(&mut self, params: &[ParamItem], policy: WildcardPolicy) -> Box<[ParamItem]> {
         params
             .iter()
             .map(|p| {
                 let mut p = p.clone();
-                let mapped = self.types.map(&p.type_ref, Position::Top);
+                let param_policy = policy.apply(&p.annotations);
+                let mapped = self.map_type(&p.type_ref, Position::Top, param_policy);
                 // A Kotlin `vararg xs: Int` writes the element type, and the
                 // JVM parameter is the array `int...`, as Java declares one.
                 p.type_ref = if p.modifiers.contains(Modifiers::VARARG) {
@@ -974,7 +1046,7 @@ impl Projector<'_> {
                 tp.bounds = tp
                     .bounds
                     .iter()
-                    .map(|b| self.types.map(b, Position::Reference))
+                    .map(|b| self.map_type(b, Position::Reference, WildcardPolicy::Suppress))
                     .filter(|b| !is_object(b))
                     .collect();
                 tp
@@ -1235,41 +1307,45 @@ impl<'a> TypeMapper<'a> {
         is_kotlin_name(&dotted).then_some(dotted)
     }
 
-    fn argument(&self, arg: &TypeRef, owner: &str, index: usize) -> TypeRef {
-        let TypeRef::Annotated {
-            annotations, inner, ..
-        } = arg
-        else {
-            return self.map(arg, Position::Reference);
-        };
-        let mapped = self.map(inner, Position::Reference);
-        if has_annotation(annotations, "JvmSuppressWildcards")
-            || !has_annotation(annotations, "JvmWildcard")
-            || matches!(mapped, TypeRef::Wildcard { .. })
-        {
-            return mapped;
-        }
-        let variance = match (owner, index) {
-            (
-                "kotlin.collections.List"
-                | "kotlin.collections.Set"
-                | "kotlin.collections.Collection"
-                | "kotlin.collections.Iterable"
-                | "kotlin.collections.Iterator"
-                | "kotlin.sequences.Sequence",
-                0,
-            )
-            | ("kotlin.collections.Map", 1) => WildcardBound::Extends,
-            ("kotlin.Comparable", 0) => WildcardBound::Super,
-            _ => return mapped,
-        };
-        TypeRef::Wildcard {
-            bound: Some((variance, Box::new(mapped))),
+    fn is_final_type_arg(&self, ty: &TypeRef, scope: &MappingScope<'_>) -> bool {
+        match ty.unannotated() {
+            TypeRef::Primitive(_) | TypeRef::Array { .. } => true,
+            TypeRef::TypeVariable { .. }
+            | TypeRef::Wildcard { .. }
+            | TypeRef::Intersection(_)
+            | TypeRef::Function { .. }
+            | TypeRef::Error => false,
+            TypeRef::DefinitelyNonNull(inner) => self.is_final_type_arg(inner, scope),
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                ..
+            } => {
+                if qualifier.is_empty() && type_args.is_empty() && scope.is_type_param(name) {
+                    return false;
+                }
+                if let Some(kotlin) = self.builtin(qualifier, name) {
+                    return kotlin_primitive(&kotlin).is_some()
+                        || primitive_array(&kotlin).is_some()
+                        || matches!(
+                            kotlin.as_str(),
+                            "kotlin.String" | "kotlin.Unit" | "kotlin.Nothing" | "kotlin.Array"
+                        );
+                }
+                self.value_classes.is_final_class(scope, ty.unannotated())
+            }
+            TypeRef::Annotated { .. } => false,
         }
     }
 
     /// The JVM continuation's type arguments for a written suspend result.
-    fn continuation_args(&self, result: &TypeRef) -> Box<[TypeRef]> {
+    fn continuation_args(
+        &self,
+        result: &TypeRef,
+        policy: WildcardPolicy,
+        scope: &MappingScope<'_>,
+    ) -> Box<[TypeRef]> {
         if let TypeRef::Named {
             qualifier,
             name,
@@ -1289,12 +1365,67 @@ impl<'a> TypeMapper<'a> {
         Box::new([TypeRef::Wildcard {
             bound: Some((
                 WildcardBound::Super,
-                Box::new(self.map(result, Position::Reference)),
+                Box::new(self.map(result, Position::Reference, policy, scope)),
             )),
         }])
     }
 
-    fn map(&self, t: &TypeRef, position: Position) -> TypeRef {
+    fn argument(
+        &self,
+        arg: &TypeRef,
+        variance: Option<WildcardBound>,
+        policy: WildcardPolicy,
+        scope: &MappingScope<'_>,
+    ) -> TypeRef {
+        let (annotations, inner) = match arg {
+            TypeRef::Annotated {
+                annotations, inner, ..
+            } => (annotations.as_ref(), inner.as_ref()),
+            other => (&[][..], other),
+        };
+        let suppress = jvm_suppress_wildcards(annotations);
+        let explicit_wildcard = has_annotation(annotations, "JvmWildcard");
+        let arg_policy = policy.apply(annotations);
+        // Inside an invariant type parameter (such as `MutableList<E>` or
+        // `Array<T>`), kotlinc suppresses nested declaration-site wildcards
+        // unless re-enabled by `@JvmSuppressWildcards(false)`.
+        let inner_policy = if variance.is_some() {
+            arg_policy
+        } else {
+            WildcardPolicy::for_invariant_arg(annotations)
+        };
+        let mapped = self.map(inner, Position::Reference, inner_policy, scope);
+        if matches!(mapped, TypeRef::Wildcard { .. }) || suppress == Some(true) {
+            return mapped;
+        }
+        let Some(bound) = variance else {
+            return mapped;
+        };
+        let emit_wildcard = if explicit_wildcard {
+            true
+        } else if arg_policy.emits_use_site() {
+            match bound {
+                WildcardBound::Super => true,
+                WildcardBound::Extends => !self.is_final_type_arg(inner, scope),
+            }
+        } else {
+            false
+        };
+        if !emit_wildcard {
+            return mapped;
+        }
+        TypeRef::Wildcard {
+            bound: Some((bound, Box::new(mapped))),
+        }
+    }
+
+    fn map(
+        &self,
+        t: &TypeRef,
+        position: Position,
+        policy: WildcardPolicy,
+        scope: &MappingScope<'_>,
+    ) -> TypeRef {
         let unboxed = if position == Position::Reference {
             None
         } else {
@@ -1309,18 +1440,19 @@ impl<'a> TypeMapper<'a> {
                 qualifier_args,
                 nullable,
             } => {
-                let reference_args = |owner: &str| -> Box<[TypeRef]> {
-                    type_args
+                let Some(kotlin) = self.builtin(qualifier, name) else {
+                    let mapped_args = type_args
                         .iter()
                         .enumerate()
-                        .map(|(i, a)| self.argument(a, owner, i))
-                        .collect()
-                };
-                let Some(kotlin) = self.builtin(qualifier, name) else {
+                        .map(|(i, a)| {
+                            let variance = self.value_classes.type_param_variance(scope, t, i);
+                            self.argument(a, variance, policy, scope)
+                        })
+                        .collect();
                     return TypeRef::Named {
                         qualifier: qualifier.clone(),
                         name: name.clone(),
-                        type_args: reference_args(""),
+                        type_args: mapped_args,
                         qualifier_args: qualifier_args.clone(),
                         nullable: *nullable,
                     };
@@ -1354,21 +1486,38 @@ impl<'a> TypeMapper<'a> {
                     "kotlin.Array" => match type_args.first() {
                         Some(element) => TypeRef::Array {
                             nullable: vlie_types::Nullability::Unknown,
-                            element: Box::new(self.map(&unvaried(element), Position::Reference)),
+                            element: Box::new(self.map(
+                                &unvaried(element),
+                                Position::Reference,
+                                WildcardPolicy::Suppress,
+                                scope,
+                            )),
                         },
                         None => TypeRef::Error,
                     },
                     _ => {
                         let mapped =
                             crate::jvm_mapped_name(&kotlin, vlie_common::TargetPlatform::Jvm);
-                        let (package, class) = split_jvm_name(mapped);
-                        java_named(&package, &class, reference_args(&kotlin), *nullable)
+                        let (pkg, class) = split_jvm_name(mapped);
+                        let mapped_args = type_args
+                            .iter()
+                            .enumerate()
+                            .map(|(i, a)| {
+                                let variance = builtin_variance(&kotlin, i);
+                                self.argument(a, variance, policy, scope)
+                            })
+                            .collect();
+                        java_named(&pkg, &class, mapped_args, *nullable)
                     }
                 }
             }
-            TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
-                self.map(inner, position)
+            TypeRef::Annotated {
+                annotations, inner, ..
+            } => {
+                let inner_policy = policy.apply(annotations);
+                self.map(inner, position, inner_policy, scope)
             }
+            TypeRef::DefinitelyNonNull(inner) => self.map(inner, position, policy, scope),
             TypeRef::Function {
                 context,
                 receiver,
@@ -1377,29 +1526,42 @@ impl<'a> TypeMapper<'a> {
                 nullable,
                 ..
             } => {
-                let args: Box<[TypeRef]> = context
+                let mut args: Vec<TypeRef> = context
                     .iter()
                     .chain(receiver.as_deref())
                     .chain(params.iter())
-                    .chain(std::iter::once(ret.as_ref()))
-                    .map(|part| self.map(part, Position::Reference))
+                    .map(|part| self.argument(part, Some(WildcardBound::Super), policy, scope))
                     .collect();
+                args.push(self.argument(ret.as_ref(), Some(WildcardBound::Extends), policy, scope));
                 let class = format!("Function{}", args.len() - 1);
-                java_named(&["kotlin", "jvm", "functions"], &class, args, *nullable)
+                java_named(
+                    &["kotlin", "jvm", "functions"],
+                    &class,
+                    args.into_boxed_slice(),
+                    *nullable,
+                )
             }
             TypeRef::Array { element, nullable } => TypeRef::Array {
                 nullable: *nullable,
-                element: Box::new(self.map(element, Position::Reference)),
+                element: Box::new(self.map(
+                    element,
+                    Position::Reference,
+                    WildcardPolicy::Suppress,
+                    scope,
+                )),
             },
             TypeRef::Wildcard { bound } => TypeRef::Wildcard {
-                bound: bound
-                    .as_ref()
-                    .map(|(kind, b)| (*kind, Box::new(self.map(b, Position::Reference)))),
+                bound: bound.as_ref().map(|(kind, b)| {
+                    (
+                        *kind,
+                        Box::new(self.map(b, Position::Reference, policy, scope)),
+                    )
+                }),
             },
             TypeRef::Intersection(parts) => TypeRef::Intersection(
                 parts
                     .iter()
-                    .map(|p| self.map(p, Position::Reference))
+                    .map(|p| self.map(p, Position::Reference, policy, scope))
                     .collect(),
             ),
             other => other.clone(),
@@ -1604,6 +1766,207 @@ mod tests {
             panic!("list")
         };
         assert!(matches!(type_args[0], TypeRef::Named { .. }));
+    }
+
+    #[test]
+    fn declaration_site_variance_wildcards_follow_kotlinc_rules() {
+        let view = projection(
+            "class Sample {\n\
+                 fun params(\n\
+                     a: Set<Annotation>,\n\
+                     b: Set<String>,\n\
+                     c: List<Number>,\n\
+                     d: List<Any>,\n\
+                     e: Comparable<String>,\n\
+                     f: MutableList<List<Number>>,\n\
+                     g: Map<Number, Number>,\n\
+                     h: Map.Entry<Number, Number>,\n\
+                 ): Set<Annotation> = a\n\
+                 var prop: List<Number> = emptyList()\n\
+                 @JvmSuppressWildcards\n\
+                 fun suppressed(a: Set<Annotation>, @JvmSuppressWildcards(false) b: Set<Annotation>): Set<Annotation> = a\n\
+             }\n\
+             @JvmSuppressWildcards(false)\n\
+             class UnsuppressedReturns {\n\
+                 fun retList(): List<Number> = emptyList()\n\
+                 fun retNested(): List<List<Number>> = emptyList()\n\
+                 val propVal: List<Number> = emptyList()\n\
+                 @JvmField val fieldVal: List<Number> = emptyList()\n\
+                 @JvmSuppressWildcards(true)\n\
+                 fun overrideTrue(x: List<Number>): List<Number> = x\n\
+             }\n",
+            None,
+        );
+        let sample = class(&view.tree, "Sample");
+        fn method<'a>(cls: &'a ClassItem, name: &str) -> &'a FunctionItem {
+            cls.members
+                .iter()
+                .find_map(|m| match m {
+                    MemberItem::Method(f) if f.name.as_str() == name => Some(f),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing method {name}"))
+        }
+        fn field<'a>(cls: &'a ClassItem, name: &str) -> &'a FieldItem {
+            cls.members
+                .iter()
+                .find_map(|m| match m {
+                    MemberItem::Field(f) if f.name.as_str() == name => Some(f),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing field {name}"))
+        }
+        fn arg(ty: &TypeRef, index: usize) -> &TypeRef {
+            match ty {
+                TypeRef::Named { type_args, .. } => &type_args[index],
+                other => panic!("expected named type, got {other:?}"),
+            }
+        }
+
+        let params = method(sample, "params");
+        assert!(matches!(
+            arg(&params.params[0].type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        assert!(matches!(
+            arg(&params.params[1].type_ref, 0),
+            TypeRef::Named { .. }
+        ));
+        assert!(matches!(
+            arg(&params.params[2].type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        assert!(matches!(
+            arg(&params.params[3].type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        assert!(matches!(
+            arg(&params.params[4].type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Super, _))
+            }
+        ));
+        assert!(matches!(
+            arg(arg(&params.params[5].type_ref, 0), 0),
+            TypeRef::Named { .. }
+        ));
+        // Map<Number, Number> -> Map<Number, ? extends Number>
+        assert!(matches!(
+            arg(&params.params[6].type_ref, 0),
+            TypeRef::Named { .. }
+        ));
+        assert!(matches!(
+            arg(&params.params[6].type_ref, 1),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        // Map.Entry<Number, Number> -> Map.Entry<? extends Number, ? extends Number>
+        assert!(matches!(
+            arg(&params.params[7].type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        assert!(matches!(
+            arg(&params.params[7].type_ref, 1),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        assert!(matches!(
+            arg(params.return_type.as_ref().unwrap(), 0),
+            TypeRef::Named { .. }
+        ));
+
+        assert!(matches!(
+            arg(method(sample, "getProp").return_type.as_ref().unwrap(), 0),
+            TypeRef::Named { .. }
+        ));
+        assert!(matches!(
+            arg(&method(sample, "setProp").params[0].type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+
+        let suppressed = method(sample, "suppressed");
+        assert!(matches!(
+            arg(&suppressed.params[0].type_ref, 0),
+            TypeRef::Named { .. }
+        ));
+        assert!(matches!(
+            arg(&suppressed.params[1].type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+
+        // Class-level @JvmSuppressWildcards(false) inherits into return, nested return, getter, and field.
+        let unsuppressed = class(&view.tree, "UnsuppressedReturns");
+        assert!(matches!(
+            arg(
+                method(unsuppressed, "retList")
+                    .return_type
+                    .as_ref()
+                    .unwrap(),
+                0
+            ),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        let TypeRef::Wildcard {
+            bound: Some((WildcardBound::Extends, inner_list)),
+        } = arg(
+            method(unsuppressed, "retNested")
+                .return_type
+                .as_ref()
+                .unwrap(),
+            0,
+        )
+        else {
+            panic!("expected outer return wildcard");
+        };
+        assert!(matches!(
+            arg(inner_list, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        assert!(matches!(
+            arg(
+                method(unsuppressed, "getPropVal")
+                    .return_type
+                    .as_ref()
+                    .unwrap(),
+                0
+            ),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        assert!(matches!(
+            arg(&field(unsuppressed, "fieldVal").type_ref, 0),
+            TypeRef::Wildcard {
+                bound: Some((WildcardBound::Extends, _))
+            }
+        ));
+        let override_true = method(unsuppressed, "overrideTrue");
+        assert!(matches!(
+            arg(&override_true.params[0].type_ref, 0),
+            TypeRef::Named { .. }
+        ));
+        assert!(matches!(
+            arg(override_true.return_type.as_ref().unwrap(), 0),
+            TypeRef::Named { .. }
+        ));
     }
 
     #[test]

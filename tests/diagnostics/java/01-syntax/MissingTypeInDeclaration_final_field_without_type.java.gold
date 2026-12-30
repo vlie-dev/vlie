@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=fd92a6135e2d7d98 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:17 compiler.err.expected@2:18
+class C { final y = 10; }
+             // ^ J01054 final-field-without-type
+//              ^ J06007
+
+## Diagnostics
+  (count: 2)
+J01054    JMissingTypeInDeclaration            A type is missing in this declaration. Provide a valid type before the variable or field name.  2:17..2:18    "y"
+          reported  2:18
+J06007    UnresolvedTypeRef                    Cannot resolve type 'y'. Import it, add the dependency, or correct the name.  2:17..2:18    "y"

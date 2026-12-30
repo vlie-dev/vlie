@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=3b97cf3d7ecf2bf3 NO_COMPANION_OBJECT@7:13
+//! tests: K06009 no-companion-value-class
+@JvmInline
+value class Meters(val amount: Int)
+
+fun f() {
+    val x = Meters
+         // ^^^^^^ K06009
+}
+
+## Diagnostics
+  (count: 1)
+K06009    KNoCompanionObject                   Classifier 'Meters' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  7:13..7:19    "Meters"

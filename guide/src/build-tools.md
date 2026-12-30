@@ -21,12 +21,14 @@ granted, diagnostics involving generated members may be incomplete.
 
 In a trusted workspace:
 
-- `vlie check` syncs automatically on the first check and after
-  build-file changes. Pass `--no-sync` to skip automatic sync and the
-  missing-model hint.
-- When build files change after the last sync and no sync runs or sync
-  fails, `vlie check` and the language server report
-  `"Project model is stale. Run vlie sync."` on a changed build file.
+- `vlie check` syncs automatically on the first check, after build-file
+  changes, and when its model lacks build-file hashes or information
+  that the running Vlie records. Pass `--no-sync` to skip automatic sync
+  and the missing-model hint.
+- When the model is stale and no sync runs or sync fails, `vlie check`
+  and the language server report
+  `"Project model is stale. Run vlie sync."` on a changed build file or
+  on the model itself.
 - When an editor opens a Maven, Gradle, or Bazel folder with no synced
   model, the language server offers to sync it (or syncs automatically
   when `vlie.sync` is `"automatic"` in a trusted folder).
@@ -76,6 +78,29 @@ Override settings for a single run with CLI flags: `--timeout-secs`,
 `[sync]` settings or a configured init script marks the project model
 stale.
 
+### Proxies, private repositories, and certificates
+
+Maven and Gradle keep their own proxy, mirror, credential, and trust
+store settings (`settings.xml`, `gradle.properties`), and Vlie uses them
+as they are. A sync runs with the environment of the terminal or editor
+that asked for it, limited to system, proxy, JVM, Maven, Gradle, Kotlin,
+Android, and Bazel variables. Name any other variable your build reads,
+such as a repository password, in `.vlie.toml`:
+
+```toml
+[sync]
+environment = ["NEXUS_USER", "NEXUS_PASSWORD"]
+```
+
+An editor started from the desktop lacks your shell's variables. Set
+`vlie.syncLoginShell` to take them from your login shell, or point
+`vlie.syncEnvironmentFile` at a file of `NAME=value` lines.
+
+A failed download names the host, what failed (proxy, credentials,
+certificate, or a missing artifact), and the settings file to check,
+without printing credentials. `vlie doctor` shows which settings file
+and proxy apply.
+
 ## Maven
 
 - Honors custom local repository locations.
@@ -106,6 +131,9 @@ stale.
 - Discovers installed JDKs in standard macOS, Linux, and Windows
   locations, SDKMAN, and mise for toolchains and JVM retry.
 - Supports mixed Maven and Gradle workspaces and Android debug variants.
+- Prepares task-backed Kotlin classpath providers, preserves Android
+  compiler-selected artifacts and test friends, and links custom
+  source-set archives to their producing compilations.
 - Exposes compiled Scala, Groovy, and other JVM compiler outputs to
   dependent Java and Kotlin compilations, including modules with no Java
   or Kotlin sources.

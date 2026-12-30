@@ -23,7 +23,12 @@
 //! - every file it embeds is Java and its `//! verdict:` is missing, or was
 //!   captured on other source text or with a javac other than the one
 //!   `tests/oracle/reference.toml` pins (REQ-9423, REQ-9425); the message
-//!   names the `cargo xtask verdict` command that records it again.
+//!   names the `cargo xtask verdict` command that records it again;
+//! - such a fixture's diagnostics disagree with that verdict: in acceptance,
+//!   in an error line, in the code on one, or in a recorded key no descriptor
+//!   maps (REQ-9424, REQ-9428, `vlie_gold::compare_with_verdict`);
+//! - it is a Java fixture and the two judgements of reachability disagree over
+//!   one of its Java files (REQ-4950, `reachability_agreement`).
 //!
 //! `UPDATE_EXPECT=1` rewrites only the `.gold` sidecar and never the fixture,
 //! so the header a person wrote is never blessed by a regeneration, and a
@@ -36,36 +41,30 @@
 //! workspace root:
 //! `cargo test --workspace --test diagnostics -- 01-syntax`.
 
+mod gold_trials;
+mod reachability_agreement;
+
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use libtest_mimic::{Arguments, Failed};
-use vlie_common::{Language, Severity, carries_javac_verdict, fixture_source_hash};
-use vlie_gold::annotations::{match_expectations, parse_annotations};
-use vlie_gold::layer::{
-    collect_fixtures, fixture_language, retain_listed, sidecar, trial_name, workspace_root,
+use vlie_common::{
+    CompilerKeyMap, Language, Severity, Verdict, carries_javac_verdict, fixture_source_hash,
 };
-use vlie_gold::{DecodedFixture, GoldWriter, Mismatch, decode_fixture, fixture_trial};
+use vlie_gold::annotations::{
+    StatedEdit, check_fixture_expectations, parse_annotations, split_edits,
+};
+use vlie_gold::layer::{
+    Selection, assert_sidecar, finish_check, finish_gold_check, fixture_language, sidecar,
+    trial_name, workspace_root,
+};
+use vlie_gold::{
+    Agreement, DecodedFixture, GoldWriter, LocatedDiagnostic, compare_with_verdict, decode_fixture,
+    fixture_trial,
+};
 
-/// The two gold trees and how each renders its fixtures.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-enum Tree {
-    /// `tests/diagnostics/`: fixtures grouped by diagnostic theme, whose gold
-    /// holds the source and the diagnostics only.
-    Diagnostics,
-    /// `tests/pipeline/`: valid-program fixtures grouped by language feature,
-    /// whose gold renders every layer.
-    Pipeline,
-}
-
-impl Tree {
-    fn dir(self) -> &'static str {
-        match self {
-            Tree::Diagnostics => "tests/diagnostics",
-            Tree::Pipeline => "tests/pipeline",
-        }
-    }
-}
+use gold_trials::{Check, EditMode, gold_trials};
 
 /// The fixture's bytes, its text decoded with its encoding (ADR-0546), and
 /// its language.
@@ -84,49 +83,6 @@ fn file_name(fixture: &Path) -> Result<&str, Failed> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| Failed::from(format!("{fixture:?} has no UTF-8 file name")))
-}
-
-/// The line that opens a stated edit: `// ===== after edit =====` for the
-/// analyzed file, or `// ===== after edit: <name> =====` for another embedded
-/// file.
-const AFTER_EDIT: &str = "// ===== after edit";
-
-/// One edit a fixture states: the file it changes, by marker name or `None`
-/// for the analyzed file, and that file's whole text after the edit.
-struct StatedEdit {
-    file: Option<String>,
-    text: String,
-}
-
-/// Splits a fixture into the text analyzed first and the edits it states
-/// after it (REQ-9445).
-fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), Failed> {
-    let Some(start) = source
-        .match_indices(AFTER_EDIT)
-        .map(|(i, _)| i)
-        .find(|&i| i == 0 || source.as_bytes()[i - 1] == b'\n')
-    else {
-        return Ok((source, Vec::new()));
-    };
-    let mut edits: Vec<StatedEdit> = Vec::new();
-    for line in source[start..].split_inclusive('\n') {
-        if let Some(rest) = line.trim_end().strip_prefix(AFTER_EDIT) {
-            let rest = rest
-                .strip_suffix("=====")
-                .ok_or_else(|| Failed::from(format!("malformed edit marker {line:?}")))?;
-            let file = rest
-                .trim()
-                .strip_prefix(':')
-                .map(|name| name.trim().to_string());
-            edits.push(StatedEdit {
-                file,
-                text: String::new(),
-            });
-        } else if let Some(edit) = edits.last_mut() {
-            edit.text.push_str(line);
-        }
-    }
-    Ok((&source[..start], edits))
 }
 
 /// The index in the writer's files of the file an edit changes.
@@ -185,136 +141,204 @@ fn stale_verdict(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Option<St
     })
 }
 
-/// Check one diagnostics fixture: its gold, its ranges and its header.
-fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
-    let (whole, decoded, language) = load(fixture)?;
-    let (source, stated_edits) = split_edits(&decoded.text)?;
-    let source = source.to_string();
-    let mut writer = GoldWriter::try_new(&source, file_name(fixture)?, language)
-        .map_err(|e| Failed::from(e.to_string()))?;
-    if let Some(undecodable) = decoded.undecodable {
-        if !stated_edits.is_empty() {
-            return Err(Failed::from(
-                "a fixture with bytes its encoding can't map states no edit, whose text has no bytes",
-            ));
-        }
-        writer.set_undecodable(undecodable).map_err(Failed::from)?;
+/// How a Java fixture's diagnostics compare with its recorded verdict
+/// (REQ-9424). Every embedded file javac compiled is analyzed.
+fn verdict_agreement(
+    writer: &GoldWriter,
+    verdict: &Verdict,
+    compilation: &[vlie_common::Diagnostic],
+) -> Agreement {
+    static KEYS: OnceLock<CompilerKeyMap> = OnceLock::new();
+    let keys = KEYS.get_or_init(CompilerKeyMap::from_descriptors);
+    let files = all_files(writer);
+    let mut reported = Vec::new();
+    for (index, diags) in files.iter().enumerate() {
+        reported.extend(diags.iter().map(|d| writer.locate(index, d)));
     }
-    let diags = vlie_analysis::all_diagnostics(writer.test_db().db(), writer.primary_file());
+    // A diagnostic of the compilation lies in no file, as javac's lies on
+    // line 0.
+    reported.extend(compilation.iter().map(|d| LocatedDiagnostic {
+        code: d.code(),
+        severity: d.kind.default_severity(),
+        start_line: 0,
+        javac_line: 0,
+    }));
+    compare_with_verdict(verdict, &reported, keys, |diagnostic, codes| {
+        writer.withholding_requirement(diagnostic, codes, &files)
+    })
+}
 
-    let mut problems = Vec::new();
-    for diag in diags.iter() {
-        if !writer.starts_on_significant_token(diag) {
+/// A diagnostics fixture in its database, before any stated edit.
+struct DiagnosticsFixture<'a> {
+    path: &'a Path,
+    bytes: Vec<u8>,
+    /// The fixture's text without its stated edits.
+    source: String,
+    edits: Vec<StatedEdit>,
+    writer: GoldWriter,
+}
+
+/// What a diagnostics fixture shows before its stated edits.
+struct Findings {
+    problems: Vec<String>,
+    /// The gold up to the stated edits.
+    output: String,
+}
+
+/// Check one diagnostics fixture: its gold, its ranges, its header and, with
+/// `reachability`, the agreement of the two judgements of reachability.
+fn check_diagnostics_fixture(path: &Path, reachability: bool) -> Result<(), Failed> {
+    let mut fixture = DiagnosticsFixture::open(path)?;
+    // The agreement check reads the database the diagnostics filled and runs
+    // whatever became of them, so that a fixture that fails or panics here
+    // still reports a disagreement. An edit would change what it reads.
+    let findings = std::panic::catch_unwind(AssertUnwindSafe(|| fixture.findings()));
+    let disagreement = reachability
+        .then(|| reachability_agreement::disagreement(&fixture.writer))
+        .flatten();
+    finish_check(disagreement.into_iter().collect(), move || {
+        let Findings {
+            problems,
+            mut output,
+        } = findings.unwrap_or_else(|unwind| std::panic::resume_unwind(unwind))?;
+        output.push_str(&fixture.apply_edits()?);
+        finish_gold_check(problems, || {
+            assert_sidecar(&sidecar(path, ".gold"), &output);
+        })
+    })
+}
+
+impl<'a> DiagnosticsFixture<'a> {
+    fn open(path: &'a Path) -> Result<Self, Failed> {
+        let (bytes, decoded, language) = load(path)?;
+        let (source, edits) = split_edits(&decoded.text).map_err(Failed::from)?;
+        let source = source.to_string();
+        let mut writer = GoldWriter::try_new(&source, file_name(path)?, language)
+            .map_err(|e| Failed::from(e.to_string()))?;
+        if let Some(undecodable) = decoded.undecodable {
+            if !edits.is_empty() {
+                return Err(Failed::from(
+                    "a fixture with bytes its encoding can't map states no edit, whose text has no bytes",
+                ));
+            }
+            writer.set_undecodable(undecodable).map_err(Failed::from)?;
+        }
+        Ok(Self {
+            path,
+            bytes,
+            source,
+            edits,
+            writer,
+        })
+    }
+
+    /// Everything the fixture's own statements about its diagnostics are
+    /// checked for, and its gold, before a stated edit.
+    fn findings(&self) -> Result<Findings, Failed> {
+        let Self {
+            path: fixture,
+            bytes: whole,
+            source,
+            writer,
+            ..
+        } = self;
+        let diags = vlie_analysis::all_diagnostics(writer.test_db().db(), writer.primary_file());
+
+        let mut problems = Vec::new();
+        for diag in diags.iter() {
+            if !writer.starts_on_significant_token(diag) {
+                problems.push(format!(
+                    "{} at {} starts on whitespace or a comment",
+                    diag.code(),
+                    writer.start_of(diag)
+                ));
+            }
+        }
+        let mut expected = parse_annotations(source).map_err(|e| Failed::from(e.to_string()))?;
+        expected.extend(writer.header().at.iter().cloned());
+        // Only the last file of a multi-file fixture is analyzed, so a caret in
+        // an earlier one could never be met; name it rather than report it as
+        // a diagnostic Vlie missed.
+        let primary_start = writer.files().last().map_or(0, |f| f.first_line);
+        for e in expected.iter().filter(|e| e.line <= primary_start) {
             problems.push(format!(
-                "{} at {} starts on whitespace or a comment",
-                diag.code(),
-                writer.start_of(diag)
+                "{}@{} is in a file before the last one, which alone is analyzed; \
+                 move that file to the end of the fixture",
+                e.code, e.line
             ));
         }
-    }
-    let mut expected = parse_annotations(&source).map_err(|e| Failed::from(e.to_string()))?;
-    expected.extend(writer.header().at.iter().cloned());
-    // Only the last file of a multi-file fixture is analyzed, so a caret in
-    // an earlier one could never be met; name it rather than report it as
-    // a diagnostic Vlie missed.
-    let primary_start = writer.files().last().map_or(0, |f| f.first_line);
-    for e in expected.iter().filter(|e| e.line <= primary_start) {
-        problems.push(format!(
-            "{}@{} is in a file before the last one, which alone is analyzed; \
-             move that file to the end of the fixture",
-            e.code, e.line
-        ));
-    }
-    let expect_none = writer.header().expect_none;
-    let compilation = compilation_diagnostics(&writer);
-    let mut compilation_codes: Vec<&str> = compilation.iter().map(|d| d.code()).collect();
-    compilation_codes.sort();
-    if compilation_codes != writer.header().compilation {
-        problems.push(format!(
-            "the compilation reports {compilation_codes:?}, and the fixture's `//! compilation:` states {:?}",
-            writer.header().compilation
-        ));
-    }
-    let stated_compilation = !writer.header().compilation.is_empty();
-    if expect_none && (!expected.is_empty() || stated_compilation) {
-        problems.push("`//! expect: none` can't be combined with expected diagnostics".into());
-    } else if !expect_none && expected.is_empty() && stated_compilation {
-        // The compilation's diagnostics are the fixture's expectation, and
-        // its files report nothing.
-        if let Some(diag) = diags.first() {
+        let expect_none = writer.header().expect_none;
+        let compilation = compilation_diagnostics(writer);
+        let mut compilation_codes: Vec<&str> = compilation.iter().map(|d| d.code()).collect();
+        compilation_codes.sort();
+        if compilation_codes != writer.header().compilation {
             problems.push(format!(
-                "{}@{} is reported but not stated",
-                diag.code(),
-                writer.start_of(diag)
+                "the compilation reports {compilation_codes:?}, and the fixture's `//! compilation:` states {:?}",
+                writer.header().compilation
             ));
         }
-    } else if !expect_none && expected.is_empty() {
-        problems.push(
-            "the fixture states no expectation: annotate each diagnostic it expects beside its \
-             line, or start it with `//! expect: none`"
-                .into(),
-        );
-    } else {
+        let stated_compilation = !writer.header().compilation.is_empty();
         let reported: Vec<_> = diags
             .iter()
             .map(|diag| (diag.code().to_string(), writer.start_of(diag)))
             .collect();
-        let mismatch = match_expectations(&expected, &reported);
-        if !mismatch.is_empty() {
-            problems.push(expectation_mismatch(&mismatch));
+        if let Some(problem) =
+            check_fixture_expectations(expect_none, stated_compilation, &expected, &reported)
+        {
+            problems.push(problem);
         }
-    }
 
-    if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some())
-        && let Some(problem) = stale_verdict(fixture, &whole, &writer)
-    {
-        problems.push(problem);
-    }
-
-    let mut output = writer.source_section();
-    output.push_str(&writer.format_diagnostics("Diagnostics", &diags));
-    if !compilation.is_empty() {
-        output.push_str("\n## Compilation diagnostics\n");
-        for diagnostic in &compilation {
-            output.push_str(&format!("{} {}\n", diagnostic.code(), diagnostic.message()));
+        let mut withheld = Vec::new();
+        if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some()) {
+            // A stale verdict says nothing about this text, so it is not compared.
+            if let Some(stale) = stale_verdict(fixture, whole, writer) {
+                problems.push(stale);
+            } else if let Some(verdict) = &writer.header().verdict {
+                let agreement = verdict_agreement(writer, verdict, &compilation);
+                withheld = agreement.withheld;
+                if !agreement.disagreements.is_empty() {
+                    problems.push(format!(
+                        "diagnostics disagree with the recorded javac verdict (to capture it again, \
+                         run `cargo xtask verdict {}`):\n    {}",
+                        trial_name(fixture),
+                        agreement.disagreements.join("\n    ")
+                    ));
+                }
+            }
         }
-    }
-    for edit in &stated_edits {
-        let target = edit_target(&writer, edit)?;
-        writer.set_file_text(target, &edit.text);
-        let after = vlie_analysis::all_diagnostics(writer.test_db().db(), writer.primary_file());
-        let file = edit.file.as_deref().unwrap_or("the analyzed file");
-        output.push_str(&format!("\n## After edit of {file}\n{}", edit.text));
-        output.push_str(&writer.format_diagnostics("Diagnostics after edit", &after));
-    }
-    vlie_gold::layer::finish_gold_check(problems, || {
-        vlie_gold::layer::assert_sidecar(&sidecar(fixture, ".gold"), &output);
-    })
-}
 
-/// Names each stated diagnostic Vlie didn't report and each reported one the
-/// fixture doesn't state.
-fn expectation_mismatch(mismatch: &Mismatch) -> String {
-    let mut message = String::from("diagnostics differ from the fixture's expectations");
-    if !mismatch.missing.is_empty() {
-        let missing: Vec<String> = mismatch.missing.iter().map(ToString::to_string).collect();
-        message.push_str(&format!(
-            "\n  stated but not reported: {}",
-            missing.join(", ")
-        ));
+        let mut output = writer.source_section();
+        output.push_str(&writer.format_diagnostics("Diagnostics", &diags));
+        if !compilation.is_empty() {
+            output.push_str("\n## Compilation diagnostics\n");
+            for diagnostic in &compilation {
+                output.push_str(&format!("{} {}\n", diagnostic.code(), diagnostic.message()));
+            }
+        }
+        if !withheld.is_empty() {
+            output.push_str("\n## Withheld from the javac verdict\n");
+            for error in &withheld {
+                output.push_str(&format!("  {error}\n"));
+            }
+        }
+        Ok(Findings { problems, output })
     }
-    if !mismatch.unstated.is_empty() {
-        let unstated: Vec<String> = mismatch
-            .unstated
-            .iter()
-            .map(|(code, start)| format!("{code}@{start}"))
-            .collect();
-        message.push_str(&format!(
-            "\n  reported but not stated: {}",
-            unstated.join(", ")
-        ));
+
+    /// Makes each stated edit in turn, and renders the diagnostics after it.
+    fn apply_edits(&mut self) -> Result<String, Failed> {
+        let mut output = String::new();
+        for edit in &self.edits {
+            let writer = &mut self.writer;
+            let target = edit_target(writer, edit)?;
+            writer.set_file_text(target, &edit.text);
+            let after =
+                vlie_analysis::all_diagnostics(writer.test_db().db(), writer.primary_file());
+            let file = edit.file.as_deref().unwrap_or("the analyzed file");
+            output.push_str(&format!("\n## After edit of {file}\n{}", edit.text));
+            output.push_str(&writer.format_diagnostics("Diagnostics after edit", &after));
+        }
+        Ok(output)
     }
-    message
 }
 
 /// The fixture's compilation-level diagnostics (ADR-0545): the ones its
@@ -358,7 +382,7 @@ fn all_files(writer: &GoldWriter) -> Vec<Vec<vlie_common::Diagnostic>> {
 /// line inserted at the top of the first file, which the analyzed file reads.
 fn check_edits(fixture: &Path) -> Result<(), Failed> {
     let (_, decoded, language) = load(fixture)?;
-    let (source, stated_edits) = split_edits(&decoded.text)?;
+    let (source, stated_edits) = split_edits(&decoded.text).map_err(Failed::from)?;
     let name = file_name(fixture)?;
     // A fixture read from bytes its encoding can't map starts with their
     // record, which an edit's text, having no bytes, clears and a revert to
@@ -431,7 +455,7 @@ fn check_pipeline_fixture(fixture: &Path) -> Result<(), Failed> {
         .visible_names()
         .with_diagnostics(all.iter().cloned())
         .finish();
-    vlie_gold::layer::assert_sidecar(&sidecar(fixture, ".gold"), &output);
+    assert_sidecar(&sidecar(fixture, ".gold"), &output);
     // The tree holds valid programs, so an Error in a Java one is either an
     // invalid fixture or a false positive (REQ-9416). Kotlin fixtures join
     // with Kotlin conformance.
@@ -451,21 +475,8 @@ fn check_pipeline_fixture(fixture: &Path) -> Result<(), Failed> {
     Ok(())
 }
 
-/// Which diagnostics fixtures get `edit::` incremental trials, controlled by
-/// `VLIE_GOLD_EDITS` (`full`, `sample`, `stated`, `none`; defaults to `full`).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-enum EditMode {
-    /// Every diagnostics fixture gets an `edit::` trial (CI and default).
-    Full,
-    /// Every fixture with `// ===== after edit`, plus the first single-file and
-    /// first multi-file fixture of every theme, plus every 10th fixture.
-    Sample,
-    /// Only fixtures declaring explicit `// ===== after edit` sections.
-    Stated,
-    /// Skip `edit::` trials.
-    None,
-}
-
+/// Which fixtures get an `edit::` trial, by `VLIE_GOLD_EDITS` (`full`,
+/// `sample`, `stated`, `none`; defaults to `full`).
 fn edit_mode() -> EditMode {
     let Ok(raw) = std::env::var("VLIE_GOLD_EDITS") else {
         return EditMode::Full;
@@ -481,103 +492,20 @@ fn edit_mode() -> EditMode {
     }
 }
 
-/// Whether `fixture` at sorted index `idx` receives an `edit::` trial under
-/// `mode`.
-fn include_edit_trial(
-    mode: EditMode,
-    fixture: &Path,
-    idx: usize,
-    seen_single: &mut std::collections::BTreeSet<std::path::PathBuf>,
-    seen_multi: &mut std::collections::BTreeSet<std::path::PathBuf>,
-) -> bool {
-    match mode {
-        EditMode::Full => true,
-        EditMode::None => false,
-        EditMode::Stated => std::fs::read(fixture).ok().is_some_and(|b| {
-            b.windows(AFTER_EDIT.len())
-                .any(|w| w == AFTER_EDIT.as_bytes())
-        }),
-        EditMode::Sample => {
-            if idx.is_multiple_of(10) {
-                return true;
-            }
-            let bytes = std::fs::read(fixture).unwrap_or_default();
-            if bytes
-                .windows(AFTER_EDIT.len())
-                .any(|w| w == AFTER_EDIT.as_bytes())
-            {
-                return true;
-            }
-            let theme = fixture.parent().unwrap_or(fixture).to_path_buf();
-            let multi_marker = b"// ===== file:";
-            let is_multi = bytes.windows(multi_marker.len()).any(|w| w == multi_marker);
-            if is_multi {
-                seen_multi.insert(theme)
-            } else {
-                seen_single.insert(theme)
-            }
-        }
-    }
-}
-
-/// Optional deterministic sharding via `VLIE_GOLD_SHARD=i/N` (`1 <= i <= N`),
-/// used by CI to run the gold suite across parallel runners while keeping
-/// local runs unsharded.
-fn gold_shard() -> Option<(usize, usize)> {
-    let raw = std::env::var("VLIE_GOLD_SHARD").ok()?;
-    let (index, total) = raw
-        .split_once('/')
-        .unwrap_or_else(|| panic!("VLIE_GOLD_SHARD must have the form `i/N` (got {raw:?})"));
-    let index: usize = index
-        .parse()
-        .unwrap_or_else(|e| panic!("invalid VLIE_GOLD_SHARD index {index:?}: {e}"));
-    let total: usize = total
-        .parse()
-        .unwrap_or_else(|e| panic!("invalid VLIE_GOLD_SHARD total {total:?}: {e}"));
-    assert!(
-        total >= 1 && (1..=total).contains(&index),
-        "VLIE_GOLD_SHARD {raw:?} requires 1 <= index <= total"
-    );
-    Some((index, total))
-}
-
 fn main() {
     let args = Arguments::from_args();
-    let mode = edit_mode();
-    let mut seen_single = std::collections::BTreeSet::new();
-    let mut seen_multi = std::collections::BTreeSet::new();
-    let mut trials = Vec::new();
-    for tree in [Tree::Diagnostics, Tree::Pipeline] {
-        let root = workspace_root().join(tree.dir());
-        let fixtures = collect_fixtures(&root);
-        assert!(
-            !fixtures.is_empty(),
-            "no gold fixtures found under {root:?}"
-        );
-        for (idx, fixture) in fixtures.into_iter().enumerate() {
-            if tree == Tree::Diagnostics
-                && include_edit_trial(mode, &fixture, idx, &mut seen_single, &mut seen_multi)
-            {
-                let edited = fixture.clone();
-                trials.push(fixture_trial(
-                    format!("edit::{}", trial_name(&fixture)),
-                    move || check_edits(&edited),
-                ));
-            }
-            trials.push(fixture_trial(trial_name(&fixture), move || match tree {
-                Tree::Diagnostics => check_diagnostics_fixture(&fixture),
-                Tree::Pipeline => check_pipeline_fixture(&fixture),
-            }));
-        }
-    }
-    retain_listed(&mut trials);
-    if let Some((shard, total)) = gold_shard() {
-        trials = trials
-            .into_iter()
-            .enumerate()
-            .filter(|(idx, _)| idx % total == shard - 1)
-            .map(|(_, trial)| trial)
-            .collect();
-    }
+    let trials = gold_trials(edit_mode(), &Selection::from_env())
+        .into_iter()
+        .map(|trial| {
+            let fixture = trial.fixture;
+            fixture_trial(trial.name, move || match trial.check {
+                Check::Diagnostics { reachability } => {
+                    check_diagnostics_fixture(&fixture, reachability)
+                }
+                Check::Edits => check_edits(&fixture),
+                Check::Pipeline => check_pipeline_fixture(&fixture),
+            })
+        })
+        .collect();
     libtest_mimic::run(&args, trials).exit();
 }

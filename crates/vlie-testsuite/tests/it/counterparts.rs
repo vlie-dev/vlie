@@ -204,6 +204,16 @@ struct GoldRow {
     reported: Option<(usize, usize)>,
 }
 
+impl GoldRow {
+    /// Whether javac's `position` is the row's: inside its range, at the
+    /// start of an empty one, or the one it records.
+    fn holds(&self, position: (usize, usize)) -> bool {
+        (self.start <= position && position < self.end)
+            || (self.start == self.end && position == self.start)
+            || self.reported == Some(position)
+    }
+}
+
 fn line_col(text: &str) -> Option<(usize, usize)> {
     let (line, column) = text.split_once(':')?;
     Some((line.parse().ok()?, column.parse().ok()?))
@@ -269,12 +279,6 @@ fn supplementary_characters_use_scalar_gold_columns() {
 
 /// Each Java diagnostic's range contains the position javac reports its key
 /// at, or records that position (REQ-5353, ADR-0531).
-///
-/// For each gold row whose code names javac keys, the fixture's verdict
-/// positions of those keys on the row's lines are its candidates; the row
-/// passes when its range holds one of them, its empty range starts at one,
-/// or its recorded position is one. A row with no candidate on its lines is
-/// left to the line test above.
 #[test]
 fn every_java_range_contains_the_position_javac_reports() {
     let root = workspace_root();
@@ -283,62 +287,17 @@ fn every_java_range_contains_the_position_javac_reports() {
         let Ok(source) = vlie_gold::read_fixture(&fixture) else {
             continue;
         };
-        let Ok(header) = FixtureHeader::parse(&source) else {
-            continue;
-        };
-        let Some(verdict) = header.verdict else {
-            continue;
-        };
         let mut gold_path = fixture.clone().into_os_string();
         gold_path.push(".gold");
         let Ok(gold) = std::fs::read_to_string(&gold_path) else {
             continue;
         };
-        let lines: Vec<&str> = source.lines().collect();
-        let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
-        for row in gold_rows(&gold) {
-            let Some(kind) = DiagnosticKind::ALL.iter().find(|k| k.code() == row.code) else {
-                continue;
-            };
-            let Counterpart::Javac(keys) = kind.counterpart() else {
-                continue;
-            };
-            let named: BTreeSet<&str> = keys
-                .iter()
-                .map(|k| k.split(['(', '[']).next().unwrap_or(k))
-                .collect();
-            let candidates: Vec<(usize, usize)> = verdict
-                .diagnostics
-                .iter()
-                .filter(|d| {
-                    named.contains(bare(&d.key)) && (row.start.0..=row.end.0).contains(&d.line)
-                })
-                .map(|d| {
-                    let text = lines.get(d.line - 1).copied().unwrap_or("");
-                    (d.line, gold_column(text, d.column))
-                })
-                .collect();
-            if candidates.is_empty() {
-                continue;
-            }
-            let holds = |p: &(usize, usize)| {
-                (row.start <= *p && *p < row.end)
-                    || (row.start == row.end && *p == row.start)
-                    || row.reported == Some(*p)
-            };
-            if !candidates.iter().any(holds) {
-                problems.push(format!(
-                    "{} {} {}:{}..{}:{} misses javac's {:?}",
-                    relative.display(),
-                    row.code,
-                    row.start.0,
-                    row.start.1,
-                    row.end.0,
-                    row.end.1,
-                    candidates
-                ));
-            }
-        }
+        let relative = fixture.strip_prefix(root).unwrap_or(&fixture);
+        problems.extend(
+            misplaced_ranges(&source, &gold)
+                .into_iter()
+                .map(|problem| format!("{} {problem}", relative.display())),
+        );
     }
     assert!(
         problems.is_empty(),
@@ -346,6 +305,104 @@ fn every_java_range_contains_the_position_javac_reports() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+/// The rows of `gold` that miss the position the verdict of the fixture
+/// `source` records for their key.
+///
+/// For each gold row whose code names javac keys, the verdict's positions of
+/// those keys on the row's lines are its candidates; the row passes when its
+/// range holds one of them, its empty range starts at one, or its recorded
+/// position is one. A row with no candidate on its lines is left to the line
+/// test above.
+///
+/// A `no-jdk` fixture hides the JDK from Vlie and not from javac, so a name
+/// that Vlie can't resolve for that reason has no position of its own. There,
+/// a position another row holds is that row's and no candidate for the name.
+fn misplaced_ranges(source: &str, gold: &str) -> Vec<String> {
+    let Ok(header) = FixtureHeader::parse(source) else {
+        return Vec::new();
+    };
+    let Some(verdict) = &header.verdict else {
+        return Vec::new();
+    };
+    let hides_the_jdk = header.workspace_classpath.as_deref() == Some("no-jdk");
+    let lines: Vec<&str> = source.lines().collect();
+    let rows = gold_rows(gold);
+    // The verdict's positions of the row's keys, on any line.
+    let positions = |kind: DiagnosticKind| -> Vec<(usize, usize)> {
+        let Counterpart::Javac(keys) = kind.counterpart() else {
+            return Vec::new();
+        };
+        let named: BTreeSet<&str> = keys
+            .iter()
+            .map(|k| k.split(['(', '[']).next().unwrap_or(k))
+            .collect();
+        verdict
+            .diagnostics
+            .iter()
+            // An error without a position has no line.
+            .filter(|d| d.line > 0 && named.contains(bare(&d.key)))
+            .map(|d| {
+                let text = lines.get(d.line - 1).copied().unwrap_or("");
+                (d.line, gold_column(text, d.column))
+            })
+            .collect()
+    };
+    let mut problems = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let Some(kind) = DiagnosticKind::from_code(&row.code) else {
+            continue;
+        };
+        let held_by_another = |position: &(usize, usize)| {
+            rows.iter().enumerate().any(|(other, held)| {
+                other != index
+                    && held.holds(*position)
+                    && DiagnosticKind::from_code(&held.code)
+                        .is_some_and(|kind| positions(kind).contains(position))
+            })
+        };
+        let candidates: Vec<(usize, usize)> = positions(kind)
+            .into_iter()
+            .filter(|(line, _)| (row.start.0..=row.end.0).contains(line))
+            .filter(|position| {
+                !(hides_the_jdk && kind.is_unresolved_name() && held_by_another(position))
+            })
+            .collect();
+        if !candidates.is_empty() && !candidates.iter().any(|position| row.holds(*position)) {
+            problems.push(format!(
+                "{} {}:{}..{}:{} misses javac's {:?}",
+                row.code, row.start.0, row.start.1, row.end.0, row.end.1, candidates
+            ));
+        }
+    }
+    problems
+}
+
+/// A name the hidden JDK leaves unresolved isn't measured by the position of
+/// another report, and every other range still is.
+#[test]
+fn a_hidden_jdk_leaves_a_name_without_a_javac_position() {
+    let verdict = "//! verdict: javac 27.0.1.1 reject h=4d6999db11d11cdc \
+                   compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@3:20\n";
+    let class = "class C { String v = missing; }\n";
+    let hidden = format!("//! workspace-classpath: no-jdk\n{verdict}{class}");
+    let visible = format!("//! tests: J06004 name\n{verdict}{class}");
+    let gold = |name: &str| {
+        format!(
+            "## Diagnostics\n  (count: 2)\n\
+             J06007    UnresolvedTypeRef    Cannot resolve type.  3:11..3:17    \"String\"\n\
+             J06004    UnresolvedName       Cannot find symbol.   {name}    \"missing\"\n"
+        )
+    };
+    let right = gold("3:20..3:27");
+    assert_eq!(misplaced_ranges(&hidden, &right), Vec::<String>::new());
+    assert_eq!(
+        misplaced_ranges(&visible, &right),
+        ["J06007 3:11..3:17 misses javac's [(3, 20)]"]
+    );
+    let wrong = gold("3:18..3:19");
+    assert_eq!(misplaced_ranges(&hidden, &wrong).len(), 2);
 }
 
 /// The diagnostic codes (`J` and five digits) in `text`, each with its byte

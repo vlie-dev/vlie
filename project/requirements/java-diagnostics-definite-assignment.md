@@ -14,6 +14,7 @@ revised: 2026-12-20
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_after_a_switch_that_completes.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_read_in_unreachable_code.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_pattern_after_exhaustive_switch_negative.java,
   crates/vlie-cfg/tests/cfg.rs]
@@ -30,6 +31,7 @@ MUST report J21001 VariableMightNotBeInitialized.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_after_a_switch_that_completes.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned_assigned_twice_in_unreachable_code.java]
 
 When a write outside any loop targets a `final` local that is possibly
@@ -44,6 +46,7 @@ MUST report J21002 FinalVariableMightAlreadyBeAssigned.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableAssignedInLoop.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_after_a_switch_that_completes.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableAssignedInLoop_declarationResets_negative.java]
 
 When an assignment or increment inside a loop targets a `final` local

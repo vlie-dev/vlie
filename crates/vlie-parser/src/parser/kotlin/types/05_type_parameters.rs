@@ -13,29 +13,32 @@ pub(crate) fn parse_type_param_list(p: &mut Parser) -> CompletedMarker {
     }
     let m = p.start();
     p.kt_expect(SyntaxKind::LT);
+    let mut faulty = false;
     if !p.at(SyntaxKind::GT) {
         parse_type_param(p);
-        skip_to_type_list_recovery(p);
+        faulty |= TYPE_LIST.recover(p, skip_to_type_list_recovery);
         while p.eat(SyntaxKind::COMMA) {
             if p.at(SyntaxKind::GT) {
                 break;
             }
             parse_type_param(p);
-            skip_to_type_list_recovery(p);
+            faulty |= TYPE_LIST.recover(p, skip_to_type_list_recovery);
         }
     }
-    p.kt_expect_in(SyntaxKind::GT, DiagnosticKind::KExpectedGt);
+    TYPE_LIST.close(p, faulty);
     let cm = m.complete(p, SyntaxKind::KT_TYPE_PARAM_LIST);
     p.context_error_code = saved_ctx;
     cm
 }
 
-/// Parse a single type parameter: `T`, `T : Bound`, `out T : Bound`
+/// The modifiers of a type parameter that are names too.
+const SOFT_TYPE_PARAM_MODIFIERS: &[&str] = &["out", "reified"];
+
 pub(crate) fn is_type_param_modifier(p: &Parser) -> bool {
-    p.at(SyntaxKind::KT_IN_KW)
-        || (p.at(SyntaxKind::IDENT) && matches!(p.current_text(), "out" | "reified"))
+    is_modifier_before_type_name(p, 0, SOFT_TYPE_PARAM_MODIFIERS)
 }
 
+/// Parse a single type parameter: `T`, `T : Bound`, `out T : Bound`
 pub(crate) fn parse_type_param(p: &mut Parser) {
     let saved_ctx = p.context_error_code;
     if p.context_error_code.is_none() {
@@ -118,11 +121,7 @@ pub(crate) fn speculate_type_param_has_modifier_keyword(p: &Parser) -> bool {
                     }
                 }
             }
-            SyntaxKind::KT_IN_KW => return true,
-            k if k == SyntaxKind::IDENT && matches!(p.nth_text(offset), "out" | "reified") => {
-                return true;
-            }
-            _ => return false,
+            _ => return is_modifier_before_type_name(p, offset, SOFT_TYPE_PARAM_MODIFIERS),
         }
     }
 }
@@ -143,25 +142,39 @@ fn skip_to_type_list_recovery(p: &mut Parser) {
     });
 }
 
-/// Skip stuck tokens in a type constraint list up to the next `,`, `{`, `}`, `=`, `;`, or EOF.
-/// Also stops at a newline boundary — Kotlin's virtual-semicolon rule means a newline after
-/// the last constraint signals end of the `where` clause (e.g. before a following declaration).
-fn skip_to_constraint_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(at_constraint_list_end);
+/// After a constraint: reports a token that neither goes on with the list nor
+/// ends it, unless the constraint has an error there, and skips to one that
+/// does.
+fn recover_in_constraint_list(p: &mut Parser) {
+    if !at_constraint_end(p) {
+        p.error_diagnostic(DiagnosticKind::KUnexpectedInTypeConstraintList);
+        p.skip_to_recovery_point(at_constraint_end);
+    }
 }
 
-/// Whether the constraint list cannot continue: a `,`, a body or initializer,
-/// a newline, or an accessor (`get`/`set`) that follows the list on its line
-/// (`val <T> T.p: String where T : A get() = ...`).
-fn at_constraint_list_end(p: &Parser) -> bool {
-    p.at(SyntaxKind::COMMA)
-        || p.at(SyntaxKind::L_BRACE)
-        || p.at(SyntaxKind::R_BRACE)
-        || p.at(SyntaxKind::EQ)
-        || p.at(SyntaxKind::SEMICOLON)
-        || p.at_newline_boundary()
+/// Whether a constraint ends here: at a `,`, a line break, the declaration's
+/// body, initializer, delegate, `contract` clause or accessor, the next
+/// declaration, or the end of what holds the declaration.
+fn at_constraint_end(p: &Parser) -> bool {
+    use crate::parser::kotlin::{declarations, statements};
+    matches!(
+        p.current(),
+        SyntaxKind::COMMA
+            | SyntaxKind::L_BRACE
+            | SyntaxKind::R_BRACE
+            | SyntaxKind::R_PAREN
+            | SyntaxKind::R_BRACKET
+            | SyntaxKind::EQ
+            | SyntaxKind::SEMICOLON
+    ) || p.at_newline_boundary()
         || p.at_end()
-        || (p.at(SyntaxKind::IDENT) && matches!(p.current_text(), "get" | "set"))
+        || (p.at(SyntaxKind::IDENT)
+            && matches!(
+                p.current_text(),
+                "by" | "contract" | "field" | "get" | "set"
+            ))
+        || declarations::is_modifier_start(p)
+        || statements::starts_declaration(p)
 }
 
 /// Parse type constraint list: `where T : A, T : B`
@@ -174,10 +187,10 @@ pub(crate) fn parse_type_constraint_list(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     p.context_error_code = Some(DiagnosticKind::KUnexpectedInTypeConstraintList);
     parse_type_constraint(p);
-    skip_to_constraint_recovery(p);
+    recover_in_constraint_list(p);
     while p.eat(SyntaxKind::COMMA) {
         parse_type_constraint(p);
-        skip_to_constraint_recovery(p);
+        recover_in_constraint_list(p);
     }
     let cm = m.complete(p, SyntaxKind::KT_TYPE_CONSTRAINT_LIST);
     p.context_error_code = saved_ctx;

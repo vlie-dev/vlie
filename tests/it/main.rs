@@ -37,6 +37,8 @@ mod lsp_process;
 mod mcp_process;
 mod multiplatform;
 mod navigation_cli;
+#[cfg(unix)]
+mod private_network;
 mod refactor_cli;
 #[cfg(unix)]
 mod release_notice;

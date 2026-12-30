@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06007 qualified-types-in-body-class-signature-resolve
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8f80acfb9d184901
+//! verdict: javac 27.0.1.1 accept h=8f80acfb9d184901
 // Qualified types in a local or anonymous class's signature that name a
 // member type of a class in scope, of an imported class, of a package's
 // class, or of a type variable's bound, through the bound's supertypes too.

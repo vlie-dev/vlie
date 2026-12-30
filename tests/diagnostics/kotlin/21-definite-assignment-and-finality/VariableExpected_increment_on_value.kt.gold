@@ -1,0 +1,16 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun value(): Int = 0
+
+fun increments() {
+    value()++ //~ K21003 increment-on-value
+    ++value() //~ K21003 increment-on-value
+    1++ //~ K21003 increment-on-value
+}
+
+## Diagnostics
+  (count: 3)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  6:5..6:12     "value()"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  7:7..7:14     "value()"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  8:5..8:6      "1"

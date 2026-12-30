@@ -1,5 +1,5 @@
 //! kotlin-module-name: enum-probe
-//! verdict: javac 25.0.5 reject h=fcf2ccd5539a135c compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@8:42
+//! verdict: javac 27.0.1.1 reject h=fcf2ccd5539a135c compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@8:42
 import kotlin.LazyThreadSafetyMode;
 import kotlin.enums.EnumEntries;
 

@@ -1,0 +1,29 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=45d2dd87e8bdf20b compiler.err.switch.expression.no.result.expressions@4:16 compiler.err.rule.completes.normally@4:40 compiler.err.rule.completes.normally@4:54 compiler.err.switch.expression.no.result.expressions@11:16 compiler.err.switch.expression.completes.normally@15:9
+class T {
+    int rules(int y) {
+        return switch (y) { case 1 -> {} default -> {} };
+//             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J20007 arms-complete-normally
+//~^^ J20006
+//~^^^ J20006
+    }
+
+    int groups(int y) {
+        return switch (y) {
+//~^ J20007
+            case 1:
+            default:
+        };
+//      ^ J20006
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  4:16..4:57    "switch (y) { case 1 -> {} default -> {} }"
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  4:39..4:41    "{}"
+          reported  4:40
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  4:53..4:55    "{}"
+          reported  4:54
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  11:16..15:10  "switch (y) {\n//~^ J20007\n            case 1:\n            default:\n        }"
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  15:9..15:10   "}"

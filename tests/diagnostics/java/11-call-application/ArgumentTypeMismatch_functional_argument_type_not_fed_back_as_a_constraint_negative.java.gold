@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11003 functional-argument-type-not-fed-back-as-a-constraint
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ceff312564244194
+//! verdict: javac 27.0.1.1 accept h=ceff312564244194
 // A nested generic call holding a lambda or an inexact method reference is
 // checked against each candidate's parameter with its own variables open. The
 // function type it would get with no target never becomes a constraint:

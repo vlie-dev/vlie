@@ -1,0 +1,49 @@
+## Source
+//! varies: a switch expression in dead code before the end
+//! verdict: javac 27.0.1.1 reject h=b9d1287e4c08521a compiler.err.unreachable.stmt@9:13 compiler.err.missing.ret.stmt@11:5 compiler.err.unreachable.stmt@16:9 compiler.err.missing.ret.stmt@18:5 compiler.err.unreachable.stmt@23:13 compiler.err.switch.expression.empty@23:17 compiler.err.unreachable.stmt@30:13 compiler.err.switch.expression.no.result.expressions@30:17
+// A value an arm gives starts a path of its own to the end of the switch
+// expression, so javac takes the code after it as reached although the
+// statement that holds it isn't. A switch without a value starts none.
+class SwitchInDeadCode {
+    int ruleValue(int v) {
+        return 1;
+        int r = switch (v) { default -> 1; };
+//~^ J20001
+    }
+//~^ J20003
+
+    int ruleValueAsAnArgument(int v) {
+        return 1;
+        take(switch (v) { default -> 1; });
+//~^ J20001
+    }
+//~^ J20003
+
+    int noCase(int v) {
+        return 1;
+        int r = switch (v) { };
+//~^ J20001
+//~^^ J22016
+    }
+
+    int everyArmThrows(int v) {
+        return 1;
+        int r = switch (v) { default -> throw new IllegalStateException(); };
+//~^ J20001
+//~^^ J20007
+    }
+
+    void take(int value) {
+    }
+}
+
+## Diagnostics
+  (count: 8)
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  9:13..9:45    "r = switch (v) { default -> 1; }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  11:5..11:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  16:9..16:44   "take(switch (v) { default -> 1; });"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  18:5..18:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  23:13..23:31  "r = switch (v) { }"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  23:17..23:23  "switch"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  30:13..30:77  "r = switch (v) { default -> throw new IllegalStateException(); }"
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  30:17..30:77  "switch (v) { default -> throw new IllegalStateException(); }"

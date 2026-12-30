@@ -1,0 +1,27 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: classpath/lib/p/Counter.java =====
+package p;
+
+public class Counter {
+    public int plusAssign(int n) { return n; }
+    public void minusAssign(int n) {}
+}
+
+// ===== file: q/Use.kt =====
+package q
+
+import p.Counter
+
+fun count(c: Counter) {
+    c += 1 //~ K18001 java-method
+    //~^ K18005 java-signature
+    c -= 1
+}
+
+## Diagnostics
+  (count: 2)
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'plusAssign' must return 'Unit', not 'Int'. Change the declared return type to 'Unit'.  18:7..18:9    "+="
+K18005    KOperatorModifierRequired            'plusAssign' is called as an operator but isn't declared 'operator'. Add the modifier, or call it by name.  18:7..18:9    "+="

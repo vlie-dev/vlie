@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun pick(b: Boolean) {
+    when (b) {
+        true -> return
+        false -> return
+    }
+    println()
+ // ^ K20003 after-exhaustive-when
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  8:5..8:14     "println()"

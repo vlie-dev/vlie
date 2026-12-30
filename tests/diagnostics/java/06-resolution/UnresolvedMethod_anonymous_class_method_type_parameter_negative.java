@@ -1,6 +1,6 @@
 //! tests: J06005 bounded-type-parameter-of-an-anonymous-class-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a9258ddf8bab60f5
+//! verdict: javac 27.0.1.1 accept h=a9258ddf8bab60f5
 import java.util.AbstractSet;
 import java.util.Iterator;
 import java.util.Set;

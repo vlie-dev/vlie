@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=23be37bc30ec771b compiler.err.mod.not.allowed.here@2:10 compiler.err.mod.not.allowed.here@6:17
+//! verdict: javac 27.0.1.1 reject h=23be37bc30ec771b compiler.err.mod.not.allowed.here@2:10 compiler.err.mod.not.allowed.here@6:17
 abstract enum F { A }
 //~^ J02010 abstract-enum
 

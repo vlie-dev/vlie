@@ -1,5 +1,6 @@
+//! release: 25
 //! tests: J32006 suppressed-outside-declaration
-//! verdict: javac 25.0.5 accept h=6e9258cceb6e1ded compiler.warn.attempt.to.use.value.based.where.identity.expected@7:18 compiler.warn.attempt.to.use.value.based.where.identity.expected@11:18 compiler.warn.attempt.to.use.value.based.where.identity.expected@18:63 compiler.warn.attempt.to.use.value.based.where.identity.expected@21:22 compiler.warn.attempt.to.use.value.based.where.identity.expected@23:9
+//! verdict: javac 25.0.5 accept h=d1e046874fc81822 compiler.warn.attempt.to.use.value.based.where.identity.expected@8:18 compiler.warn.attempt.to.use.value.based.where.identity.expected@12:18 compiler.warn.attempt.to.use.value.based.where.identity.expected@19:63 compiler.warn.attempt.to.use.value.based.where.identity.expected@22:22 compiler.warn.attempt.to.use.value.based.where.identity.expected@24:9
 import java.lang.ref.WeakReference;
 
 class Suppression {

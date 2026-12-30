@@ -542,10 +542,26 @@ fn at_least_as_specific<'db>(
     if a.params.len() != b.params.len() {
         return false;
     }
-    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    a.params.iter().zip(&b.params).all(|(&pa, &pb)| {
-        checker.is_subtype(pa, pb) || crate::kotlin_view::is_preferred_number(ctx.db, pa, pb)
-    })
+    let mut rigid =
+        rustc_hash::FxHashSet::clone(crate::walk::resolve::rigid_type_param_owners(ctx));
+    if let Some(own) = &a.candidate.type_params {
+        rigid.insert(own.owner);
+    }
+    let mut checker = SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid);
+    // The written qualifier supplies the reference's first parameter, but
+    // the declarations' extension receivers still compete in specificity.
+    let receiver = a
+        .candidate
+        .extension_receiver
+        .zip(b.candidate.extension_receiver);
+    super::super::kotlin_call::signature_types_at_least_as_specific(
+        ctx,
+        &mut checker,
+        b.candidate.type_params.as_ref(),
+        receiver
+            .into_iter()
+            .chain(a.params.iter().copied().zip(b.params.iter().copied())),
+    )
 }
 
 pub(super) fn result_type_for<'db>(
@@ -567,20 +583,20 @@ pub(super) fn result_type_for<'db>(
         },
         Nullability::NotNull,
     );
-    let Some(expected) = expected else {
-        return fn_ty;
-    };
-    match expected.kind {
-        TargetKind::Sam(sam_ty) => {
-            if super::super::func::sam_return_is_unsolved(ctx, sam_ty) {
+    match expected.map(|expected| &expected.kind) {
+        Some(TargetKind::Sam(sam_ty)) => {
+            if super::super::func::sam_return_is_unsolved(ctx, *sam_ty) {
                 fn_ty
             } else {
-                sam_ty
+                *sam_ty
             }
         }
-        TargetKind::ReflectionFunction
-        | TargetKind::ReflectionProperty { .. }
-        | TargetKind::BaseReflection(_) => reflected_class_for(
+        None
+        | Some(
+            TargetKind::ReflectionFunction
+            | TargetKind::ReflectionProperty { .. }
+            | TargetKind::BaseReflection(_),
+        ) => reflected_class_for(
             ctx,
             &matched.candidate,
             &matched.params,
@@ -588,55 +604,8 @@ pub(super) fn result_type_for<'db>(
             matched.suspend,
         )
         .unwrap_or(fn_ty),
-        TargetKind::Function | TargetKind::CallbackInputs => fn_ty,
+        Some(TargetKind::Function | TargetKind::CallbackInputs) => fn_ty,
     }
-}
-
-pub(super) fn single_candidate_fallback_type<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &RefCandidate<'db>,
-    expected: &ExpectedCallable<'db>,
-) -> Type<'db> {
-    let db = ctx.db;
-    let mut params = standalone_params(ctx, candidate);
-    let mut ret = candidate.ret.probe();
-    let mut suspend = candidate.suspend;
-    if !expected.kind.is_reflection() {
-        suspend |= expected.suspend;
-        if let Some(exp_params) = expected.params.as_deref() {
-            let omissible_count = candidate
-                .param_meta
-                .as_deref()
-                .map(|m| m.iter().rev().take_while(|p| p.has_default).count());
-            let extra = params.len().saturating_sub(exp_params.len());
-            if let Some(count) = omissible_count
-                && extra > 0
-                && extra <= count
-            {
-                params.truncate(exp_params.len());
-            }
-        }
-        if let Some(exp_ret) = expected.ret
-            && crate::kotlin_view::is_unit(db, ctx.view, exp_ret)
-        {
-            ret = exp_ret;
-        }
-    }
-    let mut params_iter = params.into_iter();
-    let receiver = expected
-        .takes_receiver
-        .then(|| params_iter.next())
-        .flatten();
-    Type::new(
-        db,
-        TypeKind::Function {
-            receiver,
-            params: params_iter.collect(),
-            ret,
-            suspend,
-        },
-        Nullability::NotNull,
-    )
 }
 
 pub(super) fn is_concrete_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {

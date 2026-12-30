@@ -2,7 +2,7 @@
 //! tests: J29002 captured-operand
 //! expect: none
 //! xlint: cast
-//! verdict: javac 25.0.5 accept h=30cb4c0b7b4a6117
+//! verdict: javac 27.0.1.1 accept h=30cb4c0b7b4a6117
 // javac compares a cast's type with its operand's captured type, so a cast
 // of a wildcard-typed value, or of a member read through a wildcard
 // receiver, is never redundant: a variable, a field, an invocation's result,

@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=5192de1fdd89ea64 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@7:11 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@9:18
+// A field names a member type that neither a source class nor a class file
+// has.
+class Holder {}
+
+class Use {
+    Holder.Nope source;
+    //~^ J06007 missing-field-type
+    java.util.Map.Nope library;
+    //~^ J06007 missing-field-type
+}
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  7:12..7:16    "Nope"
+          reported  7:11
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Nope'. Import it, add the dependency, or correct the name.  9:19..9:23    "Nope"
+          reported  9:18

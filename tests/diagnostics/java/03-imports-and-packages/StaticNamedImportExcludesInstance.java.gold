@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=c5f78304c68c4345 compiler.err.cant.resolve.location(compiler.misc.location,kindname.static)@12:1 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@15:28
+//! verdict: javac 27.0.1.1 reject h=c5f78304c68c4345 compiler.err.cant.resolve.location(compiler.misc.location,kindname.static)@12:1 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@15:28
 // ===== file: p/Util.java =====
 package p;
 public class Util {

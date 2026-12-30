@@ -1,0 +1,21 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun untyped(x: Int) {
+    when (val y by lazy { x }) {
+        //~^ K02026 delegated-when-subject
+        //~^^ K22005
+        else -> {}
+    }
+}
+fun typed(x: Int) {
+    when (val y: Int by lazy { x }) { //~ K22005
+        else -> {}
+    }
+}
+
+## Diagnostics
+  (count: 3)
+K02026    KVariableWithNoTypeNoInitializer     A 'val' or 'var' needs either a declared type or an initializer. Add ': Type' or '= value'.  4:11..4:30    "val y by lazy { x }"
+K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  4:11..4:30    "val y by lazy { x }"
+K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  11:11..11:35  "val y: Int by lazy { x }"

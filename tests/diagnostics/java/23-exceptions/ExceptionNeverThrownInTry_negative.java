@@ -1,7 +1,7 @@
 //! tests: J23003 catch-of-thrown-type
 //! tests: J23003 catch-of-supertype-of-thrown
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a60bf4c3cca40942
+//! verdict: javac 27.0.1.1 accept h=a60bf4c3cca40942
 class Ex extends java.lang.Exception {}
 class Base extends java.lang.Exception {}
 class Sub extends Base {}

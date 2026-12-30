@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=91b204e13fef0896 compiler.err.cant.apply.symbols(-,kindname.method)@17:20
+//! verdict: javac 27.0.1.1 reject h=91b204e13fef0896 compiler.err.cant.apply.symbols(-,kindname.method)@17:20
 // A local class's methods live in the body that declares it: a call
 // through it selects once among its own `f(int)` and the `f(boolean)` it
 // inherits from `Base`, so an argument neither takes is one

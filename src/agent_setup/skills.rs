@@ -17,6 +17,7 @@ mod manifest;
 mod reconcile;
 mod status;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 use std::io;
@@ -150,6 +151,9 @@ pub struct UpdateReport {
     /// Every file a write would create, rewrite or delete, filled only by a
     /// preview.
     pub changes: Vec<FileDiff>,
+    /// Exact raw-byte SHA-256 digests of files previewed for replacement or
+    /// removal, used to detect concurrent edits including non-UTF-8 changes.
+    pub(super) before_digests: BTreeMap<PathBuf, String>,
 }
 
 impl UpdateReport {
@@ -175,6 +179,8 @@ pub struct UninstallReport {
     pub owners_left: Vec<String>,
     /// Every file a write would rewrite or delete, filled only by a preview.
     pub changes: Vec<FileDiff>,
+    /// Exact raw-byte SHA-256 digests of files previewed for removal.
+    pub(super) before_digests: BTreeMap<PathBuf, String>,
 }
 
 impl UninstallReport {
@@ -375,7 +381,7 @@ fn write_bundle(
         prune,
         mode: ApplyMode::Write,
         owners: &[],
-        approved: None,
+        approved_digests: None,
     };
     with_dir_lock(dir, true, false, || {
         reconcile(dir, bundle, options, &mut |_| Ok(()))
@@ -398,7 +404,7 @@ pub fn preview_update(
         prune: true,
         mode: ApplyMode::DryRun,
         owners,
-        approved: None,
+        approved_digests: None,
     };
     reconcile(dir, &embedded_bundle(), options, &mut |_| Ok(()))
 }
@@ -420,7 +426,7 @@ pub fn apply_update(
         prune: true,
         mode: ApplyMode::Write,
         owners,
-        approved: Some(&approved.changes),
+        approved_digests: Some(&approved.before_digests),
     };
     with_dir_lock(dir, true, false, || {
         if preview_update(dir, force, owners)? != *approved {

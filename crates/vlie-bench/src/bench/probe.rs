@@ -158,8 +158,16 @@ pub(crate) fn stub_cache_dir() -> PathBuf {
 /// Clear the stub cache, for a cold run. A cold measurement clears it before
 /// every run, not once per project, so the minimum of cold runs is never a
 /// warm run (REQ-7061).
-pub(crate) fn clear_stub_cache() {
-    let _ = std::fs::remove_dir_all(stub_cache_dir());
+pub(crate) fn clear_stub_cache() -> Result<()> {
+    clear_dir(&stub_cache_dir())
+}
+
+fn clear_dir(dir: &Path) -> Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("clearing stub cache {}", dir.display())),
+    }
 }
 
 /// The stub cache's size on disk, in bytes (REQ-3914).
@@ -184,7 +192,8 @@ pub(crate) fn parse_secs(rest: &str) -> Option<Duration> {
         .chars()
         .take_while(|c| c.is_ascii_digit() || *c == '.')
         .collect();
-    num.parse::<f64>().ok().map(Duration::from_secs_f64)
+    let secs = num.parse::<f64>().ok()?;
+    Duration::try_from_secs_f64(secs).ok()
 }
 
 /// Peak resident set size, in bytes, from `/usr/bin/time`'s report.
@@ -202,7 +211,11 @@ pub(crate) fn parse_peak_rss(stderr: &str) -> Option<u64> {
         let value = line
             .split_whitespace()
             .find_map(|token| token.trim_end_matches(':').parse::<u64>().ok())?;
-        return Some(if kbytes { value * 1024 } else { value });
+        return if kbytes {
+            value.checked_mul(1024)
+        } else {
+            Some(value)
+        };
     }
     None
 }
@@ -230,5 +243,54 @@ mod tests {
             Some(2048 * 1024)
         );
         assert_eq!(parse_peak_rss("nothing here"), None);
+        assert_eq!(
+            parse_peak_rss(&format!(
+                "\tMaximum resident set size (kbytes): {}\n",
+                u64::MAX
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_secs_rejects_overflowing_durations() {
+        assert_eq!(parse_secs("1.250s"), Some(Duration::from_millis(1250)));
+        assert_eq!(parse_secs(&"9".repeat(400)), None);
+        assert_eq!(parse_secs("abc"), None);
+    }
+
+    #[test]
+    fn clear_dir_ignores_missing_and_removes_existing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("stubs");
+        assert!(clear_dir(&cache).is_ok());
+        std::fs::create_dir(&cache).unwrap();
+        std::fs::write(cache.join("entry"), "data").unwrap();
+        assert!(clear_dir(&cache).is_ok());
+        assert!(!cache.exists());
+
+        // A regular file is not a directory, so remove_dir_all returns a
+        // non-NotFound IO error that must be propagated.
+        let file = tmp.path().join("not-a-dir");
+        std::fs::write(&file, "data").unwrap();
+        let error = clear_dir(&file).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("clearing stub cache"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn select_fails_on_missing_input_and_allows_partial_default_probe_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(select(tmp.path(), None).is_err());
+        assert!(select(tmp.path(), Some("disruptor")).is_err());
+
+        let disruptor = tmp.path().join("tests/.cache/check-corpus/disruptor");
+        std::fs::create_dir_all(&disruptor).unwrap();
+        let partial = select(tmp.path(), None).unwrap();
+        assert_eq!(partial.len(), 1);
+        assert_eq!(partial[0].name, "disruptor");
+        assert!(select(tmp.path(), Some("hikaricp")).is_err());
     }
 }

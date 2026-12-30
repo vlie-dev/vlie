@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=55922de75f0335bf compiler.err.expected@3:49 compiler.err.illegal.start.of.expr@3:52
+import java.util.function.BiConsumer;
+class Foo { BiConsumer<Integer, Integer> c = (a, ++) -> {}; }
+//                                               ^^ J01017 operator-lambda-parameter
+//                                                 ^ J01008
+
+## Diagnostics
+  (count: 2)
+J01017    JExpectedLambdaParam                 A lambda parameter (identifier or parameter list) is required here. Provide a valid lambda parameter.  3:50..3:52    "++"
+          reported  3:49
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  3:52..3:53    ")"

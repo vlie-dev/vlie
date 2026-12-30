@@ -1,6 +1,6 @@
 //! release: 17
 //! tests: J27014 unconditional-instanceof-pattern-below-release-21
-//! verdict: javac 25.0.5 reject h=cca28b4c9b222c5b compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.unconditional.patterns.in.instanceof,-)@9:18
+//! verdict: javac 27.0.1.1 reject h=cca28b4c9b222c5b compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.unconditional.patterns.in.instanceof,-)@9:18
 import java.util.ArrayList;
 import java.util.List;
 

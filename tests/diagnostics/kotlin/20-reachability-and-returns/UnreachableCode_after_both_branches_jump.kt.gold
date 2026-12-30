@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun pick(c: Boolean) {
+    if (c) return else throw IllegalStateException()
+    println()
+ // ^ K20003 after-both-branches-jump
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  5:5..5:14     "println()"

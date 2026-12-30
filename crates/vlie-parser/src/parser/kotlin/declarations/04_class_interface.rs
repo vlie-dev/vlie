@@ -308,7 +308,7 @@ pub(crate) fn parse_class_body_inner(p: &mut Parser, is_enum: bool) {
                     continue;
                 }
                 let before = p.current_pos();
-                if !p.try_declaration(parse_declaration) {
+                if !p.try_declaration(parse_top_level_or_member_declaration) {
                     // If current token starts a modifier, emit a KT_MODIFIER_LIST (e.g. dangling @Ann).
                     // Do NOT call bump_any() afterwards — parse_modifiers already consumed tokens.
                     // Only call bump_any() when nothing was consumed to avoid infinite loop.

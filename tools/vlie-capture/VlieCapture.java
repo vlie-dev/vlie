@@ -46,8 +46,9 @@ import com.sun.tools.javac.util.Options;
  * processor path is given, and runs javac's command line in this JVM, which
  * the sync starts with the {@code --add-exports} the handler needs.
  *
- * <p>Built against javac 25's internal API; another javac may fail to load
- * it, and then the compilation runs uncaptured.
+ * <p>Built with the build's JDK against javac's internal API, with the
+ * {@code VlieCaptureHandler} source of that javac's handler API. Another
+ * javac may fail to load it, and then the compilation runs uncaptured.
  */
 public final class VlieCapture implements Plugin {
     @Override
@@ -94,13 +95,8 @@ public final class VlieCapture implements Plugin {
         field(header, "processor", options.get("-processor"));
         header.append("}\n");
         append(out, header.toString());
-        log.new DiagnosticHandler() {
-            @Override
-            public void report(JCDiagnostic d) {
-                append(out, line(d, owners.get(d)));
-                prev.report(d);
-            }
-        };
+        requireMatchingHandler();
+        new VlieCaptureHandler(log, d -> append(out, line(d, owners.get(d))), false);
         // A round defers its diagnostics and reports them after its
         // processors return, so the processor is read while the round runs,
         // by a handler above the round's own, taken off before javac pops
@@ -118,19 +114,15 @@ public final class VlieCapture implements Plugin {
             public void started(TaskEvent e) {
                 if (e.getKind() == TaskEvent.Kind.ANNOTATION_PROCESSING_ROUND) {
                     lastRound = false;
-                    attributing = log.new DiagnosticHandler() {
-                        @Override
-                        public void report(JCDiagnostic d) {
-                            String processor = processor();
-                            if (processor != null) {
-                                owners.put(d, processor);
-                            }
-                            if ("compiler.warn.proc.file.create.last.round".equals(d.getCode())) {
-                                lastRound = true;
-                            }
-                            prev.report(d);
+                    attributing = new VlieCaptureHandler(log, d -> {
+                        String processor = processor();
+                        if (processor != null) {
+                            owners.put(d, processor);
                         }
-                    };
+                        if ("compiler.warn.proc.file.create.last.round".equals(d.getCode())) {
+                            lastRound = true;
+                        }
+                    }, true);
                 }
             }
 
@@ -157,6 +149,23 @@ public final class VlieCapture implements Plugin {
                 }
             }
         });
+    }
+
+    /**
+     * Fails unless {@link VlieCaptureHandler} was built for this javac's
+     * handler API: a build's compile may run on another JDK than the one the
+     * plugin was built with, and a handler of the other API fails only once
+     * a diagnostic reaches it.
+     */
+    private static void requireMatchingHandler() {
+        boolean reportReady = false;
+        for (java.lang.reflect.Method method : Log.DiagnosticHandler.class.getDeclaredMethods()) {
+            reportReady |= method.getName().equals("reportReady");
+        }
+        if (reportReady != VlieCaptureHandler.REPORT_READY) {
+            throw new UnsupportedOperationException(
+                    "the plugin was built for another javac's diagnostic handler");
+        }
     }
 
     /** The processor each diagnostic a round reported came from. */

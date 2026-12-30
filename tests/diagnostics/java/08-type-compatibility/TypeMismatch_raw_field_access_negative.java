@@ -1,6 +1,6 @@
 //! tests: J08001 raw-field-access
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8fb407e56734adfe
+//! verdict: javac 27.0.1.1 accept h=8fb407e56734adfe
 interface Start<N> {
     Start<java.util.List<?>> LIST = null;
 }

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=7885cc61b43c73da compiler.err.limit.string@18:45
+//! verdict: javac 27.0.1.1 reject h=7885cc61b43c73da compiler.err.limit.string@18:45
 // ===== file: classpath/api/p/Big.java =====
 package p;
 

@@ -1,10 +1,10 @@
 ## Source
 //! tests: J33021 module-the-compilation-compiles
-//! source: 25
+//! source: 27
 //! module-source-path: none
 //! module-options: :lib --add-exports alpha/p=ALL-UNNAMED
 //! expect: none
-//! verdict: javac 25.0.5 accept h=66040484319466d0
+//! verdict: javac 27.0.1.1 accept h=26247c8621934c6b
 // ===== file: lib/module-info.java =====
 // MODULE: :lib ->
 module alpha {

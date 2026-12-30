@@ -29,7 +29,9 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct};
+use crate::analysis::{
+    ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct, reported_after_construct,
+};
 use crate::ast::java::CallExpr;
 use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 
@@ -120,10 +122,15 @@ impl SyntaxCheck for StructureCheck {
                 }
                 diamond_in_array_type(node, out);
             }
-            SWITCH_RULE | SWITCH_CASE => case_labels(node, out),
+            SWITCH_RULE | SWITCH_CASE => case_labels(node, context, out),
             PARAM => parameter(node, release, out),
             RECORD_COMPONENT => record_component(node, out),
-            LOCAL_VAR_DECL => unnamed_without_initializer(node, out),
+            LOCAL_VAR_DECL
+                if vlie_common::JavaFeature::UnnamedVariables.status(release)
+                    == vlie_common::FeatureStatus::Final =>
+            {
+                unnamed_without_initializer(node, out);
+            }
             FIELD_DECL => restricted_var_type(node, release, out),
             CLASS_DECL | INTERFACE_DECL | ENUM_DECL | RECORD_DECL => {
                 restricted_declaration_name(node, release, out);
@@ -323,7 +330,11 @@ fn annotation_elements(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         .children()
         .filter(|c| c.kind() == ANNOTATION_ELEM)
         .collect();
-    if elements.len() < 2 {
+    // javac reads another element after each comma, a missing one included.
+    let after_a_comma = node
+        .children_with_tokens()
+        .any(|child| child.kind() == COMMA);
+    if elements.len() < 2 && !after_a_comma {
         return;
     }
     for element in &elements {
@@ -424,7 +435,7 @@ fn array_creation(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let any_dimension = dimensions.iter().any(Option::is_some);
     if any_dimension && let Some(init) = &initializer {
         // javac reports it once it has read the initializer.
-        out.push(reported_after_construct(
+        out.push(checked_after_construct(
             Diagnostic::new(
                 DiagnosticKind::JArrayCreationDimensionAndInitializer,
                 init.text_range(),
@@ -462,7 +473,7 @@ fn diamond_in_array_type(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         .filter(|args| !args.children().any(|a| a.kind() == SyntaxKind::TYPE_ARG));
     if let Some(diamond) = diamond {
         // javac reports it once it has read the dimensions.
-        out.push(reported_after_construct(
+        out.push(checked_after_construct(
             Diagnostic::new(
                 DiagnosticKind::JArrayCreationWithDiamond,
                 diamond.text_range(),
@@ -474,7 +485,7 @@ fn diamond_in_array_type(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
 
 /// `default` among other labels, and a guard after a label holding no
 /// pattern (JLS 14.11.1).
-fn case_labels(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
+fn case_labels(node: &SyntaxNode, context: &SyntaxContext, out: &mut Vec<Diagnostic>) {
     use SyntaxKind::*;
     let elements: Vec<_> = node
         .children_with_tokens()
@@ -494,7 +505,12 @@ fn case_labels(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
             && elements
                 .iter()
                 .all(|e| matches!(e.kind(), CASE_KW | COMMA | DEFAULT_KW) || is_null(e));
-        if !null_default {
+        if !null_default
+            && super::version_gates::feature_available(
+                vlie_common::JavaFeature::PatternMatchingSwitch,
+                context,
+            )
+        {
             out.push(Diagnostic::new(
                 DiagnosticKind::JDefaultLabelNotAllowed,
                 default.text_range(),
@@ -512,7 +528,7 @@ fn case_labels(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         if !pattern_label {
             // javac reports it once it has read the guard's expression,
             // the last element before the `->` or `:`.
-            out.push(reported_after_construct(
+            out.push(checked_after_construct(
                 Diagnostic::new(DiagnosticKind::JGuardNotAllowed, elements[at].text_range()),
                 &elements[elements.len() - 1],
             ));

@@ -84,6 +84,58 @@ pub(super) fn is_value_required(node: &SyntaxNode, parent: &SyntaxNode) -> bool 
     }
 }
 
+/// Whether the value of the `if`, `when` or `try` expression `node` is used, as
+/// kotlinc's `usedAsExpression` has it. Unlike [`is_value_required`], which
+/// reads only the slot `node` is in, a branch of an `if`, `when` or `try`, or
+/// the last statement of its block, is used when the whole construct is.
+pub(super) fn is_used_as_expression(node: &SyntaxNode) -> bool {
+    let mut current = node.clone();
+    while let Some(parent) = current.parent() {
+        match parent.kind() {
+            SyntaxKind::KT_ANNOTATED_EXPR
+            | SyntaxKind::KT_LABELED_EXPR
+            | SyntaxKind::KT_TRY_EXPR
+            | SyntaxKind::KT_CATCH_CLAUSE => current = parent,
+            SyntaxKind::KT_WHEN_ENTRY => match parent.parent() {
+                Some(when_expr) => current = when_expr,
+                None => return false,
+            },
+            SyntaxKind::KT_IF_EXPR => {
+                if parent.children().next().as_ref() == Some(&current) {
+                    return true;
+                }
+                // Without an `else` no branch supplies the value.
+                if !parent
+                    .children_with_tokens()
+                    .any(|c| c.kind() == SyntaxKind::KT_ELSE_KW)
+                {
+                    return false;
+                }
+                current = parent;
+            }
+            // Only the last statement of a branch supplies its value; a
+            // function, lambda, loop, `init` or `finally` block supplies none.
+            SyntaxKind::KT_BLOCK => {
+                let owned_by_branch = parent.parent().is_some_and(|owner| {
+                    matches!(
+                        owner.kind(),
+                        SyntaxKind::KT_IF_EXPR
+                            | SyntaxKind::KT_WHEN_ENTRY
+                            | SyntaxKind::KT_TRY_EXPR
+                            | SyntaxKind::KT_CATCH_CLAUSE
+                    )
+                });
+                if !owned_by_branch || parent.children().last().as_ref() != Some(&current) {
+                    return false;
+                }
+                current = parent;
+            }
+            _ => return is_value_required(&current, &parent),
+        }
+    }
+    false
+}
+
 /// Return all built-in Kotlin CST checks.
 pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
     static CHECKS: OnceLock<Vec<Box<dyn SyntaxCheck>>> = OnceLock::new();
@@ -217,14 +269,6 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 kind_scoped_check(when::WhenStructureError, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(literals::IntegerOverflow, &[SyntaxKind::KT_LITERAL_EXPR]),
                 kind_scoped_check(
-                    version_gates::ClassModifierVersionCheck,
-                    &[SyntaxKind::KT_CLASS_DECL],
-                ),
-                kind_scoped_check(
-                    version_gates::DataObjectVersionCheck,
-                    &[SyntaxKind::KT_OBJECT_DECL],
-                ),
-                kind_scoped_check(
                     version_gates::WhenGuardVersionCheck,
                     &[SyntaxKind::KT_WHEN_GUARD],
                 ),
@@ -233,22 +277,10 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     &[SyntaxKind::KT_CONTEXT_RECEIVER_LIST],
                 ),
                 kind_scoped_check(
-                    version_gates::DefinitelyNonNullTypeVersionCheck,
-                    &[SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE],
-                ),
-                kind_scoped_check(
-                    version_gates::RangeUntilOperatorVersionCheck,
-                    &[SyntaxKind::KT_RANGE_EXPR],
-                ),
-                kind_scoped_check(
                     version_gates::NestedTypeAliasVersionCheck,
                     &[SyntaxKind::KT_TYPEALIAS_DECL],
                 ),
                 kind_scoped_check(feature_gates::FeatureGateCheck, feature_gates::GATED_KINDS),
-                kind_scoped_check(
-                    version_gates::JvmAnnotationInInterfaceCompanionVersionCheck,
-                    &[SyntaxKind::KT_ANNOTATION],
-                ),
                 kind_scoped_check(
                     version_gates::NameBasedDestructuringVersionCheck,
                     &[SyntaxKind::KT_DESTRUCTURING_DECL],
@@ -257,7 +289,7 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     label::DuplicateLabel,
                     &[SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_ANONYMOUS_FUN_EXPR],
                 ),
-                kind_scoped_check(label::LoopLabelTarget, &[SyntaxKind::KT_JUMP_EXPR]),
+                kind_scoped_check(label::LoopJumpTarget, &[SyntaxKind::KT_JUMP_EXPR]),
                 kind_scoped_check(label::ReturnLabelTarget, &[SyntaxKind::KT_JUMP_EXPR]),
                 kind_scoped_check(
                     syntax_shape::SuperIsNotAnExpression,
@@ -273,7 +305,11 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 ),
                 kind_scoped_check(
                     syntax_shape::VariableExpected,
-                    &[SyntaxKind::KT_ASSIGNMENT_STMT],
+                    &[
+                        SyntaxKind::KT_ASSIGNMENT_STMT,
+                        SyntaxKind::KT_UNARY_EXPR,
+                        SyntaxKind::KT_POSTFIX_EXPR,
+                    ],
                 ),
                 kind_scoped_check(
                     syntax_shape::InvalidIfAsExpression,
@@ -290,7 +326,12 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 ),
                 kind_scoped_check(
                     syntax_shape::ReturnInFunctionWithExpressionBody,
-                    &[SyntaxKind::KT_FUN_DECL],
+                    &[
+                        SyntaxKind::KT_FUN_DECL,
+                        SyntaxKind::KT_ANONYMOUS_FUN_EXPR,
+                        SyntaxKind::KT_GETTER,
+                        SyntaxKind::KT_SETTER,
+                    ],
                 ),
             ]
         })

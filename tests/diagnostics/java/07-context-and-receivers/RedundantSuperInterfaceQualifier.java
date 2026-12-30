@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=3adc8b58ce77e1e6 compiler.err.illegal.default.super.call(compiler.misc.redundant.supertype,-)@12:12
+//! verdict: javac 27.0.1.1 reject h=3adc8b58ce77e1e6 compiler.err.illegal.default.super.call(compiler.misc.redundant.supertype,-)@12:12
 interface Top {
     default void run() {}
 }

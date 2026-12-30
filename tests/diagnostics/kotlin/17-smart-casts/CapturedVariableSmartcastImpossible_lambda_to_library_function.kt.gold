@@ -1,0 +1,14 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun read(start: String?): Int {
+    var value = start
+    kotlin.concurrent.thread { value = null }
+    if (value != null) return value.length
+                           // ^^^^^ K17005 lambda-to-library-function
+    return 0
+}
+
+## Diagnostics
+  (count: 1)
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  6:31..6:36    "value"

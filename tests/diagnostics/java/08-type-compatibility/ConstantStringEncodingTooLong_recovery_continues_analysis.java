@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=e1403ba158578199 compiler.err.limit.string.overflow@11:12
+//! verdict: javac 27.0.1.1 reject h=f1d6ea5b0575b6a1 compiler.err.limit.string.overflow@11:12
 class ConstantStringEncodingTooLongRecovery {
     static final String W16 = "\u0800\u0800\u0800\u0800\u0800\u0800\u0800\u0800"
         + "\u0800\u0800\u0800\u0800\u0800\u0800\u0800\u0800";
@@ -13,8 +13,8 @@ class ConstantStringEncodingTooLongRecovery {
         static final String A = HALF + HALF;
     }
 
+    // javac writes no class file after the first error.
     static class Second {
-//~^ J08041
         static final String B = HALF + HALF;
     }
 }

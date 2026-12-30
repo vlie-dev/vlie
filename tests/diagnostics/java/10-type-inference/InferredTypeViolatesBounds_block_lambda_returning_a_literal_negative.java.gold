@@ -1,7 +1,7 @@
 ## Source
 //! tests: J10003 block-lambda-returning-a-literal-solves-its-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5a1ecd6ea4ccc45a
+//! verdict: javac 27.0.1.1 accept h=5a1ecd6ea4ccc45a
 import java.util.function.Supplier;
 
 class Lazy<T> {

@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::config::ProjectConfig;
+use vlie_common::jdk_feature_version;
 
 mod record;
 
@@ -27,6 +28,22 @@ pub use record::{
 
 /// The plugin's source, built with the build's JDK on first use.
 const PLUGIN_SOURCE: &str = include_str!("../../../../tools/vlie-capture/VlieCapture.java");
+
+/// The plugin's diagnostic handler for javac up to 25, and for javac 26 and
+/// later, which made `Log.DiagnosticHandler.report` final.
+const REPORT_HANDLER: &str =
+    include_str!("../../../../tools/vlie-capture/report/VlieCaptureHandler.java");
+const REPORT_READY_HANDLER: &str =
+    include_str!("../../../../tools/vlie-capture/report-ready/VlieCaptureHandler.java");
+
+/// The handler source the javac of the JDK at `java_home` compiles.
+fn handler_source(java_home: &Path) -> &'static str {
+    if jdk_feature_version(java_home).is_some_and(|version| version >= 26) {
+        REPORT_READY_HANDLER
+    } else {
+        REPORT_HANDLER
+    }
+}
 
 /// The packages of `jdk.compiler` the plugin reads, which the JVM running
 /// javac exports to it.
@@ -88,7 +105,8 @@ impl CaptureKit {
     fn cached(java_home: &Path, dir: PathBuf) -> Option<CaptureKit> {
         let fingerprint = xxhash_rust::xxh3::xxh3_64(
             format!(
-                "{PLUGIN_SOURCE}\0{SHELL_WRAPPER}\0{BATCH_WRAPPER}\0{}",
+                "{PLUGIN_SOURCE}\0{}\0{SHELL_WRAPPER}\0{BATCH_WRAPPER}\0{}",
+                handler_source(java_home),
                 java_home.display()
             )
             .as_bytes(),
@@ -181,6 +199,8 @@ fn build_kit(staging: &Path, java_home: &Path, home: &Path) -> Option<()> {
     std::fs::create_dir_all(&classes).ok()?;
     let source = staging.join("VlieCapture.java");
     std::fs::write(&source, PLUGIN_SOURCE).ok()?;
+    let handler = staging.join("VlieCaptureHandler.java");
+    std::fs::write(&handler, handler_source(java_home)).ok()?;
     let mut javac = Command::new(java_home.join("bin").join("javac"));
     for export in EXPORTS {
         javac.arg("--add-exports").arg(export);
@@ -189,6 +209,7 @@ fn build_kit(staging: &Path, java_home: &Path, home: &Path) -> Option<()> {
         .args(["-source", "17", "-target", "17", "-nowarn", "-d"])
         .arg(&classes)
         .arg(&source)
+        .arg(&handler)
         .output()
         .ok()?;
     if !built.status.success() {
@@ -729,6 +750,94 @@ mod tests {
         let report = model.report().expect("the capture reads as on");
         assert!(report.contains("turned itself off"), "{report}");
         assert_eq!(load_captured(&root).and_then(|m| m.report()), Some(report));
+    }
+
+    /// The JDKs the environment names, one per feature version.
+    fn environment_jdks() -> Vec<(Option<u32>, PathBuf)> {
+        let mut jdks: Vec<(Option<u32>, PathBuf)> = ["JAVA_HOME", "VLIE_TEST_JDK_27"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from)
+            .map(|home| (jdk_feature_version(&home), home))
+            .collect();
+        jdks.dedup_by_key(|(version, _)| *version);
+        jdks
+    }
+
+    /// Compiles a class that uses a deprecated method and returns a `String`
+    /// as an `int` with the javac of `runner`, under the plugin of `kit`.
+    fn capture_compile(runner: &Path, kit: &CaptureKit) -> CapturedModel {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let source = root.join("A.java");
+        std::fs::write(
+            &source,
+            "class A {\n    int f() {\n        new Thread().getId();\n        \
+             return \"\";\n    }\n}\n",
+        )
+        .unwrap();
+        let mut javac = Command::new(runner.join("bin").join("javac"));
+        for export in EXPORTS {
+            javac.arg(format!("-J--add-exports={export}"));
+        }
+        kit.apply(&mut javac);
+        let output = javac
+            .args(["-Xlint:deprecation", "-cp"])
+            .arg(&kit.home)
+            .arg("-d")
+            .arg(root.join("out"))
+            .arg(&source)
+            .output()
+            .unwrap();
+        // The compile fails on the `return`, as it does without the plugin.
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let config: ProjectConfig =
+            serde_json::from_str(r#"{"version": 1, "modules": []}"#).unwrap();
+        collect(&root, &config, kit).expect("no capture written")
+    }
+
+    /// REQ-6930: the plugin records errors and lint warnings with javac on
+    /// either side of the change of its diagnostic handler in javac 26.
+    #[test]
+    fn each_jdks_javac_diagnostics_are_captured() {
+        let jdks = environment_jdks();
+        if vlie_common::testing::lacks("a JDK (JAVA_HOME)", !jdks.is_empty()) {
+            return;
+        }
+        for (_, home) in jdks {
+            let kit = CaptureKit::prepare(&home).expect("the capture plugin didn't build");
+            let model = capture_compile(&home, &kit);
+            let captured = format!("{model:?}");
+            assert!(
+                captured.contains("compiler.err.prob.found.req"),
+                "{captured}"
+            );
+            assert!(
+                captured.contains("compiler.warn.has.been.deprecated"),
+                "{captured}"
+            );
+            let _ = std::fs::remove_dir_all(&kit.dir);
+        }
+    }
+
+    /// A kit built with a JDK on the other side of that change turns itself
+    /// off instead of failing the compile.
+    #[test]
+    fn a_plugin_built_for_another_handler_turns_itself_off() {
+        let jdks = environment_jdks();
+        for (built, home) in &jdks {
+            for (runs, runner) in &jdks {
+                if built.map(|v| v >= 26) == runs.map(|v| v >= 26) {
+                    continue;
+                }
+                let kit = CaptureKit::prepare(home).expect("the capture plugin didn't build");
+                let report = capture_compile(runner, &kit)
+                    .report()
+                    .expect("the capture reads as on");
+                assert!(report.contains("turned itself off"), "{report}");
+                let _ = std::fs::remove_dir_all(&kit.dir);
+            }
+        }
     }
 
     /// ADR-0545: a compilation whose output lies under no module's

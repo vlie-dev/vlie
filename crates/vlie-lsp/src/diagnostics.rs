@@ -151,8 +151,8 @@ pub fn file_diagnostics_from_reports(
     let codec = PositionCodec::new(rendering.encoding, text, &lines);
     let ids: Vec<_> = views.iter().map(|view| view.unit.file_id(db)).collect();
     let file_path = vlie_common::path_from_logical(first.unit.path(db).as_str());
-    let baseline =
-        vlie_salsa::diagnostics_config_for_file(db, ids[0]).and_then(|config| config.baseline(db));
+    let baseline = vlie_salsa::diagnostics_config_for_file(db, ids[0])
+        .and_then(|file| file.config().baseline(db));
     let reports = views.iter().flat_map(|view| {
         let file = view.unit.file_id(db);
         vlie_service::diagnostics::report_view(db, view, None).map(move |item| (file, item))
@@ -266,14 +266,11 @@ pub(crate) fn compilation_reports_in(
         })
         .map(|(_, path)| (path.clone(), Vec::new()))
         .collect();
-    for found in vlie_service::diagnostics::report_compilations(
-        db,
-        None,
-        [],
-        None,
-        None,
-        |module, descriptor| working_sets.contains_module(module, descriptor),
-    ) {
+    for found in
+        vlie_service::diagnostics::report_compilations(db, [], None, None, |module, descriptor| {
+            working_sets.contains_module(module, descriptor)
+        })
+    {
         if let Some(path) = found.descriptor {
             by_descriptor
                 .entry(path)

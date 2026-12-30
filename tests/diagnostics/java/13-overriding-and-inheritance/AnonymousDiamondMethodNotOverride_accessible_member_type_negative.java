@@ -1,6 +1,6 @@
 //! tests: J13020 accessible-member-type-in-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1212921af0234d2b
+//! verdict: javac 27.0.1.1 accept h=1212921af0234d2b
 // A member type the superclass declares in the anonymous class's own package
 // is inherited, so `Entry` in the body is that type, not the import.
 // ===== file: q/Table.java =====

@@ -1,0 +1,16 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+infix fun Int.foo(a: Int, b: Int): Int = a //~ K18004 parameter-count
+infix fun Int.more(a: Int, b: Int = 1): Int = a //~ K18004 parameter-count
+
+class C {
+    infix fun bar(): Int = 1 //~ K18004 parameter-count
+}
+
+## Diagnostics
+  (count: 3)
+K18004    KInapplicableInfixModifier           'infix' function 'foo' must be a member or extension function that takes a single value parameter.  4:1..4:6      "infix"
+K18004    KInapplicableInfixModifier           'infix' function 'more' must be a member or extension function that takes a single value parameter.  5:1..5:6      "infix"
+K18004    KInapplicableInfixModifier           'infix' function 'bar' must be a member or extension function that takes a single value parameter.  8:5..8:10     "infix"

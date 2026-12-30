@@ -1,0 +1,18 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class C {
+    operator fun compareTo(o: C): String = "" //~ K18002 compare-to-result
+}
+
+fun compare(a: C, b: C) {
+    val smaller: Boolean = a < b //~ K18003 recovery
+    val s: String = 1 //~ K08001 initializer-type
+}
+
+## Diagnostics
+  (count: 3)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'String'. Change the declared return type to 'Int'.  9:30..9:31    "<"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  10:21..10:22  "1"

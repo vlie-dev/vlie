@@ -1,6 +1,6 @@
 ## Source
 //! tests: J05016 nested-body-class-capture
-//! verdict: javac 25.0.5 reject h=3c649768d614488a compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:9 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@10:13 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@15:35 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@21:41 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@29:5
+//! verdict: javac 27.0.1.1 reject h=3c649768d614488a compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:9 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@10:13 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@15:35 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@21:41 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@29:5
 class Outer {
     int field;
     static class Holder { Outer this$0; }

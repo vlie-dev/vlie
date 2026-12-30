@@ -1,6 +1,7 @@
+//! release: 25
 //! tests: J30002 inferred-variable-type
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=303709b623e8445b compiler.warn.has.been.deprecated@55:30 compiler.warn.has.been.deprecated@60:32 compiler.warn.has.been.deprecated@66:20
+//! verdict: javac 25.0.5 accept h=c8ee484e7dfd6ef1 compiler.warn.has.been.deprecated@56:30 compiler.warn.has.been.deprecated@61:32 compiler.warn.has.been.deprecated@67:20
 // ===== file: lib/Task.java =====
 package lib;
 

@@ -131,7 +131,7 @@ impl<'db> super::SubtypeChecker<'db> {
             (_, TypeKind::IntegerLiteral(constant)) => (*constant, a),
             _ => return None,
         };
-        if self.check_integer_literal_subtype(constant, other) {
+        if accepts_constant(self.db, other.with_nullability_stripped(self.db), constant) {
             return Some(other);
         }
         let default = default_type(self.db, self.view, constant);
@@ -167,10 +167,9 @@ impl<'db> super::SubtypeChecker<'db> {
             }
             _ => {
                 for constant in joined.into_iter().flatten() {
-                    if !operands
-                        .iter()
-                        .any(|t| self.check_integer_literal_subtype(constant, *t))
-                    {
+                    if !operands.iter().any(|t| {
+                        accepts_constant(self.db, t.with_nullability_stripped(self.db), constant)
+                    }) {
                         operands.push(default_type(self.db, self.view, constant));
                     }
                 }

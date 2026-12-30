@@ -2,7 +2,7 @@
 //! tests: J11006 variable-arity-of-other-declared-arity
 //! expect: none
 //! from: jetty ArrayByteBufferPoolTest
-//! verdict: javac 25.0.5 accept h=bc165183e2eda3ad
+//! verdict: javac 27.0.1.1 accept h=bc165183e2eda3ad
 class Pool {
     Pool(int capacity) {}
 

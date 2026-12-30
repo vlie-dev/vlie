@@ -165,6 +165,19 @@ fn visibility_on_plain_class_param(modifier: KtModifier, parent: &SyntaxNode) ->
             .any(|e| matches!(e.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
 }
 
+/// Whether `owner` is a star projection a type is written with, which takes no
+/// modifier. The type arguments of a call aren't written types.
+fn is_star_projection_of_type(owner: &SyntaxNode) -> bool {
+    owner.kind() == SyntaxKind::KT_TYPE_PROJECTION
+        && owner
+            .children_with_tokens()
+            .any(|e| e.kind() == SyntaxKind::STAR)
+        && owner
+            .parent()
+            .and_then(|list| list.parent())
+            .is_some_and(|applied| applied.kind() != SyntaxKind::KT_CALL_EXPR)
+}
+
 /// One modifier of a list, and whether it already has its error.
 struct ListedModifier {
     kind: KtModifier,
@@ -218,6 +231,7 @@ impl SyntaxCheck for ModifierListCheck {
                 SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
             )
         });
+        let on_star_projection = parent.as_ref().is_some_and(is_star_projection_of_type);
         let modifiers = node.children_with_tokens().filter_map(|child| {
             let token = child.into_token()?;
             if !matches!(token.kind(), SyntaxKind::IDENT | SyntaxKind::KT_IN_KW) {
@@ -255,6 +269,14 @@ impl SyntaxCheck for ModifierListCheck {
                     || visibility_on_plain_class_param(kind, parent)
             }) {
                 current.report(DiagnosticKind::KModifierNotApplicable, out);
+            }
+            // `kotlinc` checks these apart from the declarations' modifiers, so
+            // a repeated or conflicting one has this error too.
+            if on_star_projection {
+                out.push(Diagnostic::new(
+                    DiagnosticKind::KModifierNotApplicable,
+                    range,
+                ));
             }
             // Later occurrences of the same kind already have an error.
             // Their compatibility with future modifiers is identical to

@@ -1,6 +1,6 @@
 //! tests: J11003 field-of-type-variable-receiver
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9a9aa682bffb6f00
+//! verdict: javac 27.0.1.1 accept h=9a9aa682bffb6f00
 import java.time.Instant;
 
 // spring's `EntityPredicate<E extends Entity>`: a field read through a

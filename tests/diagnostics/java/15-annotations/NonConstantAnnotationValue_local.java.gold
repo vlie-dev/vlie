@@ -1,6 +1,6 @@
 ## Source
 //! tests: J15028 local-or-parameter-in-body
-//! verdict: javac 25.0.5 reject h=71a74c764a99b57b compiler.err.attribute.value.must.be.constant@15:12 compiler.err.attribute.value.must.be.constant@17:12 compiler.err.attribute.value.must.be.constant@19:12 compiler.err.attribute.value.must.be.constant@21:18
+//! verdict: javac 27.0.1.1 reject h=71a74c764a99b57b compiler.err.attribute.value.must.be.constant@15:12 compiler.err.attribute.value.must.be.constant@17:12 compiler.err.attribute.value.must.be.constant@19:12 compiler.err.attribute.value.must.be.constant@21:18
 @interface A {
     int value();
 }

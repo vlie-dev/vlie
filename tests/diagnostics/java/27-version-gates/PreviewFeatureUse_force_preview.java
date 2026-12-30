@@ -2,7 +2,7 @@
 //! preview: true
 //! xlint: preview
 //! options: -XDforcePreview
-//! verdict: javac 25.0.5 accept h=2031f90652903dd5 compiler.warn.preview.feature.use.plural(compiler.misc.feature.var.syntax.in.implicit.lambda,-)@9:43 compiler.warn.preview.feature.use.plural(compiler.misc.feature.var.syntax.in.implicit.lambda,-)@11:43 compiler.warn.preview.feature.use.plural(compiler.misc.feature.records,-)@13:9
+//! verdict: javac 27.0.1.1 accept h=2031f90652903dd5 compiler.warn.preview.feature.use.plural(compiler.misc.feature.var.syntax.in.implicit.lambda,-)@9:43 compiler.warn.preview.feature.use.plural(compiler.misc.feature.var.syntax.in.implicit.lambda,-)@11:43 compiler.warn.preview.feature.use.plural(compiler.misc.feature.records,-)@13:9
 import java.util.function.Function;
 class PreviewFeatureUse {
     void test() {

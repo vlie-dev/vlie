@@ -142,7 +142,7 @@ fn parse_java_version_from_gradle(contents: &str) -> Option<JavaVersion> {
 }
 
 /// Heuristic: detect Kotlin's `languageVersion` out of a `kotlinOptions { ... }` block
-/// (Groovy or Kotlin DSL, either quote style), e.g. `languageVersion = "1.9"`. A bare
+/// (Groovy or Kotlin DSL, either quote style), e.g. `languageVersion = "2.1"`. A bare
 /// text scan like [`parse_java_version_from_gradle`] — it does not parse the enclosing
 /// `kotlinOptions`/`tasks.withType(KotlinCompile)` block structure, so a `languageVersion`
 /// assignment anywhere in the file matches.
@@ -192,7 +192,7 @@ fn parse_java_version_from_maven(contents: &str) -> Option<JavaVersion> {
 
 /// Heuristic: detect Kotlin version from `pom.xml`'s
 /// `kotlin.compiler.languageVersion` property (the Kotlin Maven plugin's standard
-/// property), e.g. `<kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>`.
+/// property), e.g. `<kotlin.compiler.languageVersion>2.1</kotlin.compiler.languageVersion>`.
 fn parse_kotlin_version_from_maven(contents: &str) -> Option<KotlinVersion> {
     let re =
         regex_lite::Regex::new(r#"<kotlin\.compiler\.languageVersion>\s*(\d+\.\d+)\s*</kotlin\.compiler\.languageVersion>"#)
@@ -692,7 +692,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join("build.gradle.kts"),
-            "kotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+            "kotlinOptions {\n    languageVersion = \"2.1\"\n}\n",
         )
         .unwrap();
         fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
@@ -700,7 +700,7 @@ mod tests {
         let model = detect_project(dir.path()).unwrap();
         assert_eq!(
             model.modules[0].kotlin_version,
-            Some(KotlinVersion::new(1, 9))
+            Some(KotlinVersion::new(2, 1))
         );
     }
 
@@ -740,7 +740,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join("build.gradle.kts"),
-            "sourceCompatibility = \"17\"\nkotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+            "sourceCompatibility = \"17\"\nkotlinOptions {\n    languageVersion = \"2.1\"\n}\n",
         )
         .unwrap();
         fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
@@ -749,7 +749,7 @@ mod tests {
         assert_eq!(model.modules[0].java_version, Some(JavaVersion(17)));
         assert_eq!(
             model.modules[0].kotlin_version,
-            Some(KotlinVersion::new(1, 9))
+            Some(KotlinVersion::new(2, 1))
         );
     }
 
@@ -769,7 +769,7 @@ mod tests {
         create_file(dir.path().join("submodule").as_path(), "build.gradle");
         fs::write(
             dir.path().join("submodule/build.gradle"),
-            "kotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+            "kotlinOptions {\n    languageVersion = \"2.1\"\n}\n",
         )
         .unwrap();
         fs::create_dir_all(dir.path().join("submodule/src/main/kotlin")).unwrap();
@@ -782,7 +782,7 @@ mod tests {
         );
         assert_eq!(
             model.modules[1].kotlin_version,
-            Some(KotlinVersion::new(1, 9))
+            Some(KotlinVersion::new(2, 1))
         );
     }
 
@@ -791,13 +791,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join("build.gradle.kts"),
-            "languageVersion = \"1.9\"\n",
+            "languageVersion = \"2.1\"\n",
         )
         .unwrap();
         fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
 
         let module = ConventionModule::from_conventions(dir.path());
-        assert_eq!(module.kotlin_version, Some(KotlinVersion::new(1, 9)));
+        assert_eq!(module.kotlin_version, Some(KotlinVersion::new(2, 1)));
     }
 
     #[test]
@@ -833,7 +833,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join("pom.xml"),
-            "<project><properties><kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion></properties></project>",
+            "<project><properties><kotlin.compiler.languageVersion>2.1</kotlin.compiler.languageVersion></properties></project>",
         )
         .unwrap();
         fs::create_dir_all(dir.path().join("src/main/kotlin")).unwrap();
@@ -841,7 +841,7 @@ mod tests {
         let model = detect_project(dir.path()).unwrap();
         assert_eq!(
             model.modules[0].kotlin_version,
-            Some(KotlinVersion::new(1, 9))
+            Some(KotlinVersion::new(2, 1))
         );
     }
 

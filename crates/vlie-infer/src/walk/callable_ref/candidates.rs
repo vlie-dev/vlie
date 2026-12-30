@@ -10,10 +10,12 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use crate::context::{InferenceContext, resolve_type_ref_with_type_params};
+use crate::context::InferenceContext;
 use crate::walk::candidate::{Candidate, CandidateResult, OwnTypeParams, Site};
 
-use super::declarations::{collect_class_constructors_with_outer, local_function_candidate};
+use super::declarations::{
+    ConstructorFailure, collect_class_constructors_with_outer, local_function_candidate,
+};
 
 /// The kind of declaration a Kotlin callable-reference candidate denotes.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -23,12 +25,15 @@ pub(super) enum CallableKind {
     Constructor,
 }
 
-/// Whether a qualified Kotlin callable reference binds a receiver value
-/// (`x::f`) or leaves the receiver as an unbound first parameter (`T::f`).
+/// How a qualified Kotlin callable reference searches its receiver.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum ReceiverMode {
-    Bound,
-    Unbound,
+    /// An expression supplies the instance (`x::f`).
+    Value,
+    /// A classifier supplies an unbound receiver (`T::f`, `T?::ext`).
+    Type,
+    /// An object binds its instance and also exposes its classifier scope.
+    Singleton,
 }
 
 /// Input site description for collecting Kotlin callable-reference candidates.
@@ -63,7 +68,7 @@ pub(super) struct RefCandidate<'db> {
     pub(super) ret: CandidateResult<'db>,
     /// Own generic type parameters for generic functions or generic constructors.
     pub(super) type_params: Option<OwnTypeParams<'db>>,
-    /// Declared extension receiver type for generic extension functions.
+    /// Declared extension receiver type for applicability and specificity.
     pub(super) extension_receiver: Option<Type<'db>>,
     /// Bound receiver expression type for bound extension references.
     pub(super) bound_receiver: Option<Type<'db>>,
@@ -81,10 +86,104 @@ pub(super) struct RefCandidate<'db> {
 /// The candidates collected for one Kotlin callable reference.
 pub(super) struct CallableCandidates<'db> {
     pub(super) candidates: Vec<RefCandidate<'db>>,
+    /// A known constructor that was rejected during collection.
+    pub(super) constructor_failure: Option<ConstructorFailure<'db>>,
     /// Whether the qualifier, its supertypes, and every discovered candidate
     /// declaration resolved cleanly so that a lack of matching candidates can
     /// be diagnosed soundly.
     pub(super) candidates_complete: bool,
+}
+
+/// Whether a callable reference whose collected candidates are empty matched at
+/// least one declaration that Kotlin API-version availability hid.
+pub(super) fn has_api_hidden_target<'db>(
+    ctx: &InferenceContext<'db>,
+    site: &RefSite<'_, 'db>,
+) -> bool {
+    let use_site = vlie_def::KotlinApiUseSite::Reference;
+    if site.receiver.is_none() && site.type_ref.is_none() {
+        let pos = ctx.expr_position(site.expr_id);
+        let any_type = super::super::resolve::resolve_name_as_type_id(ctx, site.method_name, pos);
+        let avail_type =
+            super::super::resolve::resolve_callable_name_as_type_id(ctx, site.method_name, pos);
+        if any_type.is_some() && avail_type.is_none() {
+            return true;
+        }
+        if let Some(class) = avail_type
+            && super::super::call::class_has_only_api_unavailable_constructors(ctx, class)
+        {
+            return true;
+        }
+        return vlie_resolve::has_api_hidden_unqualified_reference(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            site.method_name,
+        );
+    }
+    let Some((raw_self_ty, is_bound)) =
+        super::super::func::method_ref_qualifier(ctx, site.expr_id, site.resolved_receiver)
+    else {
+        return false;
+    };
+    let self_ty = super::peel_alias(ctx.db, raw_self_ty);
+    if self_ty.has_error(ctx.db) {
+        return false;
+    }
+    let lookup_ty = if is_bound && self_ty.nullability(ctx.db) == Nullability::Nullable {
+        Type::new(ctx.db, self_ty.kind(ctx.db).clone(), Nullability::NotNull)
+    } else {
+        self_ty
+    };
+    let lookup_receiver = array_as_applied(ctx, lookup_ty);
+    let field_scope = if is_bound {
+        super::super::resolve::FieldScope::InstanceOnly
+    } else {
+        super::super::resolve::FieldScope::Any
+    };
+    let check_owner = |owner: TypeId<'db>| {
+        if super::super::call::declared_methods_named(ctx, owner, site.method_name)
+            .into_iter()
+            .any(|idx| {
+                !vlie_resolve::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
+            })
+        {
+            return true;
+        }
+        if let Some((_, idx)) =
+            super::super::resolve::lookup_field_in_type(ctx, owner, site.method_name, field_scope)
+            && !vlie_resolve::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
+        {
+            return true;
+        }
+        false
+    };
+    if let TypeKind::Applied { base, .. } = lookup_receiver.kind(ctx.db) {
+        if check_owner(*base) {
+            return true;
+        }
+        for &sup in
+            crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, lookup_receiver).iter()
+        {
+            if let TypeKind::Applied { base: sup_base, .. } = sup.kind(ctx.db)
+                && check_owner(*sup_base)
+            {
+                return true;
+            }
+        }
+        if let Some(nested) =
+            crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, site.method_name)
+            && super::super::call::class_has_only_api_unavailable_constructors(ctx, nested)
+        {
+            return true;
+        }
+    }
+    vlie_resolve::has_api_hidden_unqualified_reference(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        site.method_name,
+    )
 }
 
 /// Collect all candidate declarations for a Kotlin callable reference at `site`.
@@ -100,35 +199,40 @@ pub(super) fn collect_candidates<'db>(
     else {
         return CallableCandidates {
             candidates: Vec::new(),
+            constructor_failure: None,
             candidates_complete: false,
         };
-    };
-    let mode = if is_bound {
-        ReceiverMode::Bound
-    } else {
-        ReceiverMode::Unbound
     };
     let self_ty = super::peel_alias(ctx.db, raw_self_ty);
     if self_ty.has_error(ctx.db) {
         return CallableCandidates {
             candidates: Vec::new(),
+            constructor_failure: None,
             candidates_complete: false,
         };
     }
+    let mode = if is_bound {
+        ReceiverMode::Value
+    } else if self_ty.nullability(ctx.db) != Nullability::Nullable
+        && super::super::resolve::is_singleton_classifier(ctx, self_ty)
+    {
+        ReceiverMode::Singleton
+    } else {
+        ReceiverMode::Type
+    };
     let lookup_ty =
-        if mode == ReceiverMode::Bound && self_ty.nullability(ctx.db) == Nullability::Nullable {
+        if mode == ReceiverMode::Value && self_ty.nullability(ctx.db) == Nullability::Nullable {
             Type::new(ctx.db, self_ty.kind(ctx.db).clone(), Nullability::NotNull)
         } else {
             self_ty
         };
     let effective_receiver = match mode {
-        ReceiverMode::Bound => lookup_ty,
-        ReceiverMode::Unbound => {
-            effective_unbound_receiver(ctx, lookup_ty, site.expected_first_param)
-        }
+        ReceiverMode::Value | ReceiverMode::Singleton => lookup_ty,
+        ReceiverMode::Type => effective_unbound_receiver(ctx, lookup_ty, site.expected_first_param),
     };
-    let mut candidates_complete =
-        super::super::resolve::supertypes_fully_resolved(ctx, effective_receiver);
+    let mut candidates_complete = !self_ty.has_infer_var(ctx.db)
+        && !effective_receiver.has_infer_var(ctx.db)
+        && class_members_complete(ctx, array_as_applied(ctx, effective_receiver));
     let mut candidates = Vec::new();
     collect_qualified_members(
         ctx,
@@ -154,7 +258,7 @@ pub(super) fn collect_candidates<'db>(
         &mut candidates,
         &mut candidates_complete,
     );
-    collect_nested_constructors(
+    let constructor_failure = collect_nested_constructors(
         ctx,
         effective_receiver,
         mode,
@@ -163,6 +267,7 @@ pub(super) fn collect_candidates<'db>(
     );
     CallableCandidates {
         candidates,
+        constructor_failure,
         candidates_complete,
     }
 }
@@ -181,21 +286,26 @@ fn collect_unqualified<'db>(
             // in Kotlin and must not be treated as function declarations.
             return CallableCandidates {
                 candidates: Vec::new(),
+                constructor_failure: None,
                 candidates_complete: false,
             };
         }
         if let Some(cand) = local_function_candidate(ctx, first) {
             candidates.push(cand);
         }
+        // The name denotes a local function even when its signature cannot
+        // be represented as a callable-reference candidate.
+        let candidates_complete = !candidates.is_empty();
         return CallableCandidates {
             candidates,
-            candidates_complete: true,
+            constructor_failure: None,
+            candidates_complete,
         };
     }
 
     let mut candidates_complete = super::super::receivers::implicit_receivers(ctx, expr_id)
         .into_iter()
-        .all(|ty| super::super::resolve::supertypes_fully_resolved(ctx, ty));
+        .all(|ty| class_members_complete(ctx, ty));
 
     for resolved in &names {
         if super::is_extension(ctx, resolved) {
@@ -221,16 +331,30 @@ fn collect_unqualified<'db>(
         }
     }
 
-    if let Some(class) =
-        super::super::resolve::resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
-    {
-        collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates);
-    }
+    let constructor_failure = super::super::resolve::resolve_callable_name_as_type_id(
+        ctx,
+        name,
+        ctx.expr_position(expr_id),
+    )
+    .and_then(|class| {
+        collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates)
+    });
 
     CallableCandidates {
         candidates,
+        constructor_failure,
         candidates_complete,
     }
+}
+
+/// Whether class member lookup can exhaust the receiver's declaration and
+/// supertypes. Other receiver shapes can still supply extension candidates,
+/// but an empty collection cannot prove that the name is absent.
+fn class_members_complete<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
+    matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
+        && !receiver.has_error(ctx.db)
+        && !receiver.has_infer_var(ctx.db)
+        && super::super::resolve::supertypes_fully_resolved(ctx, receiver)
 }
 
 fn is_unreadable_callable<'db>(ctx: &InferenceContext<'db>, resolved: &ResolvedName<'db>) -> bool {
@@ -324,10 +448,10 @@ fn collect_qualified_members<'db>(
     for member in members {
         let is_static = super::member_of(ctx, &member.candidate.name)
             .is_some_and(|(owner, idx)| super::super::func::member_is_static_ref(ctx, owner, idx));
-        if mode == ReceiverMode::Bound && is_static {
+        if mode == ReceiverMode::Value && is_static {
             continue;
         }
-        let receiver_param = (mode == ReceiverMode::Unbound && !is_static).then_some(receiver);
+        let receiver_param = (mode == ReceiverMode::Type && !is_static).then_some(receiver);
         let mut candidate = from_function_candidate(
             ctx,
             member.candidate,
@@ -361,17 +485,21 @@ fn collect_qualified_properties<'db>(
 ) {
     let lookup_receiver = array_as_applied(ctx, receiver);
     let field_scope = match mode {
-        ReceiverMode::Bound => super::super::resolve::FieldScope::InstanceOnly,
-        ReceiverMode::Unbound => super::super::resolve::FieldScope::Any,
+        ReceiverMode::Value => super::super::resolve::FieldScope::InstanceOnly,
+        ReceiverMode::Type | ReceiverMode::Singleton => super::super::resolve::FieldScope::Any,
     };
-    if let Some((resolved, ty)) =
-        super::super::receivers::member_property(ctx, lookup_receiver, name, field_scope)
-    {
+    if let Some((resolved, ty)) = super::super::receivers::member_property_for_use(
+        ctx,
+        lookup_receiver,
+        name,
+        field_scope,
+        vlie_def::KotlinApiUseSite::Reference,
+    ) {
         let member = super::member_of(ctx, &resolved);
         let is_static = member.is_some_and(|(owner, idx)| {
             super::super::resolve::is_class_static_value(ctx, owner, idx)
         });
-        let receiver_param = (mode == ReceiverMode::Unbound && !is_static).then_some(receiver);
+        let receiver_param = (mode == ReceiverMode::Type && !is_static).then_some(receiver);
         out.push(property_candidate(
             ctx,
             member,
@@ -382,7 +510,7 @@ fn collect_qualified_properties<'db>(
         ));
         return;
     }
-    let receiver_param = (mode == ReceiverMode::Unbound).then_some(receiver);
+    let receiver_param = (mode == ReceiverMode::Type).then_some(receiver);
     if let Some(java_prop) = super::super::java_property::find(
         ctx,
         expr_id,
@@ -412,8 +540,8 @@ fn collect_qualified_extensions<'db>(
     out: &mut Vec<RefCandidate<'db>>,
     candidates_complete: &mut bool,
 ) {
-    let receiver_param = (mode == ReceiverMode::Unbound).then_some(receiver);
-    let bound_recv = (mode == ReceiverMode::Bound).then_some(receiver);
+    let receiver_param = (mode == ReceiverMode::Type).then_some(receiver);
+    let bound_recv = (mode != ReceiverMode::Type).then_some(receiver);
     let ext_names = super::super::call::extensions_in_scope(ctx, expr_id, name, receiver);
     for ext_name in &ext_names {
         let Some(cand) = super::super::extension::candidate(ctx, expr_id, ext_name) else {
@@ -429,8 +557,13 @@ fn collect_qualified_extensions<'db>(
             true,
         ));
     }
-    if let Some(prop) = super::super::extension_property::on_receiver(ctx, expr_id, name, receiver)
-    {
+    if let Some(prop) = super::super::extension_property::on_receiver_for_use(
+        ctx,
+        expr_id,
+        name,
+        receiver,
+        vlie_def::KotlinApiUseSite::Reference,
+    ) {
         out.push(property_candidate(
             ctx,
             super::member_of(ctx, &prop.name),
@@ -448,20 +581,18 @@ fn collect_nested_constructors<'db>(
     mode: ReceiverMode,
     name: &str,
     out: &mut Vec<RefCandidate<'db>>,
-) {
+) -> Option<ConstructorFailure<'db>> {
     let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
-        return;
+        return None;
     };
-    let Some(nested) = crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, name) else {
-        return;
-    };
+    let nested = crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, name)?;
     let is_inner = super::super::call::is_kotlin_inner_class(ctx, nested);
-    if mode == ReceiverMode::Bound && !is_inner {
-        return;
+    if mode == ReceiverMode::Value && !is_inner {
+        return None;
     }
-    let receiver_param = (mode == ReceiverMode::Unbound && is_inner).then_some(receiver);
+    let receiver_param = (mode == ReceiverMode::Type && is_inner).then_some(receiver);
     let outer_for_ctor = is_inner.then_some(receiver);
-    collect_class_constructors_with_outer(ctx, nested, receiver_param, outer_for_ctor, out);
+    collect_class_constructors_with_outer(ctx, nested, receiver_param, outer_for_ctor, out)
 }
 
 fn property_candidate<'db>(
@@ -507,7 +638,7 @@ pub(super) fn from_function_candidate<'db>(
     let suspend = (kind == CallableKind::Function)
         && super::is_suspend(ctx, &candidate.name).unwrap_or(false);
     let extension_receiver = if is_extension {
-        declared_extension_receiver_in_own_params(ctx, &candidate)
+        super::super::kotlin_call::extension_receiver(ctx, None, &candidate)
     } else {
         None
     };
@@ -550,29 +681,6 @@ pub(super) fn compute_signature_known<'db>(
         && receiver_param.is_none_or(|r| !r.has_error(db))
         && extension_receiver.is_none_or(|r| !r.has_error(db))
         && type_params.is_none_or(|own| own.bounds.iter().flatten().all(|b| !b.has_error(db)))
-}
-
-fn declared_extension_receiver_in_own_params<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &Candidate<'db>,
-) -> Option<Type<'db>> {
-    let (receiver_ref, imports) =
-        super::super::call::declared_extension_receiver(ctx, &candidate.name)?;
-    let imports = imports.as_deref().unwrap_or(ctx.fim());
-    let ty = if let Some(own) = &candidate.type_params {
-        let names: Vec<_> = own
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (name.as_str(), i as u16))
-            .collect();
-        resolve_type_ref_with_type_params(ctx.db, imports, &receiver_ref, &names, own.owner, None)
-    } else {
-        crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref)
-    };
-    Some(crate::context::canonicalize_type_in_view(
-        ctx.db, ctx.view, ty,
-    ))
 }
 
 fn unqualified_property_candidate<'db>(

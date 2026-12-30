@@ -1,7 +1,7 @@
 //! from: guava/ImmutableRangeSet.java
 //! tests: J11011 raw-wildcard-witness
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bbd012561b0cd9dc
+//! verdict: javac 27.0.1.1 accept h=bbd012561b0cd9dc
 class RawWildcardWitness {
     static <T extends Comparable<?>> T first(T item) { return item; }
 

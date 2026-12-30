@@ -213,9 +213,9 @@ fn a_librarys_parts_have_no_place() {
     assert_eq!(
         json(
             &db,
-            "stop = workspace.find('java.lang.Thread#stop').items[0]
+            "space = workspace.find('java.lang.Character#isSpace').items[0]
 get = workspace.find('java.util.List#get').items[0]
-mark, index = stop.annotations[0], get.params[0]
+mark, index = space.annotations[0], get.params[0]
 [mark.target, mark.location, mark.type.name, index.kind, index.target, index.location, index.type.name,
  index.owner == get]"
         ),

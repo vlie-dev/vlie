@@ -1,5 +1,5 @@
 //! tests: J08001 bare-enum-constant
-//! verdict: javac 25.0.5 reject h=d6f7ec8bbc295f19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:30
+//! verdict: javac 27.0.1.1 reject h=d6f7ec8bbc295f19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:30
 enum Color {
     RED {
         @Override

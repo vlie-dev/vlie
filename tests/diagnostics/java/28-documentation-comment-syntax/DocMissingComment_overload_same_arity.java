@@ -1,6 +1,6 @@
 //! tests: J28019 overload-same-arity
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=1709c2c90e0f4560 compiler.warn.dc.missing.comment@21:17 compiler.warn.dc.missing.comment@24:20
+//! verdict: javac 27.0.1.1 accept h=1709c2c90e0f4560 compiler.warn.dc.missing.comment@21:17 compiler.warn.dc.missing.comment@24:20
 /** Base. */
 class Base {
     /** Creates base. */

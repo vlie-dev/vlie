@@ -1,6 +1,6 @@
 //! tests: J10002 lambda-target-names-rigid-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8a3b542969036c54
+//! verdict: javac 27.0.1.1 accept h=8a3b542969036c54
 // A lambda whose target's result is the enclosing method's own type variable
 // `U` is typed against that `U`: the body's capture of `? extends U` meets the
 // `? extends U` result, never the `? super U` parameter, so `scanLeft` infers

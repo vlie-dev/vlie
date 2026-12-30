@@ -1,6 +1,6 @@
 //! tests: J31016 no-option
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9dae1ef5dfdc51b9
+//! verdict: javac 27.0.1.1 accept h=9dae1ef5dfdc51b9
 import java.io.Serializable;
 class WarnSerializableLambda {
     private void m1() {

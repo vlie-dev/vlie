@@ -1,7 +1,7 @@
 ## Source
 //! tests: J33051 preview-class-file-without-preview
 //! compilation: J33051
-//! verdict: javac 25.0.5 reject h=5379e7104872bd8a compiler.err.preview.feature.disabled.classfile@0:0
+//! verdict: javac 27.0.1.1 reject h=5379e7104872bd8a compiler.err.preview.feature.disabled.classfile@0:0
 // A class built with Java 25's preview features, minor version 0xFFFF,
 // read by a compilation that doesn't enable them.
 // ===== file: classfiles/Lib.class =====

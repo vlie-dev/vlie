@@ -2,7 +2,7 @@
 //! tests: J09012 wildcard-at-declared-bound
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=0ad7f9cded8dceae
+//! verdict: javac 27.0.1.1 accept h=0ad7f9cded8dceae
 class Node {}
 
 class NodeList<N extends Node> {}

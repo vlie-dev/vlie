@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun only(list: List<Int>) { list[1 2] } //~ K01002 index-second-value
+fun last(map: Map<Int, Int>) { map[1 "s" 2] } //~ K01002 index-second-value
+
+fun independent() { val x: Int = "" } //~ K08001
+
+## Diagnostics
+  (count: 3)
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  3:35..3:35    ""
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  4:37..4:37    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:34..6:36    """"

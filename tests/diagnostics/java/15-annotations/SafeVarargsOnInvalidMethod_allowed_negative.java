@@ -1,6 +1,6 @@
 //! tests: J15039 non-overridable-varargs
 //! expect: none
-//! verdict: javac 25.0.5 accept h=93b0c68b35db6b9c
+//! verdict: javac 27.0.1.1 accept h=93b0c68b35db6b9c
 import java.util.List;
 class Holder {
     @SafeVarargs

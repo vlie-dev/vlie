@@ -53,10 +53,7 @@ pub fn render(options: InitOptions) -> String {
                 .map(|version| format!("java_version = {version}")),
             "# kotlin_version = \"2.5\"" if options.kotlin => {
                 let latest = vlie_common::KotlinVersion::LATEST;
-                Some(format!(
-                    "kotlin_version = \"{}.{}\"",
-                    latest.major, latest.minor
-                ))
+                Some(format!("kotlin_version = \"{latest}\""))
             }
             _ => None,
         };
@@ -145,6 +142,8 @@ mod tests {
             "properties = {}",
             "init_scripts = []",
             "targets = []",
+            "environment = []",
+            "exclude = []",
             "[lint.groups]",
             "[lint.categories]",
             "[lint.rules]",
@@ -162,6 +161,7 @@ mod tests {
         let Config {
             schema_version,
             daemon_ignored,
+            folder,
             refactor,
             sync,
             compiler,
@@ -174,6 +174,7 @@ mod tests {
                 LintSection {
                     enabled,
                     generated,
+                    exclude,
                     severity,
                     baseline,
                     groups,
@@ -181,6 +182,7 @@ mod tests {
                     categories,
                     rules,
                     rule_params,
+                    overrides,
                 },
             analysis:
                 AnalysisSection {
@@ -213,6 +215,7 @@ mod tests {
             Some(vlie_project::sync::DEFAULT_BUILD_TIMEOUT.as_secs())
         );
         assert_eq!(sync.offline, Some(false));
+        assert!(sync.environment.is_empty());
         assert_eq!(
             sync.maven,
             vlie_project::MavenSyncSection {
@@ -255,6 +258,10 @@ mod tests {
         assert_eq!(generated, Some(defaults::LINT_GENERATED));
         assert_eq!(severity, None);
         assert_eq!(baseline, None);
+        // An entry has no default, so a note in the template shows one.
+        assert!(exclude.is_empty() && overrides.is_empty());
+        assert!(TEMPLATE.contains("[[lint.overrides]]"));
+        assert_eq!(folder, None);
         assert!(
             groups.is_empty()
                 && unknown_groups.is_empty()

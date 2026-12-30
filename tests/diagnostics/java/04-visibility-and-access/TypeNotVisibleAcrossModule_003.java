@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=6b9603e1827dff74 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@6:15
+//! verdict: javac 27.0.1.1 reject h=6b9603e1827dff74 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@6:15
 // ===== file: a/module-info.java =====
 module a {}
 // ===== file: a/p/C.java =====

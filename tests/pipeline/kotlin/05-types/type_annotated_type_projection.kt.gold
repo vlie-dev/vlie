@@ -2,7 +2,9 @@
 fun f(p: List<@Ann out String>) {}
 
 ## Diagnostics
-  (count: 0)
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'out' in type position. Import the type, add the dependency, or correct the name.  1:20..1:23    "out"
+K01008    KExpectedGt                          A type argument list must be closed with '>'. Add '>'.  1:23..1:23    ""
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -47,18 +49,18 @@ KT_SOURCE_FILE
           KT_TYPE_ARG_LIST
             LT "<"
             KT_TYPE_PROJECTION
-              KT_MODIFIER_LIST
-                KT_ANNOTATION
-                  AT "@"
-                  KT_ANNOTATION_ENTRY
-                    KT_NAME_REF
-                      IDENT "Ann"
-                WHITESPACE " "
-                IDENT "out"
+              KT_ANNOTATION
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
               KT_USER_TYPE
                 KT_NAME_REF
                   WHITESPACE " "
-                  IDENT "String"
+                  IDENT "out"
+            ERROR
+              WHITESPACE " "
+              IDENT "String"
             GT ">"
       R_PAREN ")"
     KT_BLOCK

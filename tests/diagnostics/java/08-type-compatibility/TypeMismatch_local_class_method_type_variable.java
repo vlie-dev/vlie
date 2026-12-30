@@ -1,5 +1,5 @@
 //! tests: J08001 local-class-method-type-variable
-//! verdict: javac 25.0.5 reject h=4c8dd1e0d9dec9ba compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:30 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@30:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@33:20
+//! verdict: javac 27.0.1.1 reject h=4c8dd1e0d9dec9ba compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:30 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@30:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@33:20
 class Out<T> {
     class In {
         T t;

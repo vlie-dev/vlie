@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=6ece12e9219a473d compiler.err.non-static.cant.be.ref(-,kindname.variable)@8:9
+//! verdict: javac 27.0.1.1 reject h=6ece12e9219a473d compiler.err.non-static.cant.be.ref(-,kindname.variable)@8:9
 class Base {
     class Nested { }
 }

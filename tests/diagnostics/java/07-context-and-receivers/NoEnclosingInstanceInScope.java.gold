@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=c4cdf9e219cb3af0 compiler.err.no.encl.instance.of.type.in.scope@7:12
+//! verdict: javac 27.0.1.1 reject h=c4cdf9e219cb3af0 compiler.err.no.encl.instance.of.type.in.scope@7:12
 class Base {
     class Nested { }
 }

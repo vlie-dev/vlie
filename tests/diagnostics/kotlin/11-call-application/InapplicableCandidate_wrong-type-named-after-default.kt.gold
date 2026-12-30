@@ -1,0 +1,35 @@
+## Source
+//! tests: K11003 wrong-type-named-after-default
+//! tests: K11004 unknown-named-with-vararg
+//! tests: K11005 duplicate-named-with-vararg
+//! tests: K11005 positional-and-named-vararg
+//! tests: K11007 positional-after-reordered-named-past-default
+//! tests: K11008 non-vararg-spread-after-vararg
+//! tests: K11009 spread-of-nullable-non-trailing-vararg
+//! verdict: kotlinc 2.4.20 reject h=cbeff0ecadd6f272 NO_VALUE_FOR_PARAMETER@17:5 NAMED_PARAMETER_NOT_FOUND@17:10 ARGUMENT_PASSED_TWICE@18:21 ARGUMENT_PASSED_TWICE@19:10 SPREAD_OF_NULLABLE@20:7 ARGUMENT_TYPE_MISMATCH@20:8 NON_VARARG_SPREAD@21:16 ARGUMENT_TYPE_MISMATCH@21:17 ARGUMENT_TYPE_MISMATCH@22:32 MIXING_NAMED_AND_POSITIONAL_ARGUMENTS@23:25
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun v(vararg xs: Int, tag: String) {}
+fun withNonTrailingDefault(a: Int = 0, b: String) {}
+fun mixedDefault(a: Int = 0, b: Int, c: Int = 1) {}
+
+fun use(arr: IntArray, nullArr: IntArray?) {
+    v(1, nope = "a") //~ K11004 unknown-named-with-vararg
+    v(1, tag = "a", tag = "b") //~ K11005 duplicate-named-with-vararg
+    v(1, xs = intArrayOf(2), tag = "a") //~ K11005 positional-and-named-vararg
+    v(*nullArr, tag = "a") //~ K11009 spread-of-nullable-non-trailing-vararg
+    v(1, tag = *arr) //~ K11008 non-vararg-spread-after-vararg
+    withNonTrailingDefault(b = 1) //~ K11003 wrong-type-named-after-default
+    mixedDefault(b = 1, 2) //~ K11007 positional-after-reordered-named-past-default
+}
+
+## Diagnostics
+  (count: 7)
+K11004    KUnknownNamedArgument                No parameter named 'nope' found on 'v'. Use the correct parameter name, or a positional argument.  17:17..17:20  ""a""
+K11005    KArgumentPassedTwice                 Argument for parameter 'tag' of 'v' is already assigned. Remove the duplicate argument.  18:27..18:30  ""b""
+K11005    KArgumentPassedTwice                 Argument for parameter 'xs' of 'v' is already assigned. Remove the duplicate argument.  19:15..19:28  "intArrayOf(2)"
+K11009    KSpreadOfNullableArray               Spread of a nullable array is not allowed here. Assert non-null with '!!', or provide a non-null array.  20:8..20:15   "nullArr"
+K11008    KNonVarargSpread                     The spread operator '*' can only be applied in a vararg position. Remove '*', or call a vararg function.  21:16..21:20  "*arr"
+K11003    KInapplicableCandidate               None of the candidates for 'withNonTrailingDefault' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  22:5..22:34   "withNonTrailingDefault(b = 1)"
+K11007    KMixingNamedAndPositionalArguments   A positional argument cannot follow a named argument in the call to 'mixedDefault'. Move it before the named arguments, or name it.  23:25..23:26  "2"

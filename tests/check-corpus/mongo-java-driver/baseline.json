@@ -11,11 +11,6 @@
       "code": "K06004"
     },
     {
-      "file": "driver-core/src/main/com/mongodb/KotlinCodecProvider.java",
-      "line": 54,
-      "code": "J11001"
-    },
-    {
       "file": "driver-core/src/main/com/mongodb/internal/async/AsyncRunnable.java",
       "line": 121,
       "code": "J15011"
@@ -41,104 +36,9 @@
       "code": "J08022"
     },
     {
-      "file": "driver-core/src/main/com/mongodb/internal/connection/InternalStreamConnection.java",
-      "line": 947,
-      "code": "J11002"
-    },
-    {
       "file": "driver-core/src/main/com/mongodb/internal/operation/AsyncCommandCursor.java",
       "line": 334,
       "code": "J11002"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/SmokeTests.kt",
-      "line": 18,
-      "code": "K03001"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/SmokeTests.kt",
-      "line": 19,
-      "code": "K03001"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/SmokeTests.kt",
-      "line": 82,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/SmokeTests.kt",
-      "line": 83,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/UnifiedCrudTest.kt",
-      "line": 27,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/UnifiedCrudTest.kt",
-      "line": 27,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/UnifiedTest.kt",
-      "line": 23,
-      "code": "K03001"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/UnifiedTest.kt",
-      "line": 27,
-      "code": "K06001"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/UnifiedTest.kt",
-      "line": 45,
-      "code": "K06001"
-    },
-    {
-      "file": "driver-kotlin-coroutine/src/integrationTest/kotlin/com/mongodb/kotlin/client/coroutine/UnifiedTest.kt",
-      "line": 45,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 447,
-      "code": "K06008"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 468,
-      "code": "K06008"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 493,
-      "code": "K06008"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 514,
-      "code": "K06008"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 537,
-      "code": "K06008"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 560,
-      "code": "K06008"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 587,
-      "code": "K06008"
-    },
-    {
-      "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Filters.kt",
-      "line": 610,
-      "code": "K06008"
     },
     {
       "file": "driver-kotlin-extensions/src/main/kotlin/com/mongodb/kotlin/client/model/Properties.kt",
@@ -146,84 +46,9 @@
       "code": "K06004"
     },
     {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/SmokeTests.kt",
-      "line": 18,
-      "code": "K03001"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/SmokeTests.kt",
-      "line": 19,
-      "code": "K03001"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/SmokeTests.kt",
-      "line": 73,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/SmokeTests.kt",
-      "line": 74,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/UnifiedCrudTest.kt",
-      "line": 27,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/UnifiedCrudTest.kt",
-      "line": 27,
-      "code": "K06004"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/UnifiedTest.kt",
-      "line": 23,
-      "code": "K03001"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/UnifiedTest.kt",
-      "line": 27,
-      "code": "K06001"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/UnifiedTest.kt",
-      "line": 43,
-      "code": "K06001"
-    },
-    {
-      "file": "driver-kotlin-sync/src/integrationTest/kotlin/com/mongodb/kotlin/client/UnifiedTest.kt",
-      "line": 43,
-      "code": "K06004"
-    },
-    {
       "file": "driver-kotlin-sync/src/test/kotlin/com/mongodb/kotlin/client/MongoIterableTest.kt",
       "line": 44,
       "code": "K08001"
-    },
-    {
-      "file": "driver-reactive-streams/src/test/tck/com/mongodb/reactivestreams/client/ChangeStreamPublisherVerification.java",
-      "line": 30,
-      "code": "J03006"
-    },
-    {
-      "file": "driver-reactive-streams/src/test/tck/com/mongodb/reactivestreams/client/ChangeStreamPublisherVerification.java",
-      "line": 46,
-      "code": "J06005"
-    },
-    {
-      "file": "driver-reactive-streams/src/test/tck/com/mongodb/reactivestreams/client/MongoFixture.java",
-      "line": 19,
-      "code": "J03001"
-    },
-    {
-      "file": "driver-reactive-streams/src/test/tck/com/mongodb/reactivestreams/client/MongoFixture.java",
-      "line": 62,
-      "code": "J06004"
-    },
-    {
-      "file": "driver-reactive-streams/src/test/tck/com/mongodb/reactivestreams/client/MongoFixture.java",
-      "line": 66,
-      "code": "J06004"
     }
   ],
   "excluded_paths": [],

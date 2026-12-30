@@ -1,6 +1,6 @@
 //! tests: J10002 raw-generic-constructor-reference-joins-the-invocation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ff9a4e3a35badc30
+//! verdict: javac 27.0.1.1 accept h=ff9a4e3a35badc30
 // `LinkedHashMap::new` is an inexact reference to a generic class written
 // raw: the class's fresh type variables join `collect`'s inference as a
 // diamond's would, so `R` is a `LinkedHashMap`, from the target or on its

@@ -1,6 +1,6 @@
 //! tests: J10002 constructor-reference-to-outer-member-class-from-inner-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=df2715367cd20c58
+//! verdict: javac 27.0.1.1 accept h=df2715367cd20c58
 import java.util.function.BiFunction;
 
 class Outer {

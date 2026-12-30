@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 unrelated-interface-methods-at-different-depths
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a5aa5361cc46c856
+//! verdict: javac 27.0.1.1 accept h=a5aa5361cc46c856
 // Near miss: `Builder` inherits `S.build()` one level down and, through
 // `C`, `Sdk.build()` two levels down. Neither interface extends the other,
 // so neither method overrides the other and both are members (JLS 9.4.1),

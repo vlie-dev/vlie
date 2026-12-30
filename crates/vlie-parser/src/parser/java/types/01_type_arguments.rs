@@ -73,11 +73,10 @@ pub(crate) fn parse_wildcard(p: &mut Parser) {
     {
         // J01062: unexpected token after '?' in wildcard type
         let em = p.start();
-        if p.at(SyntaxKind::AT) && p.nth(1) == SyntaxKind::IDENT {
-            p.error_diagnostic(DiagnosticKind::JUnexpectedInWildcardType);
-            crate::parser::java::declarations::parse_annotation(p);
-        } else {
-            p.error_diagnostic(DiagnosticKind::JUnexpectedInWildcardType);
+        p.error_diagnostic(DiagnosticKind::JUnexpectedInWildcardType);
+        // javac ends the type arguments at an annotation here and reads it
+        // after the type.
+        if !(p.at(SyntaxKind::AT) && p.nth(1) == SyntaxKind::IDENT) {
             p.bump_any();
         }
         em.complete(p, SyntaxKind::ERROR);

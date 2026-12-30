@@ -10,13 +10,86 @@
 //! and an array as the array class. A class view says which language reads,
 //! so every type made for a reader is made here from the reader's view.
 
+use rustc_hash::FxHashSet;
 use vlie_def::{ClassViewKey, SourceView};
-use vlie_salsa::{Db, WellKnownType};
+use vlie_salsa::{Db, DeclOrigin, WellKnownType};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
 /// Whether `view` reads types as Kotlin does.
 pub(crate) fn is_kotlin(view: ClassViewKey<'_>) -> bool {
     view.source_view() == SourceView::Declared
+}
+
+/// A modeled builtin supplies a classifier, variance and hierarchy even
+/// when the reader has no standard library to supply its members.
+pub(crate) fn type_is_known_for_comparison<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    !ty.has_error(db)
+        || type_graph_all(db, ty, |ty, _| match ty.kind(db) {
+            TypeKind::Error => false,
+            TypeKind::Applied { base, .. } => {
+                !matches!(base.origin_ref(db), DeclOrigin::Error)
+                    || vlie_def::is_kotlin_builtin(base.fqn_ref(db))
+            }
+            _ => true,
+        })
+}
+
+/// Visit each component of a type once, allowing the predicate to add
+/// related types to the worklist.
+pub(crate) fn type_graph_all<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    mut check: impl FnMut(Type<'db>, &mut Vec<Type<'db>>) -> bool,
+) -> bool {
+    let mut pending = vec![ty];
+    let mut visited = FxHashSet::default();
+    while let Some(ty) = pending.pop() {
+        if !visited.insert(ty) {
+            continue;
+        }
+        if !check(ty, &mut pending) {
+            return false;
+        }
+        if let Some(enhancement) = ty.warning_enhancement(db) {
+            pending.push(enhancement.ty);
+        }
+        match ty.kind(db) {
+            TypeKind::Applied { args, outer, .. } => {
+                pending.extend(args.iter().filter_map(TypeArg::inner));
+                pending.extend(outer.iter().copied());
+            }
+            TypeKind::Array(element)
+            | TypeKind::Alias {
+                expansion: element, ..
+            } => {
+                pending.push(*element);
+            }
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                pending.extend(receiver.iter().copied());
+                pending.extend(params.iter().copied());
+                pending.push(*ret);
+            }
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::Flexible { lower, upper } => pending.extend([*lower, *upper]),
+            TypeKind::Captured { upper, lower, .. } => {
+                pending.push(*upper);
+                pending.extend(lower.iter().copied());
+            }
+            TypeKind::Never
+            | TypeKind::Unit
+            | TypeKind::Primitive(_)
+            | TypeKind::IntegerLiteral(_)
+            | TypeKind::TypeParam { .. }
+            | TypeKind::InferVar { .. }
+            | TypeKind::Error => {}
+        }
+    }
+    true
 }
 
 /// The type of a `primitive` value to `view`'s reader: `int` to Java and

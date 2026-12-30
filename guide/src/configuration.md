@@ -85,7 +85,29 @@ baseline = "baseline.jsonl"
   rules receive typed parameters unchecked.
 - Run `vlie check --list-groups` (or `--list-groups --format json`) to
   inspect every group, theme, code, effective state, and deciding
-  setting.
+  setting. It shows the state of a file that no path glob matches.
+
+### Settings by path
+
+To treat some paths differently, list globs relative to the
+`.vlie.toml`. `[lint].exclude` turns lints and compiler warnings off in
+the matching files, which stay indexed and still report compilation
+errors. `[[lint.overrides]]` entries set `rules`, `categories`, and
+`groups` for the files they match. Across the matching entries, a rule
+outranks a category, a category outranks a group, and a more specific
+group such as `java/style` outranks `style`. Between settings of the
+same rank, the later entry wins:
+
+```toml
+[lint]
+exclude = ["third-party/**"]
+
+[[lint.overrides]]
+files = ["**/src/test/**", "**/*Test.java"]
+[lint.overrides.groups]
+style = "off"
+javadoc = "off"
+```
 
 ### Inline suppression
 
@@ -146,16 +168,19 @@ behaves.
 
 ## Sync, analysis, compiler, and scripts
 
-- **`[sync]`:** build-tool timeouts, offline mode, Maven profiles,
-  properties, `mvnd` daemon preference, Gradle init scripts, and Bazel
-  targets. See [Build tools and sync](build-tools.md).
+- **`[sync]`:** build-tool timeouts, offline mode, environment variables
+  passed to the build, Maven profiles, properties, `mvnd` daemon
+  preference, Gradle init scripts, and Bazel targets. See
+  [Build tools and sync](build-tools.md).
 - **`[analysis]`:** worker count (`jobs`) and language-server memory
   limit in MiB (`memory_limit`, default `1907`; with documents open,
   idle index pages begin releasing at three quarters of the limit).
 - **`[compiler.java]` and `[compiler.kotlin]`:** parsed and validated
   compiler analysis options (such as Java `lint = ["all"]` or Kotlin
   `extra_warnings = true`), normalized before raw `args`. Analysis
-  currently uses the synced compiler arguments.
+  currently uses the synced compiler arguments, including
+  `-Xcontext-sensitive-resolution` for experimental Kotlin `when`
+  shorthand resolution.
 - **`[starlark]`:** script execution work, heap, and time budgets, plus
   `rule_dirs` (default `[".vlie/rules"]`) for repository `*.star` rule
   discovery. See [Scripts and rules](scripts-and-rules.md).

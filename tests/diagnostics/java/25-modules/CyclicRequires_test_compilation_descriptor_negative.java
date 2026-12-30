@@ -1,7 +1,7 @@
 //! tests: J25002 test-compilation-descriptor-requires-a-dependent
 //! expect: none
 //! test-modules: :a-test
-//! verdict: javac 25.0.5 reject h=22c13dc37f3b2a1c compiler.err.cyclic.requires@18:14
+//! verdict: javac 27.0.1.1 reject h=22c13dc37f3b2a1c compiler.err.cyclic.requires@18:14
 // ===== file: a/module-info.java =====
 // MODULE: :a ->
 module a {

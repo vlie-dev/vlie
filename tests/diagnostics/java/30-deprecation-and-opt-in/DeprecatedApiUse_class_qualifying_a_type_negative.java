@@ -1,7 +1,7 @@
 //! tests: J30002 class-qualifying-a-type-exempt
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=c0dff30bffd1f728
+//! verdict: javac 27.0.1.1 accept h=c0dff30bffd1f728
 // A deprecated class qualifying a type inside its own outermost class and
 // inside a deprecated declaration, and a class that isn't deprecated
 // qualifying a nested one.

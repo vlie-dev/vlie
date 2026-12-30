@@ -122,7 +122,7 @@ fn load(path: &Path) -> Result<Workload> {
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let target = text.len() / 2;
+    let target = text.floor_char_boundary(text.len() / 2);
     Ok(Workload {
         name,
         text,
@@ -314,5 +314,26 @@ mod tests {
         let other = dir.path().join("notes.txt");
         std::fs::write(&other, "").unwrap();
         assert!(load(&other).is_err());
+    }
+
+    #[test]
+    fn load_places_range_target_on_a_utf8_char_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, source) in [
+            ("Utf8.java", "class A {String s=\"ééééééééééééééé\";}\n"),
+            ("Utf8.kt", "val s = \"ééééééééééé\"\n"),
+        ] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, source).unwrap();
+            let mid = source.len() / 2;
+            assert!(
+                !source.is_char_boundary(mid),
+                "{name}: expected midpoint {mid} inside a multi-byte character"
+            );
+            let workload = load(&file).unwrap();
+            assert!(workload.text.is_char_boundary(workload.target), "{name}");
+            assert!(workload.target < mid, "{name}");
+            assert!(measure(&workload, 1).is_ok(), "{name}");
+        }
     }
 }

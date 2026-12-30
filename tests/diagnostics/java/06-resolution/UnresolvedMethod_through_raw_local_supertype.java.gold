@@ -1,6 +1,6 @@
 ## Source
 //! tests: J06005 method-missing-through-raw-local-supertype
-//! verdict: javac 25.0.5 reject h=59191ad35a74c25c compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@24:28
+//! verdict: javac 27.0.1.1 reject h=59191ad35a74c25c compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@24:28
 // A local class whose `extends` clause names a generic local class raw has
 // the erasures of that class's supertypes as its own (JLS 4.8), so `C`
 // reaches `A` raw, not as `A<T>` with `B`'s `T` left in place. Passing a `C`

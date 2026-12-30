@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08026 matching-parameters
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e0d7ae806442ddc0
+//! verdict: javac 27.0.1.1 accept h=e0d7ae806442ddc0
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;

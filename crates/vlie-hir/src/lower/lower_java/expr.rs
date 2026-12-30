@@ -1083,11 +1083,20 @@ fn lower_new_array_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> E
         .unwrap_or(TypeRef::Error);
     let mut dimensions: Vec<ExprId<'db>> = Vec::new();
     let mut initializer = None;
+    let first_empty = first_empty_brackets(node);
     for c in node.children() {
         if matches!(
             c.kind(),
             SyntaxKind::ANNOTATION | SyntaxKind::DIMENSIONS | SyntaxKind::TYPE_ARG_LIST
         ) || is_java_type(c.kind())
+        {
+            continue;
+        }
+        // A size after an empty pair of brackets is a syntax error, and
+        // javac ends the sizes at the empty pair: the brackets from it on
+        // belong to the element type.
+        if c.kind() != SyntaxKind::ARRAY_INIT_EXPR
+            && first_empty.is_some_and(|empty| c.text_range().start() > empty)
         {
             continue;
         }
@@ -1130,6 +1139,20 @@ fn lower_new_array_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> E
             .insert(creation, written.into_boxed_slice());
     }
     creation
+}
+
+/// Where the first empty pair of brackets of an array creation starts.
+fn first_empty_brackets(creation: &SyntaxNode) -> Option<rowan::TextSize> {
+    let mut opened = None;
+    for element in creation.children_with_tokens() {
+        match element.kind() {
+            SyntaxKind::L_BRACKET => opened = Some(element.text_range().start()),
+            SyntaxKind::R_BRACKET if opened.is_some() => return opened,
+            kind if kind.is_trivia() => {}
+            _ => opened = None,
+        }
+    }
+    None
 }
 
 fn lower_array_init_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {

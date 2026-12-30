@@ -1,7 +1,7 @@
 //! options: --add-modules client
 //! tests: J04009 module-required-by-added-module
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0bf87315e79e5b45
+//! verdict: javac 27.0.1.1 accept h=0bf87315e79e5b45
 // ===== file: modulepath/api/module-info.java =====
 module api {
     exports api;

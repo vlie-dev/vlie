@@ -1,0 +1,19 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class V {
+    operator fun plus(a: Int, b: Int): V = this //~ K18002 binary-parameter-count
+    operator fun compareTo(): Int = 0 //~ K18002 binary-parameter-count
+    operator fun rangeTo(): V = this //~ K18002 binary-parameter-count
+    operator fun contains(): Boolean = true //~ K18002 binary-parameter-count
+    operator fun timesAssign() {} //~ K18002 binary-parameter-count
+}
+
+## Diagnostics
+  (count: 5)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plus' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  6:5..6:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'rangeTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  7:5..7:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'contains' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:5..8:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'timesAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  9:5..9:13     "operator"

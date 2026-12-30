@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=2b29f02290d769ce compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:42
+//! verdict: javac 27.0.1.1 reject h=2b29f02290d769ce compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:42
 // A member class of a body-local class resolves its generic supertype
 // arguments in its own header scope rather than erasing to a raw supertype.
 class Holder {

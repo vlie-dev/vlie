@@ -1,7 +1,7 @@
 //! tests: J54004 other-hash-argument
 //! expect: none
 //! enable: J54004
-//! verdict: javac 25.0.5 accept h=0b28fa4285618d56
+//! verdict: javac 27.0.1.1 accept h=0b28fa4285618d56
 import java.util.Objects;
 
 class HashOfHashCode_negative {

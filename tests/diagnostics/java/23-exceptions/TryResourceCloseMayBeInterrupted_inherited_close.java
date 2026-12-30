@@ -1,5 +1,6 @@
+//! release: 25
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=2df9794c8828e85c compiler.warn.try.resource.throws.interrupted.exc@4:12 compiler.warn.try.resource.throws.interrupted.exc@8:12 compiler.warn.try.resource.throws.interrupted.exc@10:5 compiler.warn.try.resource.throws.interrupted.exc@14:40
+//! verdict: javac 25.0.5 accept h=86fe214ed85291a6 compiler.warn.try.resource.throws.interrupted.exc@5:12 compiler.warn.try.resource.throws.interrupted.exc@9:12 compiler.warn.try.resource.throws.interrupted.exc@11:5 compiler.warn.try.resource.throws.interrupted.exc@15:40
 class Inherited {
     static class Owner implements AutoCloseable {
 //         ^ J23010 close-throws-exception

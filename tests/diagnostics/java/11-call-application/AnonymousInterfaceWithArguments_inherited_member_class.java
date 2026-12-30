@@ -1,5 +1,5 @@
 //! tests: J11010 inherited-member-class
-//! verdict: javac 25.0.5 reject h=40a9ac278efc6dca compiler.err.anon.class.impl.intf.no.args@33:59
+//! verdict: javac 27.0.1.1 reject h=40a9ac278efc6dca compiler.err.anon.class.impl.intf.no.args@33:59
 // ===== file: server/Handler.java =====
 package server;
 

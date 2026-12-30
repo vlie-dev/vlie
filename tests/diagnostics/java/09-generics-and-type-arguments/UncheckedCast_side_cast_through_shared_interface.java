@@ -1,5 +1,5 @@
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=44365da187232a20 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@16:40 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@21:27
+//! verdict: javac 27.0.1.1 accept h=44365da187232a20 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@16:40 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@21:27
 // A side cast is unchecked when the operand's arguments at an interface both
 // sides share don't imply the target's there, or when the two share no
 // interface at all (javac's `sideCast`).
