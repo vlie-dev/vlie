@@ -1455,9 +1455,9 @@ pub(crate) enum Narrowing<'db> {
   `return` targeting it (`Unit` for a bare `return`, a numeric literal
   at its default type). A lambda literal or expression-bodied `fun`
   completes with its tail value; a block-bodied `fun` (a `KT_BLOCK`
-  body) completes with `Unit`, so its last statement is never its
-  result. Local returns never unify with the enclosing function's return
-  type.
+  body) completes with `Unit`, so its last statement has no result
+  target and does not participate in deferred result inference. Local
+  returns never unify with the enclosing function's return type.
 - Each match arm contributes to a common exit that includes the path
   where no arm runs. A write in one arm does not affect a mutually
   exclusive sibling. A failed pattern condition, a failed guard, or a

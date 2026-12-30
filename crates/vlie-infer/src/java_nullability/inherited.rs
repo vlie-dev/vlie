@@ -12,9 +12,52 @@ use crate::member_parameters::{
 };
 use crate::override_table::TableMember;
 
+/// The source of a qualifier determines what an unadorned type variable
+/// means. Mapped Kotlin members and predefined JDK signatures model the
+/// Kotlin view of a Java API directly; an ordinary Kotlin declaration's
+/// variable occurrence leaves a Java override flexible.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum QualifierOrigin {
+    KotlinDeclaration,
+    JavaApiView,
+}
+
+#[derive(Copy, Clone)]
+struct InheritedType<'db> {
+    ty: Type<'db>,
+    origin: QualifierOrigin,
+}
+
+impl<'db> InheritedType<'db> {
+    fn with_type(self, ty: Type<'db>) -> Self {
+        Self { ty, ..self }
+    }
+
+    fn nullability(self, db: &dyn Db) -> Nullability {
+        if self.origin == QualifierOrigin::KotlinDeclaration
+            && matches!(self.ty.kind(db), TypeKind::TypeParam { .. })
+            && self.ty.nullability(db) == Nullability::NotNull
+        {
+            Nullability::Unknown
+        } else {
+            self.ty.nullability(db)
+        }
+    }
+}
+
 struct Signature<'db> {
     params: Vec<Option<Type<'db>>>,
     ret: Option<Type<'db>>,
+    origin: QualifierOrigin,
+}
+
+impl<'db> Signature<'db> {
+    fn evidence(&self, ty: Type<'db>) -> InheritedType<'db> {
+        InheritedType {
+            ty,
+            origin: self.origin,
+        }
+    }
 }
 
 /// Transfer qualifiers from actual overridden declarations before receiver
@@ -67,12 +110,22 @@ fn apply_signatures<'db>(
     for (index, ty) in params.iter_mut().enumerate() {
         let inherited: Vec<_> = signatures
             .iter()
-            .filter_map(|signature| signature.params.get(index).copied().flatten())
+            .filter_map(|signature| {
+                signature
+                    .params
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .map(|ty| signature.evidence(ty))
+            })
             .collect();
         *ty = inherit_type(ctx, *ty, &inherited, false);
     }
     if let Some(ty) = ret.as_mut() {
-        let inherited: Vec<_> = signatures.iter().filter_map(|s| s.ret).collect();
+        let inherited: Vec<_> = signatures
+            .iter()
+            .filter_map(|signature| signature.ret.map(|ty| signature.evidence(ty)))
+            .collect();
         *ty = inherit_type(ctx, *ty, &inherited, true);
     }
 }
@@ -106,6 +159,15 @@ fn inherited_signature<'db>(
                 })
                 .collect(),
             ret: member.ty,
+            origin: if vlie_def::is_kotlin_mapped_type(
+                db,
+                ctx.view.target_platform(db),
+                member.owner,
+            ) {
+                QualifierOrigin::JavaApiView
+            } else {
+                QualifierOrigin::KotlinDeclaration
+            },
         });
     }
     predefined_signature(ctx, owner, member.owner, member.index)
@@ -140,6 +202,7 @@ fn predefined_signature<'db>(
     Some(Signature {
         params: signature.params.iter().map(resolve).collect(),
         ret: signature.ret.as_ref().and_then(resolve),
+        origin: QualifierOrigin::JavaApiView,
     })
 }
 
@@ -163,7 +226,7 @@ fn definitely_non_null(db: &dyn Db, ty: Type<'_>) -> bool {
 fn inherit_type<'db>(
     ctx: &InferenceContext<'db>,
     ty: Type<'db>,
-    inherited: &[Type<'db>],
+    inherited: &[InheritedType<'db>],
     covariant: bool,
 ) -> Type<'db> {
     let db = ctx.db;
@@ -172,8 +235,8 @@ fn inherit_type<'db>(
     }
     let inherited: Vec<_> = inherited
         .iter()
-        .map(|&ty| expanded(db, ty))
-        .filter(|ty| !ty.has_error(db))
+        .map(|&evidence| evidence.with_type(expanded(db, evidence.ty)))
+        .filter(|evidence| !evidence.ty.has_error(db))
         .collect();
     if inherited.is_empty() {
         return ty;
@@ -182,7 +245,7 @@ fn inherit_type<'db>(
         TypeKind::Applied { base, args, outer } if !args.is_empty() || outer.is_some() => {
             let matching: Vec<_> = inherited
                 .iter()
-                .filter_map(|&candidate| match candidate.kind(db) {
+                .filter_map(|&candidate| match candidate.ty.kind(db) {
                     TypeKind::Applied {
                         base: other,
                         args: other_args,
@@ -195,7 +258,7 @@ fn inherit_type<'db>(
                             *other,
                         ) =>
                     {
-                        Some((other_args, other_outer))
+                        Some((candidate, other_args, other_outer))
                     }
                     _ => None,
                 })
@@ -206,7 +269,9 @@ fn inherit_type<'db>(
                 .map(|(index, arg)| {
                     let nested: Vec<_> = matching
                         .iter()
-                        .filter_map(|(args, _)| args[index].inner())
+                        .filter_map(|&(evidence, args, _)| {
+                            args[index].inner().map(|ty| evidence.with_type(ty))
+                        })
                         .collect();
                     match arg {
                         TypeArg::Invariant(t) => {
@@ -223,7 +288,10 @@ fn inherit_type<'db>(
                 })
                 .collect();
             let outer = outer.map(|outer| {
-                let nested: Vec<_> = matching.iter().filter_map(|(_, outer)| **outer).collect();
+                let nested: Vec<_> = matching
+                    .iter()
+                    .filter_map(|&(evidence, _, outer)| outer.map(|ty| evidence.with_type(ty)))
+                    .collect();
                 inherit_type(ctx, outer, &nested, false)
             });
             Type::new_with_warning(
@@ -240,7 +308,10 @@ fn inherit_type<'db>(
         TypeKind::Array(element) => {
             let nested: Vec<_> = inherited
                 .iter()
-                .filter_map(|&ty| crate::kotlin_view::array_element(db, ctx.view, ty))
+                .filter_map(|&evidence| {
+                    crate::kotlin_view::array_element(db, ctx.view, evidence.ty)
+                        .map(|ty| evidence.with_type(ty))
+                })
                 .collect();
             Type::new_with_warning(
                 db,
@@ -258,11 +329,11 @@ fn inherit_type<'db>(
             let evidence: Vec<_> = inherited
                 .iter()
                 .filter_map(|&candidate| {
-                    let element = crate::kotlin_view::array_element(db, ctx.view, candidate)?;
+                    let element = crate::kotlin_view::array_element(db, ctx.view, candidate.ty)?;
                     let TypeKind::Applied { base, .. } = lower.kind(db) else {
                         return None;
                     };
-                    Some(Type::new(
+                    Some(candidate.with_type(Type::new(
                         db,
                         TypeKind::Applied {
                             base: *base,
@@ -270,7 +341,7 @@ fn inherit_type<'db>(
                             outer: None,
                         },
                         candidate.nullability(db),
-                    ))
+                    )))
                 })
                 .collect();
             Type::new_with_warning(
@@ -290,12 +361,15 @@ fn inherit_type<'db>(
     }
     let non_null = inherited
         .iter()
-        .any(|ty| ty.nullability(db) == Nullability::NotNull);
+        .any(|evidence| evidence.nullability(db) == Nullability::NotNull);
     let nullable = inherited
         .iter()
-        .any(|ty| ty.nullability(db) == Nullability::Nullable);
+        .any(|evidence| evidence.nullability(db) == Nullability::Nullable);
     if non_null && (covariant || !nullable) {
-        if inherited.iter().any(|&ty| definitely_non_null(db, ty)) {
+        if inherited
+            .iter()
+            .any(|evidence| definitely_non_null(db, evidence.ty))
+        {
             return crate::kotlin_view::definitely_non_null(db, ctx.view, ty);
         }
         return inherit_top_nullability(ctx, ty, Nullability::NotNull);
