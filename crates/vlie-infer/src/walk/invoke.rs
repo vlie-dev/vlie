@@ -997,8 +997,8 @@ pub(super) fn extension_value_call<'db>(
         if !recover {
             return None;
         }
-        // The unsafe-call pass diagnoses a receiver whose only mismatch is
-        // its nullability. Recover through the same signature in that case.
+        // A selected receiver-function value proves the receiver mismatch
+        // even when the ordinary callable tower has no candidate.
         if actual.nullability(ctx.db) == Nullability::Nullable
             && receiver_function_params(
                 ctx,
@@ -1007,6 +1007,18 @@ pub(super) fn extension_value_call<'db>(
             )
             .is_some()
         {
+            if let Expr::Call {
+                receiver: Some(receiver),
+                ..
+            } = ctx.bwsm.body.exprs[call.expr_id]
+            {
+                let ty = InferTy::Resolved(actual);
+                if infix {
+                    super::flow::report_unsafe_infix_call(ctx, receiver, &ty);
+                } else {
+                    super::flow::report_unsafe_call(ctx, call.expr_id, receiver, &ty);
+                }
+            }
             return Some(InferTy::Resolved(*ret));
         }
         let miss = super::call::receiver_miss(

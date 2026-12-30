@@ -204,7 +204,10 @@ including near misses and recovery conditions.
   applicable nullable extension (such as the standard library's
   `Any?.toString()`) is selected ahead of ordinary members; an
   inapplicable or wrong-arity nullable extension falls back to
-  unsafe-member recovery and does not suppress the report. A nullable
+  unsafe-member recovery and does not suppress the report. Recovery
+  through a lexical receiver-function value reports at the written
+  receiver when its non-null type fits the receiver slot
+  (`walk/invoke.rs`), including an implicit lambda parameter. A nullable
   receiver alone cannot establish an unsafe access to an unresolved
   member: the member lookup must establish a callable or property before
   reporting the receiver error. (REQ-6154, REQ-9717)
@@ -568,7 +571,7 @@ coverage (`REQ-9433`).
 | `K12004` | `nullable-disjunction`                             | fires      | A while disjunction of a type test and an unrelated condition can enter the body with a null receiver                                                                                  |
 | `K12004` | `nullable-receiver-extension-call`                 | near-miss  | Nullable Receiver Extension Call.                                                                                                                                                      |
 | `K12004` | `nullable-keys-and-completed-function-results`     | near-miss  | Nullable keys select nullable toString, and completed non-null function results accept subsequent member calls.                                                                        |
-| `K12004` | `nullable-receiver`                                | fires      | A property assignment through a nullable receiver without a safe call is unsafe                                                                                                        |
+| `K12004` | `nullable-receiver`                                | fires      | A property assignment or lexical receiver-function invocation through a nullable receiver requiring non-null is unsafe                                                                 |
 | `K12004` | `nullable-safe-call`                               | near-miss  | Nullable Safe Call.                                                                                                                                                                    |
 | `K12004` | `nullable-tail`                                    | fires      | A conditional expression with a completing null branch leaves its receiver nullable                                                                                                    |
 | `K12004` | `nullable-type-test`                               | fires      | A test for a nullable type on a safe-call result does not prove the receiver non-null                                                                                                  |

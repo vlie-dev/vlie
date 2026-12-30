@@ -61,12 +61,15 @@ fn updates_replace_the_fact_after_typing_the_operand() {
 
 #[test]
 fn deferred_lambda_does_not_inherit_later_guard() {
+    // Use a source-declared property so missing classpath members cannot
+    // mask a failure to retain the deferred lambda's entry facts.
     let source = "\
-fun f(x: String?): (Int) -> Int {
+fun f(x: Text?): (Int) -> Int {
     val g = { a -> x.length }
     if (x == null) return { a: Int -> 0 }
     return g
-}";
+}
+class Text { val length: Int = 1 }";
     let (mut db, file) = TestDb::single_kotlin(source);
     db.seal_workspace();
     let db = db.db();

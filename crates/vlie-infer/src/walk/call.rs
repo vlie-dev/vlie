@@ -3655,16 +3655,6 @@ fn infer_call_at<'db>(
             super::flow::report_unsafe_call(ctx, expr_id, r, rt);
         }
     };
-    let nullable_recovery =
-        pass == Pass::Final && unsafe_nullable_receiver && (!takes_call || candidates.is_empty());
-    let reported_nullable = nullable_recovery
-        && (!candidates.is_empty()
-            || builtin_invoke_fallback.is_some()
-            || is_synthetic_iterator_call(ctx, expr_id, method_name, args)
-            || is_synthetic_componentn_call(ctx, expr_id, method_name, args));
-    if reported_nullable && let Some(rt) = receiver_ty.as_ref() {
-        report_nullable_receiver(ctx, rt);
-    }
     if kotlin_caller && let Some(actual) = actual {
         if pass == Pass::Final
             && !takes_call
@@ -3693,6 +3683,17 @@ fn infer_call_at<'db>(
             record_value_callee(ctx, expr_id, name);
             return Some(result);
         }
+    }
+    // Lexical receiver-function recovery diagnoses its selected receiver.
+    let nullable_recovery =
+        pass == Pass::Final && unsafe_nullable_receiver && (!takes_call || candidates.is_empty());
+    let reported_nullable = nullable_recovery
+        && (!candidates.is_empty()
+            || builtin_invoke_fallback.is_some()
+            || is_synthetic_iterator_call(ctx, expr_id, method_name, args)
+            || is_synthetic_componentn_call(ctx, expr_id, method_name, args));
+    if reported_nullable && let Some(rt) = receiver_ty.as_ref() {
+        report_nullable_receiver(ctx, rt);
     }
     // The function literals around the class this body belongs to give their
     // receivers' members where no nearer declaration has the name.

@@ -196,6 +196,7 @@ MUST supply type arguments for sibling subtypes when it determines them.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-infer/src/refinements/tests.rs,
+  crates/vlie-infer/src/kotlin_view.rs,
   crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
@@ -255,36 +256,39 @@ MUST supply type arguments for sibling subtypes when it determines them.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
   tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition.kt,
-  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt]
+  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_of_mutable_source.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
 where the test guarantees a value. The equal outcome of a comparison
 with a value known to be null MUST refine the stable operand to a null-
 only value while preserving its member scope. A matching `when`
-condition MUST establish the same fact. The same non-null guarantee
-holds after a live Elvis whose fallback diverges, inside the selector of
-a safe call and every later link of its chain, and for a property read
-through a chain of stable values. When a null comparison, equality with
-a non-null operand, assertion, null-check contract, `when` outcome,
-diverging Elvis fallback, or safe-call selector proves a safe-call or
-safe-cast result non-null, inference MUST propagate the facts to the
-stable source place. A non-null value of a safe call MUST narrow what
-the call's receiver names, as a non-null value of the receiver itself
-does. Only a safe cast applied directly to a place, including the place
-a safe-call selector reads, MUST refine that place's type, retaining the
-non-null original type and the non-null cast target type. An outer cast
-of a cast result proves only that the inner result is non-null. Kotlin
-equality that accepts no value of another class MUST narrow each stable
-operand to the type of the other. A smart cast established inside a
-lambda MUST stay local to its body, even when a contract guarantees that
-the lambda runs. An Elvis reached only on dead edges MUST join its
-alternative paths even when its fallback diverges. A completing Elvis
-fallback MUST join with the non-null left path, so a fact that holds on
-both paths survives. A Boolean literal fallback MUST prove the left
-operand non-null on the opposite Boolean outcome. A successful non-null
-assertion in a qualified receiver MUST preserve the identity of the
-receiver's place.
+condition MUST establish the same fact. Non-null narrowing MUST refine
+every component of an intersection. The non-null refinement of a
+null-only value MUST retain the bottom type and its member scope. The
+same non-null guarantee holds after a live Elvis whose fallback
+diverges, inside the selector of a safe call and every later link of its
+chain, and for a property read through a chain of stable values. When a
+null comparison, equality with a non-null operand, assertion, null-check
+contract, `when` outcome, diverging Elvis fallback, or safe-call
+selector proves a safe-call or safe-cast result non-null, inference MUST
+propagate the facts to the stable source place. A non-null value of a
+safe call MUST narrow what the call's receiver names, as a non-null
+value of the receiver itself does. Only a safe cast applied directly to
+a place, including the place a safe-call selector reads, MUST refine
+that place's type, retaining the non-null original type and the non-null
+cast target type. An outer cast of a cast result proves only that the
+inner result is non-null. Kotlin equality that accepts no value of
+another class MUST narrow each stable operand to the type of the other.
+A smart cast established inside a lambda MUST stay local to its body,
+even when a contract guarantees that the lambda runs. An Elvis reached
+only on dead edges MUST join its alternative paths even when its
+fallback diverges. A completing Elvis fallback MUST join with the
+non-null left path, so a fact that holds on both paths survives. A
+Boolean literal fallback MUST prove the left operand non-null on the
+opposite Boolean outcome. A successful non-null assertion in a qualified
+receiver MUST preserve the identity of the receiver's place.
 
 ## REQ-2252
 
