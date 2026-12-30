@@ -3,9 +3,9 @@
 
 //! Type-dependent branch coverage of Java switches and Kotlin `when`s.
 
-use vlie_common::{KotlinVersion, KotlincChange, TargetVersions};
 use crate::SubtypeChecker;
 use crate::context::InferenceContext;
+use vlie_common::{KotlinVersion, KotlincChange, TargetVersions};
 use vlie_hir::flow::WhenCoverage;
 use vlie_hir::{
     Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat,
@@ -53,13 +53,22 @@ pub(crate) fn kotlin_when_coverage<'db>(
     bwsm.body
         .exprs
         .iter()
-        .filter_map(|(id, _)| {
+        .filter_map(|(id, expr)| {
+            let Expr::Match { scrutinee, .. } = expr else {
+                return None;
+            };
+            // A captured type is recorded as the bound that approximates it.
+            let origin = if infer.is_captured_subject(*scrutinee) {
+                Origin::Part
+            } else {
+                Origin::Own
+            };
             let inputs = WhenInputs {
                 expression_type: &|expr| infer.expr_types.get(expr),
                 pattern_type: &|pat| infer.type_ref_resolution(&TypeRefSource::Pattern { pat }),
                 value_case: &|expr| when_literal_case(db, from, &bwsm.body, infer, expr),
                 ruled_out: infer.ruled_out(id),
-                captured_subject: &|expr| infer.is_captured_subject(expr),
+                origin,
             };
             coverage_at(db, from, bwsm, id, &inputs).map(|coverage| (id, coverage))
         })
@@ -71,6 +80,14 @@ pub(crate) fn in_progress_when_coverage<'db>(
     ctx: &InferenceContext<'db>,
     id: ExprId<'db>,
 ) -> Option<WhenCoverage> {
+    let Expr::Match { scrutinee, .. } = &ctx.bwsm.body.exprs[id] else {
+        return None;
+    };
+    let origin = if crate::walk::is_captured_when_subject(ctx, *scrutinee) {
+        Origin::Part
+    } else {
+        Origin::Own
+    };
     let inputs = WhenInputs {
         expression_type: &|expr| {
             ctx.table
@@ -84,7 +101,7 @@ pub(crate) fn in_progress_when_coverage<'db>(
                 .copied()
         },
         value_case: &|expr| crate::when_case::case_in_progress(ctx, expr),
-        captured_subject: &|expr| crate::walk::is_captured_when_subject(ctx, expr),
+        origin,
         ruled_out: if ctx.ruled_out_locals.contains_key(&id) {
             &[]
         } else {
@@ -99,7 +116,7 @@ struct WhenInputs<'a, 'db> {
     pattern_type: &'a dyn Fn(PatId<'db>) -> Option<Type<'db>>,
     value_case: &'a dyn Fn(ExprId<'db>) -> Option<WhenCase<'db>>,
     ruled_out: &'a [Narrowing<'db>],
-    captured_subject: &'a dyn Fn(ExprId<'db>) -> bool,
+    origin: Origin,
 }
 
 fn coverage_at<'db>(
@@ -121,8 +138,9 @@ fn coverage_at<'db>(
     {
         return None;
     }
-    // A subjectless when has a synthetic true, while a declared subject
-    // is represented by a local read.
+    // The implicit true of a subjectless when is not a Boolean
+    // subject. The read of a subject that the `when` declares has no
+    // source either.
     if !matches!(bwsm.body.exprs[*scrutinee], Expr::LocalRef(_)) {
         bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
     }
@@ -161,12 +179,7 @@ fn coverage_at<'db>(
         }
     }
     let mut checker = SubtypeChecker::new(db, vlie_def::ClassViewKey::of_file(db, from));
-    let origin = if (inputs.captured_subject)(*scrutinee) {
-        Origin::Part
-    } else {
-        Origin::Own
-    };
-    let subject = subject_components(db, checker.view(), ty, origin);
+    let subject = subject_components(db, checker.view(), ty, inputs.origin);
     let required = required_origin(&vlie_salsa::resolve_target_versions(db, from));
     Some(
         match when_coverage(db, from, &mut checker, subject, required, &conditions) {
