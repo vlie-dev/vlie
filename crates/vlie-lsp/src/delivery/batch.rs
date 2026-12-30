@@ -405,7 +405,7 @@ mod tests {
                                         assert!(held.is_err());
                                     }
                                     DriverEvent::Requeued { .. } if run == 1 => {
-                                        client.emit(Rebuild).unwrap()
+                                        client.emit(Rebuild).unwrap();
                                     }
                                     _ => {}
                                 }
