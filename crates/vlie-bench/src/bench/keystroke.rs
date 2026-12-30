@@ -107,13 +107,21 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     Ok(())
 }
 
-fn language_for_path(file: &Path) -> Result<Language> {
-    match file.extension().and_then(|e| e.to_str()) {
-        Some("java") => Ok(Language::Java),
-        Some("kt") => Ok(Language::Kotlin),
-        Some("kts") => Ok(Language::KotlinScript),
-        _ => bail!("{} is not a .java, .kt or .kts file", file.display()),
+/// Language supported for keystroke reparsing from a path or URI extension.
+fn supported_language(path: &Path) -> Option<Language> {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(Language::from_extension)?
+    {
+        language @ (Language::Java | Language::Kotlin | Language::KotlinScript) => Some(language),
+        _ => None,
     }
+}
+
+fn language_for_path(file: &Path) -> Result<Language> {
+    supported_language(file)
+        .with_context(|| format!("{} is not a .java, .kt or .kts file", file.display()))
 }
 
 /// Ensure `byte_len` plus one inserted keystroke byte fits in `u32` (`TextSize`).
@@ -216,31 +224,27 @@ fn measure(
         bail!("keystrokes must be greater than zero");
     }
     validate_input_len(text.len())?;
-    let parse = |source: &str| match language {
-        Language::Kotlin => {
-            let parse = vlie_parser::parse_kotlin(source, mode);
-            (parse.green().clone(), parse.errors().to_vec())
-        }
-        Language::KotlinScript => {
-            let parse = vlie_parser::parse_kotlin_script(source, mode);
-            (parse.green().clone(), parse.errors().to_vec())
-        }
-        _ => {
-            let parse = vlie_parser::parse_java(source, mode);
-            (parse.green().clone(), parse.errors().to_vec())
-        }
-    };
     let mut whole = Vec::new();
     for _ in 0..5 {
         let started = Instant::now();
-        std::hint::black_box(parse(std::hint::black_box(text)));
+        std::hint::black_box(vlie_parser::parse_text(
+            "",
+            std::hint::black_box(text),
+            language,
+            mode,
+        ));
         whole.push(started.elapsed().as_secs_f64());
     }
-    let lines = body_lines(text);
+    let lines: Vec<usize> = reparseable_body_lines(text, language, Some(keystrokes.div_ceil(2)))
+        .into_iter()
+        .map(|(_, offset)| offset)
+        .collect();
     if lines.is_empty() {
         bail!("no line inside a body to edit");
     }
-    let (mut green, mut errors) = parse(text);
+    let initial = vlie_parser::parse_text("", text, language, mode);
+    let mut green = initial.green().clone();
+    let mut errors = initial.errors.to_vec();
     let mut tokens = TokenCache::new(language, text.into());
     let mut reparses = Vec::new();
     let mut declined = 0;
@@ -273,7 +277,8 @@ fn measure(
             Some(found) => found,
             None => {
                 declined += 1;
-                parse(&next)
+                let parsed = vlie_parser::parse_text("", &next, language, mode);
+                (parsed.green().clone(), parsed.errors.to_vec())
             }
         };
         reparses.push(started.elapsed().as_secs_f64());
@@ -305,20 +310,90 @@ fn measure(
     ])
 }
 
-/// The offsets of line starts inside method bodies: each non-blank line
-/// indented by eight spaces or two tabs or more, where a space typed at
-/// the start stays inside the body in Java and Kotlin alike.
-fn body_lines(text: &str) -> Vec<usize> {
-    let mut found = Vec::new();
-    let mut offset = 0;
+/// 0-based `(line_index, byte_offset)` pairs where inserting and deleting a
+/// leading space reparses incrementally inside a body in both `Full` and
+/// `Diet` parse modes, ordered from the midpoint of `text` outward and capped
+/// at `limit` matches when provided.
+fn reparseable_body_lines(
+    text: &str,
+    language: Language,
+    limit: Option<usize>,
+) -> Vec<(usize, usize)> {
+    let mut starts = Vec::new();
+    let mut offset = 0usize;
     for line in text.split_inclusive('\n') {
-        let indented = line.starts_with("        ") || line.starts_with("\t\t");
-        if indented && !line.trim().is_empty() {
-            found.push(offset);
-        }
+        starts.push(offset);
         offset += line.len();
     }
+    if starts.is_empty() || limit == Some(0) {
+        return Vec::new();
+    }
+
+    let full = vlie_parser::parse_text("", text, language, ParseMode::Full);
+    let diet = vlie_parser::parse_text("", text, language, ParseMode::Diet);
+    let base_tokens = TokenCache::new(language, text.into());
+    let midpoint = starts.len() / 2;
+    let mut order: Vec<usize> = (0..starts.len()).collect();
+    order.sort_by_key(|&idx| (idx.abs_diff(midpoint), idx));
+
+    let mut found = Vec::new();
+    for idx in order {
+        let line_offset = starts[idx];
+        let Ok(at) = TextSize::try_from(line_offset) else {
+            continue;
+        };
+        let insert = TextEdit::new(TextRange::empty(at), " ");
+        let delete = TextEdit::new(TextRange::at(at, TextSize::from(1)), "");
+        let Some(insert_token_edit) = Edit::of(&insert) else {
+            continue;
+        };
+        let after_insert: std::sync::Arc<str> =
+            vlie_parser::apply_edits(text, std::slice::from_ref(&insert)).into();
+        let mut inserted_tokens = base_tokens.clone();
+        inserted_tokens.edit(after_insert.clone(), &[insert_token_edit]);
+        let reparses = |parsed: &vlie_parser::queries::ParseResult, mode: ParseMode| {
+            let (green, errors) = vlie_parser::incremental_reparse(
+                parsed.green(),
+                &parsed.errors,
+                text,
+                &insert,
+                inserted_tokens.snapshot(),
+                mode,
+            )?;
+            vlie_parser::incremental_reparse(
+                &green,
+                &errors,
+                &after_insert,
+                &delete,
+                base_tokens.snapshot(),
+                mode,
+            )
+        };
+        if reparses(&full, ParseMode::Full).is_some() && reparses(&diet, ParseMode::Diet).is_some()
+        {
+            found.push((idx, line_offset));
+            if limit.is_some_and(|cap| found.len() >= cap) {
+                break;
+            }
+        }
+    }
     found
+}
+
+/// Pick the 0-based line nearest the middle of `text` where inserting and
+/// deleting a leading space reparses incrementally inside a method or function
+/// body in both `Full` and `Diet` parse modes, falling back to the midpoint
+/// only when the file contains no reparseable body.
+pub(super) fn keystroke_line(uri: &str, text: &str) -> usize {
+    let lines = text.split_inclusive('\n').count();
+    let midpoint = lines / 2;
+    if lines == 0 {
+        return 0;
+    }
+    let language = supported_language(Path::new(uri)).unwrap_or(Language::Java);
+    reparseable_body_lines(text, language, Some(1))
+        .first()
+        .map_or(midpoint, |&(line, _)| line)
 }
 
 fn report(record: &Record) {
@@ -348,23 +423,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn body_lines_are_the_lines_indented_into_a_body() {
-        let text = "class A {\n    void f() {\n        int a = 1;\n        int b = 2;\n    }\n}\n";
-        let lines: Vec<&str> = body_lines(text)
+    fn reparseable_body_lines_select_incremental_body_lines_for_all_indentations() {
+        let java = "class A {\n    void f() {\n        int a = 1;\n        int b = 2;\n    }\n}\n";
+        let java_indices: Vec<usize> = reparseable_body_lines(java, Language::Java, None)
             .into_iter()
-            .map(|at| text[at..].lines().next().unwrap().trim())
+            .map(|(idx, _)| idx)
             .collect();
-        assert_eq!(lines, ["int a = 1;", "int b = 2;"]);
-    }
+        assert_eq!(java_indices, [3, 2, 4]);
 
-    #[test]
-    fn body_lines_accept_tab_indentation() {
-        let text = "class A {\n\tvoid f() {\n\t\tint a = 1;\n\t}\n}\n";
-        let lines: Vec<&str> = body_lines(text)
+        let tabbed = "class A {\n\tvoid f() {\n\t\tint a = 1;\n\t}\n}\n";
+        let tabbed_indices: Vec<usize> = reparseable_body_lines(tabbed, Language::Java, None)
             .into_iter()
-            .map(|at| text[at..].lines().next().unwrap().trim())
+            .map(|(idx, _)| idx)
             .collect();
-        assert_eq!(lines, ["int a = 1;"]);
+        assert_eq!(tabbed_indices, [2, 3]);
+
+        // Top-level Kotlin function with two-space indentation: the parser
+        // boundary rule finds it without an indentation heuristic.
+        let kotlin = "fun f(): Int {\n  val a = 1\n  return a\n}\n";
+        let kotlin_indices: Vec<usize> = reparseable_body_lines(kotlin, Language::Kotlin, None)
+            .into_iter()
+            .map(|(idx, _)| idx)
+            .collect();
+        assert_eq!(kotlin_indices, [2, 1, 3]);
     }
 
     #[test]
@@ -380,16 +461,41 @@ mod tests {
 
     #[test]
     fn keystroke_gate_reference_inputs() {
+        let lines_per_method = LOCALS_PER_METHOD + 3;
+        let midpoint = 5_000 / 2;
+        let mut expected_line_indices: Vec<usize> = (1..4_999)
+            .filter(|&idx| (idx - 1) % lines_per_method != 0)
+            .collect();
+        expected_line_indices.sort_by_key(|&idx| (idx.abs_diff(midpoint), idx));
+        expected_line_indices.truncate(100);
+
         for (_, language, text) in reference_inputs() {
             assert_eq!(text.lines().count(), 5_000);
-            assert_eq!(body_lines(&text).len(), METHODS * (LOCALS_PER_METHOD + 1));
+            let body_statements = text
+                .lines()
+                .filter(|line| line.starts_with("        ") && !line.trim().is_empty())
+                .count();
+            assert_eq!(body_statements, METHODS * (LOCALS_PER_METHOD + 1));
+
+            let mut line_starts = Vec::with_capacity(5_000);
+            let mut offset = 0usize;
+            for line in text.split_inclusive('\n') {
+                line_starts.push(offset);
+                offset += line.len();
+            }
+            let expected: Vec<(usize, usize)> = expected_line_indices
+                .iter()
+                .map(|&idx| (idx, line_starts[idx]))
+                .collect();
+            assert_eq!(reparseable_body_lines(&text, language, Some(100)), expected);
+
             let return_line = match language {
                 Language::Java => "        return local38;\n",
                 _ => "        return local38\n",
             };
             assert_eq!(text.matches(return_line).count(), METHODS);
             for mode in [ParseMode::Full, ParseMode::Diet] {
-                let figures = measure(&text, language, mode, 2).unwrap();
+                let figures = measure(&text, language, mode, 20).unwrap();
                 assert_eq!(
                     figures
                         .iter()
@@ -405,7 +511,7 @@ mod tests {
                         .unwrap()
                         .samples
                         .len(),
-                    2
+                    20
                 );
             }
         }

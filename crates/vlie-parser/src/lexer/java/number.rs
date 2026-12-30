@@ -121,11 +121,15 @@ impl<'c, 'a> Literal<'c, 'a> {
         let leading_zero = self.cursor.first() == '0';
         self.digits(10);
         if self.at_point() {
-            return self.fraction();
+            self.cursor.advance();
+            self.digits(10);
+            if self.at_point() {
+                self.wrong_shape(DiagnosticKind::JMalformedFpLit);
+            }
+            return self.float_tail();
         }
         if matches!(self.cursor.first(), 'e' | 'E' | 'f' | 'F' | 'd' | 'D') {
-            self.exponent(['e', 'E']);
-            return self.float_suffix();
+            return self.float_tail();
         }
         // An integer with a leading zero is octal, and an `8` or `9` in it is
         // an illegal digit (JLS 3.10.1). `090f`, `08.5` and `09e1` are decimal
@@ -149,9 +153,11 @@ impl<'c, 'a> Literal<'c, 'a> {
     fn fraction(&mut self) -> SyntaxKind {
         self.cursor.advance();
         self.digits(10);
-        if self.at_point() {
-            self.wrong_shape(DiagnosticKind::JMalformedFpLit);
-        }
+        self.float_tail()
+    }
+
+    /// An optional decimal exponent and float suffix.
+    fn float_tail(&mut self) -> SyntaxKind {
         self.exponent(['e', 'E']);
         self.float_suffix()
     }

@@ -1570,10 +1570,11 @@ be answered with an operation counter rather than a wall-clock timer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/invalidation.rs,
   crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs,
+  crates/vlie-lsp/src/idle/tests.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
   .github/workflows/lsp-budgets.yml]
 

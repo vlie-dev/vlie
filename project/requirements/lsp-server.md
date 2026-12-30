@@ -1688,6 +1688,8 @@ that goal on its own.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/tests.rs,
+  crates/vlie-common/tests/scheduler.rs,
   crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/src/refresh.rs,
   .github/workflows/lsp-budgets.yml,
   crates/vlie-bench/src/bench/keystroke.rs]
