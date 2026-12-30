@@ -2,6 +2,7 @@
 //! tests: K08001 java-primitive-result
 //! workspace-classpath: no-stdlib
 //! compilation: J33062
+// No standalone verdict: the workspace omits the Kotlin standard library.
 // ===== file: Values.java =====
 public class Values {
     public static int count() { return 1; }
@@ -17,7 +18,7 @@ fun read() {
 
 ## Diagnostics
   (count: 1)
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Boolean', actual 'Int'. Convert the value, or change the declared type.  14:26..14:40  "Values.count()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Boolean', actual 'Int'. Convert the value, or change the declared type.  15:26..15:40  "Values.count()"
 
 ## Compilation diagnostics
 J33062 Workspace 'default' has compilations missing Kotlin stdlib. Configure the platform library to enable complete analysis.

@@ -351,6 +351,7 @@ MUST return only candidates whose names start with that prefix.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-resolve/tests/member_closure_erasure.rs,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 A member found at a shallower level of a type's supertype closure MUST
@@ -362,7 +363,9 @@ keep every same-shape member at a deeper level out of the candidate set.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 The source item-tree walk and the bytecode stub walk MUST compute the
 same parameter erasure key for the same declared parameter, keying a

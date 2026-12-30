@@ -446,13 +446,16 @@ applies recursively, including invariant type arguments in Java member
 signatures read through Kotlin receivers. Java signature enhancement
 first incorporates overridden Kotlin member qualifiers and predefined
 JDK qualifiers (SPC-0530), substituted through the overriding owner's
-supertype arguments. A plain Kotlin type-variable occurrence takes the
-replacement's own nullability, including nullable or platform
-replacements. A non-null inherited return qualifier prevails over a
-nullable qualifier; conflicting parameter and nested qualifiers leave a
-platform type. Explicit Java non-null annotations use a definitely
-non-null intersection. Alpha-renaming one declaration's type parameters
-to another's (`rename_owner_type_params`) preserves each occurrence's
+supertype arguments. A plain type-variable occurrence in an ordinary
+Kotlin declaration leaves an unannotated Java override flexible, even
+with a non-null declared bound. In mapped Kotlin and predefined JDK
+signatures, a plain type variable takes the replacement's own
+nullability, including nullable or platform replacements. A non-null
+inherited return qualifier prevails over a nullable qualifier;
+conflicting parameter and nested qualifiers leave a platform type.
+Explicit Java non-null annotations use a definitely non-null
+intersection. Alpha-renaming one declaration's type parameters to
+another's (`rename_owner_type_params`) preserves each occurrence's
 nullability (`T`, `T?`, and `T!`), warning enhancements, and capture
 self-placeholders.
 

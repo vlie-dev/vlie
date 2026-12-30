@@ -286,9 +286,10 @@ the annotation carried in its class-file signature.
   this warning at that token. The same applies to a nullable
   function-type receiver (`T??.() -> R`, including `suspend` and
   `context(...)` forms), to each `?` past the first after a
-  `suspend (...)` parenthesized type, and to an extension function or
-  property receiver (`fun T??.f()`, `val T??.p`). A fused `?.` reports
-  over its `?` alone. `vlie_parser::queries::syntax_diagnostics`
+  parenthesized type, including a suspend function type, and to an
+  extension function or property receiver (`fun T??.f()`, `val T??.p`).
+  A fused `?.` reports over its `?` alone.
+  `vlie_parser::queries::syntax_diagnostics`
   (`crates/vlie-parser/src/queries.rs`) applies the file's diagnostic
   configuration and suppression gating to `K12012` (`SPC-0250`,
   `SPC-0266`). Emitting a warning rather than a parse error matches
@@ -444,7 +445,8 @@ coverage (`REQ-9433`).
 | `K12002` | `return-null-for-nullable-return-type`             | near-miss  | Return Null For Nullable Return Type.                                                                                                                                                  |
 | `K12002` | `return-null-from-method`                          | fires      | Return Null From Method.                                                                                                                                                               |
 | `K12002` | `java-mapped-member-nullability`                   | fires      | A mapped Java collection member rejects null for a non-null parameter.                                                                                                                 |
-| `K12002` | `java-overrides-kotlin-generic-nullability`        | fires      | A Java override of a Kotlin generic declaration retains its non-null parameter.                                                                                                        |
+| `K12002` | `java-overrides-kotlin-generic-nullability`        | fires      | A Java override of a Kotlin definitely non-null type-variable parameter rejects null.                                                                                                  |
+| `K12002` | `java-override-plain-type-variable`                | near-miss  | A Java override of a plain Kotlin type-variable parameter accepts null, including with a non-null bound.                                                                               |
 | `K12002` | `java-bytecode-module-null-marked`                 | binary     | A compiled module nullness default prohibits a null argument.                                                                                                                          |
 | `K12002` | `java-bytecode-package-null-marked`                | binary     | A compiled package nullness default prohibits null arguments.                                                                                                                          |
 | `K12002` | `java-source-module-null-marked`                   | fires      | A source module nullness default prohibits a null argument.                                                                                                                            |
@@ -673,8 +675,8 @@ coverage (`REQ-9433`).
 | `K12012` | `redundant-nullable-double`                        | fires      | Redundant Nullable Double.                                                                                                                                                             |
 | `K12012` | `redundant-nullable-extension-receiver`            | fires      | Redundant Nullable Extension Receiver.                                                                                                                                                 |
 | `K12012` | `redundant-nullable-receiver-function-type`        | fires      | Redundant Nullable Receiver Function Type.                                                                                                                                             |
-| `K12012` | `redundant-nullable-single`                        | near-miss  | Redundant Nullable Single.                                                                                                                                                             |
-| `K12012` | `redundant-nullable-suspend-paren`                 | fires      | Redundant Nullable Suspend Paren.                                                                                                                                                      |
+| `K12012` | `redundant-nullable-single`                        | near-miss  | A simple, parenthesized, function, or extension receiver type carries a single nullable marker.                                                                                        |
+| `K12012` | `redundant-nullable-suspend-paren`                 | fires      | A parenthesized suspend function type has two consecutive nullable markers.                                                                                                            |
 | `K12012` | `redundant-nullable-suspend-receiver`              | fires      | Redundant Nullable Suspend Receiver.                                                                                                                                                   |
 | `K12012` | `redundant-nullable-triple`                        | fires      | Redundant Nullable Triple.                                                                                                                                                             |
 | `K12012` | `suppressed`                                       | suppressed | The compiler warning is suppressed by its diagnostic name.                                                                                                                             |

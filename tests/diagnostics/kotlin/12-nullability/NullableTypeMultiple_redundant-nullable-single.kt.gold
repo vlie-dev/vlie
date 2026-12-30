@@ -1,10 +1,10 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=3e7174f98253538c WRONG_MODIFIER_TARGET@6:10
+//! verdict: kotlinc 2.4.20 accept h=c35a856a6f0c8fdd
 //! tests: K12012 redundant-nullable-single
 //! expect: none
 fun a(x: String?, y: (Int)?) {}
 fun b(f: (String)?.() -> Unit) {}
-fun c(f: suspend (Int)?) {}
+fun c(f: (suspend () -> Unit)?) {}
 fun d(f: suspend String?.() -> Unit) {}
 fun e(f: context(Int) String?.() -> Unit) {}
 fun String?.ext() {}

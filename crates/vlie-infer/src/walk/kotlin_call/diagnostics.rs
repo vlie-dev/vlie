@@ -125,10 +125,10 @@ pub(in crate::walk) fn report_kotlin_overload(
 /// When at least one candidate accepted the call's argument mapping (arity,
 /// names, ordering, spreads) and failed only on argument types, reports
 /// `K11003` (deferring to generic inference when a single mapped generic
-/// candidate matched). Otherwise reports the mapping diagnostic (`K11007`,
-/// `K11006`, `K11004`, `K11005`, `K11008`, `K11009`, `K11002`, or `K11003`
-/// when overloaded candidates disagree on mapping failures). A call with such
-/// a report is in `reported_calls`.
+/// candidate still needs inference). Otherwise reports the mapping diagnostic
+/// (`K11007`, `K11006`, `K11004`, `K11005`, `K11008`, `K11009`, `K11002`, or
+/// `K11003` when overloaded candidates disagree on mapping failures). A call
+/// with such a report is in `reported_calls`.
 pub(in crate::walk) fn diagnose_kt_call_application<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -179,8 +179,11 @@ fn report_kt_call_application<'db>(
             return true;
         }
         // Generic inference owns the failure for a single generic candidate
-        // with complete inference inputs. A class-file callback remains
-        // provisional in invocation inference, so a cleanly resolved
+        // with complete inference inputs. With resolved explicit witnesses,
+        // applicability has already checked the instantiated parameter types;
+        // invocation inference checks only the witnesses' declared bounds.
+        // A class-file callback remains provisional in invocation inference,
+        // so a cleanly resolved
         // inapplicable callable reference reports K11003 here.
         let single_mapped = entries
             .iter()
@@ -193,11 +196,15 @@ fn report_kt_call_application<'db>(
             .count()
             == 1;
         if first.signature.is_generic() && single_mapped {
+            let witnesses = crate::walk::overload::explicit_type_args_at(ctx, expr_id);
+            let instantiated = first.signature.type_args_fit()
+                && !witnesses.is_empty()
+                && witnesses.iter().all(|witness| !witness.has_error(ctx.db));
             let classpath_ref_mismatch = first.signature.declared_in_class_file(ctx)
                 && args
                     .iter()
                     .any(|a| matches!(ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. }));
-            if !classpath_ref_mismatch {
+            if !instantiated && !classpath_ref_mismatch {
                 return false;
             }
         }
