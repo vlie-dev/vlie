@@ -6392,10 +6392,16 @@ fn generic_param_types<'db>(
         .filter_map(|(pt, a)| callback_at(ctx, *a, (*pt)?))
         .collect();
     // Written type arguments are the instantiation, so nothing is left to find.
-    let (resolved, input_fixations) = if exact.is_empty() {
+    let PartialInstantiation {
+        types: resolved,
+        input_fixations,
+    } = if exact.is_empty() {
         partial_instantiation(ctx, &problem, candidate.result.probe(), &callbacks, &joined)
     } else {
-        (exact.iter().map(|(_, ty)| Some(*ty)).collect(), Vec::new())
+        PartialInstantiation {
+            types: exact.iter().map(|(_, ty)| Some(*ty)).collect(),
+            input_fixations: Vec::new(),
+        }
     };
 
     // A variable nothing has informed yet is not resolved from its declared
@@ -6474,6 +6480,12 @@ fn generic_param_types<'db>(
     }
 }
 
+/// Solved candidate types and the callback input fixations they establish.
+struct PartialInstantiation<'db> {
+    types: Vec<Option<Type<'db>>>,
+    input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
+}
+
 /// Partial completion of a Kotlin candidate: instantiate its type parameters
 /// from the bounds accumulated so far (ordinary arguments, joined nested
 /// calls, attributed atoms, and target) in K2's `UntilFirstLambda` completion
@@ -6491,10 +6503,7 @@ fn partial_instantiation<'db>(
     return_type: Type<'db>,
     callbacks: &[Callback<'db>],
     joined: &[super::solve::Joined<'db>],
-) -> (
-    Vec<Option<Type<'db>>>,
-    Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
-) {
+) -> PartialInstantiation<'db> {
     let owner = problem.owner;
     let count = problem.declared_bounds.len();
     // Each callback's input and output variables: those its function type
@@ -6591,7 +6600,10 @@ fn partial_instantiation<'db>(
             }
         }
     }
-    (types, input_fixations)
+    PartialInstantiation {
+        types,
+        input_fixations,
+    }
 }
 
 /// Follow only bare-variable dependencies from the input's lower and equal

@@ -352,7 +352,7 @@ impl<'db> Collector<'_, 'db> {
                 self.property(out, value);
             }
             if let Some(item) =
-                function.declaration(db, &vlie_def::queries::item_tree(db, self.source))
+                function.declaration(db, vlie_def::queries::item_tree(db, self.source))
                 && item.return_type.is_none()
                 && let Some(ty) = if item.has_expression_body {
                     crate::fn_inferred_return_type(db, function)
@@ -618,9 +618,9 @@ impl<'db> Collector<'_, 'db> {
             return Some(self.semantic(ty, &[]));
         }
         let invocation = facts.invocation(expr)?;
-        let member = match invocation.member.kind {
-            DefKind::Function(member) | DefKind::Constructor(member) => member,
-            _ => return None,
+        let (DefKind::Function(member) | DefKind::Constructor(member)) = invocation.member.kind
+        else {
+            return None;
         };
         let return_type = if self.language == Language::Java
             && matches!(invocation.member.kind, DefKind::Constructor(_))
