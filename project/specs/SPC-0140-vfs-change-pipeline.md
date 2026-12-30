@@ -392,9 +392,11 @@ flowchart LR
   `NativeWatcher::watch_file` watches a specific file's parent
   non-recursively, so replacement or recreation stays observable; the
   forwarding predicate selects the accepted events. The polling fallback
-  preserves registration modes. On a notify error, the watcher sends a
-  `Created` event for each watched root or explicitly watched file, so a
-  receiver rescans the root or rereads that file.
+  preserves registration modes. `NativeWatcher::watch_children` watches
+  a directory non-recursively, reporting the directory itself for
+  recovery. On a notify error, the watcher sends a `Created` event for
+  each watched root, watched parent directory, or explicitly watched
+  file, so a receiver rescans that directory or rereads that file.
 - **Disk validation (`crates/vlie-vfs/src/validate.rs`)**: The pipeline
   and the language server validate disk events by one rule, in two
   steps. `DiskStage::read(reader, events)` does all of a batch's disk
