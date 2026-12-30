@@ -37,7 +37,8 @@ pub(crate) fn computes_fixes(format: OutputFormat) -> bool {
 
 use crate::load::{
     LoadOptions, LoadTimings, Loaded, PrefetchPolicy, Sources, analyze_beside_prefetch,
-    declaration_indexes, load_ref_overlay, run_cancellable_load, source_stats_with, sources,
+    declaration_indexes, installed_diagnostics_config, load_ref_overlay, run_cancellable_load,
+    source_stats_with, sources,
 };
 use crate::waves::{RebuildCeiling, Waves, collect_with_timings_sweeping};
 use crate::{
@@ -524,7 +525,6 @@ pub(crate) fn run_loaded_check(
         working_set,
         files_indexed,
         delta_attached,
-        config,
         jobs,
         jobs_source,
         store,
@@ -538,9 +538,8 @@ pub(crate) fn run_loaded_check(
         ..
     } = loaded;
     pending_persist.join();
-    let (was_delta_attached, config, jobs, jobs_source, memo_budget, diet_trees, jar_stats) = (
+    let (was_delta_attached, jobs, jobs_source, memo_budget, diet_trees, jar_stats) = (
         *delta_attached,
-        *config,
         *jobs,
         *jobs_source,
         *memo_budget,
@@ -579,7 +578,7 @@ pub(crate) fn run_loaded_check(
                     vfs,
                     project_dir,
                     files_indexed,
-                    config,
+                    installed_diagnostics_config(db),
                     working_set,
                     other,
                 ),
@@ -620,11 +619,9 @@ pub(crate) fn run_loaded_check(
     };
     let (analyzed_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
         let started = std::time::Instant::now();
-        collect_with_timings_sweeping(db, vfs, project_root, &analyzed, config, jobs, &waves)
+        collect_with_timings_sweeping(db, vfs, project_root, &analyzed, jobs, &waves)
             .map(|(diagnostics, file_timings)| (diagnostics, file_timings, started.elapsed()))
     });
-    // A check wave can rebuild Salsa, replacing its input handles.
-    loaded.config = db.diagnostics_config().unwrap_or(config);
     if cancellation.is_some_and(|cancellation| cancellation.is_cancelled()) {
         return Err(vlie_analysis::DriverError::Cancelled.into());
     }
@@ -712,6 +709,6 @@ pub(crate) fn run_loaded_check(
         warnings: warnings.clone(),
         skipped_extensions: skipped_extensions.clone(),
         scope_report,
-        baseline: config.baseline(db),
+        baseline: installed_diagnostics_config(db).baseline(db),
     })
 }

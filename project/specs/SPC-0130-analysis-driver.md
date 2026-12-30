@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-30
 states:
   [
     REQ-1075,
@@ -296,12 +296,14 @@ between forcing and collection:
   `UnitReport::elapsed` within that wave. After every wave the check
   sweeps the database and purges free allocator pages. A database
   rebuild between waves reuses the indexed declarations and repeats
-  shared warm-up outside file timings (SPC-0120). A check sharing an
-  editor's revision drops each wave snapshot before requesting a sweep
-  from the workspace actor. While other snapshots remain active it waits
-  off the writer. An intervening input change restarts the check on the
-  new revision. A check with temporary disk or severity inputs uses its
-  independently writable revision and the ordinary rebuild ceiling.
+  shared warm-up outside file timings (SPC-0120). Each wave obtains its
+  input handles from the active database and releases them before the
+  callback that can replace it. A check sharing an editor's revision
+  drops each wave snapshot before requesting a sweep from the workspace
+  actor. While other snapshots remain active it waits off the writer. An
+  intervening input change restarts the check on the new revision. A
+  check with temporary disk or severity inputs uses its independently
+  writable revision and the ordinary rebuild ceiling.
 
 ### Concurrency, worker pool, and stack sizing
 
@@ -438,13 +440,16 @@ The driver supports cancellation of in-flight batches in two modes
   a cancelled unit ends with `DriverEvent::Requeued`, drops its snapshot
   and every worker handle, and only then asks `snapshot` for the next
   one, so a write waiting on the old revision is never held up by the
-  run that waits for the new one. The next round runs the whole batch
-  again (`REQ-9887`). A round with no cancelled unit returns its reports
-  in caller order with its snapshot (`Resumed`); an empty batch takes
-  one snapshot and runs no round. `diagnostics_resuming` caches no unit
-  results outside Salsa — a driver-side cache beside Salsa would go
-  stale on input edits, violating `REQ-1039` — composing reports again
-  from stage memos that remain valid when the requeued round starts.
+  run that waits for the new one. Every supplied snapshot shares the
+  storage that created the units' input handles. On storage replacement
+  the caller's `snapshot` returns `None` so fresh work can be prepared.
+  The next round runs the whole batch again (`REQ-9887`). A round with
+  no cancelled unit returns its reports in caller order with its
+  snapshot (`Resumed`); an empty batch takes one snapshot and runs no
+  round. `diagnostics_resuming` caches no unit results outside Salsa — a
+  driver-side cache beside Salsa would go stale on input edits,
+  violating `REQ-1039` — composing reports again from stage memos that
+  remain valid when the requeued round starts.
 
 ### Determinism, invariance, and fuzz testing
 

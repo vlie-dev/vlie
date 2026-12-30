@@ -486,6 +486,7 @@ async fn change_during_a_run(
             reloads,
             db_mutations: 0,
             gates: 0,
+            ..SnapshotVersion::default()
         };
         *newer.lock() = Some((db.clone(), version));
         db

@@ -193,7 +193,7 @@ pub fn run_check_watch(
     let source_roots = loaded.source_roots.clone();
     let files_indexed = loaded.files_indexed.clone();
     let skipped_extensions = loaded.skipped_extensions.clone();
-    let effective_baseline = loaded.config.baseline(&loaded.db);
+    let effective_baseline = crate::installed_diagnostics_config(&loaded.db).baseline(&loaded.db);
     let (mut session, senders) = WatchSession::new(loaded, project_dir, options.scope.clone());
 
     let (initial_files, initial_scope_report) =

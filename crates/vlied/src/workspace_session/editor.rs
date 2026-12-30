@@ -71,7 +71,6 @@ impl WorkspaceSession {
         db.set_call(Some(stop.clone()));
         let (jobs, jobs_source) =
             vlie_analysis::resolve_jobs(request.jobs_flag, config.analysis.jobs);
-        let diagnostics_config = db.diagnostics_config().ok_or(SessionError::Unavailable)?;
         let files = db
             .workspace()
             .map(|workspace| workspace.files(&db).to_vec())
@@ -87,7 +86,7 @@ impl WorkspaceSession {
             &vfs,
             &project_dir,
             &root_files,
-            diagnostics_config,
+            db.diagnostics_config().ok_or(SessionError::Unavailable)?,
             &working_set,
             request.scope,
         );
@@ -129,7 +128,6 @@ impl WorkspaceSession {
                     &vfs,
                     &project_dir,
                     &analyzed,
-                    diagnostics_config,
                     jobs,
                     &waves,
                 )?)
@@ -141,10 +139,9 @@ impl WorkspaceSession {
                         project_root: &project_dir,
                         file_ids: &analyzed,
                     },
-                    diagnostics_config,
                     jobs,
                     &waves,
-                    |db, _, _| {
+                    |db, _| {
                         // The writer cannot sweep until this worker releases its snapshot.
                         drop(std::mem::replace(db, VlieDatabase::new()));
                         let (mut next, gate) = next_wave(editor, &project_dir, &stop, revision)?;
@@ -152,6 +149,7 @@ impl WorkspaceSession {
                         next.set_call(Some(stop.clone()));
                         *db = next;
                         db.diagnostics_config()
+                            .map(|_| ())
                             .ok_or(SessionError::Unavailable.into())
                     },
                 )

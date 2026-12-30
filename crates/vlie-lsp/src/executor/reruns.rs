@@ -53,17 +53,22 @@ enum IndexState {
     Failed { code: ErrorCode, message: String },
 }
 
-/// The rebuilds of the workspace index: how many reloads replaced the file
-/// table, whether the index is ready, building or unavailable, and the runs
-/// waiting for required scans.
+/// Workspace reloads, storage-only rebuilds, whether the index is ready,
+/// building or unavailable, and the runs waiting for required scans.
 #[derive(Default)]
 pub(crate) struct Rebuilds {
     reloads: u64,
+    storage_rebuilds: u64,
     index: IndexState,
     waiting: Vec<SnapshotWanted>,
 }
 
 impl Rebuilds {
+    /// Idle reclamation replaced the Salsa storage, keeping the file table.
+    pub(crate) fn storage_rebuilt(&mut self) {
+        self.storage_rebuilds += 1;
+    }
+
     /// A reload replaced the file table, which gives every file a new id,
     /// and indexes the workspace again.
     pub(crate) fn reloaded(&mut self) {
@@ -126,7 +131,8 @@ pub(super) enum StartKind {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SnapshotVersion {
     internal_changes: u64,
-    pub(super) reloads: u64,
+    reloads: u64,
+    storage_rebuilds: u64,
     pub(crate) db_mutations: u64,
     /// The semantic gates before it, which changed no input.
     pub(crate) gates: u64,
@@ -137,13 +143,20 @@ impl SnapshotVersion {
         Self {
             internal_changes: state.workspace.internal_changes,
             reloads: state.workspace.rebuilds.reloads,
+            storage_rebuilds: state.workspace.rebuilds.storage_rebuilds,
             db_mutations: state.workspace.db_mutations,
             gates: state.workspace.gates.count(),
         }
     }
 
+    /// Whether input handles from `other` still belong to this storage.
+    pub(super) fn same_storage(self, other: Self) -> bool {
+        self.reloads == other.reloads && self.storage_rebuilds == other.storage_rebuilds
+    }
+
     /// Whether what was read at `self` still holds at `other`: only semantic
-    /// gates, which leave every input as it was, came between them.
+    /// gates, which leave every input as it was in the same storage, came
+    /// between them.
     pub(crate) fn has_inputs_of(self, other: Self) -> bool {
         Self {
             gates: other.gates,
@@ -161,9 +174,11 @@ impl SnapshotVersion {
             // A pull waiting for its first snapshot has no revision to
             // cancel. An edit replaces only jobs that the edit reschedules.
             reruns != Reruns::AFTER_INTERNAL || self.db_mutations == started.db_mutations
-        } else if self.gates != started.gates && self.has_inputs_of(started) {
-            // A gate schedules no work again, and every id the run holds
-            // still names the same file.
+        } else if self.db_mutations == started.db_mutations
+            && (self.gates != started.gates || self.storage_rebuilds != started.storage_rebuilds)
+        {
+            // These changes schedule no work again. A new run can prepare
+            // its work from the current database, where FileIds still hold.
             reruns != Reruns::NEVER
         } else {
             reruns.edits
@@ -176,8 +191,9 @@ impl SnapshotVersion {
 /// moved the reload count came from a reload, which gives every file a new
 /// id; one that moved only the internal count came from another internal
 /// change, such as new usage counts; and one that moved neither came from
-/// document edits alone. After a semantic gate, which changes nothing for
-/// good, every run but a [`Reruns::NEVER`] one goes on.
+/// document edits alone. After a semantic gate or storage-only rebuild,
+/// which leave the input data unchanged, every run but a [`Reruns::NEVER`]
+/// one can start again when no other changes intervened.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Reruns {
     /// Run again after document edits alone.

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: persistent-store
-revised: 2026-12-20
+revised: 2026-12-30
 ---
 
 # Persistent Store requirements
@@ -269,11 +269,15 @@ path identify the same files.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-30
 - verification: evaluation
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-def/src/persist/tests.rs,
-  crates/vlie-infer/src/supertypes.rs, crates/vlie-lsp/src/idle.rs,
+  crates/vlie-infer/src/supertypes.rs,
+  crates/vlie-lsp/src/delivery/batch.rs,
+  crates/vlie-lsp/src/executor/resuming.rs, crates/vlie-lsp/src/idle.rs,
+  crates/vlie-lsp/src/usages/write_back.rs,
+  crates/vlied/src/check/tests.rs, crates/vlied/src/check_fix.rs,
   crates/vlied/src/waves/tests.rs]
 
 The memory the server holds for files that aren't open MUST stay within
@@ -283,9 +287,10 @@ from disk when needed.
 Batch checks MUST release transient syntax trees between waves during
 both initial declaration indexing and file analysis. They MUST bound
 retained analysis state without re-extracting declarations or changing
-diagnostics. Compilations with equivalent library hierarchies MUST share
-supertype walks while preserving release-specific and
-workspace-dependent results.
+diagnostics. Every read MUST use an input handle from the active
+database, including reporting after a rebuild. Compilations with
+equivalent library hierarchies MUST share supertype walks while
+preserving release-specific and workspace-dependent results.
 
 A shared supertype walk MUST preserve nested class-file references when
 compilations select the same hierarchy copies but differ in their other
@@ -322,10 +327,11 @@ correct results and leave the state readable.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/usages/tests/contention.rs,
+  crates/vlie-lsp/src/usages/write_back.rs,
   crates/vlie-def/src/persist/tests.rs]
 
 When a workspace file changes, the process MUST rewrite only the

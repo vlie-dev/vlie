@@ -86,6 +86,37 @@ fn all_present(
         .all(|&mask| mask == all)
 }
 
+/// A batch probed without a snapshot resolves the file in the database on
+/// which it encodes, even when storage reconstruction changes its handle.
+#[test]
+fn a_batch_resolves_files_after_storage_rebuild() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let mut db = VlieDatabase::new();
+    let id = FileId::new(1);
+    // Allocate a different input before the source, so its slot moves when
+    // rebuilding (which creates sources before singleton inputs).
+    let workspace = vlie_salsa::Workspace::new(&db, Arc::from([id]));
+    db.set_workspace_handle(workspace);
+    let source = file(&db, 1, "A.java", "class A {}");
+    db.insert_file(id, source);
+    let mut batch = Batch::of(&db, &[source]);
+    let indexes = [erased::<ItemTreeIndex>()];
+    assert!(batch.probe(&store, &indexes));
+
+    let rebuilt = db.rebuild_into(VlieDatabase::new());
+    let fresh = batch.encode(&rebuilt, &store, &indexes).unwrap();
+    assert_eq!(batch.write(&store, &fresh).unwrap(), 1);
+    let current = rebuilt.lookup_file(id).unwrap();
+    assert!(all_present(&rebuilt, &store, &[current], &indexes));
+
+    // Direct persistence also accepts a source supplied by its caller
+    // without an entry in the database's file table.
+    let loose = file(&rebuilt, 2, "B.java", "class B {}");
+    assert_eq!(persist(&rebuilt, &store, &[loose], &indexes).unwrap(), 1);
+    assert!(all_present(&rebuilt, &store, &[loose], &indexes));
+}
+
 /// REQ-6223, REQ-9895: a linked worktree opens the store the main one wrote,
 /// and its first start reads every unchanged file's item tree and types
 /// there, parsing none. An edit there parses the edited file alone, and the

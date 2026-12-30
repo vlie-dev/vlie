@@ -35,6 +35,10 @@ impl VlieDatabase {
     /// level. Queries on it answer as they do on this one, because Salsa
     /// computes every result from the inputs.
     ///
+    /// Input handles belong to the storage that created them. Callers must
+    /// resolve each handle in the returned database, using the stable file
+    /// ids or the database's singleton accessors.
+    ///
     /// The caller builds `fresh`, because a Salsa event callback, such as
     /// the one [`VlieDatabase::with_logs`] installs, moves into the storage
     /// and can't be copied out of this one.

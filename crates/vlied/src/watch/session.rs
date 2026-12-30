@@ -97,11 +97,11 @@ impl WatchSession {
             project_root,
             working_set,
             source_roots,
-            config,
             jobs,
             prefetch,
             ..
         } = loaded;
+        let config = crate::installed_diagnostics_config(&db);
         let mut registry = SourceRootRegistry::new();
         for (idx, root) in source_roots.iter().enumerate() {
             registry.add(

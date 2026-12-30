@@ -186,7 +186,7 @@ impl Session {
                 db,
                 vfs: &loaded.vfs,
                 project_root: &loaded.project_root,
-                config: loaded.config,
+                config: crate::installed_diagnostics_config(db),
                 formats: &vlie_project::FormatConfigs::default(),
             };
             let mut prepared_batch = Vec::with_capacity(reports.len());
@@ -305,7 +305,7 @@ impl Session {
     /// the first [`Self::diagnostics`], so the memos are built with every
     /// check on.
     pub fn enable_all_diagnostics(&mut self) {
-        let config = self.loaded.config;
+        let config = crate::installed_diagnostics_config(&self.loaded.db);
         config.enable_all(&mut self.loaded.db);
         self.cache.get_mut().clear();
     }

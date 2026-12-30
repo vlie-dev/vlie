@@ -29,11 +29,12 @@ pub(crate) struct Gated<'a> {
 impl<'a> Gated<'a> {
     /// The workspace a command session retains.
     pub(crate) fn of(loaded: &'a mut Loaded) -> Self {
+        let config = crate::installed_diagnostics_config(&loaded.db);
         Self {
             db: &mut loaded.db,
             vfs: &loaded.vfs,
             layout: &loaded.layout,
-            config: loaded.config,
+            config,
         }
     }
 }

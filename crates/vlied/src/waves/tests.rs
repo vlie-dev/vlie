@@ -43,7 +43,7 @@ fn in_wave_test_process(name: &str) -> bool {
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
-        .arg(format!("tests::{name}"))
+        .arg(format!("waves::tests::{name}"))
         .env("VLIE_WAVE_TEST", "1")
         .env("VLIE_STORE", "0")
         .status()
@@ -103,13 +103,33 @@ fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
     // Use.java alone reads Gate, one major version past javac's.
     // Its compilation warning must survive every later wave.
     let tmp = gate_project(70, 25);
-    for i in 0..5 {
+    // A modeled Maven project with ordinary cross-file declarations and
+    // errors in several waves, in addition to the classpath warning.
+    for (name, source) in [
+        (
+            "Account",
+            "package app; class Account { int balance() { return 1; } }",
+        ),
+        (
+            "Ledger",
+            "package app; class Ledger { int total(Account a) { return a.balance(); } }",
+        ),
+        (
+            "Report",
+            "package app; class Report { String summary(Ledger l, Account a) { return l.total(a); } }",
+        ),
+        (
+            "Service",
+            "package app; class Service { Report report() { return new Report(); } }",
+        ),
+        (
+            "Main",
+            "package app; class Main { int run(Service s) { return s.report(); } }",
+        ),
+    ] {
         std::fs::write(
-            tmp.path().join(format!("src/main/java/app/C{i}.java")),
-            format!(
-                "class C{i} {{ C{i} self() {{ C{i} x = new C{i}(); return x; }} \
-                 int bad() {{ return \"s\"; }} }}"
-            ),
+            tmp.path().join(format!("src/main/java/app/{name}.java")),
+            source,
         )
         .unwrap();
     }
@@ -120,83 +140,89 @@ fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
         usage: vlie_salsa::MemoUsage,
         files: usize,
     }
-    let check = |ceiling: RebuildCeiling| {
-        let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
-        let Loaded {
-            mut db,
-            vfs,
-            project_root,
-            working_set,
-            mut files_indexed,
-            config,
-            jobs,
-            memo_budget,
-            diet_trees,
-            ..
-        } = loaded;
-        files_indexed.sort_by_key(|&id| !vfs.file_path(id).ends_with("Use.java"));
-        let waves = Waves {
-            formats: vlie_project::FormatConfigs::default(),
-            fixes: false,
-            size: NonZeroUsize::new(2).unwrap(),
-            store: None,
-            costs: None,
-            files: &files_indexed,
-            memo_budget,
-            diet_trees,
-            ceiling,
-            text: None,
-            working_set: &working_set,
+    let check =
+        |ceiling: RebuildCeiling| {
+            let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
+            let Loaded {
+                mut db,
+                vfs,
+                project_root,
+                working_set,
+                mut files_indexed,
+                jobs,
+                memo_budget,
+                diet_trees,
+                ..
+            } = loaded;
+            files_indexed.sort_by_key(|&id| !vfs.file_path(id).ends_with("Use.java"));
+            let waves = Waves {
+                formats: vlie_project::FormatConfigs::default(),
+                fixes: false,
+                size: NonZeroUsize::new(2).unwrap(),
+                store: None,
+                costs: None,
+                files: &files_indexed,
+                memo_budget,
+                diet_trees,
+                ceiling,
+                text: None,
+                working_set: &working_set,
+            };
+            let before = item_trees();
+            let (diagnostics, timings) = collect_with_timings_sweeping(
+                &mut db,
+                &vfs,
+                &project_root,
+                &files_indexed,
+                jobs,
+                &waves,
+            )
+            .unwrap();
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.diagnostic.kind == DiagnosticKind::ClassFileBigMajorVersion),
+                "lost the first wave's class-file warning"
+            );
+            for name in ["Report.java", "Main.java"] {
+                assert!(
+                    diagnostics.iter().any(|d| d.path.ends_with(name)
+                        && d.diagnostic.kind == DiagnosticKind::TypeMismatch),
+                    "lost a cross-file return type error in {name}"
+                );
+            }
+            assert_eq!(
+                item_trees(),
+                before,
+                "the wave loop re-extracted item trees"
+            );
+            Run {
+                reported: diagnostics
+                    .iter()
+                    .map(|d| {
+                        format!(
+                            "{} {:?} {:?} {:?} {:?}",
+                            d.path.display(),
+                            d.diagnostic.kind,
+                            d.diagnostic.range,
+                            d.diagnostic.args,
+                            d.severity
+                        )
+                    })
+                    .collect(),
+                shape: timings
+                    .iter()
+                    .map(|t| (t.path.display().to_string(), t.lines, t.bodies))
+                    .collect(),
+                carried: files_indexed
+                    .iter()
+                    .filter_map(|&id| db.lookup_file(id))
+                    .filter(|&file| file.persisted(&db).is_some())
+                    .count(),
+                usage: vlie_salsa::memo_usage(&mut db),
+                files: files_indexed.len(),
+            }
         };
-        let before = item_trees();
-        let (diagnostics, timings) = collect_with_timings_sweeping(
-            &mut db,
-            &vfs,
-            &project_root,
-            &files_indexed,
-            config,
-            jobs,
-            &waves,
-        )
-        .unwrap();
-        assert!(
-            diagnostics
-                .iter()
-                .any(|d| d.diagnostic.kind == DiagnosticKind::ClassFileBigMajorVersion),
-            "lost the first wave's class-file warning"
-        );
-        assert_eq!(
-            item_trees(),
-            before,
-            "the wave loop re-extracted item trees"
-        );
-        Run {
-            reported: diagnostics
-                .iter()
-                .map(|d| {
-                    format!(
-                        "{} {:?} {:?} {:?} {:?}",
-                        d.path.display(),
-                        d.diagnostic.kind,
-                        d.diagnostic.range,
-                        d.diagnostic.args,
-                        d.severity
-                    )
-                })
-                .collect(),
-            shape: timings
-                .iter()
-                .map(|t| (t.path.display().to_string(), t.lines, t.bodies))
-                .collect(),
-            carried: files_indexed
-                .iter()
-                .filter_map(|&id| db.lookup_file(id))
-                .filter(|&file| file.persisted(&db).is_some())
-                .count(),
-            usage: vlie_salsa::memo_usage(&mut db),
-            files: files_indexed.len(),
-        }
-    };
     let plain = check(RebuildCeiling {
         structs: usize::MAX,
         memos: usize::MAX,
@@ -206,7 +232,7 @@ fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
         memos: 0,
     });
     assert_eq!(plain.files, 6);
-    assert!(!plain.reported.is_empty(), "each file reports its return");
+    assert!(!plain.reported.is_empty(), "the project reports its errors");
     assert_eq!(rebuilt.reported, plain.reported);
     assert_eq!(rebuilt.shape, plain.shape);
     assert_eq!(
@@ -259,7 +285,6 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
             project_root,
             working_set,
             files_indexed,
-            config,
             jobs,
             memo_budget,
             diet_trees,
@@ -283,7 +308,6 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
             &vfs,
             &project_root,
             &files_indexed,
-            config,
             jobs,
             &waves,
         )
@@ -386,7 +410,6 @@ fn capped_file_collection_never_forces_inference() {
     loaded.db = loaded
         .db
         .rebuild_into(VlieDatabase::with_logs(logs.clone()));
-    loaded.config = loaded.db.diagnostics_config().unwrap();
     let files = loaded.files_indexed.clone();
     let waves = Waves {
         formats: vlie_project::FormatConfigs::default(),
@@ -407,7 +430,6 @@ fn capped_file_collection_never_forces_inference() {
         &loaded.vfs,
         &loaded.project_root,
         &files,
-        loaded.config,
         loaded.jobs,
         &waves,
     )
@@ -434,7 +456,6 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
         project_root,
         working_set,
         files_indexed: files,
-        config,
         jobs,
         memo_budget,
         diet_trees,
@@ -454,8 +475,7 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
         text: None,
         working_set: &working_set,
     };
-    let result =
-        collect_with_timings_sweeping(&mut db, &vfs, &project_root, &files, config, jobs, &waves);
+    let result = collect_with_timings_sweeping(&mut db, &vfs, &project_root, &files, jobs, &waves);
     drop(db);
     writer.join().unwrap();
     assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));

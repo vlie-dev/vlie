@@ -2,7 +2,7 @@
 id: SPC-0120
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 ---
 
@@ -266,10 +266,12 @@ parses nothing.
   waves. `VlieDatabase::rebuild_into` copies them into a fresh database
   and discards the old interned values and fixpoint memos. The check
   reapplies the pool and diet-tree capacities, warms the module graph,
-  workspace type index and classpath module names, sweeps, purges and
-  uses the fresh diagnostics configuration. Warming the declaration
-  index requires no new source parses. The final compilation diagnostics
-  combine completed classes from all waves.
+  workspace type index and classpath module names, sweeps and purges.
+  The wave loop retains file IDs and owned results across replacements
+  and resolves source and diagnostic configuration handles from the
+  active database for each wave. Warming the declaration index requires
+  no new source parses. The final compilation diagnostics combine
+  completed classes from all waves.
 - **Server memory pressure**. The server releases resident store pages
   under pressure with documents open. With documents closed, it can also
   rebuild its database after an idle flush (SPC-0260). The reference

@@ -554,20 +554,14 @@ impl WorkspaceSession {
             loaded.jobs = resolved;
             loaded.jobs_source = source;
             loaded.memo_budget = budget;
-            // A rebuild between analysis waves replaces this input's handle.
-            loaded.config = loaded
-                .db
-                .diagnostics_config()
-                .expect("load and rebuild install diagnostics configuration");
-            if loaded.config.min_severity(&loaded.db) != min_severity {
-                loaded
-                    .config
+            let diagnostics = crate::installed_diagnostics_config(&loaded.db);
+            if diagnostics.min_severity(&loaded.db) != min_severity {
+                diagnostics
                     .set_min_severity(&mut loaded.db)
                     .to(min_severity);
             }
-            if loaded.config.baseline(&loaded.db) != effective_baseline {
-                loaded
-                    .config
+            if diagnostics.baseline(&loaded.db) != effective_baseline {
+                diagnostics
                     .set_baseline(&mut loaded.db)
                     .to(effective_baseline);
             }

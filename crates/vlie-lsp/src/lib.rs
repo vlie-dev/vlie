@@ -24,6 +24,10 @@
 //! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
 //! | A slow parse in warm-up or declaration hashing stays capped on a subsequent pull. | incremental recomputation | REQ-8742 | `delivery::tests::pull_after_slow_warm_keeps_syntax_cap` |
 //! | A shutdown flush waits for pending membership discovery before taking its snapshot. | concurrency or cancellation | REQ-9895 | `executor::reruns::tests::a_shutdown_flush_waits_for_membership_discovery` |
+//! | Storage replacement ends an in-run snapshot sequence and permits fresh work. | concurrency or cancellation | REQ-9897 | `executor::resuming::tests::a_storage_rebuild_refuses_in_run_reads_but_allows_fresh_work` |
+//! | A diagnostic batch interrupted across an idle rebuild prepares a fresh plan. | concurrency or cancellation | REQ-9897 | `delivery::batch::tests::a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan` |
+//! | Idle reclamation leaves the shutdown flush alone. | concurrency or cancellation | REQ-9897 | `idle::tests::an_idle_tick_leaves_the_shutdown_flush_alone` |
+//! | Saved declaration comparisons resolve unsaved views in the current storage. | incremental recomputation | REQ-9909 | `usages::write_back::tests::unsaved_declarations_resolve_the_view_in_the_current_storage` |
 //! | Workspace extension inputs follow grants and revocations during a session. | configuration, project-model or command-line parsing | REQ-0792 | `watch::tests::changing_user_trust_reloads_extensions_in_place` |
 //! | The trust monitor resumes after a scan leaves the installed database. | concurrency or cancellation | REQ-0792 | `watch::tests::trust_monitor_resumes_when_indexing_leaves_the_previous_database` |
 //! | Partial push diagnostic reports carry the marker on their items. | an error path that no source file can reach | REQ-1228 | `delivery::push::tests::partial_diagnostic_delivery_marks_published_items` |

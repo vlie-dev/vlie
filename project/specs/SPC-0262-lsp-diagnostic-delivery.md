@@ -2,7 +2,7 @@
 id: SPC-0262
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-30
 states:
   [
     REQ-9827,
@@ -93,10 +93,12 @@ flowchart LR
   batch on `diagnostics_resuming` as resuming work (`delivery/batch.rs`,
   `SPC-0260`): the plan is made on the run's first snapshot, a round a
   change cancels requeues the whole batch on a newer snapshot the
-  executor grants under the run's rerun rules, and the diagnostic stages
-  of the units the change left alone come back as Salsa memo hits
-  (`REQ-9887`). A push or closed-file batch's `Reruns::AFTER_INTERNAL`
-  grants a round after an internal change. A workspace pull is
+  executor grants within the same Salsa storage under the run's rerun
+  rules, and the diagnostic stages of the units the change left alone
+  come back as Salsa memo hits (`REQ-9887`). A storage rebuild ends the
+  run's snapshot sequence, so an allowed outer rerun prepares its own
+  plan. A push or closed-file batch's `Reruns::AFTER_INTERNAL` grants a
+  round after an internal change. A workspace pull is
   server-cancellable, so its `Reruns::NEVER` grants none: a change ends
   the pull with `-32802 ServerCancelled`, and the client's next pull
   finds the stages the cancelled one finished memoized. Every report is

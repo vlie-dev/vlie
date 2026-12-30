@@ -227,6 +227,9 @@ pub(crate) fn busy(state: &ServerState) -> bool {
 /// and return the action it ran. Once the quiet period's last action ran,
 /// the ticker parks until the client acts again.
 pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
+    if state.shutting_down {
+        return None;
+    }
     let action = state.workspace.idle.due(
         now,
         !state.workspace.overlays.is_empty() || !state.open.is_empty(),
@@ -322,6 +325,7 @@ pub(crate) fn rebuild(state: &mut ServerState) {
 fn rebuild_into(state: &mut ServerState, fresh: VlieDatabase) {
     state.workspace.diagnostics.lock().clear();
     state.workspace.db = state.workspace.db.rebuild_into(fresh);
+    state.workspace.rebuilds.storage_rebuilt();
     set_capacities(
         &mut state.workspace.db,
         state.workspace.idle.budget,
@@ -688,6 +692,15 @@ pub(crate) mod tests {
         let later = state.workspace.idle.quiet_since + FLUSH_AFTER;
         state.syncs.start("/w".into());
         assert_eq!(tick(&mut state, later), None);
+    }
+
+    #[test]
+    fn an_idle_tick_leaves_the_shutdown_flush_alone() {
+        let mut state = ServerState::for_test();
+        state.shutting_down = true;
+        let later = state.workspace.idle.quiet_since + FLUSH_AFTER;
+        assert_eq!(tick(&mut state, later), None);
+        assert!(!state.workspace.idle.done.contains(&Action::Flush));
     }
 
     /// SPC-0260: an open document turns the flush into a sweep after 30

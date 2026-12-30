@@ -16,7 +16,9 @@ use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
 use crate::diagnostics::{Reporter, compilation_reports_with_class_files, render_merged_files};
-use crate::load::{size_memos, sources, sweep_wave, warm_shared_queries};
+use crate::load::{
+    installed_diagnostics_config, size_memos, sources, sweep_wave, warm_shared_queries,
+};
 use crate::{FileDiagnostic, FileTiming};
 
 /// Whether `config` promotes any diagnostic whose default severity is below
@@ -115,16 +117,12 @@ impl Waves<'_> {
 /// Replace `db` with one built from its inputs, which drops every interned
 /// value and fixpoint memo Salsa never evicts, keeping each file's item
 /// tree through its persisted input so no file is parsed again for its
-/// declarations, and warm the shared queries again. Returns the new
-/// database's diagnostic configuration, which replaces the old database's
-/// handle.
-pub(crate) fn rebuild_between_waves(db: &mut VlieDatabase, waves: &Waves<'_>) -> DiagnosticsConfig {
+/// declarations, and warm the shared queries again.
+fn rebuild_between_waves(db: &mut VlieDatabase, waves: &Waves<'_>) {
     *db = db.rebuild_into(VlieDatabase::new());
     size_memos(db, waves.memo_budget, waves.diet_trees);
     warm_shared_queries(db);
     vlie_common::memory::purge();
-    db.diagnostics_config()
-        .expect("invariant: load sets the configuration and rebuild_into copies it")
 }
 
 /// The order the waves of `units` run in, as indices into `units`: with
@@ -158,7 +156,6 @@ pub(crate) fn collect_with_timings_sweeping(
     vfs: &Vfs,
     project_root: &Path,
     file_ids: &[FileId],
-    config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
     waves: &Waves<'_>,
 ) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
@@ -170,10 +167,9 @@ pub(crate) fn collect_with_timings_sweeping(
             project_root,
             file_ids,
         },
-        config,
         jobs,
         waves,
-        |db, mut config, more| {
+        |db, more| {
             sweep_wave(db);
             if more {
                 let usage = vlie_salsa::memo_usage(db);
@@ -187,11 +183,11 @@ pub(crate) fn collect_with_timings_sweeping(
                         let files = sources(db, waves.files);
                         vlie_def::persist::carry_item_trees(db, waves.store, &files);
                     }
-                    config = rebuild_between_waves(db, waves);
+                    rebuild_between_waves(db, waves);
                     baseline = Some(vlie_salsa::memo_usage(db));
                 }
             }
-            Ok(config)
+            Ok(())
         },
     )
 }
@@ -204,91 +200,86 @@ pub(crate) struct WaveInput<'a> {
 }
 
 /// The common diagnostic wave loop. The owner chooses how each completed
-/// wave releases its memos and obtains the next revision handle.
+/// wave releases its memos and obtains the next revision. Each wave resolves
+/// its inputs from that revision before reading them.
 pub(crate) fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
     db: &mut VlieDatabase,
     input: WaveInput<'_>,
-    config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
     waves: &Waves<'_>,
-    mut next_wave: impl FnMut(
-        &mut VlieDatabase,
-        DiagnosticsConfig,
-        bool,
-    ) -> Result<DiagnosticsConfig, E>,
+    mut next_wave: impl FnMut(&mut VlieDatabase, bool) -> Result<(), E>,
 ) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), E> {
     let WaveInput {
         vfs,
         project_root,
         file_ids,
     } = input;
-    let mut config = config;
     let mut completed = vlie_analysis::CompletedClassFiles::new();
     // Files without a source in the database are not analyzed, and each
     // analyzed file keeps its place in `file_ids`: the waves run in cost
     // order, the report is in caller order. Only ids are kept across waves
     // once a rebuild replaces the database and its handles.
-    let mut batch = Vec::with_capacity(file_ids.len());
-    let mut initial_units = Vec::with_capacity(file_ids.len());
-    for &id in file_ids {
-        if let Some(unit) = db.lookup_file(id) {
-            batch.push(id);
-            initial_units.push(unit);
+    let (batch, order) = {
+        let mut batch = Vec::with_capacity(file_ids.len());
+        let mut initial_units = Vec::with_capacity(file_ids.len());
+        for &id in file_ids {
+            if let Some(unit) = db.lookup_file(id) {
+                batch.push(id);
+                initial_units.push(unit);
+            }
         }
-    }
-    let order = wave_order(db, &initial_units, waves.costs);
+        let order = wave_order(db, &initial_units, waves.costs);
+        (batch, order)
+    };
     let mut diagnostics_of: Vec<Vec<_>> = batch.iter().map(|_| Vec::new()).collect();
     let mut timings_of: Vec<Option<FileTiming>> = batch.iter().map(|_| None).collect();
     let wave_size = waves.size.get();
     let wave_count = batch.len().div_ceil(wave_size);
 
-    for (number, wave) in order.chunks(wave_size).enumerate() {
+    for (number, indices) in order.chunks(wave_size).enumerate() {
         vlie_common::cancellation::checkpoint();
-        let wave: Vec<(usize, FileId, vlie_salsa::SourceFile)> = if number == 0 {
-            wave.iter()
-                .map(|&at| (at, batch[at], initial_units[at]))
-                .collect()
-        } else {
-            wave.iter()
+        {
+            let wave: Vec<(usize, FileId, vlie_salsa::SourceFile)> = indices
+                .iter()
                 .filter_map(|&at| db.lookup_file(batch[at]).map(|unit| (at, batch[at], unit)))
-                .collect()
-        };
-        let units: Vec<vlie_salsa::SourceFile> = wave.iter().map(|&(_, _, unit)| unit).collect();
-        let result = match waves.costs {
-            Some(costs) => vlie_analysis::diagnostics_for_costed(db, &units, jobs, costs),
-            None => vlie_analysis::diagnostics_for(
+                .collect();
+            let units: Vec<vlie_salsa::SourceFile> =
+                wave.iter().map(|&(_, _, unit)| unit).collect();
+            let result = match waves.costs {
+                Some(costs) => vlie_analysis::diagnostics_for_costed(db, &units, jobs, costs),
+                None => vlie_analysis::diagnostics_for(
+                    db,
+                    &units,
+                    &vlie_analysis::Schedule::LongestFirst,
+                    jobs,
+                ),
+            };
+            // A canceled wave did not check its files, so the run is not clean.
+            let reports = result?;
+            let reporter = Reporter {
+                fixes: waves.fixes,
                 db,
-                &units,
-                &vlie_analysis::Schedule::LongestFirst,
-                jobs,
-            ),
-        };
-        // A canceled wave did not check its files, so the run is not clean.
-        let reports = result?;
-        let reporter = Reporter {
-            fixes: waves.fixes,
-            db,
-            vfs,
-            project_root,
-            config,
-            formats: &waves.formats,
-        };
-        for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
-            completed.record_report(db, report);
-            timings_of[at] = Some(FileTiming {
-                path: vfs.file_path(file_id).to_path_buf(),
-                lines: sf.content(db).lines().count(),
-                bodies: if report.partial || report.capped {
-                    0
-                } else {
-                    vlie_hir::file_functions(db, sf).len()
-                },
-                wall: report.elapsed,
-            });
-            reporter.append(report, &mut diagnostics_of[at]);
+                vfs,
+                project_root,
+                config: installed_diagnostics_config(db),
+                formats: &waves.formats,
+            };
+            for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
+                completed.record_report(db, report);
+                timings_of[at] = Some(FileTiming {
+                    path: vfs.file_path(file_id).to_path_buf(),
+                    lines: sf.content(db).lines().count(),
+                    bodies: if report.partial || report.capped {
+                        0
+                    } else {
+                        vlie_hir::file_functions(db, sf).len()
+                    },
+                    wall: report.elapsed,
+                });
+                reporter.append(report, &mut diagnostics_of[at]);
+            }
         }
-        drop(reports);
-        config = next_wave(db, config, number + 1 < wave_count)?;
+        next_wave(db, number + 1 < wave_count)?;
     }
     let diagnostics: Vec<_> = diagnostics_of.into_iter().flatten().collect();
     let timings: Vec<FileTiming> = timings_of.into_iter().flatten().collect();

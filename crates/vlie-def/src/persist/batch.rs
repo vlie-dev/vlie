@@ -4,7 +4,8 @@
 //! Writing the values a store lacks, in batches of one transaction each
 //! (REQ-9909).
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_common::FileId;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::{FileReference, StoreError, Table};
 
@@ -14,16 +15,16 @@ use super::{CheckoutStore, StoreEntry, StoredIndex, present_masks};
 /// and its encoded bytes.
 pub struct Fresh<'i> {
     index: &'i dyn StoredIndex,
-    source: SourceFile,
+    source: FileId,
     file: FileReference,
     key: Vec<u8>,
     bytes: Vec<u8>,
 }
 
 impl Fresh<'_> {
-    /// The file the value is of, whose handle no longer tells what the store
+    /// The stable ID of the file whose handle no longer tells what the store
     /// holds once the value is written.
-    pub fn file(&self) -> SourceFile {
+    pub fn file(&self) -> FileId {
         self.source
     }
 }
@@ -41,7 +42,7 @@ pub const BATCH_FILES: usize = 512;
 /// was made of, because the write records that they do. [`persist`] takes
 /// every step on the database it is given.
 pub struct Batch {
-    files: Vec<(SourceFile, StoreEntry)>,
+    files: Vec<(FileId, StoreEntry)>,
     /// The tables the store holds a value in, per file, once probed.
     masks: Vec<u16>,
 }
@@ -52,13 +53,13 @@ impl Batch {
         Self::new(
             files
                 .iter()
-                .map(|&file| (file, StoreEntry::of(db, file)))
+                .map(|&file| (file.file_id(db), StoreEntry::of(db, file)))
                 .collect(),
         )
     }
 
     /// `files`, as their entries name them, less those of unknown content.
-    pub fn new(mut files: Vec<(SourceFile, StoreEntry)>) -> Self {
+    pub fn new(mut files: Vec<(FileId, StoreEntry)>) -> Self {
         files.retain(|(_, entry)| !entry.content_hash.is_unknown());
         let masks = vec![0; files.len()];
         Self { files, masks }
@@ -79,7 +80,8 @@ impl Batch {
 
     /// Encode from `db` the values of `indexes` the probe of `store` didn't
     /// find, or found and `db` tells are outdated. Files with one text share
-    /// a content entry, which one of them gives. A file whose content or
+    /// a content entry, which one of them gives. Resolve files in `db`
+    /// by their stable IDs. A missing file or one whose content or
     /// compilation changed since the batch was made is left out.
     ///
     /// # Errors
@@ -91,18 +93,34 @@ impl Batch {
         store: &CheckoutStore,
         indexes: &[&'i dyn StoredIndex],
     ) -> Result<Vec<Fresh<'i>>, StoreError> {
+        self.encode_with(db, store, indexes, |id| db.lookup_file(id))
+    }
+
+    /// Encode files resolved in this read. Direct `persist` calls can
+    /// supply inputs that are not registered in the database's file table.
+    fn encode_with<'i>(
+        &self,
+        db: &dyn Db,
+        store: &CheckoutStore,
+        indexes: &[&'i dyn StoredIndex],
+        resolve: impl Fn(FileId) -> Option<SourceFile>,
+    ) -> Result<Vec<Fresh<'i>>, StoreError> {
         let own = store.checkout().id();
         let mut fresh = Vec::new();
         let mut keyed: FxHashSet<(Table, Vec<u8>)> = FxHashSet::default();
-        for ((file, entry), &mask) in self.files.iter().zip(&self.masks) {
-            if !indexes.iter().any(|&index| wants(mask, index))
-                || StoreEntry::of(db, *file) != *entry
-            {
+        for ((id, entry), &mask) in self.files.iter().zip(&self.masks) {
+            if !indexes.iter().any(|&index| wants(mask, index)) {
+                continue;
+            }
+            let Some(file) = resolve(*id) else {
+                continue;
+            };
+            if StoreEntry::of(db, file) != *entry {
                 continue;
             }
             for &index in indexes.iter().filter(|&&index| wants(mask, index)) {
                 let table = index.table();
-                if mask & table.bit() != 0 && index.is_current(db, *file, &own) {
+                if mask & table.bit() != 0 && index.is_current(db, file, &own) {
                     continue;
                 }
                 let key = store.key(entry, table);
@@ -111,10 +129,10 @@ impl Batch {
                 }
                 fresh.push(Fresh {
                     index,
-                    source: *file,
+                    source: *id,
                     file: store.reference(entry),
                     key,
-                    bytes: index.encode(db, *file)?,
+                    bytes: index.encode(db, file)?,
                 });
             }
         }
@@ -187,7 +205,9 @@ pub fn persist(
     for chunk in files.chunks(BATCH_FILES) {
         let mut batch = Batch::of(db, chunk);
         let fresh = if batch.probe(store, indexes) {
-            batch.encode(db, store, indexes)?
+            let sources: FxHashMap<_, _> =
+                chunk.iter().map(|&file| (file.file_id(db), file)).collect();
+            batch.encode_with(db, store, indexes, |id| sources.get(&id).copied())?
         } else {
             Vec::new()
         };

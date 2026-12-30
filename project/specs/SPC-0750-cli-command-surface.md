@@ -861,9 +861,12 @@ classpath archive. Otherwise the prefetch runs beside analysis
    before sweeping memos and purging free memory after each wave. When
    retained Salsa tables exceed the limits in SPC-0120 and files remain,
    the check rebuilds the database with the same inputs and reuses the
-   extracted declarations. Multi-compilation views of a file are merged
-   (`[only in ...]`), compilation-level diagnostics (compiler options,
-   class-file findings, `-Werror` / `J33002`, and the classpath
+   extracted declarations. The check obtains input handles from the
+   current database for each wave and resolves the effective baseline
+   from that database when constructing the final outcome, including
+   after the fixpoint in `--fix`. Multi-compilation views of a file are
+   merged (`[only in ...]`), compilation-level diagnostics (compiler
+   options, class-file findings, `-Werror` / `J33002`, and the classpath
    configuration advisories `J33061`–`J33062`) are appended, and item
    trees are persisted back to the store (for large daemon sibling
    attaches, persistence runs on a background thread joined on the next

@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-0400,
@@ -739,6 +739,15 @@ handle recreated in order and every field of each `DiagnosticsConfig`
 including `lint_generated`, `rule_params` and `path_lints`, and the
 availability level. Dropping the old database releases intern tables and
 fixpoint memos that LRU eviction never frees.
+
+An input handle belongs to the Salsa storage that created it. Across a
+database replacement, callers retain stable `FileId`s and owned values
+and resolve source and singleton input handles from the active database.
+The loaded CLI workspace holds its configuration in the database itself.
+The language server marks a storage rebuild in its snapshot version,
+refusing an in-run read across the replacement and preparing a fresh run
+when its rerun rules permit one (`SPC-0260`).
+
 `VlieDatabase::outstanding_snapshots` reports live database clones so
 the language server only runs idle reclamation when no request snapshot
 is active and guards main-loop mutations against runaway snapshot

@@ -353,7 +353,7 @@ pub fn run_fix(
             return Err(FixError::PartialAnalysis { path: rel_display });
         }
 
-        let config = loaded.config.for_file(&loaded.db, file_id);
+        let config = crate::installed_diagnostics_config(&loaded.db).for_file(&loaded.db, file_id);
         let shown: Vec<(Diagnostic, Severity)> = report
             .diagnostics
             .iter()
