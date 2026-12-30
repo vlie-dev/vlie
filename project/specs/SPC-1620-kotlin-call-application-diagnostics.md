@@ -634,6 +634,7 @@ coverage (`REQ-9433`).
 | `K11003` | `generic-java-callable-map-result`                            | near-miss  | A Java generic Callable built from a Kotlin callback preserves its result type through a mapped Future read.                                                                      |
 | `K11003` | `nullable-takeif-list-concatenation`                          | near-miss  | A nullable takeIf result passed to listOfNotNull and mapped non-null elements give compatible list concatenation.                                                                 |
 | `K11003` | `pcla-value-parameter-receiver-fixed` | fires | A later call passes an incompatible argument after the builder variable is fixed by an operator receiver. |
+| `K11003` | `pcla-operator-receiver-fixed` | fires | A later incompatible argument follows fixation through indexing, invoke or compound assignment. |
 | `K11003` | `pcla-value-parameter-receiver-compatible` | near-miss | The later argument is compatible with the fixed type. |
 | `K11003` | `untrusted-equals`                                            | fires      | Equality with a left operand whose `equals` a class can replace gives no smart cast.                                                                                              |
 | `K11004` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                             |

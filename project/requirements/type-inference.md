@@ -2500,6 +2500,7 @@ the code after the guard.
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaDelegateConventionConstraints.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateIsIsolated.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,

@@ -128,6 +128,8 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsRejectWrongMembers.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaReceiverFixationThroughBody.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverUnknown.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsRejectWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesRejectWrongMember.kt,

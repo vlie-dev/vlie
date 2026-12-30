@@ -839,14 +839,13 @@ pub(super) fn candidate<'db>(
     match super::call::value_callee_type(ctx, call, name)? {
         InferTy::Resolved(ty) => {
             let mut candidate = Candidate::function_value(ctx, name, ty)?;
-            if matches!(
-                ty.kind(ctx.db),
-                TypeKind::Function {
-                    receiver: Some(_),
-                    ..
-                }
-            ) {
+            if let TypeKind::Function {
+                receiver: Some(formal),
+                ..
+            } = ty.kind(ctx.db)
+            {
                 candidate.params.remove(0);
+                candidate.extended = Some(*formal);
             }
             Some(candidate)
         }

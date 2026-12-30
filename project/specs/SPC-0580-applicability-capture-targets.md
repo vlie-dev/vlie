@@ -747,8 +747,11 @@ Capture conversion is implemented using
   call (kept open jointly across builder lambdas via
   `pending_builder_for`), nested builders, and reverse-direction
   expected-type constraints from typed locals, assignments,
-  destructuring components, and delegate constructors
-  (`record_postponed_from_expected`). Callback results supply lower
+  destructuring components, callable references, and delegate
+  constructors (`record_postponed_from_expected`). The selected delegate
+  conventions also constrain a committed partial initializer. Local
+  extension calls retain the actual receiver and the formal receiver
+  slot so the same reduction applies to them. Callback results supply lower
   bounds through the same collection path. Each bound respects the
   occurrence of the postponed variable in the formal type: for
   `S <: α?`, the lower bound on `α` is the non-null part of `S`

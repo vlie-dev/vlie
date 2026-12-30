@@ -758,6 +758,9 @@ pub(super) fn post_expr<'db>(
                 super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             }
             if let Some(resolved) = resolved {
+                if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, receiver) {
+                    super::pcla::report_stub_receiver(ctx, range);
+                }
                 if let vlie_resolve::ResolvedName::Member {
                     owner,
                     member_index,
@@ -940,6 +943,7 @@ pub(super) fn post_expr<'db>(
                 check_java_compound_assignment(ctx, expr_id, target, *value, *op);
                 clear_narrowings_for_target(ctx, target);
             } else {
+                super::pcla::semi_fix_receiver(ctx, target);
                 let reported = check_kotlin_compound_assignment(ctx, expr_id, target, *value, *op);
                 let stored = super::assign_operator::record_kotlin_compound_assignment(
                     ctx, expr_id, target, *value, *op, reported,

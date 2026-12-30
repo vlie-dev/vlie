@@ -786,17 +786,23 @@ pub(super) fn local_extension<'db>(
     ctx: &InferenceContext<'db>,
     binding: vlie_hir::BindingId<'db>,
     call: &ReceiverCall<'_, 'db>,
+    actual: Option<Type<'db>>,
 ) -> Option<super::candidate::Candidate<'db>> {
     let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding) else {
         return None;
     };
     match ty.kind(ctx.db) {
         TypeKind::Function {
-            receiver: Some(_),
+            receiver: Some(formal),
             params,
             ret,
             ..
-        } => local_candidate(ctx, binding, params, *ret, call),
+        } => {
+            let mut selected = local_candidate(ctx, binding, params, *ret, call)?;
+            selected.extended = Some(*formal);
+            selected.called_on = actual;
+            Some(selected)
+        }
         _ => None,
     }
 }
@@ -1437,7 +1443,17 @@ pub(super) fn infer_call_combine<'db>(
         ctx.in_progress.constructor_resolutions.remove(&expr_id);
         ctx.in_progress.path_resolutions.remove(expr_id);
     }
+    if let Some(receiver) = receiver {
+        super::pcla::semi_fix_receiver(ctx, receiver);
+    }
+    let stub_receiver = receiver.and_then(|r| super::pcla::unfixed_explicit_receiver(ctx, r));
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
+    if let Some(range) = stub_receiver
+        && (ctx.in_progress.call_resolutions.get(expr_id).is_some_and(Option::is_some)
+            || ctx.in_progress.path_resolutions.get(expr_id).is_some())
+    {
+        super::pcla::report_stub_receiver(ctx, range);
+    }
     if !super::flow::is_java(ctx) {
         ty = super::dataframe::refine_result(ctx, expr_id, receiver, args, ty);
         // A callback passed to a call may run even without a calls-in-place
@@ -3820,7 +3836,7 @@ fn infer_call_at<'db>(
     // accepts the arguments.
     let extension_in_scope = (!unsafe_nullable_receiver || takes_call)
         && candidates.iter().any(|c| match c {
-            ResolvedName::Local(binding) => local_extension(ctx, *binding, call).is_some(),
+            ResolvedName::Local(binding) => local_extension(ctx, *binding, call, None).is_some(),
             ResolvedName::Captured { .. } => {
                 super::bare_call::candidate(ctx, expr_id, &Reached::declared(c.clone()))
                     .is_some_and(|candidate| {
@@ -7357,7 +7373,35 @@ fn extract_related_bindings<'db>(
                 extract_related_bindings(ctx, *elem, *arg_elem, relation, out);
             }
         }
+        TypeKind::Function { receiver, params, ret, .. } if !super::flow::is_java(ctx) => {
+            if let TypeKind::Function {
+                receiver: arg_receiver,
+                params: arg_params,
+                ret: arg_ret,
+                ..
+            } = arg_ty.kind(ctx.db)
+                && usize::from(receiver.is_some()) + params.len()
+                    == usize::from(arg_receiver.is_some()) + arg_params.len()
+            {
+                for (&param, &arg) in receiver
+                    .iter()
+                    .chain(params.iter())
+                    .zip(arg_receiver.iter().chain(arg_params.iter()))
+                {
+                    extract_related_bindings(ctx, param, arg, reverse_bound(relation), out);
+                }
+                extract_related_bindings(ctx, *ret, *arg_ret, relation, out);
+            }
+        }
         _ => {}
+    }
+}
+
+fn reverse_bound(relation: BoundKind) -> BoundKind {
+    match relation {
+        BoundKind::Lower => BoundKind::Upper,
+        BoundKind::Upper => BoundKind::Lower,
+        BoundKind::Equal => BoundKind::Equal,
     }
 }
 
@@ -7376,11 +7420,7 @@ fn argument_relation(
     match (target, declared) {
         (TypeArg::Covariant(_), _) | (TypeArg::Invariant(_), Some(Variance::Covariant)) => relation,
         (TypeArg::Contravariant(_), _) | (TypeArg::Invariant(_), Some(Variance::Contravariant)) => {
-            match relation {
-                BoundKind::Lower => BoundKind::Upper,
-                BoundKind::Upper => BoundKind::Lower,
-                BoundKind::Equal => BoundKind::Equal,
-            }
+            reverse_bound(relation)
         }
         _ => BoundKind::Equal,
     }
@@ -7652,6 +7692,28 @@ fn extract_postponed_from_expected<'db>(
         TypeKind::Array(act_elem) => {
             if let TypeKind::Array(exp_elem) = expected.kind(ctx.db) {
                 extract_postponed_from_expected(ctx, *act_elem, *exp_elem, BoundKind::Equal, out);
+            }
+        }
+        TypeKind::Function { receiver, params, ret, .. } => {
+            if let TypeKind::Function {
+                receiver: exp_receiver,
+                params: exp_params,
+                ret: exp_ret,
+                ..
+            } = expected.kind(ctx.db)
+                && usize::from(receiver.is_some()) + params.len()
+                    == usize::from(exp_receiver.is_some()) + exp_params.len()
+            {
+                for (&actual, &expected) in receiver
+                    .iter()
+                    .chain(params.iter())
+                    .zip(exp_receiver.iter().chain(exp_params.iter()))
+                {
+                    extract_postponed_from_expected(
+                        ctx, actual, expected, reverse_bound(relation), out,
+                    );
+                }
+                extract_postponed_from_expected(ctx, *ret, *exp_ret, relation, out);
             }
         }
         _ => {}
@@ -8695,7 +8757,9 @@ pub(super) fn check_supertype_constructor<'db>(
     })
     .unwrap_or_else(|| select(&arg_tys));
     if let Some(constructor) = selection.applicable_candidate() {
-        let settled = super::unstable_smartcast::settle_arguments(ctx, call, constructor, args, &arg_tys);
+        let settled = super::unstable_smartcast::settle_arguments(
+            ctx, call, constructor, args, &arg_tys,
+        );
         if selection.is_unique(ctx) {
             record_builder_bounds(ctx, call, constructor, &settled, args);
         }
@@ -9559,7 +9623,7 @@ fn record_builder_bounds<'db>(
             let own = candidate.type_params.as_ref();
             own.is_some_and(|own| expected.mentions_type_param_of(ctx.db, own.owner))
         };
-        let open: Vec<bool> = candidate.params.iter().map(|&ty| is_open(ty)).collect();
+        let open: Vec<bool> = params.iter().map(|&ty| is_open(ty)).collect();
         for (((&expected, open), arg_ty), &arg_expr) in
             (params.iter().zip(open).zip(arg_tys)).zip(args)
         {
@@ -9605,8 +9669,9 @@ fn record_builder_bounds<'db>(
     {
         if formal.has_infer_var(ctx.db) {
             extract_postponed_bindings(ctx, formal, actual, &mut bindings);
-        } else if actual.has_infer_var(ctx.db) {
-            extract_invariant_bindings(ctx, actual, formal, &mut bindings);
+        }
+        if actual.has_infer_var(ctx.db) {
+            extract_postponed_from_expected(ctx, actual, formal, BoundKind::Upper, &mut bindings);
             // The extension's own type parameters are variables of the same
             // system. Their solution says what they are at least, unless the
             // call writes them.
@@ -9618,15 +9683,13 @@ fn record_builder_bounds<'db>(
                 for (_, bound) in &mut bindings {
                     if bound.ty.mentions_type_param_of(ctx.db, *owner) {
                         bound.ty = substitute_type_params(ctx, *owner, bound.ty, solved);
-                        if !written {
+                        if !written && bound.kind == BoundKind::Equal {
                             bound.kind = BoundKind::Lower;
                         }
                     }
                 }
             }
-            bindings.retain(|(_, bound)| {
-                !bound.ty.has_error(ctx.db) && !bound.ty.has_infer_var(ctx.db)
-            });
+            bindings.retain(|(_, bound)| !bound.ty.has_error(ctx.db));
         }
     }
     record_postponed_bindings(ctx, expr_id, bindings);
@@ -9642,52 +9705,15 @@ fn builder_receiver_fits<'db>(
     actual: Type<'db>,
 ) -> bool {
     let mut bindings = Vec::new();
-    extract_invariant_bindings(ctx, actual, formal, &mut bindings);
+    extract_postponed_from_expected(ctx, actual, formal, BoundKind::Upper, &mut bindings);
     let own = extension.type_params.as_ref().map(|own| own.owner);
-    bindings.iter().all(|(id, bound)| {
+    bindings.retain(|(_, bound)| {
         let ty = bound.ty;
-        own.is_some_and(|own| ty.mentions_type_param_of(ctx.db, own))
+        !(own.is_some_and(|own| ty.mentions_type_param_of(ctx.db, own))
             || ty.has_error(ctx.db)
-            || ty.has_solver_state(ctx.db)
-            || ctx.pcla.receiver_fits(ctx.db, *id, ty)
-    })
-}
-
-/// Collects into `out` the bindings that `actual <: formal` gives the
-/// postponed variables that are invariant type arguments of `actual`:
-/// `Builder<α>` as the receiver of an extension on `Builder<String>` makes
-/// `α` equal to `String`. A covariant argument would bound `α` from above,
-/// which decides nothing here.
-fn extract_invariant_bindings<'db>(
-    ctx: &InferenceContext<'db>,
-    actual: Type<'db>,
-    formal: Type<'db>,
-    out: &mut Vec<(InferVarId, Bound<'db>)>,
-) {
-    let TypeKind::Applied { base, args, .. } = formal.kind(ctx.db) else {
-        return;
-    };
-    let arguments = |ty: Type<'db>| match ty.kind(ctx.db) {
-        TypeKind::Applied { base: b, args, .. } if b == base => Some(args.to_vec()),
-        _ => None,
-    };
-    let Some(own) = arguments(actual).or_else(|| {
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, actual)
-            .iter()
-            .find_map(|&ty| arguments(ty))
-    }) else {
-        return;
-    };
-    let params = vlie_hir::class_type_params(ctx.db, ctx.view, *base);
-    for ((param, own), given) in params.iter().zip(&own).zip(args.iter()) {
-        if param.variance == vlie_def::Variance::Invariant
-            && let (TypeArg::Invariant(own), TypeArg::Invariant(given)) = (own, given)
-            && !given.has_error(ctx.db)
-            && !given.has_infer_var(ctx.db)
-        {
-            extract_related_bindings(ctx, *own, *given, BoundKind::Equal, out);
-        }
-    }
+            || ty.has_solver_state(ctx.db))
+    });
+    ctx.pcla.receiver_fits(ctx.db, &bindings)
 }
 
 /// Whether `call` (or any nested call joined inside it) carries a genuinely

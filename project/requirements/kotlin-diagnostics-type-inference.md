@@ -133,6 +133,7 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaImplicitFunctionReceiverConstrainBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaDelegateConventionConstraints.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesUninformed.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaValueParameterConstraintsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt,
@@ -303,17 +304,20 @@ K10007 restriction is no longer emitted in supported language versions.
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-003.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt,
-  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverNearMiss.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaExplicitStubReceiverUnknown.kt]
 
 When a postponed builder value is passed to another call or returned
 from the builder lambda, type inference MUST use the ordinary constraint
-solver to determine whether the call is valid. K10008 MUST remain
-reserved until the explicit-receiver check can match K2. The check
-concerns a still-unfixed original type parameter at an explicit
-receiver, including a variable exposed through a flexible lower bound, a
-definitely non-null type or an intersection. Delegate operators are
-exempt. Passing or returning an open builder value is not a K10008
-trigger.
+solver to determine whether the call is valid. Following K2, inference
+MUST report K10008 at the explicit receiver of a selected callable when
+its original inference variable remains unfixed after receiver
+semi-fixation, including a variable exposed through a flexible lower
+bound, a definitely non-null type or an intersection. Delegate
+convention operators are exempt. Passing or returning an open builder
+value instead contributes ordinary constraints.
 
 ## REQ-6059
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 reject h=dde2b1878dd8eef0 UNRESOLVED_REFERENCE@23:19 UNRESOLVED_REFERENCE@29:19 UNRESOLVED_REFERENCE@38:19 UNRESOLVED_REFERENCE@48:19 UNRESOLVED_REFERENCE@58:19 UNRESOLVED_REFERENCE@77:19 UNRESOLVED_REFERENCE@86:19
+//! verdict: kotlinc 2.5.0 reject h=4197b5757f9b0185 UNRESOLVED_REFERENCE@23:19 UNRESOLVED_REFERENCE@29:19 UNRESOLVED_REFERENCE@38:19 UNRESOLVED_REFERENCE@47:19 UNRESOLVED_REFERENCE@55:19 UNRESOLVED_REFERENCE@74:19 UNRESOLVED_REFERENCE@82:19
 //! tests: K06004 pcla-related-variables-wrong-member
 //! varies: builder body constructs
 interface BodySink<T> {
@@ -41,7 +41,6 @@ fun genericAndMember(): Int {
 
 fun callableReference(): Int {
     val result = bodyBuild {
-        put(1)
         val consumer: (Int) -> Unit = this::put
         consumer(2)
     }
@@ -51,9 +50,7 @@ fun callableReference(): Int {
 
 fun delegate(): Int {
     val result = bodyBuild {
-        put(1)
-        val delegated by lazy { get() }
-        put(delegated)
+        val delegated: Int by lazy { get() }
     }
     return result.length
     //     ^^^^^^^^^^^^^ K06004
@@ -80,8 +77,7 @@ fun branchLoopTry(flag: Boolean): Int {
 
 fun explicitReturn(): Int {
     val result = bodyReturn {
-        put(1)
-        return@bodyReturn get()
+        return@bodyReturn 1
     }
     return result.length
     //     ^^^^^^^^^^^^^ K06004

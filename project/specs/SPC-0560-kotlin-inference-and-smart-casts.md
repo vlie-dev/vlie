@@ -305,18 +305,25 @@ return the property's type with receiver arguments substituted.
   `record_builder_bounds` (`walk/call.rs`), a generic or a plain one, on
   a written or an implicit receiver. Selected constructors, constructor
   delegations, and function-value calls collect these
-  bounds too. A receiver-function value retains the actual receiver and
-  its declared receiver slot in the selected candidate, including when
-  the receiver comes from the implicit tower. A parameter or extension
-  receiver type that carries a `BuilderReceiver` variable takes a bound
-  from the argument or the extension receiver
-  (`extract_postponed_bindings`), and an extension called on the builder
-  itself makes the variable equal to the invariant type argument of its
-  declared receiver (`extract_invariant_bindings`). Each bound keeps its
-  direction: an argument is a lower bound, an invariant type argument an
-  equality, and a contravariant one an upper bound. What the extension's
-  own type parameters are solved to is a lower bound, unless the call
-  writes them. Untyped integer arguments contribute an `IntegerLiteral`
+  bounds too. Explicit type witnesses substitute the callee's parameters
+  before bound collection. Receiver-function values and local extensions
+  retain the actual receiver and declared receiver slot in the selected
+  candidate, including when the receiver comes from the implicit tower.
+  A parameter or extension receiver type that carries a `BuilderReceiver`
+  variable takes a bound from the argument or receiver
+  (`extract_postponed_bindings`). Conversely, an open actual type is
+  constrained by the expected type (`extract_postponed_from_expected`).
+  An invariant type argument contributes equality. An occurrence in a
+  covariant position retains the bound direction, and a contravariant
+  position reverses it. Function receiver and value parameter types are
+  contravariant, and result types are covariant. A typed callable
+  reference therefore constrains its open function signature. When a
+  delegate initializer commits a partial call, its selected
+  `provideDelegate`, `getValue`, and `setValue` conventions contribute
+  their argument bounds and the declared property's getter result
+  constraint to the same system. Inferred extension type arguments
+  contribute lower bounds in place of equalities unless the call writes
+  them. Untyped integer arguments contribute an `IntegerLiteral`
   type, which survives incorporation and supports each fitting integer
   type. `put(1); sorted()` leaves the builder open to `sendLong()`. A
   variable that is equal to a type is that type for the rest of the
@@ -324,7 +331,8 @@ return the property's type with receiver arguments substituted.
   `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
   and reports `K06011` there. An extension whose declared receiver
   contradicts the bounds so far doesn't take the builder either
-  (`builder_receiver_fits`). A solve that doesn't import the body
+  (`builder_receiver_fits`), which incorporates the receiver bounds in
+  the connected body constraint component. A solve that doesn't import the body
   constraints, such as the check of an extension's receiver, still
   checks the structure around an enclosing builder call's variables: it
   reads each such variable as an error type, so a `Sink<α>` is no
@@ -358,11 +366,13 @@ return the property's type with receiver arguments substituted.
   calls, including independent components. Proper independent solutions
   can be used during body attribution; connected variables remain open.
   Candidates solve in their own systems. Named calls, properties,
-  operators, indexing, containment and iteration semi-fix an exposed
+  callable references, operators, indexed writes, compound assignment,
+  containment and iteration semi-fix an exposed
   builder variable from its connected component when a proper type
   resolves it. The fixed substitution is available to later expression
   reads, including reads of compound lambda value parameters, so later
-  calls check against the fixed type. Completion retries without
+  calls check against the fixed type. A selected explicit receiver that
+  remains unfixed reports `K10008` (`SPC-1610`). Completion retries without
   contradictory body upper bounds, retains declared bounds, and replays
   deferred assignability checks with the completed substitutions. Missing
   information in a

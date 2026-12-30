@@ -310,6 +310,9 @@ fn infer_with_types<'db>(
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
         Selection::Unique(function) => {
+            if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, receiver) {
+                super::pcla::report_stub_receiver(ctx, range);
+            }
             if let Some(resolved) = function.resolved_name() {
                 crate::java_nullability::check_enhanced_dispatch_receiver(
                     ctx,
@@ -346,6 +349,7 @@ pub(super) fn record_function<'db>(
     args: &[ExprId<'db>],
 ) {
     ctx.operator_resolutions.remove(&expr_id);
+    super::pcla::semi_fix_receiver(ctx, receiver);
     let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
     if is_unknown(ctx.db, &receiver_ty) {
         return;
@@ -370,6 +374,9 @@ pub(super) fn record_function<'db>(
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
         Selection::Unique(function) => {
+            if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, receiver) {
+                super::pcla::report_stub_receiver(ctx, range);
+            }
             if let Some(resolved) = function.resolved_name() {
                 crate::java_nullability::check_enhanced_dispatch_receiver(
                     ctx,
@@ -549,6 +556,9 @@ pub(super) fn record_indexed_assignment<'db>(
     value: ExprId<'db>,
 ) -> bool {
     ctx.operator_resolutions.remove(&target);
+    if let Some((base, _)) = index_target(ctx, target) {
+        super::pcla::semi_fix_receiver(ctx, base);
+    }
     let stored = super::integer_literal::given_type(ctx, value);
     let Some(write) = IndexedWrite::of(ctx, target, value, stored) else {
         if let Some((base, indices)) = index_target(ctx, target)
@@ -668,6 +678,9 @@ impl<'db> IndexedWrite<'db> {
     ) {
         match selection {
             Selection::Unique(function) => {
+                if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, self.base) {
+                    super::pcla::report_stub_receiver(ctx, range);
+                }
                 if let Some(resolved) = function.resolved_name() {
                     crate::java_nullability::check_enhanced_dispatch_receiver(
                         ctx,

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10003 pcla-function-value-receiver
 //! expect: none
-//! verdict: kotlinc 2.5.0 accept h=ab9968a5217ade66
+//! verdict: kotlinc 2.5.0 accept h=f6559c09e683bd72
 interface Sink<T> {
     fun put(value: T)
 }
@@ -23,6 +23,36 @@ class Owner(val action: Sink<String>.() -> Unit) {
         val result = build { action() }
         return result.length
     }
+}
+
+fun localExplicit(): Int {
+    fun Sink<String>.action() {}
+    val result = build { this.action() }
+    return result.length
+}
+fun localImplicit(): Int {
+    fun Sink<String>.action() {}
+    val result = build { action() }
+    return result.length
+}
+fun localOperator(): Int {
+    operator fun Sink<String>.plus(value: Int) {}
+    val result = build { this + 1 }
+    return result.length
+}
+interface Producer<out T> { fun get(): T }
+fun <T> produce(block: Producer<T>.() -> Unit): T = TODO()
+fun Producer<String>.text() {}
+fun covariant(): Int {
+    val result = produce { text() }
+    return result.length
+}
+interface Consumer<in T> { fun put(value: T) }
+fun <T> consume(block: Consumer<T>.() -> Unit): T = TODO()
+fun Consumer<String>.text() {}
+fun contravariant(): Int {
+    val result = consume { text() }
+    return result.length
 }
 
 ## Diagnostics

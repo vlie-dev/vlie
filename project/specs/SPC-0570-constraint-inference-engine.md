@@ -120,7 +120,12 @@ large solver dependency into the hottest analysis path.
   invocations attribute imported bounds to their enclosing argument.
   Compound error types contribute no bounds. Selected nongeneric calls,
   including constructors and function-value invocations, reduce their
-  argument and receiver constraints into the same body storage. A
+  argument and receiver constraints into the same body storage. Calls
+  with explicit type arguments reduce against their substituted
+  parameters. Reverse-direction reduction visits function inputs with
+  reversed variance and function results with preserved variance.
+  Selected delegate conventions share constraints with the committed
+  delegate initializer. A
   selected PCLA call exports direct reduced bounds before fixation, so
   later incorporation
   derives the consequences again with the enclosing constraints. Integer

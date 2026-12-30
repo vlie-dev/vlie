@@ -1224,6 +1224,8 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `pcla-related-variables-wrong-member`                        | `fires`     | Related builder type parameters resolve the receiver to a type that has no written member.                                                                |
 | `K06004` | `pcla-constructor-inferred-receiver` | `fires` | A constructor argument fixes the receiver to a type that lacks the written member. |
 | `K06004` | `pcla-constructor-resolves-receiver` | `near-miss` | A constructor argument gives the receiver a member-bearing type. |
+| `K06004` | `pcla-body-receiver-fixation` | `near-miss` | Assignment, preceding callback results and operator selection allow subsequent member lookup on the fixed type. |
+| `K06004` | `pcla-unfixed-missing-member` | `fires` | A member missing from an unfixed receiver reports at the selector. |
 | `K06004` | `pcla-value-parameter-inferred-receiver` | `fires` | A callback value parameter gives a receiver that lacks the written member. |
 | `K06004` | `pcla-value-parameter-resolves-receiver` | `near-miss` | A callback value parameter gives the receiver a member-bearing type. |
 | `K06006` | `classifier-in-parentheses-is-a-qualifier`                   | `near-miss` | The classifier in parentheses is a qualifier access uses a valid classifier qualifier.                                                                    |

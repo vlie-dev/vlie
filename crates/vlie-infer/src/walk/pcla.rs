@@ -275,9 +275,9 @@ impl<'db> Pcla<'db> {
         })
     }
 
-    /// Copy the connected constraint component of a variable into a fresh
+    /// Copy the connected constraint components of variables into a fresh
     /// candidate system. Unrelated builders in the same body stay separate.
-    fn component(&self, db: &'db dyn vlie_salsa::Db, root: InferVarId) -> InferenceSession<'db> {
+    fn component(&self, db: &'db dyn vlie_salsa::Db, roots: &[InferVarId]) -> InferenceSession<'db> {
         let mut references: FxHashMap<InferVarId, Vec<InferVarId>> = FxHashMap::default();
         for (id, bound) in self.session.pending_bounds() {
             for other in self.session.vars_in(db, bound.ty) {
@@ -286,7 +286,7 @@ impl<'db> Pcla<'db> {
             }
         }
         let mut visited = FxHashSet::default();
-        let mut work = vec![root];
+        let mut work = roots.to_vec();
         while let Some(id) = work.pop() {
             db.unwind_if_revision_cancelled();
             if visited.insert(id) {
@@ -317,23 +317,28 @@ impl<'db> Pcla<'db> {
         id: InferVarId,
     ) -> bool {
         let owner = super::call::postponed_var_call(id);
-        self.component(db, id)
+        self.component(db, &[id])
             .vars()
             .iter()
             .any(|var| super::call::postponed_var_call(var.id) != owner)
     }
 
-    /// Test an extension's receiver equality against the connected body
+    /// Test an extension's receiver constraints against the connected body
     /// constraints without committing it or approximating integer literals.
     pub(super) fn receiver_fits(
         &self,
         db: &'db dyn vlie_salsa::Db,
-        id: InferVarId,
-        ty: Type<'db>,
+        bounds: &[(InferVarId, Bound<'db>)],
     ) -> bool {
-        let mut candidate = self.component(db, id);
-        candidate.register_var(id, InferVarFlavour::BuilderReceiver);
-        candidate.push_bound(id, Bound::equal(ty, BoundSource::Receiver));
+        if bounds.is_empty() {
+            return true;
+        }
+        let roots: Vec<_> = bounds.iter().map(|(id, _)| *id).collect();
+        let mut candidate = self.component(db, &roots);
+        for &(id, bound) in bounds {
+            candidate.register_var(id, InferVarFlavour::BuilderReceiver);
+            candidate.push_bound(id, bound);
+        }
         candidate.incorporate(db, &KotlinPolicy);
         !candidate.inconsistent && !candidate.unsettled
     }
@@ -343,7 +348,7 @@ impl<'db> Pcla<'db> {
     /// type arguments of an already nominal receiver.
     fn receiver_type(&self, db: &'db dyn vlie_salsa::Db, id: InferVarId) -> Option<Type<'db>> {
         self.session.var(id)?;
-        let mut candidate = self.component(db, id);
+        let mut candidate = self.component(db, &[id]);
         candidate.solve(
             db,
             &KotlinPolicy,
@@ -491,6 +496,37 @@ fn receiver_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<
     None
 }
 
+/// A selected callable on a still unfixed explicit PCLA receiver receives
+/// K2's TypeVariableAsExplicitReceiver diagnostic at the receiver source.
+pub(super) fn unfixed_explicit_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: ExprId<'db>,
+) -> Option<rowan::TextRange> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
+    let InferTy::Resolved(ty) = ctx.expr_ty(receiver) else {
+        return None;
+    };
+    receiver_variable(ctx.db, ty)?;
+    let range = ctx.expr_diagnostic_range(receiver);
+    (!range.is_empty()).then_some(range)
+}
+
+pub(super) fn report_stub_receiver(ctx: &mut InferenceContext<'_>, range: rowan::TextRange) {
+    let kind = vlie_common::DiagnosticKind::KBuilderInferenceStubReceiverEscapes;
+    if !ctx
+        .in_progress
+        .diagnostics
+        .iter()
+        .any(|d| d.kind == kind && d.range == range)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::new(kind, range));
+    }
+}
+
 /// Semi-fix an explicit receiver at the point where its members are needed.
 /// A successful fixation contributes an equality to all later body calls.
 pub(super) fn semi_fix_receiver<'db>(ctx: &mut InferenceContext<'db>, receiver: ExprId<'db>) {
@@ -558,7 +594,7 @@ fn import_component<'db>(
     if session.known_postponed_alias(id).is_some() {
         return;
     }
-    let component = ctx.pcla.component(ctx.db, id);
+    let component = ctx.pcla.component(ctx.db, &[id]);
     let mut imported = FxHashSet::default();
     for var in component.vars() {
         if session.known_postponed_alias(var.id).is_none() {

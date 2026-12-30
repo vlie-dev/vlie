@@ -2,7 +2,7 @@
 //! tests: K10003 pcla-constructor-argument
 //! tests: K06004 pcla-constructor-resolves-receiver
 //! expect: none
-//! verdict: kotlinc 2.5.0 accept h=a9a29621e74db164
+//! verdict: kotlinc 2.5.0 accept h=2e7cb315b37a7dd5
 interface Input<T>
 class Builder<T> : Input<T>
 fun <T> construct(block: Builder<T>.() -> Unit): T = TODO()
@@ -49,6 +49,17 @@ fun delegatedSecondary(): Int {
 }
 fun explicitGeneric(): Int {
     val result = construct { Generic<Int>(this, 1) }
+    return result.length
+}
+
+class GenericInput<U>(input: Input<U>, val data: U)
+fun <U> acceptGeneric(input: Input<U>) {}
+fun explicitGenericInput(): Int {
+    val result = construct { GenericInput<String>(this, "value") }
+    return result.length
+}
+fun explicitGenericFunction(): Int {
+    val result = construct { acceptGeneric<String>(this) }
     return result.length
 }
 

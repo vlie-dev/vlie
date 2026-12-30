@@ -39,7 +39,12 @@ pub(super) enum OperatorLookup<'db> {
     /// arity can't tell apart are all of them, so that none is renamed away
     /// from the call. The flag says that only a function without the
     /// `operator` modifier answers.
-    Found(InferTy<'db>, Vec<(TypeId<'db>, u32)>, bool),
+    Found(
+        InferTy<'db>,
+        Vec<(TypeId<'db>, u32)>,
+        bool,
+        Vec<(Type<'db>, Type<'db>)>,
+    ),
     /// Two or more members of the receiver, or extensions in one scope, have
     /// the convention's required arity, with no way to prefer one.
     Ambiguous,
@@ -109,6 +114,7 @@ pub(super) fn lookup_operator<'db>(
                         result: *ret,
                         candidate: None,
                         operator: true,
+                        local_params: params.to_vec(),
                     });
                 } else {
                     none_applicable = true;
@@ -138,6 +144,7 @@ pub(super) fn lookup_operator<'db>(
                 result,
                 candidate: Some(extension),
                 operator,
+                local_params: Vec::new(),
             });
         } else {
             none_applicable = true;
@@ -184,10 +191,21 @@ fn member_outcome<'db>(
         .filter_map(|candidate| operator_member(ctx, &candidate.name))
         .collect();
     let unmarked = !super::operator_selection::is_operator(ctx, &first.name);
+    let pairs = if let [candidate] = selected.as_slice()
+        && !unmarked
+        && candidate.accessible
+        && candidate.type_params.is_none()
+        && applies(ctx, candidate, args)
+    {
+        args.iter().copied().zip(candidate.params.iter().copied()).collect()
+    } else {
+        Vec::new()
+    };
     OperatorLookup::Found(
         InferTy::Resolved(first.result.read(ctx)),
         functions,
         unmarked,
+        pairs,
     )
 }
 
@@ -251,7 +269,33 @@ fn extension_outcome<'db>(
         .iter()
         .filter_map(|candidate| operator_member(ctx, &candidate.name))
         .collect();
-    OperatorLookup::Found(InferTy::Resolved(first.result), functions, !first.operator)
+    // Only the chosen operator contributes constraints. Recovery through an
+    // arity-compatible declaration or an ambiguous set has no such effect.
+    let pairs = if first.operator && !none_takes {
+        match first.candidate.as_ref() {
+            Some(candidate) if selected.len() == 1 && candidate.accessible
+                && applies(ctx, candidate, &full_args) => {
+                let solved = receiver_solution(ctx, candidate, receiver);
+                full_args.iter().copied().zip(candidate.params.iter().copied())
+                    .map(|(actual, formal)| {
+                        let formal = match (&candidate.type_params, &solved) {
+                            (Some(own), Some(solved)) => super::call::substitute_type_params(
+                                ctx, own.owner, formal, solved,
+                            ),
+                            _ => formal,
+                        };
+                        (actual, formal)
+                    }).collect()
+            }
+            None if best.len() == 1 => full_args.iter().copied()
+                .zip(std::iter::once(first.formal).chain(first.local_params.iter().copied()))
+                .collect(),
+            _ => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+    OperatorLookup::Found(InferTy::Resolved(first.result), functions, !first.operator, pairs)
 }
 
 /// Whether `candidate` takes arguments of the types `args`.
@@ -308,6 +352,8 @@ struct Extension<'db> {
     candidate: Option<Candidate<'db>>,
     /// Whether an operator can call it.
     operator: bool,
+    /// Value parameters of a local extension, whose candidate is absent.
+    local_params: Vec<Type<'db>>,
 }
 
 /// The class member `name` is, when an operator can call it.
@@ -330,6 +376,20 @@ fn record_delegate_operators<'db>(
         .entry(delegate)
         .or_default()
         .extend(functions);
+}
+
+/// A delegate call that contributed a partial candidate shares its pending
+/// system with the chosen accessor calls (K2 delegated-property inference).
+fn record_delegate_constraints<'db>(
+    ctx: &mut InferenceContext<'db>,
+    delegate: ExprId<'db>,
+    pairs: Vec<(Type<'db>, Type<'db>)>,
+) {
+    if ctx.pcla.committed(delegate) {
+        for (actual, expected) in pairs {
+            super::call::record_postponed_from_expected(ctx, delegate, actual, expected, false);
+        }
+    }
 }
 
 /// How many extension functions of source files `name` means at the expression
@@ -642,8 +702,9 @@ pub(super) fn check_delegate_contract<'db>(
         &provide_args,
     );
     let accessors = match provided {
-        OperatorLookup::Found(InferTy::Resolved(provided), functions, _) => {
+        OperatorLookup::Found(InferTy::Resolved(provided), functions, _, pairs) => {
             record_delegate_operators(ctx, delegate_expr, functions);
+            record_delegate_constraints(ctx, delegate_expr, pairs);
             match provided.kind(ctx.db) {
                 TypeKind::Applied { .. } => provided,
                 TypeKind::Error => return None,
@@ -674,8 +735,17 @@ pub(super) fn check_delegate_contract<'db>(
             push_ambiguity_error(ctx, range, "getValue");
             None
         }
-        OperatorLookup::Found(ty, functions, _) => {
+        OperatorLookup::Found(ty, functions, _, pairs) => {
             record_delegate_operators(ctx, delegate_expr, functions);
+            let applicable = !pairs.is_empty();
+            record_delegate_constraints(ctx, delegate_expr, pairs);
+            if applicable && ctx.pcla.committed(delegate_expr)
+                && let (InferTy::Resolved(actual), Some(InferTy::Resolved(expected))) = (&ty, declared)
+            {
+                super::call::record_postponed_from_expected(
+                    ctx, delegate_expr, *actual, *expected, false,
+                );
+            }
             Some(ty)
         }
     };
@@ -715,8 +785,9 @@ pub(super) fn check_delegate_contract<'db>(
             OperatorLookup::Ambiguous => {
                 push_ambiguity_error(ctx, range, "setValue");
             }
-            OperatorLookup::Found(_, functions, _) => {
+            OperatorLookup::Found(_, functions, _, pairs) => {
                 record_delegate_operators(ctx, delegate_expr, functions);
+                record_delegate_constraints(ctx, delegate_expr, pairs);
             }
         }
     }
@@ -817,12 +888,12 @@ pub(super) fn expected_delegate_type<'db>(
         "provideDelegate",
         &[this_ref, property],
     ) {
-        OperatorLookup::Found(InferTy::Resolved(provided), _, _) if !provided.has_error(ctx.db) => {
+        OperatorLookup::Found(InferTy::Resolved(provided), ..) if !provided.has_error(ctx.db) => {
             provided
         }
         _ => identity,
     };
-    let OperatorLookup::Found(InferTy::Resolved(get_ret), _, _) = lookup_operator(
+    let OperatorLookup::Found(InferTy::Resolved(get_ret), ..) = lookup_operator(
         ctx,
         delegate_expr,
         effective_delegate,

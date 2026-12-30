@@ -164,6 +164,9 @@ impl<'db> Assignment<'db> {
                 self.take_assign(ctx, *function, assign_name);
             }
             (_, Some(Selection::Unique(function))) => {
+                if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, self.target) {
+                    super::pcla::report_stub_receiver(ctx, range);
+                }
                 let function = function
                     .settle_update_receiver(ctx, &value_call, self.target)
                     .unwrap_or(function);
@@ -239,6 +242,9 @@ impl<'db> Assignment<'db> {
         function: Selected<'db>,
         assign_name: ConventionName,
     ) {
+        if let Some(range) = super::pcla::unfixed_explicit_receiver(ctx, self.target) {
+            super::pcla::report_stub_receiver(ctx, range);
+        }
         let base = function.settle_update_receiver(ctx, &self.call(assign_name), self.target);
         let function = base.map_or(function, |base| *base);
         ctx.compound_assign_operators

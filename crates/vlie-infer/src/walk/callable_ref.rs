@@ -447,6 +447,9 @@ fn infer_with_expected<'db>(
     expected: Option<&ExpectedCallable<'db>>,
     diagnose: bool,
 ) -> InferTy<'db> {
+    if let Some(receiver) = receiver {
+        super::pcla::semi_fix_receiver(ctx, receiver);
+    }
     let resolved_receiver = receiver.map(|r| {
         let ty = ctx.expr_ty(r);
         ctx.table.resolve_completely(ty, None, ctx.db)
@@ -509,6 +512,12 @@ fn infer_with_expected<'db>(
             }
         }
         return ctx.error_ty();
+    }
+
+    if diagnose
+        && let Some(range) = receiver.and_then(|r| super::pcla::unfixed_explicit_receiver(ctx, r))
+    {
+        super::pcla::report_stub_receiver(ctx, range);
     }
 
     let record_kt_ref_site = |ctx: &mut InferenceContext<'db>| {
