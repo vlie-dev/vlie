@@ -92,7 +92,7 @@ that entered it, so a phase's figure is the same at `--jobs 1` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/lib.rs]
+- tests: [crates/vlied/src/check/tests.rs]
 
 Above one worker, `vlie check` MUST print stub decode as thread time and
 file analysis as wall time separately, and compute lines per second
@@ -104,8 +104,9 @@ against the phase's wall time, never against `analysis - decode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs, crates/vlied/src/lib.rs,
-  crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlied/src/check/tests.rs, crates/vlied/src/main.rs,
+  tests/it/smoke.rs]
 
 On request, `vlie check` MUST report the time and the counted work of
 each analysis phase, lexing, parsing, item tree, resolution, inference,
@@ -142,7 +143,7 @@ re-executes.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/check.rs,
-  crates/vlie-bench/src/bench/probe.rs, crates/vlied/src/lib.rs]
+  crates/vlie-bench/src/bench/probe.rs, crates/vlied/src/check/tests.rs]
 
 A memory measurement of `vlie check` MUST report the peak resident set,
 the memory Salsa's memos hold once analysis ends, and the stub cache's
@@ -1534,7 +1535,7 @@ in the analyzed workload., high)
 - tests: [crates/vlie-analysis/src/driver.rs,
   crates/vlie-analysis/src/driver/costs.rs,
   crates/vlie-analysis/src/driver/longest_first/plan.rs,
-  crates/vlied/src/lib.rs]
+  crates/vlied/src/waves/tests.rs]
 
 Per-unit cost recorded for scheduling MUST be measured after the shared
 dependencies (module graph, workspace type index, classpath module

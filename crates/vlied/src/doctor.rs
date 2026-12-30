@@ -217,7 +217,11 @@ fn analysis_platform(jdk: &JdkSource, origin: Option<&str>) -> Section {
     if !jdk.is_known() {
         return Section::new(Status::Error, "No analysis JDK found.", hint, details);
     }
-    if check_jdk_readable(jdk).is_err() {
+    if let Err(error) = check_jdk_readable(jdk) {
+        let mut details = details;
+        if let Some(map) = details.as_object_mut() {
+            map.insert("error".into(), json!(error.to_string()));
+        }
         return Section::new(
             Status::Error,
             "Analysis JDK image is unreadable.",
@@ -405,7 +409,7 @@ fn build_tool(LauncherInspection { system, launcher }: LauncherInspection) -> Se
         ),
         Ok(None) if name.is_none() => (
             Status::Warning,
-            "No Gradle or Maven workspace detected.",
+            "No Gradle, Maven, or Bazel workspace detected.",
             Some("Point --project at the directory containing the build files."),
             None,
             None,
@@ -546,7 +550,9 @@ fn model_section(inspection: &ModelInspection) -> Section {
 
 fn workspace_store(base: &Path, unconfirmed: bool) -> Section {
     let mut section = store(base);
-    section.details["platform_default_unconfirmed"] = json!(unconfirmed);
+    if let Some(map) = section.details.as_object_mut() {
+        map.insert("platform_default_unconfirmed".into(), json!(unconfirmed));
+    }
     section
 }
 
@@ -584,13 +590,30 @@ fn store_size(path: &Path) -> io::Result<Option<u64>> {
     let mut size = 0u64;
     let mut pending = vec![path.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        for entry in dir.read_dir()? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
+        let entries = match dir.read_dir() {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
             if kind.is_dir() {
                 pending.push(entry.path());
             } else if kind.is_file() {
-                size = size.saturating_add(entry.metadata()?.len());
+                match entry.metadata() {
+                    Ok(meta) => size = size.saturating_add(meta.len()),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                }
             }
         }
     }
@@ -661,73 +684,4 @@ fn daemon_configuration() -> Section {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn workspace_store_report_marks_an_unconfirmed_jdk_path() {
-        let cache = tempfile::tempdir().unwrap();
-        let path = cache.path().join("index");
-        let report = workspace_store(&path, true);
-        assert_eq!(report.details["platform_default_unconfirmed"], true);
-        assert_eq!(report.details["size_bytes"], 0);
-        assert!(!path.exists());
-        assert_eq!(
-            workspace_store(&path, false).details["platform_default_unconfirmed"],
-            false
-        );
-    }
-
-    #[test]
-    fn cli_report_finds_no_jdk_in_an_empty_search_environment() {
-        use clap::Parser as _;
-
-        let fixture = tempfile::tempdir().unwrap();
-        let args = vlie::cli::Cli::try_parse_from([
-            "vlie",
-            "doctor",
-            "--format",
-            "json",
-            "--project",
-            fixture.path().to_str().unwrap(),
-        ])
-        .unwrap();
-        let Some(vlie::cli::Commands::Doctor { project }) = args.command else {
-            panic!("expected doctor subcommand");
-        };
-        let discovery = JdkDiscovery {
-            analysis: |root| {
-                vlie_stubs::JdkSearch {
-                    java_home: Some(root.join("missing-home")),
-                    unix_roots: &[root.join("empty-installations")],
-                    path: Some(root.as_os_str().to_os_string()),
-                    ..Default::default()
-                }
-                .inspect()
-            },
-            launcher: |root, _| {
-                vlie_project::sync::inspect_launcher_jvm_in(root, None, Some(root.as_os_str()))
-            },
-        };
-        let mut bytes = Vec::new();
-        write_report(
-            &project,
-            args.config.as_deref(),
-            args.format,
-            &discovery,
-            &mut bytes,
-        )
-        .unwrap();
-        let report: Value = serde_json::from_slice(&bytes).unwrap();
-        for section in ["analysis_jdk", "sync_jdk"] {
-            assert_eq!(report[section]["status"], "error");
-            assert!(report[section]["path"].is_null());
-            assert!(
-                report[section]["hint"]
-                    .as_str()
-                    .unwrap()
-                    .contains("JAVA_HOME")
-            );
-        }
-    }
-}
+mod tests;

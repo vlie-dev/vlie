@@ -184,12 +184,13 @@ every declaration's comment whatever its access.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-common/src/diagnostics/tests.rs,
+- tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  crates/vlie-lsp/src/server/project_config.rs,
   crates/vlie-project/src/config/lint.rs,
   crates/vlie-salsa/src/lint_scope.rs,
-  crates/vlie-service/src/diagnostics.rs, crates/vlied/src/lib.rs,
-  crates/vlie-lsp/src/server/project_config.rs]
+  crates/vlie-service/src/diagnostics.rs,
+  crates/vlie-testsuite/tests/disabled_checks.rs,
+  crates/vlied/src/check/tests.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
 and setting severities for diagnostics by named groups (including broad

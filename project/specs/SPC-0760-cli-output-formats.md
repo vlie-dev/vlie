@@ -2,7 +2,7 @@
 id: SPC-0760
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-3212,
@@ -42,10 +42,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/command.rs`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/diagnostics.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`, re-exported from `crates/vlied/src/lib.rs`), and `crates/vlied/src/command.rs`. |
 
 ## Scope
 
@@ -178,8 +178,8 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   sorting buffers all diagnostics before printing so no format streams;
   a streaming format must explicitly give up global sort order.
 - **Project-relative paths (`REQ-3217`)**: `relativize`
-  (`crates/vlied/src/lib.rs`) names text read from standard input
-  `<stdin>`, whatever directory it is checked in, and strips the
+  (`crates/vlied/src/diagnostics.rs`) names text read from standard
+  input `<stdin>`, whatever directory it is checked in, and strips the
   canonicalized `project_root` prefix from each file path (falling back
   to the full path if outside the root). `compact`, `json`, `sarif`,
   `agent`, `github`, and `gitlab` normalize backslashes to `/`.
@@ -302,8 +302,9 @@ One plain-text line per diagnostic (`format_compact` in
 
 - Shape:
   `file:startLine:startCol:endLine:endCol: severity: code: message` with
-  1-indexed line and UTF-16 column positions, `/` path separators, and
-  zero ANSI escape sequences.
+  1-indexed line and UTF-16 column positions, `/` path separators,
+  single-line messages (line breaks normalized to spaces), and zero ANSI
+  escape sequences.
 - Compilation-level diagnostics keep the same 8-field shape at `1:1:1:1`
   and append ` [module <name>]` to the message (`REQ-9996`).
 - Emits no fix lines, `relatedInformation`, or `tags`.
@@ -441,7 +442,8 @@ the following structure.
 - `runs[0].tool.driver`: `name: "vlie"`, `version` from `vlie::version`,
   and `rules` deduplicated and sorted by `code`. Each rule carries `id`,
   `name`, `shortDescription.text` (reusing `name`),
-  `defaultConfiguration.level`, and `helpUri`
+  `defaultConfiguration.level` (derived from the diagnostic kind's
+  default severity via `default_severity()`), and `helpUri`
   (`https://vlie.dev/diagnostics/<code>`).
 - `runs[0].results`: one entry per diagnostic with `ruleId`,
   `partialFingerprints["vlie/v1"]` (16 lowercase hex digits computed
@@ -449,12 +451,12 @@ the following structure.
   bytes, little-endian 0-indexed
   `start_line`/`start_col`/`end_line`/`end_col`, and length-framed
   `code` bytes, stable across Rust versions and operating systems,
-  `REQ-3216`), `level`, `message.text`, `properties.tags`,
-  `properties.module` (on a diagnostic that names its build module,
-  `REQ-9996`; absent otherwise), `relatedLocations` (each with 0-based
-  `id`, `message.text`, and 1-indexed `physicalLocation`), and
-  `locations[0].physicalLocation` (1-indexed `startLine`, `startColumn`,
-  `endLine`, `endColumn`).
+  `REQ-3216`), `level` (carrying the effective configured severity),
+  `message.text`, `properties.tags`, `properties.module` (on a
+  diagnostic that names its build module, `REQ-9996`; absent otherwise),
+  `relatedLocations` (each with 0-based `id`, `message.text`, and
+  1-indexed `physicalLocation`), and `locations[0].physicalLocation`
+  (1-indexed `startLine`, `startColumn`, `endLine`, `endColumn`).
 - Severity mapping (`REQ-3228`): `error` → `"error"`, `warning` →
   `"warning"`, and both `information` and `hint` → `"note"`.
 - **Structural verification**: SARIF 2.1.0 output is validated

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use vlie::cli::{OutputFormat, ScriptWorkspace};
+use vlie::cli::{OutputFormat, QueryWorkspace};
 use vlie_service::rename::rename_declaration;
 use vlie_service::target::{TargetError, resolve_target_in_root};
 use vlie_service::transaction::admit;
@@ -34,7 +34,7 @@ pub(crate) fn run(
     new_name: &str,
     apply: bool,
     allow_dirty: bool,
-    workspace: ScriptWorkspace,
+    workspace: QueryWorkspace,
     options: Options<'_>,
 ) -> i32 {
     let root = resolve_dir(workspace.root);
@@ -114,5 +114,33 @@ pub(crate) fn run(
     ) {
         Ok(_) => 0,
         Err(error) => report_failure(format_error_chain(&error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_returns_exit_2_for_non_directory_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no-such-workspace");
+        let code = run(
+            "Foo",
+            "Bar",
+            false,
+            false,
+            QueryWorkspace {
+                root: missing,
+                no_sync: true,
+            },
+            Options {
+                config: None,
+                quiet: true,
+                format: OutputFormat::Text,
+                stderr_terminal: false,
+            },
+        );
+        assert_eq!(code, 2);
     }
 }

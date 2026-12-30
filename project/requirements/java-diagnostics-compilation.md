@@ -328,10 +328,10 @@ find.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
-  tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java,
-  crates/vlie-analysis/src/compilation.rs, crates/vlied/src/lib.rs]
+- tests: [crates/vlie-analysis/src/compilation.rs,
+  crates/vlied/src/check/toolchain_tests.rs,
+  tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
+  tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java]
 
 When `-source` or a model source level without `--release` falls below
 the compiling JDK's minimum, Vlie MUST report J33013 OptionRemovedSource
@@ -348,11 +348,11 @@ checks alone.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
-  tests/diagnostics/java/33-compilation/OptionRemovedTarget_below_source_negative.java,
+- tests: [crates/vlie-analysis/src/compilation.rs,
+  crates/vlied/src/check/toolchain_tests.rs,
+  tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java,
-  crates/vlie-analysis/src/compilation.rs, crates/vlied/src/lib.rs]
+  tests/diagnostics/java/33-compilation/OptionRemovedTarget_below_source_negative.java]
 
 When `-target` falls below the compiler minimum defined in REQ-6916 and
 is at least the source level, Vlie MUST report J33014
@@ -1105,7 +1105,7 @@ nothing more and compiles nothing.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlied/src/lib.rs]
+  crates/vlied/src/check/toolchain_tests.rs]
 
 Each compilation-level check of a build module, the option checks, the
 level checks, processor discovery, what each processor supports, the

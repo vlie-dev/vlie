@@ -82,7 +82,9 @@ Because an array type's members belong to the scope of its element class
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/java/04-visibility-and-access,
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlied/src/check/toolchain_tests.rs,
+  tests/diagnostics/java/04-visibility-and-access,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_header.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_member_class_import.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_unused_negative.java,
@@ -101,8 +103,7 @@ Because an array type's members belong to the scope of its element class
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_header.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_unreadable_jar_entry.java,
-  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_wrong_class.java,
-  crates/vlie-testsuite/tests/diagnostics.rs, crates/vlied/src/lib.rs]
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_wrong_class.java]
 
 When a Java file names a class whose class file, in the copy its
 compilation reads, fails to load because it is corrupt, truncated, or

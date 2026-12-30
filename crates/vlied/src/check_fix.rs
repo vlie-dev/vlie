@@ -26,7 +26,7 @@ use crate::{
     CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded,
     PrefetchPolicy, RebuildCeiling, Sources, Waves, WorkspaceSession, analyze_beside_prefetch,
     check_snapshot, checks_since, collect_with_timings_sweeping, fmt as fmt_cli, relativize,
-    source_stats, workspace_session,
+    workspace_session,
 };
 
 /// Options controlling `vlie check --fix`.
@@ -279,17 +279,19 @@ impl WorkspaceSession {
             skipped_extensions,
             memo_budget,
             diet_trees,
+            jar_stats,
             prefetch,
             ..
         } = loaded;
         pending_persist.join();
-        let (was_delta_attached, config, jobs, jobs_source, memo_budget, diet_trees) = (
+        let (was_delta_attached, config, jobs, jobs_source, memo_budget, diet_trees, jar_stats) = (
             *delta_attached,
             *config,
             *jobs,
             *jobs_source,
             *memo_budget,
             *diet_trees,
+            *jar_stats,
         );
         let prefetch = prefetch.take();
 
@@ -311,7 +313,7 @@ impl WorkspaceSession {
             crate::strict::validate_files(db, vfs, project_root, &analyzed)?;
         }
         let selecting = started.elapsed();
-        let stats = source_stats(db, &analyzed);
+        let stats = crate::load::source_stats_with(db, &analyzed, Some(jar_stats), true);
         let policy = PrefetchPolicy::decide(
             !matches!(scope, CheckScope::WorkingSet),
             stats.bytes as u64,
@@ -399,11 +401,7 @@ impl WorkspaceSession {
 
                 let waves = Waves {
                     formats: formats.clone(),
-                    fixes: !options.dry_run
-                        && matches!(
-                            format,
-                            OutputFormat::Text | OutputFormat::Json | OutputFormat::Agent
-                        ),
+                    fixes: !options.dry_run && crate::check::computes_fixes(format),
                     size: Waves::CHECK_SIZE,
                     store: store.as_ref(),
                     costs: costs.as_ref(),
@@ -632,6 +630,17 @@ mod tests {
             .expect("dry-run succeeds");
         assert_eq!(dry.fixed_count, 1);
         assert!(dry.diff.contains("-import p.Unused;"));
+        let unused_src = "package p;\npublic class Unused {}\n";
+        assert_eq!(
+            dry.check.stats.bytes,
+            original.len() + unused_src.len(),
+            "check --fix stats must reflect the pre-fix source bytes"
+        );
+        assert_eq!(
+            dry.check.stats.lines,
+            original.lines().count() + unused_src.lines().count(),
+            "check --fix stats must reflect the pre-fix source line count, not post-fix timings"
+        );
         let loaded = session.loaded().expect("session remains loaded");
         let file_id = loaded
             .vfs

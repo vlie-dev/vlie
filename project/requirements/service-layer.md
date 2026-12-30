@@ -56,13 +56,14 @@ requests, cancellation, and internal failures.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver/unit.rs,
-  crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-service/src/diagnostics.rs,
+- tests: [crates/vlie-analysis/src/driver/longest_first.rs,
+  crates/vlie-analysis/src/driver/unit.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/push.rs,
-  crates/vlie-lsp/src/diagnostics.rs, crates/vlied/src/lib.rs,
-  crates/vlied/src/watch/session.rs, crates/vlied/src/fmt/organize.rs,
-  crates/vlied/src/output/tests.rs]
+  crates/vlie-lsp/src/diagnostics.rs,
+  crates/vlie-service/src/diagnostics.rs,
+  crates/vlied/src/diagnostics/tests.rs,
+  crates/vlied/src/fmt/organize.rs, crates/vlied/src/output/tests.rs,
+  crates/vlied/src/watch/session.rs]
 
 When one diagnostic category panics, the service layer MUST return the
 diagnostics of the categories that completed and mark the response
@@ -108,7 +109,7 @@ such as unknown types and missing methods on that type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/lib.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/lib.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/waves/tests.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 

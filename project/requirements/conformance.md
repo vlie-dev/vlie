@@ -108,8 +108,8 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
-  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
-  crates/vlied/src/lib.rs]
+  crates/vlied/src/check/toolchain_tests.rs,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java]
 
 Vlie MUST report an Error at each Java reference to a classpath class
 whose class file is malformed or has a major version that `javac` for
@@ -1729,9 +1729,10 @@ library is source and nothing when the same library is a jar.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-common/src/version.rs,
-  crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs]
+- tests: [crates/vlie-common/src/version.rs,
+  crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlied/src/check/toolchain_tests.rs]
 
 For a module whose release is N, Vlie MUST read the JDK's classes and
 each multi-release jar's entries as `javac --release N` selects them:

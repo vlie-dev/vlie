@@ -271,10 +271,10 @@ path identify the same files.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-lsp/src/idle.rs, crates/vlied/src/lib.rs,
-  crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-def/src/persist/tests.rs,
-  crates/vlie-infer/src/supertypes.rs]
+  crates/vlie-infer/src/supertypes.rs, crates/vlie-lsp/src/idle.rs,
+  crates/vlied/src/waves/tests.rs]
 
 The memory the server holds for files that aren't open MUST stay within
 a configured limit whatever the workspace size, with persisted data read

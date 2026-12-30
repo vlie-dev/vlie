@@ -11,6 +11,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use parking_lot::Mutex;
+use rustc_hash::FxHashSet;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use vlie::daemon::{OverlayAnswer, OverlayQuery};
@@ -44,6 +45,8 @@ pub(super) struct Editors {
     workers: Mutex<Vec<mpsc::Sender<Query>>>,
     /// [`ANSWER_PATIENCE`], shorter in tests.
     patience: Duration,
+    #[cfg(test)]
+    writer_lookups: std::sync::atomic::AtomicUsize,
 }
 
 impl Default for Editors {
@@ -52,6 +55,8 @@ impl Default for Editors {
             served: Mutex::default(),
             workers: Mutex::default(),
             patience: ANSWER_PATIENCE,
+            #[cfg(test)]
+            writer_lookups: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
@@ -64,18 +69,28 @@ impl Editors {
         served.push(Arc::downgrade(endpoint));
     }
 
-    /// Which of `paths` any session holds with unsaved changes. Reads disk, so
-    /// it blocks.
-    fn served_overlays(&self, paths: &[OsString]) -> Vec<(OsString, String)> {
-        let mut writers: Vec<Arc<WorkspaceActor>> = Vec::new();
+    /// The distinct writers of the live editor sessions, in registration order.
+    fn served_writers(&self) -> Vec<Arc<WorkspaceActor>> {
+        let mut writers = Vec::new();
+        let mut seen = FxHashSet::default();
         for endpoint in self.served.lock().iter().filter_map(Weak::upgrade) {
-            if let Some(writer) = endpoint.attached_actor()
-                && !writers.iter().any(|known| Arc::ptr_eq(known, &writer))
-            {
+            let Some(writer) = endpoint.attached_actor() else {
+                continue;
+            };
+            #[cfg(test)]
+            self.writer_lookups.fetch_add(1, Ordering::Relaxed);
+            // Each retained Arc keeps its identity alive throughout the scan.
+            if seen.insert(Arc::as_ptr(&writer)) {
                 writers.push(writer);
             }
         }
         writers
+    }
+
+    /// Which of `paths` any session holds with unsaved changes. Reads disk, so
+    /// it blocks.
+    fn served_overlays(&self, paths: &[OsString]) -> Vec<(OsString, String)> {
+        self.served_writers()
             .iter()
             .flat_map(|writer| vlied::editor_session::among(writer.unsaved_overlays(), paths))
             .collect()
@@ -264,6 +279,38 @@ mod tests {
     use vlie_ipc::{Channel, Listener, Token, connect_at};
 
     use super::*;
+
+    #[test]
+    fn shared_editor_writers_are_selected_once_in_registration_order() {
+        let editors = Editors::default();
+        let writers: Vec<_> = (0..4).map(|_| WorkspaceActor::new().unwrap()).collect();
+        let mut endpoints = Vec::new();
+        for writer in writers.iter().cycle().take(32) {
+            let endpoint = SessionEndpoint::new(|_, _, _| Ok(()));
+            endpoint.set_actor(writer.clone());
+            editors.serve(&endpoint);
+            endpoints.push(endpoint);
+        }
+        let unattached = SessionEndpoint::new(|_, _, _| Ok(()));
+        editors.serve(&unattached);
+        let disconnected = SessionEndpoint::new(|_, _, _| Ok(()));
+        disconnected.set_actor(WorkspaceActor::new().unwrap());
+        editors.serve(&disconnected);
+        drop(disconnected);
+
+        let selected = editors.served_writers();
+        assert_eq!(selected.len(), writers.len());
+        assert!(
+            selected
+                .iter()
+                .zip(&writers)
+                .all(|(a, b)| Arc::ptr_eq(a, b))
+        );
+        assert_eq!(
+            editors.writer_lookups.load(Ordering::Relaxed),
+            endpoints.len()
+        );
+    }
 
     struct Registration {
         editors: Arc<Editors>,

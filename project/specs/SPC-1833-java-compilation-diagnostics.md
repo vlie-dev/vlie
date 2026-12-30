@@ -370,8 +370,9 @@ places no files and emits no `J25046`).
   javac's, so groups compiled by different JDKs report different
   minimums. The gold harness compiles each fixture with javac 27.0.1.1
   or an older release pin, which can't state an older compiler, so
-  `crates/vlied/src/lib.rs` verifies the legacy rule on project models
-  reduced from joda-time, cglib, and reactive-streams-jvm.
+  `crates/vlied/src/check/toolchain_tests.rs` verifies the legacy rule
+  on project models reduced from joda-time, cglib, and
+  reactive-streams-jvm.
 - **Per-compilation deduplication:** A build module is any module with
   entries in `CompilerOptions::by_module` or `by_compilation`, which
   bootstrap gives every module of a project model; each check reads the

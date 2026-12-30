@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Diagnostic output formatters for `vlie check` — text, compact, JSON
-//! (NDJSON), SARIF 2.1.0, GitHub Actions, and GitLab Code Quality. Each
-//! formatter is a pure `&[FileDiagnostic] -> String` function; [`render`] picks
-//! among them by the `--format` flag's [`OutputFormat`].
+//! (NDJSON), SARIF 2.1.0, agent (NDJSON), GitHub Actions, and GitLab Code
+//! Quality. Each formatter is a pure `&[FileDiagnostic] -> String` function;
+//! [`render`] picks among them by the `--format` flag's [`OutputFormat`].
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
@@ -13,10 +13,13 @@ mod fix_lines;
 mod gitlab;
 pub mod limit;
 pub mod path_translation;
+mod sarif;
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use rustc_hash::FxHashMap;
 use vlie::cli::OutputFormat;
 use vlie_common::{DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
@@ -25,11 +28,13 @@ use crate::{FileDiagnostic, WatchOptions};
 
 pub use self::baseline::suppress_baseline;
 pub use self::gitlab::format as format_gitlab;
+pub use self::sarif::format_sarif;
+pub(crate) use self::sarif::{diagnostic_fingerprint, sarif_document};
 
 /// A diagnostic with its file-relative position resolved to 0-indexed line
 /// and UTF-16 column offsets, and its severity/code/message pre-extracted —
 /// the common shape every formatter in this module renders from.
-struct Located<'a> {
+pub(crate) struct Located<'a> {
     rule: Option<&'static str>,
     fixes: &'a [serde_json::Value],
     path: PathBuf,
@@ -41,6 +46,7 @@ struct Located<'a> {
     /// records one apart from its range's start.
     reported: Option<(u32, u32)>,
     severity: Severity,
+    default_severity: Severity,
     code: &'static str,
     name: &'static str,
     message: String,
@@ -53,7 +59,7 @@ struct Located<'a> {
 
 /// A related location resolved to 0-indexed line and UTF-16 column positions,
 /// matching [`Located`].
-struct LocatedRelated {
+pub(crate) struct LocatedRelated {
     path: PathBuf,
     start_line: u32,
     start_col: u32,
@@ -70,10 +76,21 @@ pub(crate) fn line_col_utf16(index: &LineIndex, source: &str, offset: u32) -> (u
     (line, col)
 }
 
-fn locate_related(r: &crate::RelatedLocation) -> LocatedRelated {
-    let index = LineIndex::new(&r.source);
-    let (start_line, start_col) = line_col_utf16(&index, &r.source, r.range.start().into());
-    let (end_line, end_col) = line_col_utf16(&index, &r.source, r.range.end().into());
+fn cached_line_index<'c>(
+    cache: &'c mut FxHashMap<(usize, usize), LineIndex>,
+    source: &str,
+) -> &'c LineIndex {
+    let key = (source.as_ptr() as usize, source.len());
+    cache.entry(key).or_insert_with(|| LineIndex::new(source))
+}
+
+fn locate_related(
+    r: &crate::RelatedLocation,
+    cache: &mut FxHashMap<(usize, usize), LineIndex>,
+) -> LocatedRelated {
+    let index = cached_line_index(cache, &r.source);
+    let (start_line, start_col) = line_col_utf16(index, &r.source, r.range.start().into());
+    let (end_line, end_col) = line_col_utf16(index, &r.source, r.range.end().into());
     LocatedRelated {
         path: r.path.clone(),
         start_line,
@@ -105,16 +122,22 @@ pub(crate) fn labelled_message(d: &FileDiagnostic) -> String {
 /// formatter relies on (see the Determinism Guarantee in `SPC-0760`'s
 /// "Behaviour").
 fn locate_all(diagnostics: &[FileDiagnostic]) -> Vec<Located<'_>> {
+    let mut line_indices: FxHashMap<(usize, usize), LineIndex> = FxHashMap::default();
     let mut out: Vec<Located<'_>> = diagnostics
         .iter()
         .map(|d| {
-            let index = LineIndex::new(&d.source);
+            let index = cached_line_index(&mut line_indices, &d.source);
             let range = d.diagnostic.range;
-            let (start_line, start_col) = line_col_utf16(&index, &d.source, range.start().into());
-            let (end_line, end_col) = line_col_utf16(&index, &d.source, range.end().into());
+            let (start_line, start_col) = line_col_utf16(index, &d.source, range.start().into());
+            let (end_line, end_col) = line_col_utf16(index, &d.source, range.end().into());
             let reported_at = d.diagnostic.reported_at();
             let reported = (reported_at != range.start())
-                .then(|| line_col_utf16(&index, &d.source, reported_at.into()));
+                .then(|| line_col_utf16(index, &d.source, reported_at.into()));
+            let related = d
+                .related
+                .iter()
+                .map(|r| locate_related(r, &mut line_indices))
+                .collect();
             Located {
                 rule: d.diagnostic.kind.javac_lint(),
                 fixes: &d.fixes,
@@ -125,11 +148,12 @@ fn locate_all(diagnostics: &[FileDiagnostic]) -> Vec<Located<'_>> {
                 end_col,
                 reported,
                 severity: d.severity,
+                default_severity: d.diagnostic.kind.default_severity(),
                 code: d.diagnostic.code(),
                 name: d.diagnostic.kind.name(),
                 message: labelled_message(d),
                 tags: tag_names(d.diagnostic.kind.tag()),
-                related: d.related.iter().map(locate_related).collect(),
+                related,
                 module: d.module.clone(),
             }
         })
@@ -197,8 +221,8 @@ pub fn format_text_in_project(
                 );
             }
             None => {
-                let line = d.start_line + 1;
-                let col = d.start_col + 1;
+                let line = d.start_line.saturating_add(1);
+                let col = d.start_col.saturating_add(1);
                 let _ = writeln!(
                     out,
                     "{}:{line}:{col}: {label}[{code_ansi}{}{reset}]: {}",
@@ -213,6 +237,27 @@ pub fn format_text_in_project(
     out
 }
 
+/// Replaces `\r\n`, `\r`, and `\n` with a single space so compact output
+/// stays strictly one line per diagnostic (`SPC-0760`).
+fn sanitize_single_line(message: &str) -> Cow<'_, str> {
+    if !message.contains(['\r', '\n']) {
+        return Cow::Borrowed(message);
+    }
+    let mut out = String::with_capacity(message.len());
+    let mut chars = message.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' => {
+                let _ = chars.next_if_eq(&'\n');
+                out.push(' ');
+            }
+            '\n' => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    Cow::Owned(out)
+}
+
 /// Renders diagnostics in the compact single-line machine format (`REQ-3214`):
 /// `file:startLine:startCol:endLine:endCol: severity: code: message`
 /// (1-indexed positions, `/` path separators, no ANSI sequences).
@@ -224,29 +269,24 @@ pub fn format_compact(diagnostics: &[FileDiagnostic]) -> String {
     for d in locate_all(diagnostics) {
         let path = path_to_json_string(&d.path);
         let severity = severity_plain_label(d.severity);
+        let message = sanitize_single_line(&d.message);
         match &d.module {
             Some(module) => {
                 let _ = writeln!(
                     out,
-                    "{path}:{}:{}:{}:{}: {severity}: {}: {} [module {module}]",
-                    d.start_line + 1,
-                    d.start_col + 1,
-                    d.end_line + 1,
-                    d.end_col + 1,
+                    "{path}:1:1:1:1: {severity}: {}: {message} [module {module}]",
                     d.code,
-                    d.message,
                 );
             }
             None => {
                 let _ = writeln!(
                     out,
-                    "{path}:{}:{}:{}:{}: {severity}: {}: {}",
-                    d.start_line + 1,
-                    d.start_col + 1,
-                    d.end_line + 1,
-                    d.end_col + 1,
+                    "{path}:{}:{}:{}:{}: {severity}: {}: {message}",
+                    d.start_line.saturating_add(1),
+                    d.start_col.saturating_add(1),
+                    d.end_line.saturating_add(1),
+                    d.end_col.saturating_add(1),
                     d.code,
-                    d.message,
                 );
             }
         }
@@ -308,21 +348,33 @@ pub fn render_with_skipped_extensions(
 ) -> String {
     let mut rendered = render(format, diagnostics, color, tool_version);
     if format == OutputFormat::Json && !skipped.is_empty() {
-        rendered.push_str(
-            &serde_json::json!({
-                "skipped_extensions": skipped.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
-                "message": vlie_workspace::skipped_extensions_notice(skipped, vlie_project::TrustPolicy::UserList),
-            })
-            .to_string(),
-        );
-        rendered.push('\n');
+        let notice = serde_json::json!({
+            "skipped_extensions": skipped.iter().map(|path| path_to_json_string(path)).collect::<Vec<_>>(),
+            "message": vlie_workspace::skipped_extensions_notice(skipped, vlie_project::TrustPolicy::UserList),
+        });
+        let _ = writeln!(rendered, "{notice}");
     }
     rendered
 }
 
-fn source_record(path: &Path, source: vlie_lsp::session::TextSource) -> serde_json::Value {
+/// Normalize, sort, and deduplicate text provenance records by `/`-normalized
+/// path, keeping the last entry when duplicate paths appear.
+pub(crate) fn normalize_text_sources(
+    sources: &[(PathBuf, vlie_lsp::session::TextSource)],
+) -> Vec<(String, vlie_lsp::session::TextSource)> {
+    let mut by_path: FxHashMap<String, vlie_lsp::session::TextSource> = FxHashMap::default();
+    for (path, source) in sources {
+        by_path.insert(path_to_json_string(path), *source);
+    }
+    let mut normalized: Vec<(String, vlie_lsp::session::TextSource)> =
+        by_path.into_iter().collect();
+    normalized.sort_by(|a, b| a.0.cmp(&b.0));
+    normalized
+}
+
+fn source_record(path: &str, source: vlie_lsp::session::TextSource) -> serde_json::Value {
     serde_json::json!({
-        "file": path_to_json_string(path),
+        "file": path,
         "text_source": source.name(),
     })
 }
@@ -413,11 +465,7 @@ pub fn render_check_in_project(
     project_dir: Option<&Path>,
 ) -> String {
     if let Some(document) = check_document(format, diagnostics, tool_version, text_sources) {
-        let mut rendered = serde_json::to_string_pretty(&document).unwrap_or_default();
-        if format == OutputFormat::Gitlab && !text_sources.is_empty() {
-            rendered.push('\n');
-        }
-        return rendered;
+        return serde_json::to_string_pretty(&document).unwrap_or_default();
     }
     let render_base = || {
         if format == OutputFormat::Text && project_dir.is_some() {
@@ -430,16 +478,18 @@ pub fn render_check_in_project(
         return render_base();
     }
     let mut rendered = render_base();
-    let mut sources = text_sources.to_vec();
-    sources.sort_by(|a, b| a.0.cmp(&b.0));
-    sources.dedup();
+    let sources = normalize_text_sources(text_sources);
     if matches!(format, OutputFormat::Json | OutputFormat::Agent) {
+        let by_path: FxHashMap<&str, vlie_lsp::session::TextSource> = sources
+            .iter()
+            .map(|(path, source)| (path.as_str(), *source))
+            .collect();
         let mut output = String::new();
         for line in rendered.lines() {
             if let Ok(mut object) = serde_json::from_str::<serde_json::Value>(line) {
-                if let Some((_, source)) = sources
-                    .iter()
-                    .find(|(path, _)| object["file"] == path_to_json_string(path))
+                if let Some(source) = object["file"]
+                    .as_str()
+                    .and_then(|file| by_path.get(file).copied())
                 {
                     object["text_source"] = serde_json::json!(source.name());
                 }
@@ -448,25 +498,20 @@ pub fn render_check_in_project(
                 let _ = writeln!(output, "{line}");
             }
         }
-        for (path, source) in sources {
-            let object = source_record(&path, source);
+        for (path, source) in &sources {
+            let object = source_record(path, *source);
             let _ = writeln!(output, "{object}");
         }
         return output;
     }
     if format == OutputFormat::Github {
-        for (path, source) in sources {
-            let escaped = escape_github_property(&path_to_json_string(&path));
+        for (path, source) in &sources {
+            let escaped = escape_github_property(path);
             let _ = writeln!(rendered, "{escaped}: text_source={}", source.name());
         }
     } else {
-        for (path, source) in sources {
-            let _ = writeln!(
-                rendered,
-                "{}: text_source={}",
-                path_to_json_string(&path),
-                source.name()
-            );
+        for (path, source) in &sources {
+            let _ = writeln!(rendered, "{path}: text_source={}", source.name());
         }
     }
     rendered
@@ -558,42 +603,10 @@ fn json_object(d: &Located<'_>) -> serde_json::Value {
     object
 }
 
-/// SARIF `level`, per `SPC-0760`'s mapping (`error→error`,
-/// `warning→warning`, `info→note`). SARIF has no fourth level distinct from `note`, so `Hint`
-/// collapses into it too — SARIF consumers (GitHub Code Scanning, etc.) have
-/// no lower tier to place it in.
-fn severity_sarif_level(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-        Severity::Information | Severity::Hint => "note",
-    }
-}
-
 /// `path` as the `file` field of a JSON diagnostic writes it.
 #[must_use]
 pub fn path_to_json_string(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
-}
-
-/// A version- and OS-stable fingerprint for one diagnostic, shared by SARIF
-/// `partialFingerprints["vlie/v1"]` and GitLab Code Quality `fingerprint` so
-/// consumers can match a finding across runs and toolchains (`REQ-3216`): the
-/// 64-bit xxHash3 digest over length-framed `/` normalized path bytes,
-/// little-endian 0-indexed line/UTF-16-column bounds, and length-framed
-/// diagnostic code bytes, formatted as 16 lowercase hex digits.
-fn diagnostic_fingerprint(d: &Located<'_>) -> String {
-    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    let path = path_to_json_string(&d.path);
-    hasher.update(&(path.len() as u64).to_le_bytes());
-    hasher.update(path.as_bytes());
-    hasher.update(&d.start_line.to_le_bytes());
-    hasher.update(&d.start_col.to_le_bytes());
-    hasher.update(&d.end_line.to_le_bytes());
-    hasher.update(&d.end_col.to_le_bytes());
-    hasher.update(&(d.code.len() as u64).to_le_bytes());
-    hasher.update(d.code.as_bytes());
-    format!("{:016x}", hasher.digest())
 }
 
 fn severity_github_level(severity: Severity) -> &'static str {
@@ -655,119 +668,15 @@ pub fn format_github(diagnostics: &[FileDiagnostic]) -> String {
                 let _ = writeln!(
                     out,
                     "::{level} file={path},line={},endLine={},col={},endColumn={},title={title}::{message}",
-                    d.start_line + 1,
-                    d.end_line + 1,
-                    d.start_col + 1,
-                    d.end_col + 1,
+                    d.start_line.saturating_add(1),
+                    d.end_line.saturating_add(1),
+                    d.start_col.saturating_add(1),
+                    d.end_col.saturating_add(1),
                 );
             }
         }
     }
     out
-}
-
-/// Renders diagnostics as a single SARIF 2.1.0 log, deduplicating rules by
-/// code into `runs[0].tool.driver.rules` (`REQ-3228`).
-pub fn format_sarif(diagnostics: &[FileDiagnostic], tool_version: &str) -> String {
-    serde_json::to_string_pretty(&sarif_document(diagnostics, tool_version, &[]))
-        .unwrap_or_default()
-}
-
-fn sarif_document(
-    diagnostics: &[FileDiagnostic],
-    tool_version: &str,
-    text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
-) -> serde_json::Value {
-    let located = locate_all(diagnostics);
-
-    let mut rules: Vec<(&'static str, &'static str, Severity)> = Vec::new();
-    for d in &located {
-        if !rules.iter().any(|(code, _, _)| *code == d.code) {
-            rules.push((d.code, d.name, d.severity));
-        }
-    }
-    rules.sort_by_key(|(code, _, _)| *code);
-
-    let rules_json: Vec<serde_json::Value> = rules
-        .iter()
-        .map(|(code, name, severity)| {
-            serde_json::json!({
-                "id": code,
-                "name": name,
-                "shortDescription": { "text": name },
-                "defaultConfiguration": { "level": severity_sarif_level(*severity) },
-                "helpUri": format!("https://vlie.dev/diagnostics/{code}"),
-            })
-        })
-        .collect();
-
-    let results_json: Vec<serde_json::Value> = located
-        .iter()
-        .map(|d| {
-            let mut properties = serde_json::json!({ "tags": d.tags });
-            if let Some(module) = &d.module {
-                properties["module"] = serde_json::json!(module);
-            }
-            serde_json::json!({
-                "ruleId": d.code,
-                "partialFingerprints": { "vlie/v1": diagnostic_fingerprint(d) },
-                "level": severity_sarif_level(d.severity),
-                "message": { "text": d.message },
-                "properties": properties,
-                "relatedLocations": d.related.iter().enumerate().map(|(id, r)| serde_json::json!({
-                    "id": id,
-                    "message": { "text": r.message },
-                    "physicalLocation": {
-                        "artifactLocation": { "uri": path_to_json_string(&r.path) },
-                        "region": {
-                            "startLine": r.start_line + 1,
-                            "startColumn": r.start_col + 1,
-                            "endLine": r.end_line + 1,
-                            "endColumn": r.end_col + 1,
-                        }
-                    }
-                })).collect::<Vec<_>>(),
-                "locations": [{
-                    "physicalLocation": {
-                        "artifactLocation": { "uri": path_to_json_string(&d.path) },
-                        "region": {
-                            "startLine": d.start_line + 1,
-                            "startColumn": d.start_col + 1,
-                            "endLine": d.end_line + 1,
-                            "endColumn": d.end_col + 1,
-                        }
-                    }
-                }]
-            })
-        })
-        .collect();
-
-    let mut doc = serde_json::json!({
-        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [{
-            "tool": {
-                "driver": {
-                    "name": "vlie",
-                    "version": tool_version,
-                    "rules": rules_json,
-                }
-            },
-            "results": results_json,
-        }]
-    });
-
-    if !text_sources.is_empty() {
-        let mut sources = text_sources.to_vec();
-        sources.sort_by(|a, b| a.0.cmp(&b.0));
-        sources.dedup();
-        let records: Vec<_> = sources
-            .iter()
-            .map(|(path, source)| source_record(path, *source))
-            .collect();
-        doc["runs"][0]["properties"]["textSources"] = serde_json::json!(records);
-    }
-    doc
 }
 
 #[cfg(test)]

@@ -488,8 +488,9 @@ diagnostic it corresponds to or that it has none.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  crates/vlie-lsp/src/diagnostics.rs,
   crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-lsp/src/diagnostics.rs, crates/vlied/src/lib.rs,
+  crates/vlied/src/diagnostics/tests.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
 
@@ -575,7 +576,8 @@ warning, information or hint.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  crates/vlie-lsp/src/diagnostics.rs, crates/vlied/src/lib.rs]
+  crates/vlie-lsp/src/diagnostics.rs,
+  crates/vlied/src/diagnostics/tests.rs]
 
 A user MUST be able to silence any diagnostic whose condition the
 reference compiler doesn't report as an error.
@@ -817,16 +819,16 @@ flicker.
 - revised: 2026-12-24
 - verification: judgement
 - verifier: person
-- tests:
-  [tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
-  tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java,
-  tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
-  crates/vlie-analysis/src/configuration.rs, tests/it/smoke.rs,
-  tests/it/sync_cli.rs, crates/vlie-lsp/tests/it/session.rs,
+- tests: [crates/vlie-analysis/src/configuration.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/diagnostics.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/lib.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlied/src/diagnostics/tests.rs,
+  tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
+  tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
+  tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java,
+  tests/it/smoke.rs, tests/it/sync_cli.rs]
 
 A missing stdlib class or missing dependency class SHOULD be reported as
 a project or classpath configuration problem, not as an error in user

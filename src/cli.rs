@@ -272,7 +272,7 @@ pub enum Commands {
         #[arg(long, requires = "apply")]
         allow_dirty: bool,
         #[command(flatten)]
-        workspace: ScriptWorkspace,
+        workspace: QueryWorkspace,
     },
     /// Run Starlark.
     #[command(
@@ -710,7 +710,7 @@ pub struct NavigationArgs {
     #[arg(long)]
     pub limit: Option<usize>,
     #[command(flatten)]
-    pub workspace: ScriptWorkspace,
+    pub workspace: QueryWorkspace,
 }
 
 /// Arguments of a command that asks about one declaration or position.
@@ -719,7 +719,7 @@ pub struct TargetArgs {
     /// Declaration target: position, qualified name, file/name or simple name.
     pub target: String,
     #[command(flatten)]
-    pub workspace: ScriptWorkspace,
+    pub workspace: QueryWorkspace,
 }
 
 /// Arguments of `check`.
@@ -902,7 +902,7 @@ pub struct SymbolsArgs {
     #[arg(long)]
     pub limit: Option<usize>,
     #[command(flatten)]
-    pub workspace: ScriptWorkspace,
+    pub workspace: QueryWorkspace,
 }
 
 /// Arguments of `outline`.
@@ -914,7 +914,7 @@ pub struct OutlineArgs {
     #[arg(long)]
     pub limit: Option<usize>,
     #[command(flatten)]
-    pub workspace: ScriptWorkspace,
+    pub workspace: QueryWorkspace,
 }
 
 /// What `symbols` searches.
@@ -948,7 +948,7 @@ pub enum KindFilter {
 
 impl Commands {
     /// The workspace flags of a command that queries symbols or types.
-    pub fn query_workspace(&self) -> Option<&ScriptWorkspace> {
+    pub fn query_workspace(&self) -> Option<&QueryWorkspace> {
         Some(match self {
             Commands::Def(query)
             | Commands::TypeDef(query)
@@ -1041,7 +1041,19 @@ pub struct EvaluationOptions {
     pub max_output_bytes: u32,
 }
 
-/// The workspace read by scripts, navigation commands and rename.
+/// The workspace read by navigation commands and rename.
+#[derive(clap::Args)]
+pub struct QueryWorkspace {
+    /// Workspace directory (default: current directory).
+    #[arg(long, value_name = "DIR", default_value = ".")]
+    pub root: PathBuf,
+
+    /// Skip automatic sync and the missing-model hint.
+    #[arg(long)]
+    pub no_sync: bool,
+}
+
+/// The workspace read by Starlark scripts.
 #[derive(clap::Args)]
 pub struct ScriptWorkspace {
     /// Workspace directory (default: current directory).
@@ -1728,6 +1740,25 @@ mod tests {
             check(&root, "vlie");
         })
         .unwrap();
+    }
+
+    #[test]
+    fn base_flag_is_rejected_on_navigation_and_rename_but_accepted_on_scripts() {
+        let terminal = TerminalState::new(false, None);
+        for argv in [
+            &["vlie", "def", "Foo", "--base", "HEAD"][..],
+            &["vlie", "rename", "Foo", "Bar", "--base", "HEAD"][..],
+        ] {
+            let args: Vec<OsString> = argv.iter().map(OsString::from).collect();
+            assert_eq!(parse(&args, terminal).err(), Some(2), "{argv:?}");
+        }
+        for argv in [
+            &["vlie", "run", "script.star", "--base", "HEAD"][..],
+            &["vlie", "eval", "1", "--base", "HEAD"][..],
+        ] {
+            let args: Vec<OsString> = argv.iter().map(OsString::from).collect();
+            assert!(parse(&args, terminal).is_ok(), "{argv:?}");
+        }
     }
 
     #[test]

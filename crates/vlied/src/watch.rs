@@ -6,13 +6,77 @@
 
 mod interrupt;
 mod session;
+#[cfg(test)]
+mod tests;
 
 use std::path::{Path, PathBuf};
 
+use vlie::cli::OutputFormat;
+use vlie_common::Severity;
 use vlie_vfs::{BackgroundScanner, DiskReader, DiskSender, NativeWatcher, ScannerHandle};
 
 use self::session::WatchSession;
-use crate::{Loaded, WatchOptions, emit_watch_output, load_with_baseline, stale_model_diagnostic};
+use crate::{Loaded, WatchScope, load_with_baseline, output, stale_model_diagnostic};
+
+/// Options for [`run_check_watch`].
+#[derive(Clone, Debug)]
+pub struct WatchOptions<'a> {
+    /// Validate structural invariants on each check.
+    pub strict: bool,
+    /// Recorded diagnostic occurrences, restored for each watch report.
+    pub baseline: Option<&'a vlie_workspace::Baseline>,
+    /// Parent daemon process, when a watch runs as a worker.
+    pub daemon_process: Option<u32>,
+    /// Explicit `.vlie.toml` location (`--config`); `None` searches upward from
+    /// the project root.
+    pub config_path: Option<&'a Path>,
+    /// Diagnostic output format.
+    pub format: OutputFormat,
+    /// Whether to emit ANSI color (consulted only by `text`).
+    pub color: bool,
+    /// Destination file for rendered diagnostics (`--output`); `None` writes
+    /// to stdout.
+    pub output_path: Option<&'a Path>,
+    /// Suppress non-error status lines on stderr (`--quiet`).
+    pub quiet: bool,
+    /// Analysis worker threads (`--jobs`); `None` defers to `VLIE_JOBS` and
+    /// `[analysis].jobs`.
+    pub jobs: Option<usize>,
+    /// Limits each check to this scope (`--all`, `[PATHS...]`, `--file`, or
+    /// changed files + dependents by default); the workspace stays fully
+    /// indexed.
+    pub scope: WatchScope,
+    /// Whether a build-model sync ran immediately before starting the watch.
+    pub synced: bool,
+    /// The least severe level reported (`--min-severity`).
+    pub min_severity: Option<Severity>,
+    /// The most diagnostics one batch lists (`--limit`, resolved by
+    /// [`output::limit::result_limit`]); `None` lists every one.
+    pub limit: Option<std::num::NonZeroUsize>,
+    /// The build files changed since the last sync, when no sync brought the
+    /// model up to date: the initial batch says the model is stale (REQ-1132).
+    pub stale_build_files: &'a [PathBuf],
+}
+
+/// Writes one batch's rendered diagnostics to `output_path`, or to `stdout`
+/// when there is none.
+pub(crate) fn emit_watch_output(
+    rendered: &str,
+    output_path: Option<&Path>,
+    stdout: &mut dyn std::io::Write,
+) -> Result<(), WatchError> {
+    match output_path {
+        Some(path) => output::write_report(path, rendered).map_err(|source| WatchError::Output {
+            path: path.to_path_buf(),
+            source,
+        }),
+        None => {
+            write!(stdout, "{rendered}")?;
+            stdout.flush()?;
+            Ok(())
+        }
+    }
+}
 
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
@@ -367,93 +431,5 @@ fn watch_roots<E: std::fmt::Display>(
             roots.len()
         )),
         _ => Ok(()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `--jobs` reaches the watch's loaded session and wins over
-    /// `[analysis].jobs` in `.vlie.toml`.
-    #[test]
-    fn the_jobs_flag_sets_the_session_worker_count() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        std::fs::write(tmp.path().join("A.java"), "class A {}\n").unwrap();
-        std::fs::write(tmp.path().join(".vlie.toml"), "[analysis]\njobs = 3\n").unwrap();
-        let threads = |jobs| {
-            let options = WatchOptions {
-                strict: false,
-                baseline: None,
-                daemon_process: None,
-                stale_build_files: &[],
-                config_path: None,
-                format: vlie::cli::OutputFormat::Text,
-                color: false,
-                output_path: None,
-                quiet: true,
-                jobs,
-                scope: crate::WatchScope::All,
-                synced: false,
-                min_severity: None,
-                limit: None,
-            };
-            load_for_watch(tmp.path(), &options, &mut |_| {})
-                .unwrap()
-                .jobs
-                .threads()
-        };
-        assert_eq!(threads(None), 3);
-        assert_eq!(threads(Some(1)), 1);
-    }
-
-    /// A watcher that registers no root is no change source, while one that
-    /// registers any root is.
-    #[test]
-    fn a_watcher_over_no_registered_root_fails() {
-        let roots = vec![PathBuf::from("/a"), PathBuf::from("/b")];
-        let error = watch_roots(&roots, |_| Err("denied")).unwrap_err();
-        assert!(error.contains("none of the 2"), "{error}");
-        assert!(
-            watch_roots(&roots, |root| if root.ends_with("a") {
-                Err("denied")
-            } else {
-                Ok(())
-            })
-            .is_ok()
-        );
-        assert!(watch_roots::<String>(&[], |_| unreachable!()).is_ok());
-    }
-
-    /// When the watcher watches no root and the scanner's thread fails too,
-    /// the watch has no change source and says why for each.
-    #[test]
-    fn both_change_sources_failing_is_no_change_source() {
-        let roots = vec![PathBuf::from("/a")];
-        let watcher: Result<(), String> = watch_roots(&roots, |_| Err("denied"));
-        let scanner: std::io::Result<()> = Err(std::io::Error::other("no thread"));
-        match change_sources(watcher, scanner, &mut std::io::sink()) {
-            Err(WatchError::NoChangeSource { watcher, scanner }) => {
-                assert!(watcher.contains("denied"), "{watcher}");
-                assert_eq!(scanner.to_string(), "no thread");
-            }
-            other => panic!("expected NoChangeSource, got {:?}", other.map(|_| ())),
-        }
-        assert!(matches!(
-            change_sources(
-                Ok(()),
-                Err::<(), _>(std::io::Error::other("no thread")),
-                &mut std::io::sink()
-            ),
-            Ok((Some(()), None))
-        ));
-        assert!(matches!(
-            change_sources(
-                Err::<(), _>("denied".to_string()),
-                Ok(()),
-                &mut std::io::sink()
-            ),
-            Ok((None, Some(())))
-        ));
     }
 }

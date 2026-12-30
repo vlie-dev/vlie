@@ -36,65 +36,65 @@ const STARTUP_TARGET_FILES: usize = 50_000;
 const COLD_START_TARGET_SECS: u64 = 10;
 const WARM_START_TARGET_SECS: u64 = 2;
 
-/// The four workspace numbers of one timing run.
+/// Startup, memory, edit-reanalysis, and library-symbol measurements of one timing run.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct WorkspaceRun {
+pub(crate) struct WorkspaceRun {
     /// Physical source files indexed, excluding additional compilation views.
-    pub files: usize,
+    pub(crate) files: usize,
     /// Time from an empty database until the workspace type index is built.
     /// A persisted type entry leaves its file's item tree unloaded.
-    pub fully_parsed: Duration,
+    pub(crate) fully_parsed: Duration,
     /// Peak resident memory once the workspace is indexed, in bytes.
-    pub peak_rss_after_indexing: Option<u64>,
+    pub(crate) peak_rss_after_indexing: Option<u64>,
     /// Resident memory once the workspace is indexed, with every file closed,
     /// in bytes.
-    pub rss_after_indexing: Option<u64>,
+    pub(crate) rss_after_indexing: Option<u64>,
     /// Peak resident memory once the cold run's content indexes are written
     /// to the store too, in bytes: the high-water mark of a first start.
-    pub peak_rss_after_persisting: Option<u64>,
+    pub(crate) peak_rss_after_persisting: Option<u64>,
     /// Resident memory once the content indexes are written, in bytes; it
     /// counts the store's mapped pages the run touched.
-    pub rss_after_persisting: Option<u64>,
+    pub(crate) rss_after_persisting: Option<u64>,
     /// Private memory after persistence, excluding reclaimable mapped pages.
-    pub private_after_persisting: Option<u64>,
+    pub(crate) private_after_persisting: Option<u64>,
     /// Time to re-analyze one file after an edit inside one method body, or
     /// `None` when no file has a method body to edit.
-    pub edit_reanalysis: Option<Duration>,
+    pub(crate) edit_reanalysis: Option<Duration>,
     /// What searching the classpath's types and members cost, or `None` when
     /// the workspace has no classpath archive.
     #[serde(default)]
-    pub library_symbols: Option<LibrarySymbolRun>,
+    pub(crate) library_symbols: Option<LibrarySymbolRun>,
 }
 
 /// The `workspace/symbol` search of the classpath's archives in one timing
 /// run: the cold run builds each archive's symbol index and stores it, and
 /// every later run reads them from the library cache (SPC-0270).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct LibrarySymbolRun {
+pub(crate) struct LibrarySymbolRun {
     /// Archives on the classpath.
-    pub archives: usize,
+    pub(crate) archives: usize,
     /// Time of the first search with dependencies, which brings every
     /// archive's symbol index in.
-    pub first_search: Duration,
+    pub(crate) first_search: Duration,
     /// The fastest of the following searches, each for a new query.
-    pub repeat_search: Duration,
+    pub(crate) repeat_search: Duration,
     /// Class indexes this run built from archives rather than the cache.
-    pub class_indexes_built: usize,
+    pub(crate) class_indexes_built: usize,
     /// Symbol indexes this run built from archives rather than the cache.
-    pub symbol_indexes_built: usize,
+    pub(crate) symbol_indexes_built: usize,
 }
 
 /// Bytes one never-evicted query retains per file, over a sample.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct QueryRetained {
+pub(crate) struct QueryRetained {
     /// The query's name.
-    pub query: String,
+    pub(crate) query: String,
     /// Files sampled.
-    pub files: usize,
+    pub(crate) files: usize,
     /// Mean bytes retained per file.
-    pub mean_bytes: f64,
+    pub(crate) mean_bytes: f64,
     /// Bytes retained per KiB of source text.
-    pub bytes_per_source_kib: f64,
+    pub(crate) bytes_per_source_kib: f64,
 }
 
 /// What a child reports on its one line of output.
@@ -111,7 +111,7 @@ enum ChildReport {
 /// # Errors
 ///
 /// Returns `Err` when cache setup, re-execution, or a child fails.
-pub fn run_workspace(
+pub(crate) fn run_workspace(
     project_dir: &Path,
     runs: usize,
     sample: usize,
@@ -125,6 +125,15 @@ pub fn run_workspace(
     }
     let exe = std::env::current_exe()?;
     let project_dir = std::path::absolute(project_dir)?;
+    if !project_dir.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "project directory {} is not a directory",
+                project_dir.display()
+            ),
+        ));
+    }
     let cache_dir = project_dir.join(".vlie/cache");
     std::fs::create_dir_all(&cache_dir)?;
     // Hold the lock through all children so overlapping benchmarks on the same
@@ -194,7 +203,7 @@ fn reset_caches(cache: &Path) -> std::io::Result<()> {
 /// # Errors
 ///
 /// Returns `Err` for an unknown mode or a failed measurement or report.
-pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
+pub(crate) fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Result<()> {
     let report = match mode {
         "timings" => ChildReport::Timings(Box::new(measure_timings(project_dir)?)),
         "retained" => ChildReport::Retained {
@@ -255,7 +264,9 @@ fn spawn_child(
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let line = stdout.lines().last().unwrap_or_default();
-    serde_json::from_str(line).map_err(std::io::Error::other)
+    serde_json::from_str(line).map_err(|error| {
+        std::io::Error::other(format!("parsing bench child '{mode}' output: {error}"))
+    })
 }
 
 fn unexpected_child() -> std::io::Error {
@@ -329,6 +340,9 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
 fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
     use vlie_service::{SearchScope, workspace_symbols};
     let archives = db.classpath()?.jars(db).len();
+    if archives == 0 {
+        return None;
+    }
     let search = |query: &str| {
         let started = Instant::now();
         std::hint::black_box(workspace_symbols(db, query, &SearchScope::WorkspaceAndDeps));
@@ -632,120 +646,4 @@ fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn startup_run(files: usize, milliseconds: u64) -> WorkspaceRun {
-        WorkspaceRun {
-            files,
-            fully_parsed: Duration::from_millis(milliseconds),
-            peak_rss_after_indexing: None,
-            rss_after_indexing: None,
-            peak_rss_after_persisting: None,
-            rss_after_persisting: None,
-            private_after_persisting: None,
-            edit_reanalysis: None,
-            library_symbols: None,
-        }
-    }
-
-    #[test]
-    fn startup_report_compares_the_first_and_fastest_later_runs_with_strict_targets() {
-        let run = |milliseconds| startup_run(50_000, milliseconds);
-        let report = render_report(&[run(9_500), run(2_500), run(2_000)], None);
-        assert!(report.contains("Workspace of 50000 file(s)"));
-        assert!(report.contains("cold  9.500s (target under 10 s: met)"));
-        assert!(report.contains("warm  2.000s (0.500s spread; target under 2 s: missed)"));
-
-        let report = render_report(&[run(10_000), run(1_500)], None);
-        assert!(report.contains("cold  10.000s (target under 10 s: missed)"));
-        assert!(report.contains("warm  1.500s (0.000s spread; target under 2 s: met)"));
-    }
-
-    #[test]
-    fn startup_report_names_reference_size_and_missing_warm_sample() {
-        for files in [49_999, 50_001] {
-            let report = render_report(&[startup_run(files, 500)], None);
-            assert!(report.contains(&format!("Workspace of {files} file(s)")));
-            assert!(report.contains("Startup targets are stated for 50,000 files"));
-            assert!(report.contains("warm  n/a (target under 2 s: no measurement)"));
-        }
-    }
-
-    #[test]
-    fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data() {
-        let project = tempfile::tempdir().unwrap();
-        let library_cache = project.path().join(".vlie/cache/workspace-bench");
-        let store_base =
-            vlie_def::persist::workspace_store_dir_in(project.path(), &library_cache.join("vlie"));
-        let store = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
-        let other_format =
-            store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
-        let other_cache = vlie_stubs::default_cache_dir(Some(project.path()));
-        for directory in [&store, &other_format, &library_cache, &other_cache] {
-            std::fs::create_dir_all(directory).unwrap();
-            std::fs::write(directory.join("prior-run"), "").unwrap();
-        }
-
-        reset_caches(&library_cache).unwrap();
-        assert!(!store.exists());
-        assert!(!library_cache.exists());
-        assert!(!other_format.exists());
-        assert!(other_cache.join("prior-run").is_file());
-        reset_caches(&library_cache).unwrap();
-    }
-
-    #[test]
-    fn min_spread_reports_the_minimum_and_the_range_above_it() {
-        assert_eq!(min_spread([3.0, 1.0, 2.0].into_iter()), Some((1.0, 2.0)));
-        assert_eq!(min_spread(std::iter::empty()), None);
-    }
-
-    #[test]
-    fn the_report_gives_the_library_symbol_warm_start() {
-        let run = |first: u64, built: usize| WorkspaceRun {
-            files: 3,
-            fully_parsed: Duration::from_millis(500),
-            peak_rss_after_indexing: None,
-            rss_after_indexing: None,
-            peak_rss_after_persisting: None,
-            rss_after_persisting: None,
-            private_after_persisting: None,
-            edit_reanalysis: None,
-            library_symbols: Some(LibrarySymbolRun {
-                archives: 7,
-                first_search: Duration::from_millis(first),
-                repeat_search: Duration::from_millis(4),
-                class_indexes_built: built,
-                symbol_indexes_built: built,
-            }),
-        };
-        let report = render_report(&[run(9_000, 7), run(300, 0)], None);
-        assert!(report.contains("Library symbols over 7 archive(s)"));
-        assert!(report.contains("first search, cold         9.000s (7 class and 7 symbol"));
-        assert!(report.contains("first search, hot          0.300s"));
-        assert!(report.contains("warm start with libraries  0.800s"));
-        assert!(report.contains("indexes built, hot         0"));
-    }
-
-    #[test]
-    fn the_report_says_when_retained_bytes_are_unavailable() {
-        let run = WorkspaceRun {
-            files: 3,
-            fully_parsed: Duration::from_millis(10),
-            peak_rss_after_indexing: Some(1_048_576),
-            rss_after_indexing: None,
-            peak_rss_after_persisting: Some(2_097_152),
-            rss_after_persisting: None,
-            private_after_persisting: None,
-            edit_reanalysis: None,
-            library_symbols: None,
-        };
-        let report = render_report(&[run], None);
-        assert!(report.contains("time to FullyParsed, cold  0.010s"));
-        assert!(report.contains("time to FullyParsed, warm  n/a"));
-        assert!(report.contains("RSS, every file closed     n/a"));
-        assert!(report.contains("peak RSS after persisting  2.0 MiB"));
-        assert!(report.contains("--features alloc-stats"));
-    }
-}
+mod tests;
