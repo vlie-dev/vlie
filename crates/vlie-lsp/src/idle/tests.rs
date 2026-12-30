@@ -325,9 +325,11 @@ async fn an_idle_tick_waits_for_a_sync() {
 fn an_idle_tick_leaves_the_shutdown_flush_alone() {
     let mut state = ServerState::for_test();
     state.shutting_down = true;
+    state.workspace.idle.purge_due = true;
     let later = state.workspace.idle.quiet_since + FLUSH_AFTER;
     assert_eq!(tick(&mut state, later), None);
     assert!(!state.workspace.idle.done.contains(&Action::Flush));
+    assert!(state.workspace.idle.purge_due);
 }
 
 /// SPC-0260: an open document turns the flush into a sweep after 30
