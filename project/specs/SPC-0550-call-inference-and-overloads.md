@@ -301,13 +301,14 @@ checking spread compatibility against `kotlin_view::vararg_parameter`),
 trailing lambdas outside `(...)`, local functions (which route through
 `Callee::Function` rather than positional `Callee::Value`, and validate
 via `KotlinSelection`), function-type `invoke` (which selects built-in
-`invoke` forms through `KotlinSelection` and falls back to extension
-`invoke` candidates when the built-in forms do not apply), operator
-convention calls (`operator_selection` consumes `map_arguments`'s
-boolean outcome), and rejection of named arguments to Java source and
-bytecode callees (`K11006`). A candidate whose mapping fails is
-inapplicable; the selected candidate passes its mapped call-site-ordered
-formal types once to the check phase:
+`invoke` forms through `KotlinSelection` and falls back to the extension
+`invoke` candidates that take the function value when the built-in forms
+do not apply; when there is none, the built-in forms are diagnosed),
+operator convention calls (`operator_selection` consumes
+`map_arguments`'s boolean outcome), and rejection of named arguments to
+Java source and bytecode callees (`K11006`). A candidate whose mapping
+fails is inapplicable; the selected candidate passes its mapped
+call-site-ordered formal types once to the check phase:
 
 1. Evaluate the receiver standalone, with no expected type.
 2. Pre-resolve per-argument expected types via `resolve_call_targets`

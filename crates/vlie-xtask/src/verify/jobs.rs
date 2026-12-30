@@ -58,6 +58,9 @@ pub(super) enum TestTool {
     Kotlinc,
     /// Maven, with the plugins the offline tests build with.
     Maven,
+    /// The Rust `rust-toolchain.toml` pins. Without it, rustup would download
+    /// it in the middle of the first test that starts a Rust tool here.
+    Rust,
 }
 
 /// The job that runs the tests of one crate.
@@ -408,6 +411,13 @@ pub(super) mod tests {
         };
         assert_eq!(with(TestTool::Android), ["vlie-project"]);
         assert_eq!(with(TestTool::Bazel), ["vlie-project", "vlie-workspace"]);
+    }
+
+    /// Its tests start the `cargo` and the `rustfmt` the repository pins.
+    #[test]
+    fn the_job_of_xtask_installs_rust() {
+        let (_, graph) = workspace();
+        assert_eq!(graph.test_tools["vlie-xtask"], [TestTool::Rust]);
     }
 
     #[test]

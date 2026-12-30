@@ -409,6 +409,7 @@ coverage (`REQ-9433`).
 | `K11002` | `explicit-type-argument-recovery-and-mapping`                 | recovery   | Explicit Type Argument Recovery And Mapping.                                                                         |
 | `K11002` | `extension-over-member-of-another-arity`                      | near-miss  | Extension Over Member Of Another Arity.                                                                              |
 | `K11002` | `factory-function-beside-interface-arity`                     | fires      | Factory Function Beside Interface Arity.                                                                             |
+| `K11002` | `function-value-invoke-over-unfit-extension`                  | fires      | a call that the `invoke` of a function value refuses, beside an extension `invoke` on another type                   |
 | `K11002` | `generic-constructor-infers-arguments`                        | near-miss  | Generic Constructor Infers Arguments.                                                                                |
 | `K11002` | `generic-library-call-with-one-arity-match`                   | binary     | Generic Library Call With One Arity Match.                                                                           |
 | `K11002` | `hidden-receiver-property-getter-near-miss`                   | fires      | Hidden Receiver Property Getter Near Miss.                                                                           |
@@ -484,6 +485,7 @@ coverage (`REQ-9433`).
 | `K11003` | `explicit-type-argument-callback-targeting`                   | near-miss  | Explicit Type Argument Callback Targeting.                                                                           |
 | `K11003` | `explicit-type-argument-selects-generic-overload`             | near-miss  | Explicit Type Argument Selects Generic Overload.                                                                     |
 | `K11003` | `explicit-type-arguments-type-a-lambda`                       | near-miss  | Explicit Type Arguments Type A Lambda.                                                                               |
+| `K11003` | `extension-invoke-of-a-function-value`                        | fires      | an extension `invoke` takes the function value and not the arguments, whose number the value refuses                 |
 | `K11003` | `extensions-of-other-receivers`                               | fires      | A receiver call or property access where visible extensions all require other receiver types                         |
 | `K11003` | `factory-function-takes-leading-vararg`                       | near-miss  | Factory Function Takes Leading Vararg.                                                                               |
 | `K11003` | `factory-function-takes-trailing-lambda`                      | near-miss  | Factory Function Takes Trailing Lambda.                                                                              |

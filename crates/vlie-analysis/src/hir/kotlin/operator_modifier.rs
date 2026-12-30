@@ -25,7 +25,7 @@ use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 use crate::hir::HirFileCheck;
 use crate::semantic::SemanticContext;
 use crate::semantic::kotlin::modifiers::{has_modifier, modifier_range};
-use crate::semantic::kotlin::resolution::in_scope_type_param_names;
+use crate::semantic::kotlin::resolution::{in_scope_type_param_names, is_type_node};
 
 /// The check that reports K18002 on each `operator` function whose
 /// declaration isn't one its convention can call.
@@ -516,13 +516,6 @@ fn has_default(param: &SyntaxNode) -> bool {
 
 fn type_child(node: &SyntaxNode) -> Option<SyntaxNode> {
     node.children().find(|c| is_type_node(c.kind()))
-}
-
-fn is_type_node(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_NULLABLE_TYPE | SyntaxKind::KT_FUNCTION_TYPE
-    )
 }
 
 /// The declared function name.

@@ -217,6 +217,12 @@ jobs:
       - name: Install Gradle
         if: contains(matrix.tools, 'gradle')
         run: mise install gradle
+      # In the repository, rustup downloads the Rust `rust-toolchain.toml` pins
+      # when a tool of it starts, and tests that start one at the same time
+      # break each other's download.
+      - name: Install Rust
+        if: contains(matrix.tools, 'rust')
+        run: rustup toolchain install
       # The API-change scenario compiles its result with javac and kotlinc
       # (REQ-1416).
       - name: Install kotlinc

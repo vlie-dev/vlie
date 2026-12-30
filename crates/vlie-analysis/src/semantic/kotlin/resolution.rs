@@ -81,7 +81,7 @@ const TYPE_POSITION_KINDS: &[SyntaxKind] = &[
 
 /// Kotlin type-node kinds. A `KT_USER_TYPE` is the only *named* form; the rest
 /// are wrappers we descend into to reach the named heads inside them.
-fn is_type_node(kind: SyntaxKind) -> bool {
+pub(crate) fn is_type_node(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::KT_USER_TYPE

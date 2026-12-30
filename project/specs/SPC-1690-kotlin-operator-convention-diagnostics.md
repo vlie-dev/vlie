@@ -231,6 +231,7 @@ take more than one parameter.
 | `K18002` | `equals-not-overriding`                  | fires     | `equals` with another parameter type                              |
 | `K18002` | `equals-extension`                       | fires     | an `equals` extension                                             |
 | `K18002` | `valid-signatures`                       | near-miss | a signature each convention accepts                               |
+| `K18002` | `parenthesized-types`                    | near-miss | a receiver or return type in parentheses                          |
 | `K18002` | `without-modifier`                       | near-miss | the same names without `operator`                                 |
 | `K18002` | `step-with-parameter`                    | near-miss | `inc` with a value parameter                                      |
 | `K18002` | `unresolved-type`                        | unknown   | an unresolved parameter type                                      |

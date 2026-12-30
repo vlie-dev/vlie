@@ -1,0 +1,24 @@
+## Source
+//! tests: K11003 extension-invoke-of-a-function-value
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class Tag
+
+operator fun (() -> Int).invoke(tag: Tag): String = "t"
+
+fun use(plain: () -> Int) {
+    val text: String = plain.invoke(Tag())
+    plain.invoke(1) //~ K11003
+}
+
+fun local(plain: (String) -> Int) {
+    fun ((String) -> Int).invoke(tag: Tag, n: Int): Int = n
+    plain.invoke(Tag(), 1)
+    plain.invoke("", 1) //~ K11003
+}
+
+## Diagnostics
+  (count: 2)
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  11:5..11:20   "plain.invoke(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  17:5..17:24   "plain.invoke("", 1)"

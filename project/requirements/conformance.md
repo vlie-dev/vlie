@@ -517,6 +517,7 @@ rules of its own release, as javac 27 applies them for that release.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_parenthesized_types.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
   crates/vlie-service/tests/mapped_member_completion.rs,

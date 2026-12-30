@@ -245,12 +245,27 @@ pub(super) fn call_names<'db>(
 
 /// The selected extension level and whether it is applicable rather than a
 /// recovery level.
+///
+/// Every function value has a built-in `invoke`, so an extension `invoke`
+/// takes part in its call only when it takes the value: kotlinc ranks a wrong
+/// receiver below wrong arguments of the built-in one.
 pub(super) fn call_names_with_applicability<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
     fallback: ArityFallback,
 ) -> (smallvec::SmallVec<[ResolvedName<'db>; 1]>, bool) {
+    let calls_function = call.method_name == vlie_resolve::ConventionName::Invoke.as_str()
+        && matches!(receiver.kind(ctx.db), TypeKind::Function { .. });
+    // The call itself reports a receiver that can be null.
+    let function_value = calls_function
+        .then(|| Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull));
+    let competes = |name: &ResolvedName<'db>| {
+        function_value.is_none_or(|value| {
+            matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })
+                || takes_value(ctx, name, value)
+        })
+    };
     let receiver_matched = Cell::new(false);
     let mut names = super::call::extensions_in_scope_matching(
         ctx,
@@ -258,13 +273,21 @@ pub(super) fn call_names_with_applicability<'db>(
         call.method_name,
         receiver,
         &|name| {
-            receiver_matched.set(true);
-            name_applies(ctx, call, receiver, name)
+            competes(name) && {
+                receiver_matched.set(true);
+                name_applies(ctx, call, receiver, name)
+            }
         },
     );
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
         return (
-            super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver),
+            super::call::extensions_in_scope_matching(
+                ctx,
+                call.expr_id,
+                call.method_name,
+                receiver,
+                &competes,
+            ),
             false,
         );
     }

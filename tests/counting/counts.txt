@@ -33,7 +33,7 @@ flow flow_state_words 704
 semantic-checks syntax_check_files 2
 semantic-checks syntax_check_visits 645
 semantic-checks semantic_files 2
-semantic-checks semantic_visits 831
+semantic-checks semantic_visits 845
 semantic-checks hir_check_bodies 7
 semantic-checks type_param_owners 385
 collection files_collected 2
@@ -249,7 +249,7 @@ check K06004 7
 check K06005 7
 check K06006 7
 check K06007 7
-check K06008 7
+check K06008 21
 check K06009 7
 check K06010 3
 check K06011 7
