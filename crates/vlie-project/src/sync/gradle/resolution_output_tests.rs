@@ -499,6 +499,14 @@ gradle.projectsEvaluated {
     assert vlieCompilesNothing(taskCycle)
     taskCycle.dependencies << gradle.rootProject.tasks.create('probeCompile', JavaCompile)
     assert !vlieCompilesNothing(taskCycle)
+    def kotlinCycle = new VlieProbeTask(dependencies: [
+        gradle.rootProject.tasks.create('compileProbeKotlin')
+    ])
+    assert !vlieCompilesNothing(kotlinCycle)
+    def nativeCpp = new VlieProbeTask(dependencies: [
+        gradle.rootProject.tasks.create('compileJava_pluginExecutableJava_pluginCpp')
+    ])
+    assert vlieCompilesNothing(nativeCpp)
 }
 "#,
     );
