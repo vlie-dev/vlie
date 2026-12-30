@@ -10,11 +10,13 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_002.java,
+  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_inaccessible_static_member.java,
+  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_static_member_of_the_same_package_negative.java,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
 
 When a Java single-type or single-static import names a type or member
@@ -23,7 +25,10 @@ when a Kotlin named import's path matches no type in the index, the
 import resolver MUST report J03001 UnresolvedImport in a Java file or
 K03001 in a Kotlin file and record the import as unresolved. A Java
 single-static import MUST also report J03001 when its resolved owner has
-only instance fields or methods of the imported name.
+only instance fields or methods of the imported name, or only static
+members of that name that some class of the importing package can't use
+(JLS 7.5.3). Neither that import nor a static import on demand MUST
+bring such a member into scope.
 
 ## REQ-4251
 

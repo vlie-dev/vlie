@@ -1,7 +1,7 @@
 //! tests: K13007 near-miss
 //! tests: K13008 near-miss
 //! no-stdlib-modules: client
-//! verdict: kotlinc 2.4.20 reject h=ddf6b0e40422d473 RETURN_TYPE_MISMATCH_ON_OVERRIDE@19:36
+//! verdict: kotlinc 2.5.0 reject h=ddf6b0e40422d473 RETURN_TYPE_MISMATCH_ON_OVERRIDE@19:36
 // ===== file: Page.kt =====
 // MODULE: model
 interface Page<T> : List<T>

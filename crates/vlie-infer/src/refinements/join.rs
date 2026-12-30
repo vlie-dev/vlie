@@ -126,6 +126,20 @@ pub(crate) fn common_facts<'db>(
     left: &[(NarrowTarget<'db>, Narrowing<'db>)],
     right: &[(NarrowTarget<'db>, Narrowing<'db>)],
 ) -> NarrowingVec<'db> {
+    common_facts_with(ctx.db, ctx.view, left, right)
+}
+
+/// [`common_facts`] parameterized directly by `db` and `view` so layer merges
+/// can reuse it without an [`InferenceContext`].
+pub(super) fn common_facts_with<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    left: &[(NarrowTarget<'db>, Narrowing<'db>)],
+    right: &[(NarrowTarget<'db>, Narrowing<'db>)],
+) -> NarrowingVec<'db> {
+    if left.is_empty() || right.is_empty() {
+        return Vec::new();
+    }
     let group = |facts: &[(NarrowTarget<'db>, Narrowing<'db>)]| {
         let mut by_target =
             FxHashMap::<NarrowTarget<'db>, SmallVec<[Narrowing<'db>; 2]>>::default();
@@ -143,7 +157,7 @@ pub(crate) fn common_facts<'db>(
     for (target, left_facts) in left {
         if let Some(right_facts) = right.get(&target) {
             common.extend(
-                join_narrowings(ctx.db, ctx.view, &left_facts, right_facts)
+                join_narrowings(db, view, &left_facts, right_facts)
                     .into_iter()
                     .map(|fact| (target.clone(), fact)),
             );

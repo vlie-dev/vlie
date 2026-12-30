@@ -44,9 +44,14 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_stdlib_in_place_lambda.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_dead_code_after_jump.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_diverging_initializer.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExplicitLambdaLabelHidesImplicitOne.kt,
   crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
-  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_extension-receiver.kt]
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_extension-receiver.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NestedInPlaceLambdaNeverCompletes.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaEarlyReturnAssignsValIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnAssignsValIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnSkipsAssignment.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every
 path, the flow analysis MUST report K21001 UninitializedVariable unless
@@ -98,7 +103,7 @@ assignment compiler plugin, an `=` that the plugin turns into a call of
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_call_result_target.kt,
@@ -109,7 +114,8 @@ assignment compiler plugin, an `=` that the plugin turns into a call of
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_member_assign_operator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_missing_operator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_unrelated_receiver.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_wrong_arity.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_wrong_arity.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignOnSmartCastReceiver.kt]
 
 When the left side of a Kotlin simple assignment (`=`) is a literal,
 call result, operator expression, `this`, `if`, or `when`, the syntax

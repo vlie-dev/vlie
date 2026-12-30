@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06008 explicit-generic-callback-tower
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=183cbb04d76cff05
+//! verdict: kotlinc 2.4.21 accept h=00694cd2bf8e600c
 //! language-version: 2.0
 class Host {
     fun run(block: () -> Unit) { block() }

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=5f3235936738604d
+//! verdict: kotlinc 2.5.0 accept h=5f3235936738604d
 //! tests: K11002 correct-arity
 //! expect: none
 class C {

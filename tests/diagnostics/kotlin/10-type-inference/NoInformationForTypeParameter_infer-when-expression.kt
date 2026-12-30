@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=3366b9ff6558f411
+//! verdict: kotlinc 2.5.0 accept h=3366b9ff6558f411
 //! tests: K10003 infer-when-expression
 //! expect: none
 fun describeInt(n: Int): Int = when {

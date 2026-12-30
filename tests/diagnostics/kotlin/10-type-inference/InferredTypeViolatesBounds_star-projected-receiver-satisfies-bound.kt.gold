@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=b20d50ec8024631d
+//! verdict: kotlinc 2.5.0 accept h=b20d50ec8024631d
 //! tests: K10005 star-projected-receiver-satisfies-bound
 open class Animal
 class Dog : Animal()

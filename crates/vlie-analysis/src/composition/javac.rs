@@ -99,6 +99,10 @@ pub(super) fn missing_semicolons(
 /// error is reported, while the mark is where it was found, which for a
 /// missing token are the end of the token before it and the token there.
 ///
+/// A literal with a second fractional part is one the lexer reports here and
+/// javac's parser finds, so the mark holds it back too, and it moves the mark
+/// to the end of the literal, where javac misses the token between the two.
+///
 /// A check on a construct a `;` should follow comes before the `;` is found
 /// missing. `missing_semicolons` maps the token each `;` the parser found
 /// missing should stand before to where it is missing. The parser finds one
@@ -143,11 +147,19 @@ pub(super) fn drop_syntax_errors_javac_drops(
             None => out[i].range.start(),
         };
         let stage = stage(&out[i]);
-        if stage == JavacStage::Syntax && mark.is_some_and(|mark| start <= mark) {
+        // javac reads each fractional part of `1.2.3.4` as a literal of its
+        // own, and its parser finds the first one that nothing separates from
+        // the literal before it.
+        let fraction = out[i].kind == DiagnosticKind::JMalformedFpLit;
+        if (stage == JavacStage::Syntax || fraction) && mark.is_some_and(|mark| start <= mark) {
             dropped[i] = true;
         }
         if matches!(stage, JavacStage::Lexer | JavacStage::Syntax) {
-            mark = Some(start);
+            mark = Some(if fraction {
+                out[i].reported_at()
+            } else {
+                start
+            });
         }
         if !dropped[i] && !reported.insert(out[i].reported_at()) {
             dropped[i] = true;

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=e96fdb83f17e545a
+//! verdict: kotlinc 2.5.0 accept h=e96fdb83f17e545a
 //! tests: K06006 qualified-nested-class-constructor-calls
 //! expect: none
 sealed class Result {

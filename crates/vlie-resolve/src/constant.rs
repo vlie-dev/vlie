@@ -238,6 +238,18 @@ pub fn kotlin_constant_value<'db>(
     kotlin::value(db, func, expr)
 }
 
+/// [`kotlin_constant_value`] in a body the caller holds, such as the one
+/// inference walks.
+pub fn kotlin_constant_value_in<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    fim: &FileImportMap<'db>,
+    expr: ExprId<'db>,
+) -> Option<Constant> {
+    kotlin::value_in(db, func, bwsm, fim, expr)
+}
+
 /// Evaluate the root of a detached Kotlin default lowered in `func`'s
 /// declaration scope, using its parameter's expected type.
 pub fn kotlin_default_value<'db>(

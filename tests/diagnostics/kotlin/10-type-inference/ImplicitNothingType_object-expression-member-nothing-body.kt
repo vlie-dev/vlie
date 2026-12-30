@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d441206c12f3305d
+//! verdict: kotlinc 2.5.0 accept h=d441206c12f3305d
 //! tests: K10002 object-expression-member-nothing-body
 //! expect: none
 // A member of the object an expression body returns has a body of its own,

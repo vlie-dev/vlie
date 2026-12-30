@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=2cb0b3b8394cb167 SMARTCAST_IMPOSSIBLE@6:52
+//! verdict: kotlinc 2.5.0 reject h=2cb0b3b8394cb167 SMARTCAST_IMPOSSIBLE@6:52
 class RequiredBox(var value: String?)
 fun acceptRequired(optional: String?, required: String) {}
 

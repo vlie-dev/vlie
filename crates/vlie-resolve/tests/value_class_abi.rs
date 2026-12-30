@@ -99,7 +99,7 @@ fn result_mangling_and_unboxing_match_the_declaring_scope() {
         matches!(&resume.params[0].type_ref, TypeRef::Named { qualifier, name, .. }
         if name.as_str() == "Object" && qualifier.iter().map(Name::as_str).eq(["java", "lang"]))
     );
-    // kotlinc 2.4.20 hashes the full signature when a result type or
+    // The reference kotlinc hashes the full signature when a result type or
     // another parameter triggers mangling.
     for name in [
         "justReturn-d1pmJ48",

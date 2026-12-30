@@ -343,6 +343,8 @@ diagnostics, regenerated with `UPDATE_EXPECT=1`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-bench/src/bench/check.rs,
+  crates/vlie-bench/src/bench/compare.rs]
 
 When a cold benchmark result is faster than the warm one or lands within
 the warm spread, `cargo xtask bench check` MUST warn loudly rather than
@@ -688,16 +690,16 @@ kotlinc install to CI.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-common/src/verdict.rs,
-  crates/vlie-oracle/src/verdict.rs,
+- tests: [crates/vlie-common/src/reference.rs,
+  crates/vlie-common/src/verdict.rs, crates/vlie-oracle/src/verdict.rs,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a fixture's recorded verdict was captured from a different source
 or from a compiler version other than the reference version for its
-target, CI MUST fail that fixture and name the command that re-verifies
-it.
+target or Kotlin language version, CI MUST fail that fixture and name
+the command that re-verifies it.
 
 A verdict is only as current as its last local capture, so this check
 keeps an edited fixture, or a fixture after a compiler upgrade, from
@@ -905,6 +907,7 @@ and a fixture that declares its types in source never reaches that path.
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_full_form_local_val.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25_source_at_24.kt,
   tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_at_stable.kt,

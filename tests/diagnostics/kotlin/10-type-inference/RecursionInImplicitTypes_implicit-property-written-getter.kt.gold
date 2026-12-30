@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=99a730a682736bf2
+//! verdict: kotlinc 2.5.0 accept h=99a730a682736bf2
 //! tests: K10001 implicit-property-written-getter
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

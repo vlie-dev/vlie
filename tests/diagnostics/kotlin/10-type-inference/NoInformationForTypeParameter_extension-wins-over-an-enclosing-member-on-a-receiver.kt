@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=5022427b36d3f1b3 INITIALIZER_TYPE_MISMATCH@33:20 INITIALIZER_TYPE_MISMATCH@41:23
+//! verdict: kotlinc 2.5.0 reject h=5022427b36d3f1b3 INITIALIZER_TYPE_MISMATCH@33:25 INITIALIZER_TYPE_MISMATCH@41:28
 //! tests: K10003 extension-wins-over-an-enclosing-member-on-a-receiver
 // A call on a receiver never means the enclosing class's own member of the
 // name that takes no receiver, so it reaches the extension and no function

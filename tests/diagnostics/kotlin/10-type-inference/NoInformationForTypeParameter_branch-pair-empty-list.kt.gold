@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10003 branch-pair-empty-list
-//! verdict: kotlinc 2.4.20 accept h=c7a59781d2204cb1
+//! verdict: kotlinc 2.5.0 accept h=c7a59781d2204cb1
 //! expect: none
 // The `emptyList()` inside one branch's `Pair` takes its element type from the
 // `Pair` of another branch, so the joined second component is a `List` and its

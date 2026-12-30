@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=3549b97423d45d60
+//! verdict: kotlinc 2.4.21 accept h=7e1f455c17c8383e NEWER_VERSION_IN_SINCE_KOTLIN@82:14 NEWER_VERSION_IN_SINCE_KOTLIN@88:18
 //! language-version: 2.2
 //! api-version: 2.0
 //! expect: none

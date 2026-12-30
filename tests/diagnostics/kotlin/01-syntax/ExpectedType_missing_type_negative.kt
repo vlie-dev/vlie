@@ -6,7 +6,7 @@
 //! tests: K01047 missing-bound
 //! tests: K01058 missing-parameter-type
 //! tests: K01059 missing-side
-//! verdict: kotlinc 2.4.20 accept h=67f1ee375257f160
+//! verdict: kotlinc 2.5.0 accept h=67f1ee375257f160
 // `out` and `suspend` name types where no modifier can stand.
 class out
 

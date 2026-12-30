@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=0342efe47c188aa4 UPPER_BOUND_VIOLATED@28:18 UPPER_BOUND_VIOLATED@38:26
+//! verdict: kotlinc 2.5.0 reject h=0342efe47c188aa4 UPPER_BOUND_VIOLATED@28:18 UPPER_BOUND_VIOLATED@38:26
 package example
 
 interface Bound

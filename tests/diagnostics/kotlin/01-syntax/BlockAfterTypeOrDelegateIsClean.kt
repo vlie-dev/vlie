@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=636c9a5ae43ae29c UNCHECKED_CAST@8:23 UNCHECKED_CAST@9:26 UNCHECKED_CAST@10:82 UNCHECKED_CAST@11:29
+//! verdict: kotlinc 2.5.0 accept h=636c9a5ae43ae29c UNCHECKED_CAST@8:23 UNCHECKED_CAST@9:26 UNCHECKED_CAST@10:82 UNCHECKED_CAST@11:29
 // The `}` after a type closes the block around it, and a `->` inside a type
 // makes no lambda of the block.
 annotation class Mark

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=cc2789f9db4bf498 RETURN_NOT_ALLOWED@18:16 RETURN_NOT_ALLOWED@20:22
+//! verdict: kotlinc 2.5.0 reject h=cc2789f9db4bf498 RETURN_NOT_ALLOWED@18:16 RETURN_NOT_ALLOWED@20:22
 // ===== file: javaMain/Runners.kt =====
 // MODULE: javaMain ->
 package p

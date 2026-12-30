@@ -1,6 +1,6 @@
 ## Source
 //! tests: K08001 bare-type-test-substitution
-//! verdict: kotlinc 2.4.20 reject h=96c21948d0770b9e INITIALIZER_TYPE_MISMATCH@15:24 INITIALIZER_TYPE_MISMATCH@19:31 INITIALIZER_TYPE_MISMATCH@22:19
+//! verdict: kotlinc 2.5.0 reject h=96c21948d0770b9e INITIALIZER_TYPE_MISMATCH@15:28 INITIALIZER_TYPE_MISMATCH@19:35 INITIALIZER_TYPE_MISMATCH@22:33
 // A generic class a test or cast names without type arguments takes them from
 // the type of the tested value.
 interface Either<out A, out B>

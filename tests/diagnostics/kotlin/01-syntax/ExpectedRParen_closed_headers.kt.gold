@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: K01001 closed-headers
-//! verdict: kotlinc 2.4.20 accept h=cb9194501438a18e
+//! verdict: kotlinc 2.5.0 accept h=cb9194501438a18e
 val t: (Int) = 1
 class C(val a: Int)
 var v: Int = 1

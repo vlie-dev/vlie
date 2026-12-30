@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06011 extension-property-does-not-answer-nullable-call
-//! verdict: kotlinc 2.4.20 reject h=2576cc96f97b949c UNSAFE_OPERATOR_CALL@19:30 UNSAFE_CALL@20:26 UNSAFE_INFIX_CALL@21:29 UNSAFE_CALL@22:25
+//! verdict: kotlinc 2.5.0 reject h=2576cc96f97b949c UNSAFE_OPERATOR_CALL@19:30 UNSAFE_CALL@20:26 UNSAFE_INFIX_CALL@21:29 UNSAFE_CALL@22:25
 class A {
     operator fun plus(n: Int): Int = n
     fun run2(n: Int): Int = n

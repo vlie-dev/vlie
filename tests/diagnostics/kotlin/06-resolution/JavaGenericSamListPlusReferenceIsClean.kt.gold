@@ -2,7 +2,7 @@
 //! expect: none
 //! tests: K06008 generic-java-sam-list-plus-reference
 //! from: cashapp/paparazzi/PaparazziPlugin.kt:196
-//! verdict: kotlinc 2.4.20 accept h=a6c7a0abad4d50a2
+//! verdict: kotlinc 2.5.0 accept h=a6c7a0abad4d50a2
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

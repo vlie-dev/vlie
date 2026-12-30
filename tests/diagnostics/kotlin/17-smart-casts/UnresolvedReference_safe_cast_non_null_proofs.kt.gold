@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e21c8afb83301e74
+//! verdict: kotlinc 2.5.0 accept h=e21c8afb83301e74
 //! tests: K06004 safe-cast-non-null-proofs
 interface Origin { val id: Int }
 interface Extra { val extra: Int }

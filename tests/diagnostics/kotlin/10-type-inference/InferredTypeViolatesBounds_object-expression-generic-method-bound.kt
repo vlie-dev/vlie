@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=c67d0a542fda0274 CANNOT_INFER_PARAMETER_TYPE@36:9 ARGUMENT_TYPE_MISMATCH@36:14
+//! verdict: kotlinc 2.5.0 reject h=c67d0a542fda0274 CANNOT_INFER_PARAMETER_TYPE@36:9 ARGUMENT_TYPE_MISMATCH@36:14
 //! tests: K10005 object-expression-generic-method-bound
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

@@ -9,10 +9,13 @@
 //! type arguments, and a Java signature is read in Kotlin types.
 
 mod compare;
+mod delegated;
 mod read;
 
 pub use compare::Comparer;
-use read::{DelegationMode, read_delegated_members, read_members};
+use delegated::delegated_members;
+pub(crate) use delegated::{delegates_member, replaced_by_delegation};
+use read::read_members;
 
 use std::sync::Arc;
 
@@ -64,7 +67,8 @@ pub struct TableParameter<'db> {
 pub struct TableMember<'db> {
     /// The declaring class or interface.
     pub owner: TypeId<'db>,
-    /// The member's index within `owner`.
+    /// The member's index within `owner`. One that `owner` gains by
+    /// delegation comes after those it declares.
     pub index: u32,
     /// The name Kotlin code calls the member by.
     pub name: Name,
@@ -105,16 +109,27 @@ pub struct TableMember<'db> {
     /// The return or property type; `None` when it is inferred or doesn't
     /// resolve.
     pub ty: Option<Type<'db>>,
+    /// The interface declaration that this member, which a class gains by
+    /// delegation, implements.
+    delegates: Option<(TypeId<'db>, u32)>,
     /// The owner of the member's own type parameters, when it declares any.
     method_owner: Option<TypeId<'db>>,
-    /// How many type parameters the member declares.
-    type_parameters: u16,
+    /// The type parameters the member declares.
+    type_parameters: Box<[TableTypeParameter<'db>]>,
+}
+
+/// One type parameter of a [`TableMember`].
+#[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+struct TableTypeParameter<'db> {
+    /// The declared bounds, read as the rest of the signature is: with the
+    /// type arguments of the class. `None` for one that doesn't resolve.
+    bounds: Box<[Option<Type<'db>>]>,
 }
 
 impl TableMember<'_> {
     /// How many type parameters the member declares.
-    pub fn type_parameters(&self) -> u16 {
-        self.type_parameters
+    pub fn type_parameters(&self) -> usize {
+        self.type_parameters.len()
     }
 
     /// The simple name of the declaring type.
@@ -138,6 +153,16 @@ pub struct MemberOverrides {
     pub uncertain: bool,
 }
 
+/// One implementation the class gains by delegating an interface.
+#[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+pub struct DelegatedMember<'db> {
+    /// The implementation, a member of the class.
+    pub member: TableMember<'db>,
+    /// Whether another delegated interface has a member of this signature,
+    /// so the class can't tell which one to call.
+    pub ambiguous: bool,
+}
+
 /// The inherited members of one signature that nothing among them
 /// overrides. A class that inherits more than one has to agree with all.
 #[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
@@ -145,7 +170,7 @@ pub struct MemberSlot {
     /// Positions in [`OverrideTable::inherited`].
     pub members: Vec<usize>,
     /// Whether the class declares a member that is, or may be, of this
-    /// signature.
+    /// signature, or gains one by delegation.
     pub declared: bool,
     /// Whether an inherited member outside the slot may be of this
     /// signature, so the slot's implementations aren't all known.
@@ -165,6 +190,8 @@ pub struct OverrideTable<'db> {
     pub java_superclass: bool,
     /// The members the class declares.
     pub declared: Vec<TableMember<'db>>,
+    /// The members the class gains by delegating an interface.
+    pub delegated: Vec<DelegatedMember<'db>>,
     /// The members of every supertype, then those of `Any`.
     pub inherited: Vec<TableMember<'db>>,
     /// What each of `declared` overrides, by position.
@@ -214,7 +241,7 @@ pub(crate) fn overridden_signatures<'db>(
     let Some(member) = table.declared.iter().find(|member| member.index == index) else {
         return Vec::new();
     };
-    let mut comparer = Comparer::new(db, view);
+    let mut comparer = Comparer::new(db, view, owner);
     table
         .inherited
         .iter()
@@ -261,17 +288,22 @@ fn type_variables<'db>(db: &'db dyn Db, owner: TypeId<'db>, count: usize) -> Vec
         .collect()
 }
 
-#[salsa::tracked(lru = 512, returns(clone))]
-fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'db>> {
-    let (view, class) = (key.view(db), key.class(db));
+/// `class` applied to its own type parameters.
+fn declared_type<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> Type<'db> {
     let parameters = vlie_def::type_decl_in(db, view, class)
         .type_params(db)
         .len();
-    let own_args = type_variables(db, class, parameters)
+    let arguments = type_variables(db, class, parameters)
         .into_iter()
         .map(TypeArg::Invariant)
         .collect();
-    let self_type = applied(db, class, own_args);
+    applied(db, class, arguments)
+}
+
+#[salsa::tracked(lru = 512, returns(clone))]
+fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'db>> {
+    let (view, class) = (key.view(db), key.class(db));
+    let self_type = declared_type(db, view, class);
 
     let cyclic = is_cyclic(db, view, class);
     let mut complete = !cyclic && crate::supertypes::supertypes_resolved(db, view, class);
@@ -315,11 +347,10 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
     }
     inherited.extend(any_members(db, view, class));
 
-    let own_vars = type_variables(db, class, parameters);
-    let own = read_members(db, view, class, &own_vars, DelegationMode::DirectOnly);
-    let own_delegates = read_delegated_members(db, view, class, &own_vars);
-    complete &= own.complete && own_delegates.complete;
+    let own = read_members(db, view, class, &supertype_arguments(db, view, self_type));
+    complete &= own.complete;
     let declared = own.members;
+    let delegated = delegated_members(db, view, self_type, &declared, &mut complete);
 
     let mut by_name: FxHashMap<Name, Vec<usize>> = FxHashMap::default();
     for (position, member) in inherited.iter().enumerate() {
@@ -357,7 +388,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
             .collect()
     };
 
-    let mut comparer = Comparer::new(db, view);
+    let mut comparer = Comparer::new(db, view, class);
     let overrides = declared
         .iter()
         .map(|member| {
@@ -407,8 +438,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
             }
         }
     }
-    let mut delegate_conflicts: Vec<(usize, TableMember<'db>)> = Vec::new();
-    for (slot_idx, slot) in slots.iter_mut().enumerate() {
+    for slot in &mut slots {
         let all = std::mem::take(&mut slot.members);
         slot.members = maximal(&all);
         let Some(&first) = slot.members.first() else {
@@ -418,38 +448,9 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
         slot.declared = visible.is_some_and(|&visible| {
             declared
                 .iter()
+                .chain(delegated.iter().map(|d| &d.member))
                 .any(|m| comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different)
         });
-        if !slot.declared
-            && let Some(&visible) = visible
-            && !own_delegates.members.is_empty()
-        {
-            let matching_delegates: Vec<_> = own_delegates
-                .members
-                .iter()
-                .filter(|m| {
-                    comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different
-                })
-                .collect();
-            match matching_delegates.len() {
-                0 => {}
-                1 => {
-                    slot.declared = true;
-                }
-                _ => {
-                    // Two or more `by` delegation clauses supply the same
-                    // signature without an explicit override on the class:
-                    // expose them as conflicting concrete interface members so
-                    // K13006 reports the conflict.
-                    for delegated in matching_delegates {
-                        let mut conflict_member = delegated.clone();
-                        conflict_member.in_interface = true;
-                        conflict_member.is_abstract = false;
-                        delegate_conflicts.push((slot_idx, conflict_member));
-                    }
-                }
-            }
-        }
         let first = &inherited[first];
         slot.uncertain = by_name.get(&first.name).is_some_and(|named| {
             named.iter().any(|&other| {
@@ -458,11 +459,6 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
             })
         });
     }
-    for (slot_idx, conflict_member) in delegate_conflicts {
-        let pos = inherited.len();
-        inherited.push(conflict_member);
-        slots[slot_idx].members.push(pos);
-    }
     slots.retain(|slot| !slot.members.is_empty());
 
     Arc::new(OverrideTable {
@@ -470,6 +466,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
         cyclic,
         java_superclass,
         declared,
+        delegated,
         inherited,
         overrides,
         slots,
@@ -604,13 +601,15 @@ fn any_members<'db>(
             })
             .collect(),
         ty,
+        delegates: None,
         method_owner: None,
-        type_parameters: 0,
+        type_parameters: Box::default(),
     })
     .collect()
 }
 
-/// The members one supertype declares, read with its type arguments.
+/// The members one supertype declares or gains by delegation, read with its
+/// type arguments.
 #[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
 struct SupertypeMembers<'db> {
     members: Vec<TableMember<'db>>,
@@ -622,7 +621,7 @@ struct SupertypeMembers<'db> {
 #[salsa::tracked(lru = 2048, returns(clone))]
 fn supertype_members<'db>(db: &'db dyn Db, key: SupertypeKey<'db>) -> Arc<SupertypeMembers<'db>> {
     let (view, ty) = (key.view(db), key.ty(db));
-    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+    let Some(base) = class_of(db, ty) else {
         return Arc::new(SupertypeMembers {
             members: Vec::new(),
             complete: false,
@@ -630,21 +629,37 @@ fn supertype_members<'db>(db: &'db dyn Db, key: SupertypeKey<'db>) -> Arc<Supert
             interface: false,
         });
     };
+    let mut read = read_members(db, view, base, &supertype_arguments(db, view, ty));
+    let delegated = delegated_members(db, view, ty, &read.members, &mut read.complete);
+    read.members.extend(delegated.into_iter().map(|d| d.member));
+    Arc::new(read)
+}
+
+fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    }
+}
+
+/// The arguments of the class type `ty`. A raw Java supertype leaves its
+/// variables, which no Kotlin type equals, so a signature naming one stays
+/// uncertain.
+fn supertype_arguments<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Vec<Type<'db>> {
+    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+        return Vec::new();
+    };
     let parameters = vlie_def::type_decl_in(db, view, *base)
         .type_params(db)
         .len();
-    // A raw Java supertype leaves its variables, which no Kotlin type
-    // equals, so a signature naming one stays uncertain.
-    let mut arguments = type_args_as_types(db, *base, args);
-    let raw = arguments.len() < parameters;
-    if raw {
-        arguments = vec![Type::new_error(db); parameters];
+    let arguments = type_args_as_types(db, *base, args);
+    if arguments.len() < parameters {
+        vec![Type::new_error(db); parameters]
+    } else {
+        arguments
     }
-    Arc::new(read_members(
-        db,
-        view,
-        *base,
-        &arguments,
-        DelegationMode::IncludeDelegates,
-    ))
 }

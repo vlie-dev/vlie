@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=ca0efb66a6a8c28f
+//! verdict: kotlinc 2.5.0 accept h=ca0efb66a6a8c28f
 //! tests: K06008 call-tower-priority
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

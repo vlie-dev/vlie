@@ -678,7 +678,9 @@ verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
 Rust workspace, `grammars/`, and `editors/*` (`SPC-0880`). The stable
 Rust release and components are pinned in `rust-toolchain.toml`, which
 `rustup toolchain install` and mise read. Root `mise.toml` pins JDK
-(`temurin-27.0.1.1+4`), Kotlin (`2.4.20`), Node.js (`26.14.0`), Gradle,
+(`temurin-27.0.1.1+4`), Kotlin (the
+[reference kotlinc](SPC-0790-gold-test-harness.md#reference-compilers),
+read from `tests/oracle/reference.toml`), Node.js (`26.14.0`), Gradle,
 Maven, `cargo-nextest`, `cargo-deny`, `cargo-about` (`0.8.4`),
 `cargo-fuzz` (`0.13.1`), `markdownlint-cli2`, and `prettier`. CI sets up
 a pinned mise release with `jdx/mise-action` and `install: false`, then
@@ -700,17 +702,17 @@ carry explicit tool release pins: the `checks` jobs of
 pins Neovim 0.11.5 (its `checks` job also runs the `stable` and
 `nightly` releases, which move) plus the commits of nvim-cmp,
 cmp-nvim-lsp, blink.cmp and nvim-treesitter; and
-`.github/workflows/build-and-test.yml` downloads
-`kotlin-stdlib-2.4.20.jar` and its sources jar (each verified by SHA-256
-checksum), runs the JDK 27 `jimage` 1.1 test (`REQ-6036, REQ-6037`) on
-the `java` pin of `mise.toml`, and pins Gradle 5.5.1 with
-`java@temurin-11.0.33.1+1` for the legacy Gradle model test (REQ-8721).
-Every GitHub Action in `.github/workflows/` is pinned to a full commit
-SHA, every job pins an explicit runner image release (never `*-latest`,
-though weekly runner image updates can shift preinstalled system
-packages), and each tool pin moves in a dedicated commit alongside any
-fixes required by the new release (or immediately if a pinned release
-becomes unavailable upstream).
+`.github/workflows/build-and-test.yml` downloads the reference kotlinc's
+`kotlin-stdlib` jar (verified by the SHA-256 checksum
+`tests/oracle/reference.toml` states), runs the JDK 27 `jimage` 1.1 test
+(`REQ-6036, REQ-6037`) on the `java` pin of `mise.toml`, and pins Gradle
+5.5.1 with `java@temurin-11.0.33.1+1` for the legacy Gradle model test
+(REQ-8721). Every GitHub Action in `.github/workflows/` is pinned to a
+full commit SHA, every job pins an explicit runner image release (never
+`*-latest`, though weekly runner image updates can shift preinstalled
+system packages), and each tool pin moves in a dedicated commit
+alongside any fixes required by the new release (or immediately if a
+pinned release becomes unavailable upstream).
 
 The manifest fuzz job in `code-checks.yml` and the fuzzing jobs in
 `fuzz.yml` pin `nightly-2026-12-23` for sanitizer instrumentation

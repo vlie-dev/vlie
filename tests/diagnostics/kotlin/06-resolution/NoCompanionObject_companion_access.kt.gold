@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=f7a7dc6b4f10fc78
+//! verdict: kotlinc 2.5.0 accept h=f7a7dc6b4f10fc78
 //! tests: K06009 companion-access
 //! expect: none
 class Foo {

@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e3b79c129833ade3
+//! verdict: kotlinc 2.5.0 accept h=e3b79c129833ade3 RETURN_VALUE_NOT_USED@48:39 RETURN_VALUE_NOT_USED@59:15
 // Regression for #667: PCLA builder inference covers classpath builders
 // (`buildList`, `buildMap`, `sequence`), several builder lambdas in one call,
 // and nested builders.

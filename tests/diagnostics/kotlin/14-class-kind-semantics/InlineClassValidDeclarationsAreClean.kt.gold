@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=648d8b365eb09df2
+//! verdict: kotlinc 2.5.0 accept h=648d8b365eb09df2 INLINE_CLASS_DEPRECATED@7:1 INLINE_CLASS_DEPRECATED@8:1 INLINE_CLASS_DEPRECATED@15:9 INLINE_CLASS_DEPRECATED@18:5 INLINE_CLASS_DEPRECATED@22:5
 interface HasX {
     val x: Int
 }

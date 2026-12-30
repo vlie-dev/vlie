@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c98dbacf6ee5dcce
+//! verdict: kotlinc 2.5.0 accept h=c98dbacf6ee5dcce
 //! tests: K10006 trailing-lambda-after-arguments-infers-return-type
 //! expect: none
 // A trailing lambda after a generic call's parenthesized arguments is the

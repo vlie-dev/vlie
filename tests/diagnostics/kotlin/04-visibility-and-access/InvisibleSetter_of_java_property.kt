@@ -1,5 +1,5 @@
 //! tests: K04003 of-java-property
-//! verdict: kotlinc 2.4.20 reject h=990d8967c6aac863 INVISIBLE_SETTER@36:7 INVISIBLE_SETTER@38:7 INVISIBLE_SETTER@39:7
+//! verdict: kotlinc 2.5.0 reject h=990d8967c6aac863 INVISIBLE_SETTER@36:7 INVISIBLE_SETTER@38:7 INVISIBLE_SETTER@39:7
 // ===== file: p/Beans.java =====
 package p;
 

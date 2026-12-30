@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=90821df5eae039df ABSTRACT_SUPER_CALL@13:18
+//! verdict: kotlinc 2.5.0 reject h=90821df5eae039df ABSTRACT_SUPER_CALL@13:18
 //! tests: K07005 qualified-abstract-member
 interface A {
     fun f()

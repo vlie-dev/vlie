@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=012a94e4522f43b9
+//! verdict: kotlinc 2.5.0 accept h=012a94e4522f43b9
 // ===== file: JavaApi.java =====
 import java.util.Map;
 import java.util.function.Function;

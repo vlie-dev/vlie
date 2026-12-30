@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=5fab03b24699393a
+//! verdict: kotlinc 2.5.0 accept h=5fab03b24699393a
 //! tests: K10004 fork-point-intersection-clean
 // With no disambiguating argument, a smart-cast intersection `B & A<T>`
 // tries the smart-cast component `B` before the declared `A<T>`, matching K2.

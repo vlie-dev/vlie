@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=d7287caaba956d3c NO_ELSE_IN_WHEN@10:12
+//! verdict: kotlinc 2.5.0 reject h=afd4280da812162a NO_ELSE_IN_WHEN@10:12
 //! language-version: 2.2
 enum class Mode {
     FIRST,

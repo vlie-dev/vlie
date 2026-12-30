@@ -111,7 +111,7 @@ mod tests {
         )
     }
 
-    /// Integer verdicts recorded from kotlinc 2.4.20, `true` for
+    /// Integer verdicts recorded from the reference kotlinc, `true` for
     /// `INT_LITERAL_OUT_OF_RANGE`.
     #[test]
     fn integer_ranges_match_kotlinc() {

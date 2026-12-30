@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=cc6fa0f553cb021a UNSAFE_CALL@16:17
+//! verdict: kotlinc 2.5.0 reject h=cc6fa0f553cb021a UNSAFE_CALL@16:17
 fun assertedBeforeBreak(value: String?, repeat: Boolean): Int {
     do {
         value!!

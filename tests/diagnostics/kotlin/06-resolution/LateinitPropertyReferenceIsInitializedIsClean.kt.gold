@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=31d418b77c37ad09
+//! verdict: kotlinc 2.5.0 accept h=31d418b77c37ad09
 class Bucket(val name: String)
 
 data class Declaration(val id: String) {

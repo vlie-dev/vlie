@@ -1,6 +1,6 @@
 ## Source
 //! tests: K08001 local-function-result
-//! verdict: kotlinc 2.4.20 reject h=e91ef7b9e6360bf2 INITIALIZER_TYPE_MISMATCH@7:21 INITIALIZER_TYPE_MISMATCH@15:21 INITIALIZER_TYPE_MISMATCH@17:25
+//! verdict: kotlinc 2.5.0 reject h=e91ef7b9e6360bf2 INITIALIZER_TYPE_MISMATCH@7:23 INITIALIZER_TYPE_MISMATCH@15:23 INITIALIZER_TYPE_MISMATCH@17:27
 // A local or anonymous function keeps its declared result and own name, so
 // its body can call it and a call through it has the result's type.
 fun recursive() {

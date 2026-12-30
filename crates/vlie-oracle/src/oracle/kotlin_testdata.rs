@@ -137,6 +137,7 @@ pub(super) fn run(
     paths: &[PathBuf],
     suite: KotlinSuite,
     shard: Shard,
+    kotlinc_home: &Path,
     vlie: &Path,
     work: &Path,
     out: &Path,
@@ -146,7 +147,8 @@ pub(super) fn run(
     }
     fs::create_dir_all(work)?;
 
-    run_with(&kotlin_stdlib()?, paths, suite, shard, vlie, work, out)
+    let stdlib = kotlin_stdlib(kotlinc_home)?;
+    run_with(&stdlib, paths, suite, shard, vlie, work, out)
 }
 
 /// [`run`] against the given Kotlin installation.
@@ -166,7 +168,7 @@ fn run_with(
 
     let compiler_runs: Vec<Result<ToolRun>> = tests
         .par_iter()
-        .map(|test| run_kotlinc_test(Path::new("kotlinc"), test))
+        .map(|test| run_kotlinc_test(&stdlib.kotlinc, test))
         .collect();
     let vlie_runs: Vec<Result<ToolRun>> = tests
         .par_iter()

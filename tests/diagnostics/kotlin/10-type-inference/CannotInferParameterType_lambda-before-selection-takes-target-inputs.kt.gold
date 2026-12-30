@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10006 lambda-before-selection-takes-target-inputs
-//! verdict: kotlinc 2.4.20 accept h=97b78717c3c8404e
+//! verdict: kotlinc 2.5.0 accept h=97b78717c3c8404e UNUSED_EXPRESSION@13:9 RETURN_VALUE_NOT_USED_COERCION@14:12
 //! expect: none
 class App { fun get() = "" }
 fun f(init: App.() -> Unit) {}

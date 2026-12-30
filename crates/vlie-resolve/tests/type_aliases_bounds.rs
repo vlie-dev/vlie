@@ -132,7 +132,7 @@ fn generic_doubling_chain_node_budget_and_legacy_arg_clone_bounds() {
 }
 
 /// The Kotlin diagnostics fixture `OversizedTypeAliasRecovery.kt` carries a
-/// fresh `kotlinc 2.4.20` verdict whose hash matches `fixture_source_hash`.
+/// fresh `kotlinc 2.5.0` verdict whose hash matches `fixture_source_hash`.
 #[test]
 fn oversized_typealias_recovery_fixture_verdict_hash_is_fresh() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -144,6 +144,6 @@ fn oversized_typealias_recovery_fixture_verdict_hash_is_fresh() {
         .lines()
         .find(|line| line.starts_with("//! verdict:"))
         .expect("OversizedTypeAliasRecovery.kt must carry a //! verdict: header");
-    let expected_header = format!("//! verdict: kotlinc 2.4.20 accept h={expected_hash}");
+    let expected_header = format!("//! verdict: kotlinc 2.5.0 accept h={expected_hash}");
     assert_eq!(verdict_line, expected_header);
 }

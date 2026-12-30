@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e3033d61964d850e
+//! verdict: kotlinc 2.5.0 accept h=e3033d61964d850e
 // ===== file: classpath/lib/lib/Chooser.java =====
 package lib;
 

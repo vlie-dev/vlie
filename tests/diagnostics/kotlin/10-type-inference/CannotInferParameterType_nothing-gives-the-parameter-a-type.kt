@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=f53a231cfa68e65f VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@26:21
+//! verdict: kotlinc 2.5.0 reject h=f53a231cfa68e65f VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@26:21
 // `let` and `also` on a receiver of a type parameter's type give the lambda's
 // parameter that type, here also after a safe `invoke` of a function-typed
 // property. A lambda that nothing gives a type still reports.

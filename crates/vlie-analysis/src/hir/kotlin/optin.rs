@@ -7,10 +7,13 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::decl_syntax::kotlin_node_annotations;
 use vlie_def::{Annotation, ClassViewKey, DeclKind, Item, MemberItem, TypeRef, queries::item_tree};
-use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc, HirNode};
+use vlie_hir::{BindingId, DefKind, Expr, ExprId, HirNode, MemberId, Pat, PatId, Stmt};
+use vlie_parser::AstNode;
+use vlie_parser::ast::kotlin::KtName;
 use vlie_resolve::{FileImportMap, resolve_type_ref_to_id};
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FileId, KotlincOptions, SourceFile, TypeId, kotlinc_options_of};
 use vlie_types::TypeKind;
 
 use crate::hir::{HirCheck, HirContext, HirVisitor};
@@ -87,28 +90,18 @@ impl HirVisitor for KotlinOptInUsageVisitor {
         // declaring superclass (so an internal base class implementing a
         // public interface does not leak its marker onto public subclasses).
         let class_marker_owner = class_marker_owner(cx, use_id, target.kind, owner, own.as_ref());
-        if let Some(class_owner) = class_marker_owner {
-            let class_decl = vlie_def::type_decl_in(db, view, class_owner);
-            let class_fim = match class_owner.origin(db) {
-                DeclOrigin::Source(file) => db
-                    .lookup_file(file)
-                    .map(|sf| vlie_resolve::file_import_map(db, sf)),
-                _ => None,
-            };
-            let class_annotations = class_decl.annotations(db);
-            markers.extend(error_markers(
-                db,
-                view,
-                &class_annotations,
-                class_fim.as_deref(),
-                class_owner,
-            ));
+        if let Some(class) = class_marker_owner {
+            markers.extend(class_markers(db, view, class));
         }
         if markers.is_empty() {
             return;
         }
-        let tree = item_tree(db, cx.file());
-        let allowed = allowed_markers(db, view, tree, cx.file(), cx.func(), range);
+        let options = kotlinc_options_of(db, cx.file().file_id(db));
+        markers.retain(|&marker| !module_accepts(db, options.as_deref(), marker));
+        if markers.is_empty() {
+            return;
+        }
+        let allowed = allowed_markers(db, view, cx.file(), range);
         let mut reported = FxHashSet::default();
         let name = if matches!(target.kind, DefKind::Constructor(_) | DefKind::Type(_)) {
             owner
@@ -129,7 +122,7 @@ impl HirVisitor for KotlinOptInUsageVisitor {
                 let marker_name = fqn
                     .class_path
                     .last()
-                    .map(|name| SmolStr::new(name.rsplit('$').next().unwrap_or(name.as_str())))
+                    .map(|name| SmolStr::new(name.as_str()))
                     .unwrap_or_default();
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KOptInUsageError,
@@ -145,14 +138,15 @@ impl HirVisitor for KotlinOptInUsageVisitor {
     }
 }
 
-/// Which class's own annotations require opt-in for this use site.
+/// The class whose own markers a use of `member`, declared by `owner`,
+/// requires.
 ///
-/// Constructors, type references, and static members check `owner` directly.
-/// Instance member calls and property/field reads on an explicit receiver
-/// check the dispatch receiver's static type at the use site; implicit-receiver
-/// accesses inside a class check the declaring `owner` only when `owner` is
-/// not an inherited superclass whose public interface member is exposed on a
-/// non-experimental subclass.
+/// A constructor, a type reference and a static member require those of
+/// `owner`. An instance member requires those of the class it is called on,
+/// which can opt in to what the declaring class requires. A value of no class
+/// type, as of a type parameter, and one whose type is declared as an alias
+/// require nothing. An implicit receiver is of its class whatever its
+/// declaration writes.
 fn class_marker_owner<'db>(
     cx: &HirContext<'_, 'db>,
     use_id: ExprId<'db>,
@@ -160,28 +154,187 @@ fn class_marker_owner<'db>(
     owner: TypeId<'db>,
     member: Option<&vlie_def::MemberDecl>,
 ) -> Option<TypeId<'db>> {
-    if matches!(kind, DefKind::Constructor(_) | DefKind::Type(_)) {
-        return Some(owner);
-    }
-    if member.is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC)) {
-        return Some(owner);
-    }
-    if vlie_def::type_decl_in(
-        cx.db(),
-        ClassViewKey::of_file(cx.db(), cx.file().file_id(cx.db())),
-        owner,
-    )
-    .is_kotlin_file_facade(cx.db())
+    let db = cx.db();
+    let view = ClassViewKey::of_file(db, cx.file().file_id(db));
+    if matches!(kind, DefKind::Constructor(_) | DefKind::Type(_))
+        || member.is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
     {
+        return Some(owner);
+    }
+    if vlie_def::type_decl_in(db, view, owner).is_kotlin_file_facade(db) {
         return None;
     }
-    if let Some(dispatch_ty) = cx.inference().dispatch_receiver_type(use_id) {
-        return match dispatch_ty.kind(cx.db()) {
-            TypeKind::Applied { base, .. } => Some(*base),
-            _ => None,
-        };
+    let written = match cx.expr(use_id) {
+        Expr::Call { receiver, .. } => *receiver,
+        Expr::FieldAccess { receiver, .. } => Some(*receiver),
+        _ => None,
+    };
+    if written.is_some_and(|receiver| is_declared_as_alias(cx, receiver)) {
+        return None;
     }
-    Some(owner)
+    let class_of = |ty: vlie_types::Type<'db>| match ty.kind(db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    };
+    if let Some(dispatch) = cx.inference().dispatch_receiver_type(use_id) {
+        return class_of(dispatch);
+    }
+    // A name that no receiver is recorded for belongs to the nearest implicit
+    // receiver that has the member.
+    let implicit = written.is_none().then(|| {
+        let mut classes = cx
+            .implicit_receivers(use_id)
+            .into_iter()
+            .filter_map(class_of);
+        classes.find(|&class| {
+            class == owner
+                || crate::reference_types::all_supertypes(db, view, class).contains(&owner)
+        })
+    });
+    Some(implicit.flatten().unwrap_or(owner))
+}
+
+/// Whether the type of `value` is written as a type alias where it comes
+/// from: in the declaration of the member, the parameter or the local that
+/// `value` reads, or for a local without a type, in that of its initializer.
+/// The compiler keeps the alias in a value's type.
+fn is_declared_as_alias<'db>(cx: &HirContext<'_, 'db>, value: ExprId<'db>) -> bool {
+    let db = cx.db();
+    let mut pending = vec![value];
+    let mut seen = FxHashSet::default();
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        let resolved = cx
+            .call_resolution(value)
+            .or_else(|| cx.path_resolution(value))
+            .or_else(|| cx.field_resolution(value));
+        let (file, enclosing, written) = match (cx.expr(value), resolved.map(|def| def.kind)) {
+            (Expr::NotNullAssert(inner), _) => {
+                pending.push(*inner);
+                continue;
+            }
+            (Expr::SafeCall { call, .. }, _) => {
+                pending.push(*call);
+                continue;
+            }
+            (&Expr::LocalRef(binding), _) | (_, Some(DefKind::Local { binding, .. })) => {
+                match local_type(cx, binding) {
+                    LocalType::Written(written) => (
+                        cx.file().file_id(db),
+                        vlie_resolve::enclosing_type_ids(db, cx.func()),
+                        written,
+                    ),
+                    LocalType::Of(initializer) => {
+                        pending.push(initializer);
+                        continue;
+                    }
+                    LocalType::Unknown => continue,
+                }
+            }
+            (
+                _,
+                Some(
+                    DefKind::Function(member) | DefKind::Property(member) | DefKind::Field(member),
+                ),
+            ) => {
+                let DeclOrigin::Source(file) = member.owner.origin(db) else {
+                    continue;
+                };
+                let Some(written) = written_type(db, file, member) else {
+                    continue;
+                };
+                (
+                    file,
+                    vlie_def::class_and_enclosing(db, member.owner),
+                    written,
+                )
+            }
+            _ => continue,
+        };
+        if vlie_def::type_alias_in_scope(db, file, &enclosing, &written).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The type that the declaration of `member` in the source `file` writes for
+/// it: the result of a function, or the type of a property or a field.
+fn written_type<'db>(db: &'db dyn Db, file: FileId, member: MemberId<'db>) -> Option<TypeRef> {
+    let tree = item_tree(db, db.lookup_file(file)?);
+    let index = member.index as usize;
+    match vlie_def::class_item_for_fqn(tree, member.owner.fqn_ref(db)) {
+        Some(class) => match class.members.get(index)? {
+            MemberItem::Method(function) => function.return_type.clone(),
+            MemberItem::Property(property) => property.type_ref.clone(),
+            MemberItem::Field(field) => Some(field.type_ref.clone()),
+            _ => None,
+        },
+        None => match tree.items.get(index)? {
+            Item::Function(function) => function.return_type.clone(),
+            Item::Property(property) => property.type_ref.clone(),
+            _ => None,
+        },
+    }
+}
+
+/// Where the type of a local comes from.
+enum LocalType<'db> {
+    /// It is written in the declaration.
+    Written(TypeRef),
+    /// It is the type of the initializer.
+    Of(ExprId<'db>),
+    /// Neither, as for the parameter of a lambda.
+    Unknown,
+}
+
+fn local_type<'db>(cx: &HirContext<'_, 'db>, binding: BindingId<'db>) -> LocalType<'db> {
+    let db = cx.db();
+    let body = cx.body();
+    let binds = |pat: PatId<'db>| match &body.pats[pat] {
+        Pat::Bind { binding: bound, .. } => *bound == binding,
+        _ => false,
+    };
+    if let Some(index) = body.params.iter().position(|&pat| binds(pat)) {
+        let tree = item_tree(db, cx.file());
+        return cx
+            .func()
+            .declaration(db, tree)
+            .and_then(|function| Some(function.params.get(index)?.type_ref.clone()))
+            .map_or(LocalType::Unknown, LocalType::Written);
+    }
+    let declared = body.stmts.iter().find_map(|(_, stmt)| match stmt {
+        Stmt::Let {
+            pat,
+            type_ref,
+            initializer,
+            ..
+        } if binds(*pat) => Some((type_ref, initializer)),
+        _ => None,
+    });
+    match declared {
+        Some((Some(written), _)) => LocalType::Written(written.clone()),
+        Some((None, Some(initializer))) => LocalType::Of(*initializer),
+        _ => LocalType::Unknown,
+    }
+}
+
+/// The error-level experimental markers on the declaration of `class`.
+fn class_markers<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    let imports = match class.origin(db) {
+        DeclOrigin::Source(file) => db
+            .lookup_file(file)
+            .map(|sf| vlie_resolve::file_import_map(db, sf)),
+        _ => None,
+    };
+    let annotations = vlie_def::type_decl_in(db, view, class).annotations(db);
+    error_markers(db, view, &annotations, imports.as_deref(), class)
 }
 
 /// Resolve an annotation against its declaring source scope or the qualified
@@ -339,7 +492,6 @@ fn resolved_source_level(
     annotation_index: usize,
     level_index: usize,
 ) -> Option<SmolStr> {
-    use vlie_common::SyntaxKind;
     let loc = marker.source_location(db)?;
     let sf = db.lookup_file(loc.file)?;
     let root = vlie_parser::queries::full_cst(db, sf).cst();
@@ -388,199 +540,97 @@ fn resolved_source_level(
     None
 }
 
-/// The marker identities accepted by the file, its compilation `-opt-in`
-/// flags, enclosing declarations, and enclosing CST annotation containers
-/// (including properties in `ClassInit`, local declarations, and annotated
-/// expressions).
+/// Whether an `-opt-in` option of the file's module names `marker`, by its
+/// qualified name with a `.` before each class of its path. A `$` is a part of
+/// the name of the class that holds it, as in kotlinc's `ClassId`.
+fn module_accepts(db: &dyn Db, options: Option<&KotlincOptions>, marker: TypeId<'_>) -> bool {
+    let Some(options) = options.filter(|options| !options.opt_in.is_empty()) else {
+        return false;
+    };
+    let fqn = marker.fqn(db);
+    let segments = (fqn.package.split('.').filter(|package| !package.is_empty()))
+        .chain(fqn.class_path.iter().map(SmolStr::as_str));
+    options
+        .opt_in
+        .iter()
+        .any(|accepted| accepted.split('.').eq(segments.clone()))
+}
+
+/// The marker identities accepted at `range` of `file`: those that the file's
+/// annotations and the annotations of each declaration or expression around
+/// `range` name, as kotlinc's `annotationContainers` holds them. An
+/// annotation on a property counts for the parts its use-site target names.
 fn allowed_markers<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    tree: &vlie_def::ItemTree,
-    source_file: SourceFile,
-    func: FunctionLoc<'db>,
+    file: SourceFile,
     range: TextRange,
 ) -> FxHashSet<TypeId<'db>> {
     let mut allowed = FxHashSet::default();
-    let file_id = func.file(db);
-    if let Some(options) = vlie_salsa::kotlinc_options_of(db, file_id) {
-        for fqn in &options.opt_in {
-            if let Some(tid) = resolve_optin_fqn(db, view, fqn.as_str()) {
-                allowed.insert(tid);
-            }
-        }
-    }
-    let Some(file) = db.lookup_file(file_id) else {
-        return allowed;
-    };
     let fim = vlie_resolve::file_import_map(db, file);
     let mut scope = Vec::new();
+    let tree = item_tree(db, file);
     collect_markers(db, view, &fim, &scope, &tree.file_annotations, &mut allowed);
-    if let Some(loc) = func.item_loc(db) {
-        match tree.items.get(loc.top_level as usize) {
-            Some(Item::Class(top)) => {
-                let mut cls = top;
-                collect_markers(db, view, &fim, &scope, &cls.annotations, &mut allowed);
-                scope.push(SmolStr::new(
-                    cls.name.as_ref().map_or("Companion", |name| name.as_str()),
-                ));
-                for &idx in loc.nesting.iter() {
-                    let Some(MemberItem::Nested(inner)) = cls.members.get(idx as usize) else {
-                        break;
-                    };
-                    cls = inner;
-                    collect_markers(db, view, &fim, &scope, &cls.annotations, &mut allowed);
-                    scope.push(SmolStr::new(
-                        cls.name.as_ref().map_or("Companion", |name| name.as_str()),
-                    ));
-                }
-                // Property annotations (including use-site targets like `@get:`
-                // and `@set:`) are scoped by `collect_enclosing_cst_markers`
-                // below so getter/setter targets do not leak into initializers.
-                let annotations: &[Annotation] = match func.class_member(db, tree) {
-                    Some(MemberItem::Method(m)) => &m.annotations,
-                    Some(MemberItem::Constructor(c)) => &c.annotations,
-                    _ => &[],
-                };
-                collect_markers(db, view, &fim, &scope, annotations, &mut allowed);
-            }
-            Some(Item::Function(f)) => {
-                collect_markers(db, view, &fim, &scope, &f.annotations, &mut allowed);
-            }
-            _ => {}
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    if !root.text_range().contains_range(range) {
+        return allowed;
+    }
+    let element = root.covering_element(range);
+    let mut around: Vec<_> = element.ancestors().collect();
+    around.reverse();
+    for (index, node) in around.iter().enumerate() {
+        let accessor = match node.kind() {
+            SyntaxKind::KT_PROPERTY_DECL => around.get(index + 1).map(|part| part.kind()),
+            _ => None,
+        };
+        let mut annotations = kotlin_node_annotations(node).into_vec();
+        annotations.retain(|annotation| applies_to_container(node.kind(), annotation, accessor));
+        // The primary constructor calls the superclass's.
+        if (around.get(index + 1)).is_some_and(|n| n.kind() == SyntaxKind::KT_SUPER_TYPE_LIST) {
+            annotations.extend(
+                node.children()
+                    .filter(|child| child.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+                    .flat_map(|constructor| kotlin_node_annotations(&constructor)),
+            );
+        }
+        collect_markers(db, view, &fim, &scope, &annotations, &mut allowed);
+        if matches!(
+            node.kind(),
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+        ) {
+            scope.push(
+                (node.children())
+                    .find_map(KtName::cast)
+                    .and_then(|name| name.ident_token())
+                    .map_or_else(
+                        || SmolStr::new_static("Companion"),
+                        |name| SmolStr::new(vlie_parser::identifier_name(name.text())),
+                    ),
+            );
         }
     }
-    collect_enclosing_cst_markers(db, view, source_file, &fim, &scope, range, &mut allowed);
     allowed
 }
 
-/// Whether `ann` on an enclosing CST container of kind `kind` applies to a use
-/// site whose walk crossed `in_getter` / `in_setter`.
-fn annotation_applies_to_container(
+/// Whether `annotation`, written on a container of kind `kind`, counts at a
+/// use inside the container. The use is in the `accessor` of a property, if
+/// any.
+fn applies_to_container(
     kind: SyntaxKind,
-    ann: &Annotation,
-    in_getter: bool,
-    in_setter: bool,
+    annotation: &Annotation,
+    accessor: Option<SyntaxKind>,
 ) -> bool {
-    let target = ann.use_site.as_ref().map(|n| n.as_str());
+    let target = annotation.use_site.as_ref().map(|name| name.as_str());
     match kind {
         SyntaxKind::KT_PROPERTY_DECL => match target {
             None | Some("property") => true,
-            Some("get") => in_getter,
-            Some("set" | "setparam") => in_setter,
+            Some("get") => accessor == Some(SyntaxKind::KT_GETTER),
+            Some("set" | "setparam") => accessor == Some(SyntaxKind::KT_SETTER),
             _ => false,
         },
         SyntaxKind::KT_CLASS_PARAM => matches!(target, None | Some("param" | "property")),
         _ => target.is_none(),
     }
-}
-
-/// Collect opt-in and propagated markers from every enclosing CST container
-/// covering `range` (such as a property declaration lowered inside `ClassInit`,
-/// a local function or variable, a property accessor, an anonymous object, or
-/// an annotated expression), respecting Kotlin annotation use-site targets.
-fn collect_enclosing_cst_markers<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    file: SourceFile,
-    fim: &FileImportMap<'db>,
-    scope: &[SmolStr],
-    range: TextRange,
-    out: &mut FxHashSet<TypeId<'db>>,
-) {
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    if range.end() > root.text_range().end() {
-        return;
-    }
-    let start_node = match root.covering_element(range) {
-        rowan::NodeOrToken::Node(node) => Some(node),
-        rowan::NodeOrToken::Token(tok) => tok.parent(),
-    };
-    let Some(start_node) = start_node else {
-        return;
-    };
-    let mut in_getter = false;
-    let mut in_setter = false;
-    for ancestor in start_node.ancestors() {
-        let kind = ancestor.kind();
-        if kind == SyntaxKind::KT_GETTER {
-            in_getter = true;
-        } else if kind == SyntaxKind::KT_SETTER {
-            in_setter = true;
-        }
-        if matches!(
-            kind,
-            SyntaxKind::KT_PROPERTY_DECL
-                | SyntaxKind::KT_FUN_DECL
-                | SyntaxKind::KT_CLASS_DECL
-                | SyntaxKind::KT_OBJECT_DECL
-                | SyntaxKind::KT_OBJECT_LITERAL
-                | SyntaxKind::KT_GETTER
-                | SyntaxKind::KT_SETTER
-                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                | SyntaxKind::KT_PRIMARY_CONSTRUCTOR
-                | SyntaxKind::KT_CLASS_PARAM
-                | SyntaxKind::KT_PARAM
-                | SyntaxKind::KT_ANNOTATED_EXPR
-        ) {
-            let annotations: Vec<Annotation> =
-                vlie_def::decl_syntax::kotlin_node_annotations(&ancestor)
-                    .into_vec()
-                    .into_iter()
-                    .filter(|ann| annotation_applies_to_container(kind, ann, in_getter, in_setter))
-                    .collect();
-            if !annotations.is_empty() {
-                collect_markers(db, view, fim, scope, &annotations, out);
-            }
-            if kind == SyntaxKind::KT_PROPERTY_DECL {
-                in_getter = false;
-                in_setter = false;
-            }
-        }
-    }
-}
-
-/// Resolve a dot-qualified marker FQN from `-opt-in` / `-Xopt-in` compiler
-/// arguments (top-level or nested, source or classpath) in `view`.
-fn resolve_optin_fqn<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    fqn: &str,
-) -> Option<TypeId<'db>> {
-    let fqn = fqn.trim();
-    if fqn.is_empty() {
-        return None;
-    }
-    let segments: Vec<&str> = fqn.split('.').collect();
-    if segments.iter().any(|s| s.is_empty()) {
-        return None;
-    }
-    // Try every split between package prefix and class path (longest package
-    // first so top-level classes resolve in one lookup).
-    for split in (0..segments.len()).rev() {
-        let package = segments[..split].join(".");
-        let top = segments[split];
-        let nested = &segments[split + 1..];
-        if let Some(mut tid) = vlie_def::resolve_type_id_in_view(db, view, &package, top) {
-            let mut ok = true;
-            for &seg in nested {
-                let Some(next) = vlie_def::declared_nested_type_id_in(db, view, tid, seg) else {
-                    ok = false;
-                    break;
-                };
-                tid = next;
-            }
-            if ok {
-                return Some(vlie_def::canonical_in_view(db, view, tid));
-            }
-        }
-        if !nested.is_empty() {
-            let binary_name = segments[split..].join("$");
-            if let Some(tid) = vlie_def::resolve_binary_class(db, view, &package, &binary_name) {
-                return Some(vlie_def::canonical_in_view(db, view, tid));
-            }
-        }
-    }
-    None
 }
 
 /// Resolve propagated annotations and opt-in class literals in the caller's
@@ -741,5 +791,180 @@ fun useB(): Int = callExp()
         ));
         assert_eq!(count_k15001(db.db(), file_a), 1);
         assert_eq!(count_k15001(db.db(), file_b), 0);
+    }
+
+    /// A file that uses an API of each of four markers, in a module with no
+    /// options yet.
+    struct OptInModule {
+        db: vlie_salsa::TestDb,
+        file: SourceFile,
+        files: Vec<vlie_salsa::FileId>,
+    }
+
+    impl OptInModule {
+        fn new() -> Self {
+            let mut db = vlie_salsa::TestDb::new();
+            let (_, library) = db.add_kotlin("package kotlin\nannotation class RequiresOptIn");
+            let (file, file_id) = db.add_kotlin(
+                "package api\n\
+                 @RequiresOptIn annotation class Internal\n\
+                 @RequiresOptIn annotation class Preview\n\
+                 @Internal fun internalApi() {}\n\
+                 @Preview fun previewApi() {}\n\
+                 class Api { @RequiresOptIn annotation class Nested }\n\
+                 @Api.Nested fun nestedApi() {}\n\
+                 @RequiresOptIn annotation class `Api$Dollar`\n\
+                 @`Api$Dollar` fun dollarApi() {}\n\
+                 fun caller() { internalApi(); previewApi(); nestedApi(); dollarApi() }",
+            );
+            db.seal_workspace();
+            let mut module = Self {
+                db,
+                file,
+                files: vec![library, file_id],
+            };
+            module.set_opt_in(&[]);
+            module
+        }
+
+        /// Give the module `opt_in` as kotlinc's `-opt-in` options.
+        fn set_opt_in(&mut self, opt_in: &[&str]) {
+            use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+            let id = CompilationId {
+                module: "m".into(),
+                name: "main".into(),
+            };
+            let args: Vec<String> = opt_in.iter().map(|m| format!("-opt-in={m}")).collect();
+            let compilation = Compilation {
+                kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
+                ..Compilation::default()
+            };
+            let input = FileCompilations::new(
+                self.db.db(),
+                self.files.iter().map(|&file| (file, id.clone())).collect(),
+                std::collections::BTreeMap::from([(id, compilation)]),
+            );
+            self.db.db_mut().set_file_compilations(input);
+        }
+
+        /// The names K15001 reports, and those of their markers.
+        fn reported(&self) -> Vec<(String, String)> {
+            crate::all_diagnostics(self.db.db(), self.file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
+                .map(|d| (d.args[0].to_string(), d.args[1].to_string()))
+                .collect()
+        }
+    }
+
+    fn uses(names: &[(&str, &str)]) -> Vec<(String, String)> {
+        let owned = |&(name, marker): &(&str, &str)| (name.to_owned(), marker.to_owned());
+        names.iter().map(owned).collect()
+    }
+
+    /// kotlinc accepts a use of every marker the module's `-opt-in` options
+    /// name, and still reports the markers they don't.
+    #[test]
+    fn module_opt_in_option_accepts_only_the_markers_it_names() {
+        let mut module = OptInModule::new();
+        module.set_opt_in(&["api.Internal", "api.Api.Nested", "api.Api$Dollar"]);
+        assert_eq!(module.reported(), uses(&[("previewApi", "Preview")]));
+    }
+
+    /// A `$` belongs to a class's name: it is no nesting separator.
+    #[test]
+    fn module_opt_in_option_tells_a_dollar_from_a_nested_class() {
+        let mut module = OptInModule::new();
+        module.set_opt_in(&[
+            "api.Internal",
+            "api.Preview",
+            "api.Api$Nested",
+            "api.Api.Dollar",
+        ]);
+        assert_eq!(
+            module.reported(),
+            uses(&[("nestedApi", "Nested"), ("dollarApi", "Api$Dollar")])
+        );
+    }
+
+    /// The reports follow an edit of the module's options in one database,
+    /// and an edit leaves the reports of every other marker as they were.
+    #[test]
+    fn module_opt_in_option_edit_updates_the_reports() {
+        let internal = ("internalApi", "Internal");
+        let others = [
+            ("previewApi", "Preview"),
+            ("nestedApi", "Nested"),
+            ("dollarApi", "Api$Dollar"),
+        ];
+        let every: Vec<_> = std::iter::once(internal).chain(others).collect();
+        let mut module = OptInModule::new();
+        assert_eq!(module.reported(), uses(&every));
+        module.set_opt_in(&["api.Internal"]);
+        assert_eq!(module.reported(), uses(&others));
+        module.set_opt_in(&["api.Preview"]);
+        assert_eq!(module.reported(), uses(&[internal, others[1], others[2]]));
+        module.set_opt_in(&[]);
+        assert_eq!(module.reported(), uses(&every));
+    }
+
+    /// kotlinc's `-opt-in=<marker>` opts the whole compilation in, and only to
+    /// the markers it names.
+    #[test]
+    fn a_compiler_opt_in_option_accepts_only_the_markers_it_names() {
+        use std::collections::BTreeMap;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, TestDb};
+
+        let mut db = TestDb::new();
+        db.add_file_at(
+            "RequiresOptIn.kt",
+            "package kotlin\nannotation class RequiresOptIn(val message: String = \"\")",
+            vlie_common::Language::Kotlin,
+        );
+        let (file, file_id) = db.add_file_at(
+            "Use.kt",
+            "package api\n\
+             @RequiresOptIn annotation class Internal\n\
+             @RequiresOptIn annotation class Experimental\n\
+             @Internal fun internal() {}\n\
+             @Experimental fun experimental() {}\n\
+             fun caller() { internal(); experimental() }",
+            vlie_common::Language::Kotlin,
+        );
+        db.seal_workspace();
+        let id = CompilationId {
+            module: ":m".into(),
+            name: "main".into(),
+        };
+        for (args, expected) in [
+            (&[][..], &["internal", "experimental"][..]),
+            (&["-opt-in=api.Internal"], &["experimental"]),
+            (&["-opt-in", "api.Internal"], &["experimental"]),
+            (&["-opt-in=api.Internal,api.Experimental"], &[]),
+        ] {
+            let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+            let compilation = Compilation {
+                kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
+                ..Compilation::default()
+            };
+            let input = FileCompilations::new(
+                db.db(),
+                BTreeMap::from([(file_id, id.clone())]),
+                BTreeMap::from([(id.clone(), compilation)]),
+            );
+            db.db_mut().set_file_compilations(input);
+            let reported: Vec<String> = crate::all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
+                .map(|d| {
+                    d.message()
+                        .split('\'')
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_owned()
+                })
+                .collect();
+            assert_eq!(reported, expected, "options: {args:?}");
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=e91196abd1536f93 UNSAFE_CALL@62:24
+//! verdict: kotlinc 2.5.0 reject h=e91196abd1536f93 UNSAFE_CALL@62:24
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

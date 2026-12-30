@@ -1,5 +1,5 @@
 //! tests: K06004 mapped-members-through-kotlin-exception-class
-//! verdict: kotlinc 2.4.20 reject h=f6a8d9ed6c461c0e UNRESOLVED_REFERENCE@11:31 INITIALIZER_TYPE_MISMATCH@21:20 UNRESOLVED_REFERENCE@22:18
+//! verdict: kotlinc 2.5.0 reject h=f6a8d9ed6c461c0e UNRESOLVED_REFERENCE@11:31 INITIALIZER_TYPE_MISMATCH@21:24 UNRESOLVED_REFERENCE@22:18
 // A mapped type's properties are inherited through source classes:
 // a bare `message` reads `Throwable.message` in `Sub` and in `Direct`.
 open class Failure(val code: Int) : RuntimeException("x")

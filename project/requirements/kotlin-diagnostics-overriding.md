@@ -73,10 +73,10 @@ K13002 KSupertypeInitializedInInterface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
+- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_mapped_supertypes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_beside_outer_namesake.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
@@ -92,6 +92,7 @@ K13002 KSupertypeInitializedInInterface.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_package_member.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_unresolved_supertype.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeHeaderSkipsNestedNamesake.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/TypeParameterBoundsOfOverridden.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_constructor_property.kt]
 
 When a Kotlin override member has the signature of no member of its
@@ -103,12 +104,14 @@ NothingToOverride.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_java_class.kt,
+- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_java_class.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_recovery.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OpenGenericOverloadBesideFinalOverloadIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverloadsDifferingInTypeParameterBounds.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalMember_final_member.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalMember_final_property.kt]
 
@@ -122,20 +125,23 @@ OverridingFinalMember.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseExtraAbstractIsFlagged.kt,
+- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseExtraAbstractIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseSubclassIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_abstract_class_member.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_abstract_member.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_jdk_supertypes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConcreteDelegatingClassMissingOtherAbstractIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedInheritedGenericInterfaceIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedDelegatedMapAndGenericForwarding.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/MemberMissingBesideDelegation.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_jar_supertypes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_other_signature.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_package_private_member.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_erasure.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_package_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SubclassOfJavaInterfaceDelegateIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_constructor_property.kt]
 
 When a concrete Kotlin class or object with a fully readable supertype
@@ -147,15 +153,18 @@ AbstractMemberNotImplemented.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/ConcreteDelegatingClassMissingOtherAbstractIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegateReplacesOnlyItsOwnSignature.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/ImplementationsConflictBesideDelegation.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_class_and_interface.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_defaults.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_implementations.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_interfaces.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverloadsInheritedByObjectIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/JavaSharedDefaultThroughAbstractSuperclass.kt]
 
 When a Kotlin class or object declares no member of a signature and
@@ -171,15 +180,18 @@ implemented.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/compilation_views.rs,
+- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+  crates/vlie-testsuite/tests/compilation_views.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedMemberReplacesSuperclassMember.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/JavaGenericMethodOverrideReturn.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/JavaGenericPlatformReturnOverrideIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NullableReturnOverridesJavaTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatch_any_member.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatch_binary_mapped_arguments.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatch_block_body_unit.kt,

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=cb1f2016c3f63ca1
+//! verdict: kotlinc 2.5.0 accept h=cb1f2016c3f63ca1
 //! tests: K11002 package-qualified-constructor-beside-function
 //! expect: none
 package a.b

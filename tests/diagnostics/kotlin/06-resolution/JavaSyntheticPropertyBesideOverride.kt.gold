@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=2522319e2eb90d71 FUNCTION_CALL_EXPECTED@75:24 NO_VALUE_FOR_PARAMETER@75:24 UNRESOLVED_REFERENCE@75:31
+//! verdict: kotlinc 2.5.0 reject h=2522319e2eb90d71 FUNCTION_CALL_EXPECTED@75:24 NO_VALUE_FOR_PARAMETER@75:24 UNRESOLVED_REFERENCE@75:31
 // ===== file: p/Base.java =====
 package p;
 

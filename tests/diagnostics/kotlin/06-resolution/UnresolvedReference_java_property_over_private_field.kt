@@ -1,5 +1,5 @@
 //! tests: K06004 java-property-over-private-field
-//! verdict: kotlinc 2.4.20 accept h=98ab7ed39ff3ffa6
+//! verdict: kotlinc 2.5.0 accept h=98ab7ed39ff3ffa6 ANNOTATIONS_ON_BLOCK_LEVEL_EXPRESSION_ON_THE_SAME_LINE@72:5 WRAPPED_LHS_IN_ASSIGNMENT_WARNING@72:5
 // ===== file: p/Beans.java =====
 package p;
 

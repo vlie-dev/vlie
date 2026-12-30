@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5a59d4f35c741b18 INITIALIZER_TYPE_MISMATCH@10:26 UNRESOLVED_REFERENCE@12:11 UNRESOLVED_REFERENCE@15:13
+//! verdict: kotlinc 2.5.0 reject h=5a59d4f35c741b18 INITIALIZER_TYPE_MISMATCH@10:30 UNRESOLVED_REFERENCE@12:11 UNRESOLVED_REFERENCE@15:13
 //! tests: K06004 catch-parameter
 // A catch parameter has its declared type, and only its block sees it.
 class Failure(val code: Int) : Exception()

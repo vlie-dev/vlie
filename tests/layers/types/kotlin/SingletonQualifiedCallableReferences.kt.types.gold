@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=f4691a1f36523d4d
+//! verdict: kotlinc 2.5.0 accept h=f4691a1f36523d4d
 // ===== file: classfiles/binary/Codec.class =====
 cafebabe00000034003801000c62696e6172792f436f646563070001
 0100106a6176612f6c616e672f4f626a6563740700030100063c696e

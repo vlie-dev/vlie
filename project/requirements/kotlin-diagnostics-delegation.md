@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-delegation
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Delegation requirements
@@ -113,11 +113,13 @@ KDelegateOperatorReturnTypeMismatch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/16-delegation/DelegatedPropertyMemberOperatorMissing_nested_class.kt,
   tests/diagnostics/kotlin/16-delegation/DelegatedPropertyMemberOperatorMissing_no_get_value.kt,
+  tests/diagnostics/kotlin/16-delegation/MemberExtensionOverNullableColumnReferenceIsClean.kt,
+  tests/diagnostics/kotlin/16-delegation/LazyPairOfInferredListsIsClean.kt,
   tests/diagnostics/kotlin/16-delegation/DelegatedPropertyMemberOperatorNoneApplicable_wrong_arity.kt]
 
 When a member delegated property of a Kotlin class at any nesting depth

@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06011 extension-property-losing-inferred-type
-//! verdict: kotlinc 2.4.20 accept h=9fea74902e66a13a
+//! verdict: kotlinc 2.5.0 accept h=9fea74902e66a13a
 //! expect: none
 class Member {
     private val String.p: Int get() = 1

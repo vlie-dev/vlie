@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=7dcf32821eaf4713
+//! verdict: kotlinc 2.5.0 accept h=7dcf32821eaf4713
 //! tests: K06001 resolved-types
 //! expect: none
 class Node(val value: Int, val next: Node?)

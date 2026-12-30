@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=8ada72912f24e7b2
+//! verdict: kotlinc 2.5.0 accept h=8ada72912f24e7b2
 //! tests: K11002 default-param-omitted
 //! expect: none
 class C {

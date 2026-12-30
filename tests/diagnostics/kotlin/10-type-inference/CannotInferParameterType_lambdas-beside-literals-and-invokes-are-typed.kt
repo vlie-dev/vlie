@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c58f2b16b688783c
+//! verdict: kotlinc 2.5.0 accept h=c58f2b16b688783c
 //! tests: K10006 lambdas-beside-literals-and-invokes-are-typed
 //! expect: none
 // A lambda passed beside a literal, to a property's `invoke` or to an extension

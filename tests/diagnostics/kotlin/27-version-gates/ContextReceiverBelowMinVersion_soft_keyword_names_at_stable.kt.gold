@@ -2,7 +2,7 @@
 //! tests: K27006 soft-keyword-names-at-stable
 //! language-version: 2.4
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e18009921567d3ae
+//! verdict: kotlinc 2.5.0 accept h=f7249438d6c675f4
 // A soft keyword before a `:` is the name of the parameter, so each clause is
 // one of an anonymous function and no call.
 val anonymous = context(value: Int, out: Int) fun(): Int = value + out

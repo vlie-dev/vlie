@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=44adfe3209c2e9fc
+//! verdict: kotlinc 2.5.0 accept h=44adfe3209c2e9fc
 // ===== file: JavaHolder.java =====
 public class JavaHolder {
     public String tag() { return "ok"; }

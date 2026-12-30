@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=7ed96b8d5919e08d
+//! verdict: kotlinc 2.5.0 accept h=7ed96b8d5919e08d
 //! tests: K11006 java-method-call-positional
 //! expect: none
 // ===== file: Lib.java =====

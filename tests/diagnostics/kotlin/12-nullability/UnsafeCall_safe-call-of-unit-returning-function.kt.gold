@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=95ce912084d6574d
+//! verdict: kotlinc 2.5.0 accept h=95ce912084d6574d
 //! tests: K12004 safe-call-of-unit-returning-function
 //! expect: none
 class Logger {

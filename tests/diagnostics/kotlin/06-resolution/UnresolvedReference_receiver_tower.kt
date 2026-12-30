@@ -1,6 +1,6 @@
 //! tests: K06004 receiver-tower
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=4de64057a8fb64ae
+//! verdict: kotlinc 2.5.0 accept h=4de64057a8fb64ae
 // Inside a member extension the extension receiver precedes the class, and an
 // inapplicable member of one receiver leaves the call to the next.
 class A { fun only(x: Int) = x; fun shared() = 1; val pa = 1; fun over(x: Int) = 1 }

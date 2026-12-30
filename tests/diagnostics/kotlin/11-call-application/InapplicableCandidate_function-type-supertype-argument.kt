@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=cedd51876033d348
+//! verdict: kotlinc 2.5.0 accept h=cedd51876033d348
 //! tests: K11003 function-type-supertype-argument
 //! expect: none
 interface Box<T>

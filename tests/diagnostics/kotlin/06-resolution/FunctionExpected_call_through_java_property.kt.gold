@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06007 call-through-java-property
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=3013da98fc056c2e
+//! verdict: kotlinc 2.5.0 accept h=3013da98fc056c2e
 // ===== file: org/jetbrains/annotations/NotNull.java =====
 package org.jetbrains.annotations;
 

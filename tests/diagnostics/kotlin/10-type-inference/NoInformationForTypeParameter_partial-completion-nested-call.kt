@@ -1,6 +1,6 @@
 //! tests: K10003 partial-completion-nested-call
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a181362a7f5fd706
+//! verdict: kotlinc 2.5.0 accept h=a181362a7f5fd706
 //! tests: K11003 nested-partial-call-match
 // Under K2 partial completion, nested generic calls whose return-type
 // variable sits in an invariant position or carries only an integer literal

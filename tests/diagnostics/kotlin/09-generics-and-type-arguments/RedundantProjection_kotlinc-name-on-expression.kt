@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=f561c73f50785ece REDUNDANT_PROJECTION@7:35
+//! verdict: kotlinc 2.5.0 accept h=f561c73f50785ece REDUNDANT_PROJECTION@7:35
 //! tests: K09018 kotlinc-name-on-expression
 class Consumer<in T>
 

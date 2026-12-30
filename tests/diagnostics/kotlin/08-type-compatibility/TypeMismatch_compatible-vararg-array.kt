@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=4009bafc01a02872
+//! verdict: kotlinc 2.5.0 accept h=4009bafc01a02872
 //! tests: K08001 compatible-vararg-array
 //! expect: none
 fun joined(vararg parts: String): String = parts.joinToString("/")

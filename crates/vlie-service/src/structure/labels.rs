@@ -156,7 +156,7 @@ mod tests {
     /// functions between them; a class receiver is not.
     #[test]
     fn this_with_a_label_links_to_its_lambda() {
-        let text = "fun f() { with(1) w@{ fun g() = this@w.toString(); return@w } }";
+        let text = "fun f() { with(1) w@{ fun g() = this@w.toString()\nreturn@w } }";
         let (db, file) = kotlin("A.kt", text);
         let found = linked(&db, &file, text, "w@");
         assert_eq!(

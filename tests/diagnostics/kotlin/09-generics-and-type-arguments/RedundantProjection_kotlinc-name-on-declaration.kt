@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=1ea04c568bb82530 REDUNDANT_PROJECTION@15:31 REDUNDANT_PROJECTION@19:25
+//! verdict: kotlinc 2.5.0 accept h=1ea04c568bb82530 REDUNDANT_PROJECTION@15:31 REDUNDANT_PROJECTION@19:25
 //! tests: K09018 kotlinc-name-on-declaration
 class Consumer<in T>
 

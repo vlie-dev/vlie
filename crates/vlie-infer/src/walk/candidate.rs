@@ -29,7 +29,7 @@ use super::overload::ClsSubst;
 /// The receiver of a call through an expression or a type, as the class
 /// whose member is looked up sees it.
 #[derive(Copy, Clone, Debug)]
-pub(super) struct Receiver<'db> {
+pub(crate) struct Receiver<'db> {
     /// The receiver's type, whose arguments the member's declaring class
     /// takes, through the supertype chain when that class is an ancestor.
     pub(super) ty: Type<'db>,
@@ -56,7 +56,7 @@ impl<'db> Receiver<'db> {
 /// How a call reaches its method, which decides what the declaring class's
 /// type variables stand for in the candidate.
 #[derive(Copy, Clone, Debug)]
-pub(super) enum Site<'db> {
+pub(crate) enum Site<'db> {
     /// As declared, the class's type variables left as they are.
     Declared,
     /// An unqualified call, through the enclosing class's view of the
@@ -64,6 +64,24 @@ pub(super) enum Site<'db> {
     ImplicitSelf,
     /// A call through a receiver.
     Receiver(Receiver<'db>),
+}
+
+impl<'db> Site<'db> {
+    /// The site of a member extension of `owner` whose dispatch receiver has
+    /// the type `whole`; as declared when that type has no such member.
+    pub(super) fn dispatched(
+        ctx: &InferenceContext<'db>,
+        whole: Type<'db>,
+        owner: TypeId<'db>,
+    ) -> Self {
+        super::receivers::class_with_members_of(ctx, whole, owner).map_or(Self::Declared, |ty| {
+            Self::Receiver(Receiver {
+                ty,
+                whole,
+                written: Some(whole),
+            })
+        })
+    }
 }
 
 /// A method's own type parameters, as a candidate holds them.
@@ -192,10 +210,16 @@ pub(crate) struct Candidate<'db> {
     /// that doesn't fit makes it applicable in no phase (JLS 15.12.2.1); see
     /// [`super::overload::with_explicit_type_args`].
     pub(super) type_arg_fit: TypeArgFit,
+    /// The implicit receiver that dispatches a member extension of a generic
+    /// class, whose type arguments the candidate's types name.
+    pub(super) dispatch: Option<Type<'db>>,
     /// The type of the value the call passes as the receiver, when the call
     /// writes it nowhere, as an operator doesn't; an extension's receiver
     /// type is bounded by it.
     pub(super) called_on: Option<Type<'db>>,
+    /// The receiver type a Kotlin extension function declares, substituted as
+    /// its parameter types are; `None` for a function that extends nothing.
+    pub(super) extended: Option<Type<'db>>,
 }
 
 /// How a call's explicit type arguments fit the candidate's type parameters.
@@ -243,10 +267,13 @@ impl<'db> Candidate<'db> {
     }
 
     /// The extension function `name`, with its receiver as the first
-    /// parameter. `None` for anything else.
+    /// parameter, reached through `site`: a member extension of a generic
+    /// class takes that class's arguments from the dispatch receiver
+    /// ([`super::receivers::Reached::site`]). `None` for anything else.
     pub(crate) fn extension_function(
         ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
+        site: Site<'db>,
     ) -> Option<Self> {
         let (file, index) = match *name {
             ResolvedName::TopLevelFn { file, item_index } => (file, item_index),
@@ -258,7 +285,7 @@ impl<'db> Candidate<'db> {
                 DeclOrigin::Bytecode => {
                     let receiver = ctx.type_decl(owner).kotlin_receiver_type(member_index)?;
                     let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
-                    return Some(Self::from_declared(ctx, name, Site::Declared, declared));
+                    return Some(Self::from_declared(ctx, name, site, declared));
                 }
                 _ => return None,
             },
@@ -272,7 +299,7 @@ impl<'db> Candidate<'db> {
             } => {
                 let (receiver, _) = super::call::declared_extension_receiver(ctx, name)?;
                 let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
-                return Some(Self::from_declared(ctx, name, Site::Declared, declared));
+                return Some(Self::from_declared(ctx, name, site, declared));
             }
             _ => return None,
         };
@@ -282,7 +309,7 @@ impl<'db> Candidate<'db> {
         };
         function.receiver_type.as_ref()?;
         let declared = Declared::top_level(ctx, file, index, true)?;
-        Some(Self::from_declared(ctx, name, Site::Declared, declared))
+        Some(Self::from_declared(ctx, name, site, declared))
     }
 
     /// The extension function `name` that is a member of a class of type
@@ -334,17 +361,22 @@ impl<'db> Candidate<'db> {
             return None;
         };
         let declared = Declared::extension_property(ctx, owner, member_index)?;
-        let site = dispatch
-            .and_then(|whole| {
-                let ty = super::receivers::class_with_members_of(ctx, whole, owner)?;
-                Some(Site::Receiver(Receiver {
-                    ty,
-                    whole,
-                    written: Some(whole),
-                }))
-            })
-            .unwrap_or(Site::Declared);
+        let site = dispatch.map_or(Site::Declared, |whole| Site::dispatched(ctx, whole, owner));
         Some(Self::from_declared(ctx, name, site, declared))
+    }
+
+    /// The operator function `name`, an extension found in scope, with its
+    /// receiver as the first parameter ([`Self::operator_function`]).
+    pub(super) fn operator_extension(
+        ctx: &InferenceContext<'db>,
+        name: &super::receivers::Reached<'db>,
+    ) -> Option<Self> {
+        if !name.is_dispatched() {
+            return Self::operator_function(ctx, name, None);
+        }
+        super::operator_selection::is_operator(ctx, name)
+            .then(|| Self::extension_function(ctx, name, name.site(ctx)))
+            .flatten()
     }
 
     /// A Kotlin operator function is a member of the type it applies to or
@@ -435,6 +467,9 @@ impl<'db> Candidate<'db> {
             Site::Receiver(r) => (false, Some(r)),
             Site::Declared => (false, None),
         };
+        let dispatch = receiver
+            .filter(|_| declared.extended.is_some())
+            .map(|receiver| receiver.whole);
         let raw = super::overload::is_erased_by_raw_type(
             ctx,
             name,
@@ -468,6 +503,8 @@ impl<'db> Candidate<'db> {
                 cls_subst: None,
                 type_arg_fit: TypeArgFit::Fits,
                 called_on: None,
+                dispatch,
+                extended: declared.extended.map(|t| super::overload::erasure(ctx, t)),
             };
         }
         // The declaring class's type variables in the formal types: through
@@ -525,6 +562,7 @@ impl<'db> Candidate<'db> {
                 }
             })
             .collect();
+        let extended = declared.extended.map(read);
         let type_params = declared.type_params.map(|own| OwnTypeParams {
             bounds: own
                 .bounds
@@ -555,6 +593,8 @@ impl<'db> Candidate<'db> {
             cls_subst,
             type_arg_fit: TypeArgFit::Fits,
             called_on: None,
+            dispatch,
+            extended,
         }
     }
 
@@ -599,6 +639,8 @@ impl<'db> Candidate<'db> {
             cls_subst: None,
             type_arg_fit: TypeArgFit::Fits,
             called_on: None,
+            dispatch: None,
+            extended: None,
         })
     }
 
@@ -743,6 +785,8 @@ struct Declared<'db> {
     polymorphic_signature: bool,
     throws: Vec<u16>,
     thrown: Vec<Type<'db>>,
+    /// The receiver type a Kotlin extension function declares.
+    extended: Option<Type<'db>>,
 }
 
 /// Where a declaration's type names resolve.
@@ -809,6 +853,14 @@ impl<'db> Declared<'db> {
             extension_receiver,
             |signature, method_owner, resolve, result| {
                 let mut declared = Self::finish(ctx, signature, method_owner, resolve, result);
+                if !super::flow::is_java(ctx) && !signature.constructor {
+                    let name = ResolvedName::Member {
+                        owner,
+                        member_index,
+                    };
+                    declared.extended = super::call::declared_extension_receiver(ctx, &name)
+                        .map(|(receiver, _)| resolve(&receiver));
+                }
                 if extension_receiver.is_none() {
                     let mut enhanced_ret =
                         signature.ret.is_some().then_some(declared.result.probe());
@@ -1049,13 +1101,10 @@ impl<'db> Declared<'db> {
             }
             None => CandidateResult::declared(ctx.unit_type()),
         };
-        Some(Self::finish(
-            ctx,
-            &signature,
-            method_owner,
-            &resolve,
-            result,
-        ))
+        Some(Self {
+            extended: f.receiver_type.as_ref().map(resolve),
+            ..Self::finish(ctx, &signature, method_owner, &resolve, result)
+        })
     }
 
     /// The extension property at `member_index` of `owner`, a class or a
@@ -1244,6 +1293,7 @@ impl<'db> Declared<'db> {
             polymorphic_signature: signature.polymorphic_signature,
             throws: throws_type_params(signature),
             thrown: signature.throws.iter().map(resolve).collect(),
+            extended: None,
         }
     }
 }

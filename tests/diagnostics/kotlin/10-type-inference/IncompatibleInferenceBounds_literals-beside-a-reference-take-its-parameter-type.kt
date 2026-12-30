@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=ad0b3fd2d56c94e8 INAPPLICABLE_CANDIDATE@32:32 INAPPLICABLE_CANDIDATE@34:32
+//! verdict: kotlinc 2.5.0 reject h=ad0b3fd2d56c94e8 INAPPLICABLE_CANDIDATE@32:32 INAPPLICABLE_CANDIDATE@34:32
 //! tests: K10004 literals-beside-a-reference-take-its-parameter-type
 // A literal beside a callable reference takes the reference's parameter type
 // when it fits, as it does beside a function type.

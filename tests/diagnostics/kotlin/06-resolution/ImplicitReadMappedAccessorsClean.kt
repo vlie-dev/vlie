@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e20f755a2e9b5255
+//! verdict: kotlinc 2.5.0 accept h=e20f755a2e9b5255
 // ===== file: Rec.java =====
 public record Rec(String label) {}
 // ===== file: Color.java =====

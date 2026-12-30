@@ -1,7 +1,7 @@
 ## Source
 //! tests: K04002 extension-beside-private-property
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=338bac8a24da6675
+//! verdict: kotlinc 2.5.0 accept h=338bac8a24da6675
 // A call takes the extension in scope before a property of a function type
 // that it can't access, on a written receiver and on an implicit one.
 open class Base {

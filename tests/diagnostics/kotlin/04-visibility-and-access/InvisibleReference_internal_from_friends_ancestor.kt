@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=914b8352539252c9
+//! verdict: kotlinc 2.5.0 accept h=914b8352539252c9
 //! tests: K04002 internal-from-friends-ancestor
 //! expect: none
 // ===== file: Native.kt =====

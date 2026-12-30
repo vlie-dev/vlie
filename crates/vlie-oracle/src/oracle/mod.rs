@@ -28,14 +28,18 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use rayon::prelude::*;
+use vlie_common::{FixtureCompiler, KotlinVersion, ReferencePins, fixture_header_line};
 use vlie_project::sync::{
-    DependencyConfig, ModuleConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceRootConfig,
-    write_project_config,
+    CompilerConfig, DependencyConfig, ModuleConfig, PROJECT_CONFIG_VERSION, ProjectConfig,
+    SourceRootConfig, write_project_config,
 };
 use walkdir::WalkDir;
 
+use crate::kotlinc::reference_kotlinc;
+
 pub(crate) use keymap::KeyMap;
-use parse::{ToolDiagnostic, parse_javac_line, parse_kotlinc_line, parse_version, parse_vlie_line};
+pub(crate) use parse::{Level, parse_kotlinc_line};
+use parse::{ToolDiagnostic, parse_javac_line, parse_vlie_line};
 
 /// The `-Xdiags:` option that gives a javac run of the oracle the form of
 /// method resolution errors javac gives under `args`, the compilation's own
@@ -182,13 +186,17 @@ struct Staged {
     /// input sees no other input's types (ADR-0387).
     root: PathBuf,
     java: bool,
+    /// The Kotlin language version the file's `//! language-version:` header
+    /// states, which selects its compiler and its module's version.
+    language_version: Option<KotlinVersion>,
 }
 
 /// One generated project and the staged files in it.
 struct Project<'a> {
     dir: &'a Path,
-    /// The source root of each module, one per input, in staging order.
-    roots: Vec<&'a Path>,
+    /// The source root of each module, one per input and language version,
+    /// in staging order.
+    roots: Vec<(&'a Path, Option<KotlinVersion>)>,
     files: Vec<&'a Staged>,
 }
 
@@ -213,7 +221,17 @@ pub fn run(args: &OracleArgs) -> Result<()> {
     }
     if args.kotlin_testdata {
         let work = root.join("target/oracle/kotlin-testdata");
-        return kotlin_testdata::run(&args.paths, args.suite, args.shard, &vlie, &work, &out);
+        let version = crate::jdk::pins(&root)?.kotlinc.version;
+        let kotlinc = reference_kotlinc(&version)?;
+        return kotlin_testdata::run(
+            &args.paths,
+            args.suite,
+            args.shard,
+            &kotlinc,
+            &vlie,
+            &work,
+            &out,
+        );
     }
     let work = root.join("target/oracle/run");
     if work.exists() {
@@ -226,8 +244,9 @@ pub fn run(args: &OracleArgs) -> Result<()> {
     if staged.is_empty() {
         bail!("no .java or .kt files under the given paths");
     }
+    let pins = crate::jdk::pins(&root)?;
     let stdlib = if staged.iter().any(|s| !s.java) {
-        Some(kotlin_stdlib()?)
+        Some(kotlin_stdlib(&reference_kotlinc(&pins.kotlinc.version)?)?)
     } else {
         None
     };
@@ -245,7 +264,7 @@ pub fn run(args: &OracleArgs) -> Result<()> {
     } else {
         None
     };
-    let compiler = run_compilers(&work, &staged, isolate, javac.as_deref())?;
+    let compiler = run_compilers(&work, &staged, isolate, javac.as_deref(), &pins)?;
     let vlie_diagnostics = run_vlie(&vlie, &projects, stdlib.as_ref().map(|s| s.jar.as_path()))?;
 
     let mut versions = BTreeMap::new();
@@ -381,6 +400,21 @@ fn stage_inputs(paths: &[PathBuf], work: &Path, isolate: bool) -> Result<Vec<Sta
             } else {
                 project.join("src")
             };
+            let language_version = if java {
+                None
+            } else {
+                language_version_header(&text)
+                    .with_context(|| format!("reading {}", path.display()))?
+            };
+            // Files of another language version are a module of their own.
+            let (target, root) = match language_version {
+                Some(level) => {
+                    let below = format!("kotlin-{level}");
+                    let target = project.join(&below).join(&rel);
+                    (target, project.join(&below))
+                }
+                None => (target, root),
+            };
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -391,10 +425,22 @@ fn stage_inputs(paths: &[PathBuf], work: &Path, isolate: bool) -> Result<Vec<Sta
                 project,
                 root,
                 java,
+                language_version,
             });
         }
     }
     Ok(staged)
+}
+
+/// The Kotlin language version a source's `//!` header states, as a fixture
+/// states it.
+fn language_version_header(text: &str) -> Result<Option<KotlinVersion>> {
+    text.lines()
+        .take_while(|line| line.starts_with("//!"))
+        .filter_map(fixture_header_line)
+        .find(|(key, _)| *key == "language-version")
+        .map(|(_, value)| value.parse().map_err(anyhow::Error::from))
+        .transpose()
 }
 
 /// Groups the staged files by their generated project, in staging order.
@@ -403,14 +449,15 @@ fn group_projects(staged: &[Staged]) -> Vec<Project<'_>> {
     for file in staged {
         match projects.iter_mut().find(|p| p.dir == file.project) {
             Some(project) => {
-                if !project.roots.contains(&file.root.as_path()) {
-                    project.roots.push(&file.root);
+                let root = (file.root.as_path(), file.language_version);
+                if !project.roots.contains(&root) {
+                    project.roots.push(root);
                 }
                 project.files.push(file);
             }
             None => projects.push(Project {
                 dir: &file.project,
-                roots: vec![&file.root],
+                roots: vec![(&file.root, file.language_version)],
                 files: vec![file],
             }),
         }
@@ -420,6 +467,8 @@ fn group_projects(staged: &[Staged]) -> Vec<Project<'_>> {
 
 /// The Kotlin standard library of the `kotlinc` the oracle runs.
 struct KotlinStdlib {
+    /// The launcher of the compiler the library belongs to.
+    kotlinc: PathBuf,
     jar: PathBuf,
     version: String,
     /// The `annotations-13.0.jar` the install ships beside the standard
@@ -428,51 +477,30 @@ struct KotlinStdlib {
     annotations: Option<PathBuf>,
 }
 
-/// Finds `kotlin-stdlib.jar` in the `lib` directory of the `kotlinc` on
-/// `PATH`, following symbolic links to the install, so Vlie analyzes each
-/// Kotlin input against the standard library kotlinc compiles it against
-/// (REQ-9723).
-fn kotlin_stdlib() -> Result<KotlinStdlib> {
-    let path = std::env::var_os("PATH").context("PATH is not set, so kotlinc can't be found")?;
-    let kotlinc = std::env::split_paths(&path)
-        .map(|dir| dir.join("kotlinc"))
-        .find(|candidate| candidate.is_file())
-        .context("kotlinc is not on PATH")?;
-    let real =
-        fs::canonicalize(&kotlinc).with_context(|| format!("resolving {}", kotlinc.display()))?;
-    let home = real
-        .parent()
-        .and_then(Path::parent)
-        .with_context(|| format!("{} is not inside a kotlinc install", real.display()))?;
+/// The standard library in the `lib` directory of the kotlinc installed at
+/// `home`, so Vlie analyzes each Kotlin input against the standard library
+/// kotlinc compiles it against (REQ-9723).
+fn kotlin_stdlib(home: &Path) -> Result<KotlinStdlib> {
     let jar = home.join("lib").join("kotlin-stdlib.jar");
     if !jar.is_file() {
-        bail!(
-            "no Kotlin standard library at {} for kotlinc at {}; put the bin directory of a kotlinc install on PATH",
-            jar.display(),
-            real.display()
-        );
+        bail!("no Kotlin standard library at {}", jar.display());
     }
-    let version = fs::read_to_string(home.join("build.txt"))
-        .map(|text| text.trim().to_string())
-        .unwrap_or_else(|_| "unknown".to_string());
+    let version = crate::kotlinc::installed_version(home).unwrap_or_else(|| "unknown".to_string());
     let annotations = Some(home.join("lib").join("annotations-13.0.jar")).filter(|p| p.is_file());
     Ok(KotlinStdlib {
+        kotlinc: crate::kotlinc::launcher(home),
         jar,
         version,
         annotations,
     })
 }
 
-/// The compiler version of the selected Kotlin installation. The installed
-/// build metadata identifies the compiler without launching another JVM.
+/// The version of the Kotlin installation the run compiles with.
 fn kotlin_version_for_report(stdlib: Option<&KotlinStdlib>) -> String {
-    match stdlib {
-        Some(stdlib) if !stdlib.version.is_empty() && stdlib.version != "unknown" => {
-            format!("kotlinc-jvm {}", stdlib.version)
-        }
-        Some(_) => tool_version("kotlinc", &["-version"]),
-        None => "not run".to_string(),
-    }
+    stdlib.map_or_else(
+        || "not run".to_string(),
+        |stdlib| format!("kotlinc-jvm {}", stdlib.version),
+    )
 }
 
 /// Writes a project model so `vlie check` treats the copy as a project with
@@ -519,7 +547,7 @@ fn write_project(project: &Project<'_>, stdlib: Option<&KotlinStdlib>) -> Result
             .roots
             .iter()
             .enumerate()
-            .map(|(index, root)| ModuleConfig {
+            .map(|(index, &(root, language_version))| ModuleConfig {
                 id: format!(":oracle{index}"),
                 display_name: Some(format!("oracle{index}")),
                 path: Some(root.to_string_lossy().into_owned()),
@@ -527,7 +555,19 @@ fn write_project(project: &Project<'_>, stdlib: Option<&KotlinStdlib>) -> Result
                 dependencies: dependencies.clone(),
                 dependency_refs: Vec::new(),
                 module_deps: Vec::new(),
-                compiler: None,
+                compiler: language_version.map(|level| CompilerConfig {
+                    java_release: None,
+                    java_source: None,
+                    java_target: None,
+                    kotlin_version: None,
+                    kotlin_api_version: None,
+                    kotlin_language_version: Some(level.to_string()),
+                    kotlin_plugin_ids: Vec::new(),
+                    annotation_processors: Vec::new(),
+                    java_compiler_args: Vec::new(),
+                    java_compiler_command_line: false,
+                    kotlin_compiler_args: Vec::new(),
+                }),
                 compilations: Vec::new(),
                 java_module: None,
                 declared_java_module: None,
@@ -548,18 +588,23 @@ fn write_project(project: &Project<'_>, stdlib: Option<&KotlinStdlib>) -> Result
 ///
 /// With `isolate`, each file is its own run. Otherwise Java files share runs
 /// as far as their file names allow, because `-XDrawDiagnostics` prints a
-/// file name without its directory, and Kotlin files share one run.
+/// file name without its directory, and Kotlin files of one language version
+/// share one run.
 fn run_compilers(
     work: &Path,
     staged: &[Staged],
     isolate: bool,
     javac: Option<&Path>,
+    pins: &ReferencePins,
 ) -> Result<Vec<ToolDiagnostic>> {
     let mut batches: Vec<(bool, Vec<&Staged>)> = Vec::new();
     for file in staged {
         let shared = (!isolate).then(|| {
             batches.iter().position(|(java, batch)| {
                 *java == file.java
+                    && batch
+                        .iter()
+                        .all(|other| other.language_version == file.language_version)
                     && (!file.java
                         || batch
                             .iter()
@@ -572,6 +617,15 @@ fn run_compilers(
         }
     }
 
+    // Each pinned compiler is found, or downloaded, once before the runs.
+    let mut kotlincs = BTreeMap::new();
+    for file in staged.iter().filter(|file| !file.java) {
+        let version = pins.version_for(FixtureCompiler::Kotlinc(file.language_version));
+        if !kotlincs.contains_key(version) {
+            kotlincs.insert(version, reference_kotlinc(version)?);
+        }
+    }
+
     let results: Vec<Result<Vec<ToolDiagnostic>>> = batches
         .par_iter()
         .enumerate()
@@ -581,7 +635,10 @@ fn run_compilers(
             if *java {
                 run_javac(javac.context("a Java batch needs javac")?, &classes, batch)
             } else {
-                run_kotlinc(&classes, batch)
+                let level = batch.first().and_then(|file| file.language_version);
+                let version = pins.version_for(FixtureCompiler::Kotlinc(level));
+                let home = kotlincs.get(version).context("no kotlinc for a batch")?;
+                run_kotlinc(home, level, &classes, batch)
             }
         })
         .collect();
@@ -626,15 +683,25 @@ fn run_javac(javac: &Path, classes: &Path, batch: &[&Staged]) -> Result<Vec<Tool
     Ok(diagnostics)
 }
 
-/// Runs `kotlinc` with its default flags over Kotlin files.
-fn run_kotlinc(classes: &Path, batch: &[&Staged]) -> Result<Vec<ToolDiagnostic>> {
-    let output = Command::new("kotlinc")
+/// Runs the kotlinc installed at `home` with its default flags, at
+/// `language_version` when the files state one.
+fn run_kotlinc(
+    home: &Path,
+    language_version: Option<KotlinVersion>,
+    classes: &Path,
+    batch: &[&Staged],
+) -> Result<Vec<ToolDiagnostic>> {
+    let mut command = Command::new(crate::kotlinc::launcher(home));
+    if let Some(level) = language_version {
+        command.args(["-language-version".to_string(), level.to_string()]);
+    }
+    let output = command
         .arg("-Xrender-internal-diagnostic-names")
         .arg("-d")
         .arg(classes)
         .args(batch.iter().map(|s| &s.path))
         .output()
-        .context("running kotlinc — is it on PATH?")?;
+        .context("running kotlinc")?;
     let mut diagnostics = Vec::new();
     for line in String::from_utf8_lossy(&output.stderr).lines() {
         if let Some(mut diagnostic) = parse_kotlinc_line(line)
@@ -720,20 +787,6 @@ fn check_command(vlie: &Path) -> Command {
     command
 }
 
-fn tool_version(tool: &str, args: &[&str]) -> String {
-    match Command::new(tool).args(args).output() {
-        Ok(output) => {
-            let text = format!(
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            parse_version(&text).unwrap_or_else(|| "unknown".to_string())
-        }
-        Err(_) => "not found".to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -741,6 +794,7 @@ mod tests {
     #[test]
     fn kotlin_report_version_uses_the_selected_installation() {
         let stdlib = KotlinStdlib {
+            kotlinc: PathBuf::from("kotlinc"),
             jar: PathBuf::from("kotlin-stdlib.jar"),
             version: "2.4.20".to_string(),
             annotations: None,
@@ -793,7 +847,7 @@ mod tests {
         let root = dir.path().join("src");
         let project = Project {
             dir: dir.path(),
-            roots: vec![&root],
+            roots: vec![(&root, None)],
             files: Vec::new(),
         };
 

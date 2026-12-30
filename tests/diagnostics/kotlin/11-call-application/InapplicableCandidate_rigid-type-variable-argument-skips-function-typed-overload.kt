@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=b1c37891fd3d1b20
+//! verdict: kotlinc 2.5.0 accept h=b1c37891fd3d1b20
 //! tests: K11003 rigid-type-variable-argument-skips-function-typed-overload
 //! expect: none
 // An argument whose type is the caller's own type variable is a function

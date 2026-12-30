@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5c322749625ba606 INITIALIZER_TYPE_MISMATCH@10:19 INITIALIZER_TYPE_MISMATCH@15:20 INITIALIZER_TYPE_MISMATCH@25:19
+//! verdict: kotlinc 2.5.0 reject h=5c322749625ba606 INITIALIZER_TYPE_MISMATCH@10:21 INITIALIZER_TYPE_MISMATCH@15:22 INITIALIZER_TYPE_MISMATCH@25:21
 //! tests: K10003 local-function-overloads-are-told-apart
 // Local functions of one scope overload each other, and an inner function
 // hides an outer one of the same name.

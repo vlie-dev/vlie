@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=397cb125517c58d0
+//! verdict: kotlinc 2.5.0 accept h=397cb125517c58d0
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 context-sensitive-resolution-ambiguity
 //! expect: none

@@ -1,6 +1,6 @@
 //! tests: K06008 vararg-and-fixed-generic-overload-arities
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9095228c3141edee
+//! verdict: kotlinc 2.5.0 accept h=9095228c3141edee
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

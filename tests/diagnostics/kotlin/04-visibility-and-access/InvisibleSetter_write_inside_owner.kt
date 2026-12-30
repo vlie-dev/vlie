@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=981b8059abdc2e9a
+//! verdict: kotlinc 2.5.0 accept h=981b8059abdc2e9a
 //! tests: K04003 write-inside-owner
 //! expect: none
 class Counter {

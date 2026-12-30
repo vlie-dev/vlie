@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d5d83b62dd619bc6
+//! verdict: kotlinc 2.5.0 accept h=d5d83b62dd619bc6
 //! expect: none
 //! tests: K10003 invoked-value-parameter
 // Every argument of the call of a value takes its expected type from the

@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=716841978ba6859b
+//! verdict: kotlinc 2.5.0 accept h=716841978ba6859b
 fun construct(value: Any): Int {
     fun (Int).increment() = this + 1
     val action: () -> Int = when (value) {

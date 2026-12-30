@@ -1,6 +1,6 @@
 //! tests: K11003 hidden-receiver-property-getter-sibling
 //! at: K46001@51:33
-//! verdict: kotlinc 2.4.20 accept h=e2066b87e4fb342e
+//! verdict: kotlinc 2.5.0 accept h=e2066b87e4fb342e
 // ===== file: api/ProtectedBuilder.kt =====
 package api
 open class ProtectedBuilder(protected val label: String)

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=89eac9ab44e195f2
+//! verdict: kotlinc 2.4.21 accept h=ee1f051f1c51a4e8
 //! tests: K11002 implicit-receiver-getter-over-static-field
 //! expect: none
 //! language-version: 2.0

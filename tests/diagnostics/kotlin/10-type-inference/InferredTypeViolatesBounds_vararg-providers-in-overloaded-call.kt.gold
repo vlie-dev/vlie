@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10005 vararg-providers-in-overloaded-call
-//! verdict: kotlinc 2.4.20 accept h=51a972e70436cd6d
+//! verdict: kotlinc 2.5.0 accept h=51a972e70436cd6d
 //! from: jooby tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt
 //! expect: none
 open class Base

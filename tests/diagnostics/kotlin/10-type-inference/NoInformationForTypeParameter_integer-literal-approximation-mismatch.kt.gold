@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10003 integer-literal-approximation-mismatch
-//! verdict: kotlinc 2.4.20 reject h=27c95f6443ac932c INITIALIZER_TYPE_MISMATCH@9:23 INITIALIZER_TYPE_MISMATCH@10:32 INITIALIZER_TYPE_MISMATCH@11:32 INITIALIZER_TYPE_MISMATCH@12:33
+//! verdict: kotlinc 2.5.0 reject h=27c95f6443ac932c INITIALIZER_TYPE_MISMATCH@9:25 INITIALIZER_TYPE_MISMATCH@10:34 INITIALIZER_TYPE_MISMATCH@11:34 INITIALIZER_TYPE_MISMATCH@12:35
 // Integer literal arguments that do not fit their target integer type or
 // signedness fail the initializer check once, matching kotlinc.
 fun <T> id(x: T): T = x

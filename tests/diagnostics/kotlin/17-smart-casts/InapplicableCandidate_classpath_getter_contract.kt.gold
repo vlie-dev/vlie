@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=bed2940d87b77f7d
+//! verdict: kotlinc 2.5.0 accept h=bed2940d87b77f7d
 //! expect: none
 //! tests: K11003 classpath-getter-contract
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

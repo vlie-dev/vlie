@@ -1,5 +1,5 @@
 //! tests: K08001 loop-and-range-result
-//! verdict: kotlinc 2.4.20 reject h=9a53f94b8e37df6d INITIALIZER_TYPE_MISMATCH@6:13 INITIALIZER_TYPE_MISMATCH@8:20 INITIALIZER_TYPE_MISMATCH@9:22
+//! verdict: kotlinc 2.5.0 reject h=9a53f94b8e37df6d TYPE_MISMATCH@6:10 INITIALIZER_TYPE_MISMATCH@8:20 INITIALIZER_TYPE_MISMATCH@9:22
 // A loop variable's written type is checked, `..<` gives a range, and unary
 // `+` keeps its operand's type.
 fun test(xs: List<Int>, u: Int) {

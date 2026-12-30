@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=5e1f39f8c1907292
+//! verdict: kotlinc 2.5.0 accept h=5e1f39f8c1907292
 //! tests: K10003 anonymous-object-inference-basic-basic
 //! expect: none
 // Regression: an anonymous-object argument to an ordinary (non-generic,

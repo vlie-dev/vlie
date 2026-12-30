@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=26ffc471e5b0df15
+//! verdict: kotlinc 2.5.0 accept h=26ffc471e5b0df15
 //! tests: K11003 call-on-primitive-receiver
 //! expect: none
 // ===== file: r/Counter.java =====

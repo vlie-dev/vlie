@@ -1,6 +1,6 @@
 //! tests: K04001 protected-overload-exposure
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1ab3f8140317f908
+//! verdict: kotlinc 2.5.0 accept h=1ab3f8140317f908
 open class Base {
     protected class Nested
 

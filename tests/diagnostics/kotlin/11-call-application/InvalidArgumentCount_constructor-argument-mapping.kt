@@ -1,5 +1,5 @@
 //! tests: K11002 constructor-argument-mapping
-//! verdict: kotlinc 2.4.20 accept h=de00b7fafc3baf43
+//! verdict: kotlinc 2.5.0 accept h=de00b7fafc3baf43
 //! expect: none
 package p
 

@@ -1,7 +1,7 @@
 //! expect: none
 //! tests: K06004 lateinit-is-initialized-boolean-type
 //! from: cashapp/paparazzi/PaparazziSdk.kt:146,161
-//! verdict: kotlinc 2.4.20 accept h=7abc4e30e7dba9f3
+//! verdict: kotlinc 2.5.0 accept h=7abc4e30e7dba9f3
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

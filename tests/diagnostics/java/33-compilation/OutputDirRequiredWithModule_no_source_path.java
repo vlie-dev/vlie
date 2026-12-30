@@ -2,8 +2,9 @@
 //! class-output: none
 //! options: --module example
 //! compilation: J33064
-//! verdict: javac 27.0.1.1 reject h=eef6df67fa952603 compiler.err.output.dir.must.be.specified.with.dash.m.option@0:0
+//! xlint: divzero
+//! verdict: javac 27.0.1.1 reject h=7989feaee9e92bd1 compiler.err.output.dir.must.be.specified.with.dash.m.option@0:0
 class C {
-    int x = "s";
-//~^ J08001
+    int x = 1 / 0;
+//              ^ J32002
 }

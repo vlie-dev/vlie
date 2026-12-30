@@ -308,20 +308,24 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
     ) -> bool {
-        // `T & Any` is a type exactly where `T` is that type made nullable.
-        if let TypeKind::Intersection(parts) = c.lhs.kind(db)
-            && let [variable, any] = &**parts
-            && any.is_bare(db, WellKnownType::KotlinAny)
-            && matches!(variable.kind(db), TypeKind::InferVar { .. })
+        // Two types are equal when each is a subtype of the other, which says
+        // of `T` in `T & Any` what it is and that it can hold null.
+        if c.rel == Rel::Equal
+            && (non_null_variable(db, c.lhs).is_some() || non_null_variable(db, c.rhs).is_some())
         {
-            let lhs = *variable;
-            let rhs = crate::context::nullable_type(db, c.rhs);
-            let rel = if c.rel == Rel::Equal {
-                Rel::Subtype
-            } else {
-                c.rel
-            };
-            return self.reduce(db, sess, Constraint { lhs, rhs, rel, ..c }, out);
+            return [(c.lhs, c.rhs), (c.rhs, c.lhs)]
+                .into_iter()
+                .all(|(lhs, rhs)| {
+                    let rel = Rel::Subtype;
+                    self.reduce(db, sess, Constraint { lhs, rhs, rel, ..c }, out)
+                });
+        }
+        // `T & Any` is below a type exactly where `T` is below that type made
+        // nullable, and the variable of another `U & Any` is that type's.
+        if let Some(lhs) = non_null_variable(db, c.lhs) {
+            let rhs = non_null_variable(db, c.rhs).unwrap_or(c.rhs);
+            let rhs = crate::context::nullable_type(db, rhs);
+            return self.reduce(db, sess, Constraint { lhs, rhs, ..c }, out);
         }
         self.reduce_core(db, sess, c, out)
     }
@@ -537,10 +541,18 @@ fn resolve_from_uppers<'db>(
     var: &InferVar<'db>,
     uppers: &[Type<'db>],
 ) -> Resolution<'db> {
-    if uppers.iter().any(|u| matches!(u.kind(db), TypeKind::Error)) {
-        return Resolution::Failed;
+    // A variable nothing was known of leaves an unknown bound behind. It
+    // contradicts nothing and says nothing, so the known bounds decide, as K2
+    // drops an error type from an intersection with other types.
+    let known: Vec<_> = uppers
+        .iter()
+        .copied()
+        .filter(|upper| !matches!(upper.kind(db), TypeKind::Error))
+        .collect();
+    if known.is_empty() {
+        return Resolution::NoBound;
     }
-    let glb = glb::resolve_upper_glb(db, sess.view, uppers);
+    let glb = glb::resolve_upper_glb(db, sess.view, &known);
     if var.only_input_types
         && !matches!(glb.kind(db), TypeKind::IntegerLiteral(_))
         && !satisfies_only_input_types(db, sess, var, glb)
@@ -739,6 +751,22 @@ fn is_kotlin_any<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
     fqn.package.as_str() == "kotlin"
         && fqn.class_path.len() == 1
         && fqn.class_path[0].as_str() == "Any"
+}
+
+/// The variable `α` of the definitely non-null type `α & Any`.
+fn non_null_variable<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<Type<'db>> {
+    let TypeKind::Intersection(parts) = ty.kind(db) else {
+        return None;
+    };
+    match &**parts {
+        [variable, any]
+            if any.is_bare(db, WellKnownType::KotlinAny)
+                && matches!(variable.kind(db), TypeKind::InferVar { .. }) =>
+        {
+            Some(*variable)
+        }
+        _ => None,
+    }
 }
 
 /// Reduce a constraint with Kotlin's `α?` on one side, or answer `None` for

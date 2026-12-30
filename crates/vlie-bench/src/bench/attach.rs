@@ -196,6 +196,8 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
         figures.push(Figure::new("rss_delta", Unit::Bytes, rss_deltas_bytes));
     }
     Ok(ProjectRecord {
+        language: None,
+        invalid_reason: None,
         name: format!("generated {files}-file worktree pair with {changes} changes"),
         figures,
     })

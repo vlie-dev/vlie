@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=29c31e8794063a75
+//! verdict: kotlinc 2.5.0 accept h=29c31e8794063a75
 //! tests: K06017 single-match
 //! expect: none
 class Logger

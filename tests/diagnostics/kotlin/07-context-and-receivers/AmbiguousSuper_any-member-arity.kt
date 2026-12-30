@@ -1,5 +1,5 @@
 //! tests: K07003 any-member-arity
-//! verdict: kotlinc 2.4.20 accept h=39649b7282b3d4f6
+//! verdict: kotlinc 2.5.0 accept h=39649b7282b3d4f6
 //! expect: none
 interface I { override fun toString(): String }
 interface J

@@ -91,11 +91,16 @@ pub(crate) struct ClassBody {
 }
 
 /// Whether a modifier keyword at `offset` is an enum entry's name, which it is
-/// only before a `,`, a `;` or the `}`: `enum class E { inline, open }`.
+/// only before a `,`, a `;`, the `}`, arguments or a body:
+/// `enum class E { inline, open(2), data { } }`.
 pub(crate) fn is_entry_name_at(p: &Parser, offset: usize) -> bool {
     matches!(
         p.nth(offset + 1),
-        SyntaxKind::COMMA | SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE
+        SyntaxKind::COMMA
+            | SyntaxKind::SEMICOLON
+            | SyntaxKind::R_BRACE
+            | SyntaxKind::L_PAREN
+            | SyntaxKind::L_BRACE
     )
 }
 

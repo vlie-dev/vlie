@@ -1,5 +1,5 @@
 //! tests: K11002 constructor-comes-before-companion-invoke
-//! verdict: kotlinc 2.4.20 reject h=7a3a74ccc069c6af CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS@12:18 NONE_APPLICABLE@14:16 INTERFACE_AS_FUNCTION@15:19 UNRESOLVED_REFERENCE@16:16
+//! verdict: kotlinc 2.5.0 reject h=7a3a74ccc069c6af CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS@12:18 NONE_APPLICABLE@14:16 INTERFACE_AS_FUNCTION@15:19 UNRESOLVED_REFERENCE@16:16
 abstract class Abstract {
     companion object {
         operator fun invoke() = "s"

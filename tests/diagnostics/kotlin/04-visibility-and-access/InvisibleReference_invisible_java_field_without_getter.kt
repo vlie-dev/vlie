@@ -1,5 +1,5 @@
 //! tests: K04002 invisible-java-field-without-getter
-//! verdict: kotlinc 2.4.20 reject h=2c98a5fbea20ecfd INVISIBLE_REFERENCE@24:7 INVISIBLE_REFERENCE@25:15 INVISIBLE_REFERENCE@26:7 INVISIBLE_REFERENCE@27:15
+//! verdict: kotlinc 2.5.0 reject h=2c98a5fbea20ecfd INVISIBLE_REFERENCE@24:7 INVISIBLE_REFERENCE@25:15 INVISIBLE_REFERENCE@26:7 INVISIBLE_REFERENCE@27:15
 // ===== file: p/Beans.java =====
 package p;
 

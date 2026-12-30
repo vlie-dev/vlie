@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=873c7e0a889cd66f
+//! verdict: kotlinc 2.5.0 accept h=873c7e0a889cd66f
 //! tests: K11010 nowarn
 //! options: -nowarn
 //! expect: none

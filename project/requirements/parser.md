@@ -1150,8 +1150,8 @@ operator precedence levels.
   tests/pipeline/kotlin/02-statements/nl_safe_dot_after_newline_continues.kt]
 
 The Kotlin parser MUST chain the navigation suffixes `.` and `?.` across
-newlines, and not `::`, which kotlinc 2.4.20 parses after a newline as a
-new callable reference.
+newlines, and not `::`, which the reference kotlinc parses after a
+newline as a new callable reference.
 
 ## REQ-8098
 
@@ -1518,7 +1518,7 @@ chains, and `return` termination.
 - verification: behavioural
 - tests: [crates/vlie-parser/src/parser/core/speculation.rs,
   crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
-  tests/diagnostics/kotlin/01-syntax/SoftKeywordEntryNames.kt,
+  tests/diagnostics/kotlin/01-syntax/SoftKeywordEntryNamesAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/SoftKeywordParameterNamesAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/VarargParameterNamedAsSoftKeywordIsClean.kt,
   tests/layers/cst/kotlin/it_get_after_local_property.kt,
@@ -2063,6 +2063,7 @@ the glued identifier run without an unrelated cascade.
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_opt_in_below_25.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_short_and_positional_near_miss.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25_source_at_24.kt,
   tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt]
 
 When the target Kotlin version predates a syntax feature, the validator

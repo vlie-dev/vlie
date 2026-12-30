@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11003 implicit-receiver-function-property-tower
-//! verdict: kotlinc 2.4.20 accept h=ac7e68e75789421f
+//! verdict: kotlinc 2.4.21 accept h=22ec921963b2ebcb
 //! language-version: 2.0
 //! expect: none
 class Top

@@ -1,5 +1,5 @@
 //! tests: K08001 value-class-companion-property
-//! verdict: kotlinc 2.4.20 reject h=1b85bbcbe990944e INITIALIZER_TYPE_MISMATCH@21:22 NONE_APPLICABLE@23:9
+//! verdict: kotlinc 2.5.0 reject h=1b85bbcbe990944e INITIALIZER_TYPE_MISMATCH@21:33 NONE_APPLICABLE@23:9
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 import kotlin.time.Duration

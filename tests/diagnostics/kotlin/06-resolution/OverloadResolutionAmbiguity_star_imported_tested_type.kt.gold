@@ -1,6 +1,6 @@
 ## Source
 //! options: -Xcontext-sensitive-resolution
-//! verdict: kotlinc 2.4.20 reject h=01c9008e97ddb6da OVERLOAD_RESOLUTION_AMBIGUITY@23:32 OVERLOAD_RESOLUTION_AMBIGUITY@24:34 OVERLOAD_RESOLUTION_AMBIGUITY@26:8
+//! verdict: kotlinc 2.5.0 reject h=01c9008e97ddb6da OVERLOAD_RESOLUTION_AMBIGUITY@23:32 OVERLOAD_RESOLUTION_AMBIGUITY@24:34 OVERLOAD_RESOLUTION_AMBIGUITY@26:8
 // The type of a tested value gives a name to no class where the name is
 // ambiguous, only where nothing has it.
 // ===== file: a.kt =====

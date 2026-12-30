@@ -1,6 +1,6 @@
 //! tests: K06004 functions-take-no-part-in-name-reads
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=58c42771201a7658
+//! verdict: kotlinc 2.5.0 accept h=58c42771201a7658
 val names: List<Int> = listOf(1)
 
 object Registry {

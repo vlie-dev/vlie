@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=a3b941d683dc7b67 EXPOSED_FUNCTION_RETURN_TYPE@5:5 EXPOSED_PARAMETER_TYPE@5:11
+//! verdict: kotlinc 2.5.0 reject h=a3b941d683dc7b67 EXPOSED_FUNCTION_RETURN_TYPE@5:5 EXPOSED_PARAMETER_TYPE@5:11
 //! tests: K04001 nested-type-argument
 private class Element
 

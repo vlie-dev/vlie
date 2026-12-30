@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8e2a79bc93c5491a UNSAFE_CALL@9:19 UNSAFE_CALL@20:23 UNSAFE_CALL@31:23
+//! verdict: kotlinc 2.5.0 reject h=8e2a79bc93c5491a UNSAFE_CALL@9:19 UNSAFE_CALL@20:23 UNSAFE_CALL@31:23
 open class Counter(val count: Int)
 
 fun <T : Counter?> nullableBound(initial: Counter?, next: T): Int {

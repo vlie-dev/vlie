@@ -109,7 +109,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 83`):
+`CACHE_FORMAT_VERSION = 84`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -172,8 +172,8 @@ Design invariants for the stub model:
 - **Single-pass decoding:** All type-checking attributes are decoded in
   a single `lookup_class_stub` pass rather than split into a lazy second
   query, avoiding decoding class bytes twice and splitting disk-cache
-  entry kinds (guarded by `<= 10%` cold-check overhead on the
-  five-project probe set).
+  entry kinds (guarded by `<= 10%` cold-check overhead on the five
+  projects `bench daemon` measures).
 
 ### Class-file and generic signature parsing
 
@@ -626,8 +626,11 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   type of its own, even when it links a JVM getter. A value class's
   member `f` compiles to a static `f-impl`, which `enrich_members` does
   not link to `f`; it appends `f` from its metadata, so a Kotlin call
-  finds it by its Kotlin name. `vlie-infer` reads an absent type per
-  reader:
+  finds it by its Kotlin name. An override, such as `toString`, also has
+  an instance method that boxed values call. Its signature is `f-impl`'s
+  without the leading unboxed value, and `enrich_members` links the
+  metadata function to that method, so the class declares one `f`.
+  `vlie-infer` reads an absent type per reader:
   - A Kotlin read answers the type from `kotlin_return_type` first, and
     `Error`, never `Unit`, when that and the member's type reference are
     both absent: `Declared::member`

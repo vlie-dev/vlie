@@ -1,5 +1,5 @@
 //! tests: K19008 suppress-annotation
-//! verdict: kotlinc 2.4.20 accept h=c972602907db7000
+//! verdict: kotlinc 2.5.0 accept h=c972602907db7000
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

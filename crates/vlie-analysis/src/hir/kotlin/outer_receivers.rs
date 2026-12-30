@@ -238,7 +238,8 @@ fn inaccessible_owner<'db>(
     }
     // A function literal's receiver, as `with(outer) { name }` gives one, and
     // an extension's. One that is no class type can still have the member.
-    let received = vlie_infer::implicit_receivers_at(db, func, scope)
+    let inferred = vlie_infer::inference(db, func);
+    let received = vlie_infer::implicit_receivers_at(db, func, scope, &inferred)
         .into_iter()
         .any(|receiver| match receiver.kind(db) {
             TypeKind::Applied { base, .. } => has_member(*base),

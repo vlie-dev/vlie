@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=e4a479bb406e611d
+//! verdict: kotlinc 2.5.0 accept h=e4a479bb406e611d
 //! tests: K02011 applicable-modifiers
 //! expect: none
 const val LIMIT: Int = 10

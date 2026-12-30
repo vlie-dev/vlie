@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=f2783eb825e7ec04 AMBIGUOUS_CONTEXT_ARGUMENT@11:9
+//! verdict: kotlinc 2.5.0 reject h=f2783eb825e7ec04 AMBIGUOUS_CONTEXT_ARGUMENT@11:9
 //! tests: K06017 class-method
 class Logger
 

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=5292be265fe7c769
+//! verdict: kotlinc 2.5.0 accept h=5292be265fe7c769
 //! tests: K10005 argument-within-class-bound
 //! expect: none
 open class Animal

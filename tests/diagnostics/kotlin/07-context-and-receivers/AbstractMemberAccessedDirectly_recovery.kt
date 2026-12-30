@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=ec03d9561be8ab3f ABSTRACT_SUPER_CALL@8:28
+//! verdict: kotlinc 2.5.0 reject h=ec03d9561be8ab3f ABSTRACT_SUPER_CALL@8:28
 //! tests: K07005 recovery
 abstract class Base {
     abstract fun number(): Int

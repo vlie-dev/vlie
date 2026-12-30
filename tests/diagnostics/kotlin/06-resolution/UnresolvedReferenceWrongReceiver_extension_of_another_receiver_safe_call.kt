@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=9e89a2290e1c18e3 UNRESOLVED_REFERENCE_WRONG_RECEIVER@14:12 UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:11 UNRESOLVED_REFERENCE_WRONG_RECEIVER@16:5
+//! verdict: kotlinc 2.5.0 reject h=9e89a2290e1c18e3 UNRESOLVED_REFERENCE_WRONG_RECEIVER@14:12 UNRESOLVED_REFERENCE_WRONG_RECEIVER@15:11 UNRESOLVED_REFERENCE_WRONG_RECEIVER@16:5
 // A safe call, an infix call and an index through a receiver that the
 // only extension of the name doesn't take.
 package p

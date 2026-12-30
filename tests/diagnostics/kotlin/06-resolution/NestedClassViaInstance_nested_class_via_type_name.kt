@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=e3f0422da959e974 NO_COMPANION_OBJECT@10:18
+//! verdict: kotlinc 2.5.0 reject h=e3f0422da959e974 NO_COMPANION_OBJECT@10:18
 //! tests: K06006 nested-class-via-type-name
 //! tests: K06009 nested-type-value
 //! at: K06009@10:18

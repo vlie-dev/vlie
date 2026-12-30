@@ -565,7 +565,8 @@ fn implicit_receivers_at<'db>(
 ) -> Option<(FunctionLoc<'db>, Vec<Type<'db>>)> {
     let gap = TextRange::empty(range.start());
     let cursor = crate::cursor_scope::cursor_scope(db, file, root, gap)?;
-    let receivers = vlie_infer::implicit_receivers_at(db, cursor.func, cursor.scope);
+    let inferred = vlie_infer::inference(db, cursor.func);
+    let receivers = vlie_infer::implicit_receivers_at(db, cursor.func, cursor.scope, &inferred);
     (!receivers.is_empty()).then_some((cursor.func, receivers))
 }
 

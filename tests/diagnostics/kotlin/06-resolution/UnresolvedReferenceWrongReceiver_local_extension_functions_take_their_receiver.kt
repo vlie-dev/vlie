@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=8cd8f1780b5ac67c
+//! verdict: kotlinc 2.5.0 accept h=8cd8f1780b5ac67c
 //! tests: K06011 local-extension-functions-take-their-receiver
 //! expect: none
 // A local extension function answers a call on a value its receiver takes,

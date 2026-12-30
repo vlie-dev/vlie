@@ -1,6 +1,6 @@
 //! tests: K06004 bare-call-scopes
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=ce2ed67677257f6d
+//! verdict: kotlinc 2.5.0 accept h=ce2ed67677257f6d RETURN_VALUE_NOT_USED_COERCION@33:33
 // A bare call searches function literal receivers, locals, the extension
 // receiver, the enclosing classes, then the package, and goes on past a scope
 // with no applicable function.

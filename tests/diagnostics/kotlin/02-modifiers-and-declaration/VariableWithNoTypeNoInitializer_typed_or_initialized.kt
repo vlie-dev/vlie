@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d5ade9db4c98042c
+//! verdict: kotlinc 2.5.0 accept h=d5ade9db4c98042c
 //! tests: K02026 typed-or-initialized
 //! expect: none
 fun f(): Int {

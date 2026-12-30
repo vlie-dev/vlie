@@ -5,7 +5,7 @@
 //! tests: K07004 object-singleton-binding
 //! tests: K07004 available-binding
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1ad94ef6e90d9bc3
+//! verdict: kotlinc 2.5.0 accept h=1ad94ef6e90d9bc3
 val top = 1
 fun callee() = 1
 

@@ -1,0 +1,31 @@
+## Source
+//! language-version: 2.4
+//! tests: K27018 stable-source-below-25
+//! verdict: kotlinc 2.5.0 reject h=88f3757ba2c9a625 UNSUPPORTED_FEATURE@9:6 UNSUPPORTED_FEATURE@10:9 UNSUPPORTED_FEATURE@12:11 UNSUPPORTED_FEATURE@15:10 UNSUPPORTED_FEATURE@18:23 UNSUPPORTED_FEATURE@19:22
+data class Point(val x: Int, val y: Int)
+
+fun consume(block: (Point) -> Int): Int = block(Point(1, 2))
+
+fun f(p: Point, points: List<Point>): Int {
+    (val a = x) = p //~ K27018 full-form-local-val
+    val [b, c] = p //~ K27018 bracket-form-local
+    var sum = a + b + c
+    for ((val d = x) in points) { //~ K27018 full-form-for
+        sum += d
+    }
+    for ([e, f] in points) { //~ K27018 bracket-form-for
+        sum += e + f
+    }
+    sum += consume { (val g = x) -> g } //~ K27018 full-form-lambda
+    sum += consume { [h, i] -> h + i } //~ K27018 bracket-form-lambda
+    return sum
+}
+
+## Diagnostics
+  (count: 6)
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  9:6..9:9      "val"
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  10:9..10:10   "["
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  12:11..12:14  "val"
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  15:10..15:11  "["
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  18:23..18:26  "val"
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  19:22..19:23  "["

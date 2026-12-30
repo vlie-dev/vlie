@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06008 collection-bound-receiver-ambiguity
-//! verdict: kotlinc 2.4.20 reject h=1706d094003eb3bd OVERLOAD_RESOLUTION_AMBIGUITY@10:51 OVERLOAD_RESOLUTION_AMBIGUITY@11:64
+//! verdict: kotlinc 2.5.0 reject h=1706d094003eb3bd OVERLOAD_RESOLUTION_AMBIGUITY@10:51 OVERLOAD_RESOLUTION_AMBIGUITY@11:64
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // A receiver bounded by a collection still leaves two extensions ambiguous when

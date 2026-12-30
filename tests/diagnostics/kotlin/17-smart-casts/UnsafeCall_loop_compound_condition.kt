@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=769b6858e05297b1
+//! verdict: kotlinc 2.5.0 accept h=769b6858e05297b1
 //! expect: none
 //! tests: K12004 loop-compound-condition
 fun doCondition(next: () -> String?): Int {

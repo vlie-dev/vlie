@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=ae90d164177da379
+//! verdict: kotlinc 2.5.0 accept h=ae90d164177da379
 //! tests: K06007 function-typed-property-call
 //! expect: none
 package p

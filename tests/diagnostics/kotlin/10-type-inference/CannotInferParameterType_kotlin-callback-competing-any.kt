@@ -1,5 +1,5 @@
 //! tests: K10006 kotlin-callback-competing-any
-//! verdict: kotlinc 2.4.20 accept h=e5275cd2bf80084c
+//! verdict: kotlinc 2.5.0 accept h=e5275cd2bf80084c
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

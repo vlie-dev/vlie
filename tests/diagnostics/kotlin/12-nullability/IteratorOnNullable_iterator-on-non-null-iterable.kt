@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=ccfd3e3edcbafe3b
+//! verdict: kotlinc 2.5.0 accept h=ccfd3e3edcbafe3b
 //! tests: K12009 iterator-on-non-null-iterable
 //! expect: none
 fun f(xs: IntBox) {

@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=cf76ee9a172f027c
+//! verdict: kotlinc 2.5.0 accept h=cf76ee9a172f027c
 import kotlin.annotation.AnnotationRetention
 
 val AnnotationRetention.entries: Int get() = 1

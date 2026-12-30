@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=346c0ad07237f518 UNRESOLVED_REFERENCE@6:18
+//! verdict: kotlinc 2.5.0 reject h=346c0ad07237f518 UNRESOLVED_REFERENCE@6:18
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 unknown-subject
 fun choose(): Int {

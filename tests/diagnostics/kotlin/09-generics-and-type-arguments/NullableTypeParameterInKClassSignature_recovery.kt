@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=90cb7295ad945576 UPPER_BOUND_VIOLATED@5:32 INITIALIZER_TYPE_MISMATCH@9:20
+//! verdict: kotlinc 2.5.0 reject h=90cb7295ad945576 UPPER_BOUND_VIOLATED@5:32 INITIALIZER_TYPE_MISMATCH@9:20
 //! tests: K09013 recovery
 package p
 

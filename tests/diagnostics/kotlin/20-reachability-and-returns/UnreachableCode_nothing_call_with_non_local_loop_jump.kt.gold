@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=0148c8a151f01cb4
+//! verdict: kotlinc 2.5.0 accept h=0148c8a151f01cb4
 //! expect: none
 //! tests: K20003 nothing-call-with-non-local-loop-jump
 fun continued(c: Boolean, x: Boolean) {

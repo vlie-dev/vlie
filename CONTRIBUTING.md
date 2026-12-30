@@ -18,7 +18,8 @@ mise run hooks
 ```
 
 `mise install` provisions the pinned contributor toolchain: Rust (via
-`rust-toolchain.toml`), Java 27, Kotlin 2.4, Node.js, Gradle, Maven,
+`rust-toolchain.toml`), Java 27, Kotlin (the release
+`tests/oracle/reference.toml` pins), Node.js, Gradle, Maven,
 `cargo-nextest`, `actionlint`, `shellcheck`, `cargo-about`,
 `cargo-deny`, the Markdown formatters and linters, `mdBook`, `lychee`,
 and `cargo-fuzz`. No Python toolchain is required to build, check, or

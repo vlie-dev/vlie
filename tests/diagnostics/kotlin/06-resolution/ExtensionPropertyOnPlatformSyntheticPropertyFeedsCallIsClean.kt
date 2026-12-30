@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=df60176e91373828
+//! verdict: kotlinc 2.5.0 accept h=df60176e91373828
 // ===== file: j/Provider.java =====
 package j;
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=656d4e05c9b9215a
+//! verdict: kotlinc 2.5.0 accept h=656d4e05c9b9215a
 //! tests: K10003 infer-suspend-functions
 //! expect: none
 // Tests for suspend function type inference.

@@ -725,8 +725,12 @@ Capture conversion is implemented using
   to a partial solve with the Kotlin policy before the next atom is
   attributed. An incomplete generic argument call without a ready atom
   contributes its open problem to the enclosing call, which resumes its
-  pending atoms once it has their target.
-  `walk/func.rs::partial_instantiation` runs
+  pending atoms once it has their target. When no atom is ready and the
+  call can't be left to an enclosing one, a lambda whose target is a
+  bare type variable goes first, because it needs no input from the
+  call, and else the first atom does: in
+  `with(block = {}, receiver = { 1 })` the second lambda decides the
+  receiver of the first. `walk/func.rs::partial_instantiation` runs
   `CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)` via
   `walk/solve.rs::solve_until_first_lambda` with `postponed_outputs`
   populated from callback-output-only variables and open nested call

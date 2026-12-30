@@ -76,7 +76,7 @@ impl SemanticVisitor for KotlinOverrideRulesVisitor {
             return;
         }
         let table = vlie_infer::override_table(cx.db(), cx.view(), tid);
-        self.check_overrides(node, &item, &table, cx, out);
+        self.check_overrides(node, tid, &item, &table, cx, out);
         check_inherited(node, &item, &table, cx, out);
     }
 }
@@ -86,12 +86,13 @@ impl KotlinOverrideRulesVisitor {
     fn check_overrides(
         &mut self,
         node: &SyntaxNode,
+        tid: TypeId<'_>,
         item: &ClassItem,
         table: &OverrideTable<'_>,
         cx: &SemanticContext<'_>,
         out: &mut Vec<Diagnostic>,
     ) {
-        let mut comparer = Comparer::new(cx.db(), cx.view());
+        let mut comparer = Comparer::new(cx.db(), cx.view(), tid);
         for (member, overrides) in table.declared.iter().zip(&table.overrides) {
             if !member.is_override {
                 continue;
@@ -322,7 +323,12 @@ fn check_inherited(
             .any(|a| a.simple_name_is("Parcelize"));
 
     let mut missing = None;
-    let mut conflict = None;
+    // Two delegates that both have the member hide every other conflict.
+    let mut conflict = table
+        .delegated
+        .iter()
+        .find(|d| d.ambiguous)
+        .map(|d| &d.member);
     for slot in table
         .slots
         .iter()

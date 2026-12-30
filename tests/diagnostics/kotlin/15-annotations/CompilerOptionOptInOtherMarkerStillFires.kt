@@ -1,5 +1,5 @@
 //! options: -opt-in=p.OtherApi
-//! verdict: kotlinc 2.4.20 reject h=b0a8ffa720b73788 OPT_IN_USAGE_ERROR@14:18
+//! verdict: kotlinc 2.5.0 reject h=b0a8ffa720b73788 OPT_IN_USAGE_ERROR@14:18
 package p
 
 @RequiresOptIn(level = RequiresOptIn.Level.ERROR)

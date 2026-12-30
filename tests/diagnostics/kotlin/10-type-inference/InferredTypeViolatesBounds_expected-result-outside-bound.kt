@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=916af396fe8c16ea ARGUMENT_TYPE_MISMATCH@9:27
+//! verdict: kotlinc 2.5.0 reject h=916af396fe8c16ea ARGUMENT_TYPE_MISMATCH@9:27
 //! tests: K10005 expected-result-outside-bound
 class Base
 class Other

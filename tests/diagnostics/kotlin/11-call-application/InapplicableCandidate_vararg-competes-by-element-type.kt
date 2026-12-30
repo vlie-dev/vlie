@@ -1,5 +1,5 @@
 //! tests: K11003 vararg-competes-by-element-type
-//! verdict: kotlinc 2.4.20 reject h=97e161b48e888eb5 OVERLOAD_RESOLUTION_AMBIGUITY@22:15
+//! verdict: kotlinc 2.5.0 reject h=97e161b48e888eb5 OVERLOAD_RESOLUTION_AMBIGUITY@22:15
 fun f(vararg s: String): Int = 1
 fun f(a: Any): String = ""
 fun g(vararg s: Any): Int = 1

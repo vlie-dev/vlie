@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=4382f6e654ed37d8 OVERLOAD_RESOLUTION_AMBIGUITY@11:5
+//! verdict: kotlinc 2.5.0 reject h=4382f6e654ed37d8 OVERLOAD_RESOLUTION_AMBIGUITY@11:5
 //! tests: K06008 overload-ambiguity
 interface A
 interface B

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=674094cfc6c1b2cc
+//! verdict: kotlinc 2.5.0 accept h=674094cfc6c1b2cc
 //! tests: K12010 after-null-check
 //! expect: none
 fun f(p: Pair?) {

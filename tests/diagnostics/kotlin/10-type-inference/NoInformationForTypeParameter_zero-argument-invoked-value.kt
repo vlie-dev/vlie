@@ -1,5 +1,5 @@
 //! tests: K10003 zero-argument-invoked-value
-//! verdict: kotlinc 2.4.20 reject h=3d008153f66cb591 INITIALIZER_TYPE_MISMATCH@34:16
+//! verdict: kotlinc 2.5.0 reject h=3d008153f66cb591 INITIALIZER_TYPE_MISMATCH@34:18
 // A value whose `invoke` doesn't take the arguments leaves the call to a
 // function of the name, which gives the call its type. One that only an
 // extension `invoke` calls comes after every function that takes them.

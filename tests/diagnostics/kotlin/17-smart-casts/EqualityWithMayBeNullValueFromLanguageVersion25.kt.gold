@@ -1,0 +1,30 @@
+## Source
+//! language-version: 2.5
+//! tests: K12004 equality-with-platform-value
+//! tests: K12004 equality-with-nullable-bound
+//! verdict: kotlinc 2.5.0 reject h=428bc98ac4a7ee46 UNSAFE_CALL@16:61 UNSAFE_CALL@17:79 UNSAFE_CALL@19:28 UNSAFE_CALL@22:67
+// ===== file: JavaKinds.java =====
+public class JavaKinds {
+    public static final String PLATFORM = System.getProperty("file");
+    public static final Object TOKEN = new Object();
+}
+// ===== file: Use.kt =====
+class Kind
+class Node(val kind: Kind)
+fun Node.use() = Unit
+class Address(val scheme: String, val host: String)
+
+fun javaObject(x: Node?) { if (x?.kind == JavaKinds.TOKEN) x.use() } //~ K12004 equality-with-platform-value
+fun javaPlatform(x: Address?): String = if (x?.scheme == JavaKinds.PLATFORM) x.host else "" //~ K12004 equality-with-platform-value
+fun javaEntry(x: Address?): String = when (x?.scheme) {
+    JavaKinds.PLATFORM -> x.host //~ K12004 equality-with-platform-value
+    else -> ""
+}
+fun <T> generic(x: Address?, t: T): String = if (x?.scheme == t) x.host else "" //~ K12004 equality-with-nullable-bound
+
+## Diagnostics
+  (count: 4)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Node?'. Use '?.', assert non-null with '!!', or guard with a null check.  16:60..16:61  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  17:78..17:79  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  19:27..19:28  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  22:66..22:67  "x"

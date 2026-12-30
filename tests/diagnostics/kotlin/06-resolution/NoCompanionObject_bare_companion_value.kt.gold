@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=f6da1faad0c0a571
+//! verdict: kotlinc 2.5.0 accept h=f6da1faad0c0a571
 //! tests: K06009 bare-companion-value
 //! expect: none
 class Plain {

@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e864cf3c76053714
+//! verdict: kotlinc 2.5.0 accept h=e864cf3c76053714
 class Item(val text: String)
 
 fun consumeMapNotNull(input: List<Any>): List<Int> {

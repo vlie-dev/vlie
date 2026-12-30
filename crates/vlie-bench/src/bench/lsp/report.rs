@@ -217,6 +217,8 @@ mod tests {
                 })
                 .collect();
             method_rows(&ProjectRecord {
+                language: None,
+                invalid_reason: None,
                 name: "probe (java)".to_string(),
                 figures,
             })
@@ -259,6 +261,8 @@ mod tests {
             })
             .collect();
         let rows = token_rows(&ProjectRecord {
+            language: None,
+            invalid_reason: None,
             name: "probe (kt)".to_string(),
             figures,
         });
@@ -283,6 +287,8 @@ mod tests {
     #[test]
     fn a_hover_that_only_failed_has_no_verdict() {
         let rows = method_rows(&ProjectRecord {
+            language: None,
+            invalid_reason: None,
             name: "probe (kt)".to_string(),
             figures: vec![Figure::new(
                 errors_figure("textDocument/hover"),

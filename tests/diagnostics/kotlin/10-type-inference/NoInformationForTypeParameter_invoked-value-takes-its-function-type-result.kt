@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=1c780313f685b160
+//! verdict: kotlinc 2.5.0 accept h=1c780313f685b160
 //! tests: K10003 invoked-value-takes-its-function-type-result
 //! expect: none
 // Calling a value of a function type gives the function type's result: a

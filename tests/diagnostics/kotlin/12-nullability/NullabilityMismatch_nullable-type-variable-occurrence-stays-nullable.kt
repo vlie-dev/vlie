@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=0d92cd8663b84170 UNSAFE_CALL@13:6 INITIALIZER_TYPE_MISMATCH@15:19 UNSAFE_CALL@21:6 UNSAFE_CALL@23:26 UNSAFE_CALL@26:6
+//! verdict: kotlinc 2.5.0 reject h=0d92cd8663b84170 UNSAFE_CALL@13:6 INITIALIZER_TYPE_MISMATCH@15:21 UNSAFE_CALL@21:6 UNSAFE_CALL@23:26 UNSAFE_CALL@26:6
 //! tests: K12001 nullable-type-variable-occurrence-stays-nullable
 //! tests: K12004 nullable-type-variable-occurrence-stays-nullable
 class Box<T>(val value: T)

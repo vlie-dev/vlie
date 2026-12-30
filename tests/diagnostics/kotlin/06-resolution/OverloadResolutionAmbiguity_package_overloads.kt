@@ -1,6 +1,6 @@
 //! tests: K06008 package-overloads
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1f892864c965e032
+//! verdict: kotlinc 2.5.0 accept h=1f892864c965e032
 // ===== file: a.kt =====
 // The functions of one package form one overload set, whichever file declares
 // them.

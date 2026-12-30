@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_def::TypeRef;
-use vlie_hir::{Expr, ExprId};
+use vlie_hir::{Expr, ExprId, ReturnScope};
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
-    CallbackInputs, Expected, InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind,
+    CallbackInputs, Expected, InferenceContext, LambdaFrame, LambdaReturnFrame,
     resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
 
@@ -2138,7 +2138,7 @@ impl<'db> ReferencedMethod<'db> {
                         .zip(actuals.iter().copied())
                         .collect(),
                     return_target: None,
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     exact,
                     mode: crate::infer::CompletionMode::Full,
                     exceptions: Default::default(),
@@ -2380,7 +2380,7 @@ fn constructor_ref_signature<'db>(
                     .collect(),
                 pairs,
                 return_target: None,
-                lower: Vec::new(),
+                recorded: Vec::new(),
                 exact: Vec::new(),
                 mode: crate::infer::CompletionMode::Full,
                 exceptions: Default::default(),
@@ -2701,31 +2701,12 @@ fn kotlin_literal_result<'db>(
     }
 }
 
-/// Whether `lambda` is written as a local `fun` or a `fun` expression, not as
-/// a lambda literal.
-pub(super) fn is_kotlin_local_function<'db>(
-    ctx: &InferenceContext<'db>,
-    lambda: ExprId<'db>,
-) -> bool {
-    ctx.bwsm
-        .source_map
-        .expr_source(lambda)
-        .and_then(|p| p.as_ref())
-        .is_some_and(|ptr| {
-            matches!(
-                ptr.kind(),
-                vlie_common::SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-                    | vlie_common::SyntaxKind::KT_FUN_DECL
-            )
-        })
-}
-
 /// Whether the Kotlin lambda literal `lambda` gives `Unit` whatever its last
 /// statement is, because the function type expected of it has the result
 /// `ret`, which is `Unit`. An anonymous function has the result it declares.
 fn coerces_to_unit<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, ret: Type<'db>) -> bool {
     !super::flow::is_java(ctx)
-        && !is_kotlin_local_function(ctx, lambda)
+        && !ctx.bwsm.is_function_expression(lambda)
         && (crate::kotlin_view::is_unit(ctx.db, ctx.view, ret)
             || ret.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinUnit))
 }
@@ -2783,7 +2764,7 @@ pub(super) fn declared_function_type<'db>(
     ctx: &InferenceContext<'db>,
     lambda: ExprId<'db>,
 ) -> Option<Type<'db>> {
-    if !is_kotlin_local_function(ctx, lambda) {
+    if !ctx.bwsm.is_function_expression(lambda) {
         return None;
     }
     let Expr::Lambda {
@@ -2850,27 +2831,15 @@ pub(super) fn begin_lambda_body<'db>(
         super::flow::clear_assigned_narrowings(ctx, body);
     }
     ctx.refinements.save_top();
-    let kind = if super::flow::is_java(ctx) {
-        LambdaReturnKind::Java
-    } else if is_kotlin_local_function(ctx, lambda) {
-        LambdaReturnKind::KotlinLocalFun {
-            explicit_label: lambda_label(ctx, lambda),
-        }
+    let scope = if super::flow::is_java(ctx) {
+        ReturnScope::JavaLambda
     } else {
-        let explicit_label = lambda_label(ctx, lambda);
-        let implicit_label = if explicit_label.is_none() {
-            ctx.implicit_lambda_labels.get(&lambda).cloned()
-        } else {
-            None
-        };
-        LambdaReturnKind::KotlinLambda {
-            explicit_label,
-            implicit_label,
-        }
+        ctx.bwsm
+            .kotlin_return_scope(lambda, ctx.implicit_lambda_labels.get(&lambda))
     };
     ctx.lambda_return_frames.push(LambdaReturnFrame {
         lambda,
-        kind,
+        scope,
         target,
         return_exits: Vec::new(),
         returns: Vec::new(),
@@ -2924,7 +2893,7 @@ pub(super) fn finish_lambda_body<'db>(
     // A block-bodied Kotlin `fun` completes with `Unit`: its last statement
     // is not its result, unlike a lambda literal's or an expression body's.
     let completes_with_unit = !raw_body_diverges
-        && matches!(frame.kind, LambdaReturnKind::KotlinLocalFun { .. })
+        && matches!(frame.scope, ReturnScope::KotlinFunction { .. })
         && is_block_body(ctx, lambda);
     let normal_ty = match ctx.bwsm.body.exprs[lambda] {
         _ if completes_with_unit => InferTy::Resolved(ctx.unit_type()),
@@ -2933,6 +2902,26 @@ pub(super) fn finish_lambda_body<'db>(
         }
         _ => raw_body_ty,
     };
+    let returns: Vec<ExprId<'db>> = frame.returns.iter().filter_map(|(expr, _)| *expr).collect();
+    let mut tails = Vec::new();
+    if !raw_body_diverges
+        && !completes_with_unit
+        && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda]
+    {
+        collect_normal_exit_exprs(&ctx.bwsm.body, body, &mut tails);
+    }
+    let frame_target = match &frame.target {
+        Expected::Type(ty) | Expected::Inferred(ty) => Some(ty.clone()),
+        _ => None,
+    };
+    ctx.lambda_value_exits.insert(
+        lambda,
+        crate::context::LambdaValueExits {
+            returns,
+            tails,
+            frame_target,
+        },
+    );
     let mut result_exprs: Vec<_> = frame.returns.iter().map(|(expr, _)| *expr).collect();
     if !raw_body_diverges {
         let tail = match ctx.bwsm.body.exprs[lambda] {
@@ -2948,10 +2937,10 @@ pub(super) fn finish_lambda_body<'db>(
             *expr == lambda && matches!(frame, LambdaFrame::Sam { .. })
         });
     if sam_argument
-        || result_exprs.iter().flatten().any(|expr| {
-            ctx.nested_calls.contains_key(expr)
-                || super::kotlin_call::has_nested_branch_call(ctx, *expr)
-        })
+        || result_exprs
+            .iter()
+            .flatten()
+            .any(|&expr| super::kotlin_call::is_incomplete_result(ctx, expr))
     {
         ctx.kotlin_joined_lambda_results
             .insert(lambda, result_exprs);
@@ -2995,78 +2984,80 @@ fn settle_lambda_result<'db>(
 }
 
 /// The index of the active function literal frame the `return` expression
-/// `ret_expr` with the label `target` returns from, `None` when that is the
-/// function under inference.
-fn return_frame<'db>(
-    ctx: &InferenceContext<'db>,
-    ret_expr: ExprId<'db>,
-    target: Option<vlie_hir::LabelId>,
-) -> Option<usize> {
-    if ctx.lambda_return_frames.is_empty() {
-        return None;
-    }
-    let label_name: Option<&str> = match target {
-        Some(id) => Some(ctx.bwsm.body.labels[id].name.as_str()),
-        None => ctx
-            .bwsm
-            .source_map
-            .unresolved_jump_label(&ret_expr)
-            .map(|s| s.as_str()),
-    };
-    let is_unlabeled = target.is_none() && label_name.is_none();
-    let mut found = None;
-    for (idx, frame) in ctx.lambda_return_frames.iter().enumerate().rev() {
-        if is_unlabeled {
-            match &frame.kind {
-                LambdaReturnKind::Java | LambdaReturnKind::KotlinLocalFun { .. } => {
-                    found = Some(idx);
-                    break;
-                }
-                LambdaReturnKind::KotlinLambda { .. } => continue,
-            }
-        } else {
-            match &frame.kind {
-                LambdaReturnKind::Java => break,
-                LambdaReturnKind::KotlinLocalFun { explicit_label } => {
-                    if explicit_label.is_some() && *explicit_label == target {
-                        found = Some(idx);
-                    }
-                    // A `return@` cannot cross a Kotlin function boundary.
-                    break;
-                }
-                LambdaReturnKind::KotlinLambda {
-                    explicit_label,
-                    implicit_label,
-                } => {
-                    if let Some(exp) = *explicit_label {
-                        if Some(exp) == target {
-                            found = Some(idx);
-                            break;
-                        }
-                    } else if implicit_label.as_deref() == label_name {
-                        found = Some(idx);
-                        break;
-                    }
-                }
+/// `ret_expr` returns from, `None` when that is the function under inference.
+fn return_frame<'db>(ctx: &InferenceContext<'db>, ret_expr: ExprId<'db>) -> Option<usize> {
+    ctx.bwsm.returned_scope(
+        ret_expr,
+        ctx.lambda_return_frames.iter().map(|frame| &frame.scope),
+    )
+}
+
+/// Collect the normal value-producing tail expressions of `expr` within a
+/// single callable body, descending through control-flow wrappers (`Block`,
+/// `If`, `Match`, `Try` body and catches, `Annotated`, `Opaque`) without
+/// entering nested callables or diverging jumps (`Return`, `Throw`, loops).
+/// A branching expression comes before its branches, because a smart cast
+/// that decides its type waits on the whole expression.
+fn collect_normal_exit_exprs<'db>(
+    body: &vlie_hir::Body<'db>,
+    expr: ExprId<'db>,
+    out: &mut Vec<ExprId<'db>>,
+) {
+    match &body.exprs[expr] {
+        Expr::Block {
+            tail: Some(tail), ..
+        } => collect_normal_exit_exprs(body, *tail, out),
+        Expr::Block { tail: None, .. }
+        | Expr::Return { .. }
+        | Expr::Throw(_)
+        | Expr::Break { .. }
+        | Expr::Continue { .. }
+        | Expr::Loop { .. } => {}
+        Expr::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            out.push(expr);
+            collect_normal_exit_exprs(body, *then_branch, out);
+            if let Some(eb) = else_branch {
+                collect_normal_exit_exprs(body, *eb, out);
             }
         }
+        Expr::Match { arms, .. } => {
+            out.push(expr);
+            for arm in arms {
+                collect_normal_exit_exprs(body, arm.body, out);
+            }
+        }
+        Expr::Try {
+            body: try_body,
+            catches,
+            ..
+        } => {
+            out.push(expr);
+            collect_normal_exit_exprs(body, *try_body, out);
+            for catch in catches {
+                collect_normal_exit_exprs(body, catch.body, out);
+            }
+        }
+        Expr::Annotated { expr: inner, .. } | Expr::Opaque { expr: inner, .. } => {
+            collect_normal_exit_exprs(body, *inner, out);
+        }
+        _ => out.push(expr),
     }
-    found
 }
 
 /// Record a `return` expression against the innermost matching active lambda
-/// or anonymous-function frame, if any. Returns `true` when the return targets
-/// an active callable frame rather than the root function.
+/// or anonymous-function frame, if any. Returns `Some(lambda)` with the
+/// owning callable when the return targets an active callable frame, or `None`
+/// when it targets the root function.
 pub(super) fn record_local_lambda_return<'db>(
     ctx: &mut InferenceContext<'db>,
     ret_expr: ExprId<'db>,
-    target: Option<vlie_hir::LabelId>,
     value_ty: Option<InferTy<'db>>,
-) -> bool {
-    let matched_idx = return_frame(ctx, ret_expr, target);
-    let Some(idx) = matched_idx else {
-        return false;
-    };
+) -> Option<ExprId<'db>> {
+    let matched_idx = return_frame(ctx, ret_expr)?;
     let snapshot = ctx.refinements.snapshot_top();
     let try_depth = ctx.refinements.try_depth();
     let ret_ty = value_ty.unwrap_or_else(|| InferTy::Resolved(ctx.unit_type()));
@@ -3074,10 +3065,11 @@ pub(super) fn record_local_lambda_return<'db>(
         Expr::Return { value, .. } => value,
         _ => None,
     };
-    let frame = &mut ctx.lambda_return_frames[idx];
+    let frame = &mut ctx.lambda_return_frames[matched_idx];
+    let owner = frame.lambda;
     frame.return_exits.push((try_depth, snapshot));
     frame.returns.push((value, ret_ty));
-    true
+    Some(owner)
 }
 
 fn infer_lambda_body<'db>(
@@ -3348,9 +3340,8 @@ fn collect_reachable_return_values<'db>(
 pub(super) fn kotlin_return_target<'db>(
     ctx: &InferenceContext<'db>,
     ret_expr: ExprId<'db>,
-    label: Option<vlie_hir::LabelId>,
 ) -> Expected<'db> {
-    match return_frame(ctx, ret_expr, label) {
+    match return_frame(ctx, ret_expr) {
         Some(frame) => ctx.lambda_return_frames[frame].target.clone(),
         None => Expected::of_argument(ctx.return_targets.first().cloned().flatten()),
     }
@@ -3441,7 +3432,7 @@ pub(super) fn schedule_lambda<'db>(
     // A lambda is a suspending one where one is expected. An anonymous `fun`
     // never is, so `fun() = 1` mismatches a `suspend () -> Int`, as kotlinc
     // reports.
-    let literal = !super::flow::is_java(ctx) && !is_kotlin_local_function(ctx, expr_id);
+    let literal = !super::flow::is_java(ctx) && !ctx.bwsm.is_function_expression(expr_id);
     let sam_fn = match (expected_fn.as_ref(), ctx.current_expected()) {
         (None, Some(&InferTy::Resolved(target))) if literal => function_type(target, ctx),
         _ => None,
@@ -3767,7 +3758,12 @@ pub(super) fn post_lambda<'db>(
             if let Some(expected_ret) = postponed_target
                 && let InferTy::Resolved(actual_ret) = body_ty
             {
-                super::call::record_lambda_return_postponed_bindings(ctx, expected_ret, actual_ret);
+                super::call::record_lambda_return_postponed_bindings(
+                    ctx,
+                    expr_id,
+                    expected_ret,
+                    actual_ret,
+                );
             }
             let coerced = postponed_target.filter(|ret| coerces_to_unit(ctx, expr_id, *ret));
             let ret_ty = declared_ret
@@ -3798,7 +3794,7 @@ pub(super) fn post_lambda<'db>(
             suspend,
         } => {
             if let InferTy::Resolved(actual_ret) = body_ty {
-                super::call::record_lambda_return_postponed_bindings(ctx, ret, actual_ret);
+                super::call::record_lambda_return_postponed_bindings(ctx, expr_id, ret, actual_ret);
             }
             let ret_ty = match body_ty {
                 InferTy::Resolved(t) if !coerces_to_unit(ctx, expr_id, ret) => t,
@@ -3818,7 +3814,7 @@ pub(super) fn post_lambda<'db>(
         LambdaFrame::Sam { target, ret } => {
             let body_ty = standalone_result(ctx, body_ty);
             if let InferTy::Resolved(actual_ret) = body_ty {
-                super::call::record_lambda_return_postponed_bindings(ctx, ret, actual_ret);
+                super::call::record_lambda_return_postponed_bindings(ctx, expr_id, ret, actual_ret);
             }
             // Return the SAM interface type (not a function type), but
             // let the body's own concretely-inferred return type refine
@@ -4195,7 +4191,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     };
 
     let effective_recv = written_receiver(ctx, expr_id).or(target_recv);
-    let literal = !is_java && !is_kotlin_local_function(ctx, expr_id);
+    let literal = !is_java && !ctx.bwsm.is_function_expression(expr_id);
     let suspend = literal && target_suspend;
     bind_lambda_implicit_scope(
         ctx,
@@ -4226,7 +4222,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     // unsolved at this point — the fixup phase re-substitutes it
     // afterward (see `InferenceContext::fixup`).
     if let InferTy::Resolved(actual_ret) = body_ty {
-        super::call::record_lambda_return_postponed_bindings(ctx, fn_ret, actual_ret);
+        super::call::record_lambda_return_postponed_bindings(ctx, expr_id, fn_ret, actual_ret);
     }
 
     // Update the lambda's recorded type with the resolved return, receiver,
@@ -4357,7 +4353,7 @@ fn attribute_java_lambda<'db>(
     let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(raw_body_ty);
     let body_ty = standalone_result(ctx, body_ty);
     if let InferTy::Resolved(actual_ret) = body_ty {
-        super::call::record_lambda_return_postponed_bindings(ctx, sam_ret, actual_ret);
+        super::call::record_lambda_return_postponed_bindings(ctx, lambda, sam_ret, actual_ret);
     }
     let refined = refine_sam_return_type_arg(ctx, target, sam_ret, &body_ty);
     ctx.in_progress
@@ -4526,7 +4522,10 @@ pub(super) fn call_candidates<'db>(
             let class = super::call::package_qualified_class(ctx, expr_id, outer, method_name);
             let functions = functions
                 .iter()
-                .flat_map(|name| super::bare_call::candidates_for_bare(ctx, expr_id, name))
+                .flat_map(|name| {
+                    let name = super::receivers::Reached::declared(name.clone());
+                    super::bare_call::candidates_for_bare(ctx, expr_id, &name)
+                })
                 .collect();
             return classifier_call_candidates(ctx, expr_id, class, functions, args, known_arg_tys);
         }
@@ -4590,14 +4589,16 @@ pub(super) fn call_candidates<'db>(
     // A member of a function literal's receiver comes before what the call's
     // scope declares.
     let mut hidden = Vec::new();
+    let mut low_priority = None;
     for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
         for class in super::receivers::member_classes(ctx, literal.ty) {
             let (members, inaccessible) = members_by_access(ctx, expr_id, class, method_name, args);
-            if members
-                .iter()
-                .any(|candidate| potentially_applicable(ctx, candidate, args))
-            {
-                return CallCandidates::Functions(members);
+            match shape_priority(ctx, &members, args) {
+                Some(Priority::Ordinary) => return CallCandidates::Functions(members),
+                Some(Priority::Low) => {
+                    low_priority.get_or_insert(members);
+                }
+                None => {}
             }
             if hidden.is_empty() {
                 hidden = inaccessible;
@@ -4618,9 +4619,14 @@ pub(super) fn call_candidates<'db>(
             }
         }
     }
-    if let Some(candidates) =
-        super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys)
-    {
+    let scoped =
+        super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys);
+    if let Some(members) = low_priority {
+        let ordinary = scoped
+            .filter(|candidates| shape_priority(ctx, candidates, args) == Some(Priority::Ordinary));
+        return CallCandidates::Functions(ordinary.unwrap_or(members));
+    }
+    if let Some(candidates) = scoped {
         return CallCandidates::Functions(candidates);
     }
     if let Some(class) =
@@ -4664,7 +4670,8 @@ fn receiver_call_candidates<'db>(
 ) -> CallCandidates<'db> {
     let (members, inaccessible) = members_by_access(ctx, expr_id, recv, method_name, args);
     let applies = |candidate: &Candidate<'db>| potentially_applicable(ctx, candidate, args);
-    if members.iter().any(applies) {
+    let priority = shape_priority(ctx, &members, args);
+    if priority == Some(Priority::Ordinary) {
         return CallCandidates::Functions(members);
     }
     let recovers = members.is_empty() && inaccessible.iter().any(applies);
@@ -4677,7 +4684,11 @@ fn receiver_call_candidates<'db>(
     if !super::flow::is_java(ctx) && (has_callback || recovers) {
         let extensions =
             extension_callback_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
-        if !extensions.is_empty() {
+        let answers = match priority {
+            Some(_) => shape_priority(ctx, &extensions, args) == Some(Priority::Ordinary),
+            None => !extensions.is_empty(),
+        };
+        if answers {
             return if has_callback {
                 CallCandidates::Extensions(extensions)
             } else {
@@ -4685,6 +4696,9 @@ fn receiver_call_candidates<'db>(
                 // its receiver's type is inferred together with theirs.
                 CallCandidates::Functions(Vec::new())
             };
+        }
+        if priority.is_some() {
+            return CallCandidates::Functions(members);
         }
         let mut java_applicable: Vec<Candidate<'db>> = Vec::new();
         for class in super::receivers::member_classes(ctx, recv) {
@@ -4709,6 +4723,35 @@ fn receiver_call_candidates<'db>(
     } else {
         CallCandidates::Functions(members)
     }
+}
+
+/// How a scope level answers a call, by the priority of its declarations.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Priority {
+    /// With an ordinary declaration.
+    Ordinary,
+    /// With declarations of low priority alone, which every other level is
+    /// asked before.
+    Low,
+}
+
+/// The priority of those `candidates` that take the shape of `args`, `None`
+/// when none does.
+fn shape_priority<'db>(
+    ctx: &InferenceContext<'db>,
+    candidates: &[Candidate<'db>],
+    args: &[ExprId<'db>],
+) -> Option<Priority> {
+    let mut low = None;
+    for candidate in candidates {
+        if potentially_applicable(ctx, candidate, args) {
+            if !super::kotlin_call::has_low_priority(ctx, &candidate.name) {
+                return Some(Priority::Ordinary);
+            }
+            low = Some(Priority::Low);
+        }
+    }
+    low
 }
 
 /// The expected type at each argument of the Kotlin call `expr_id` to
@@ -4766,7 +4809,7 @@ pub(super) fn extension_by_shape<'db>(
     expr_id: ExprId<'db>,
     receiver: Type<'db>,
     args: &[ExprId<'db>],
-    name: &ResolvedName<'db>,
+    name: &super::receivers::Reached<'db>,
 ) -> Option<Candidate<'db>> {
     if super::call::is_lexical_function_value(ctx, name)
         && let Some(InferTy::Resolved(value)) = super::call::value_callee_type(ctx, expr_id, name)
@@ -4810,24 +4853,27 @@ fn extension_callback_candidates<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Candidate<'db>> {
-    let map = |name: &ResolvedName<'db>| extension_by_shape(ctx, expr_id, receiver, args, name);
+    let map = |name: &super::receivers::Reached<'db>| {
+        extension_by_shape(ctx, expr_id, receiver, args, name)
+    };
     let has_known = known_arg_tys.iter().any(Option::is_some);
-    let names =
-        super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {
-            map(name).is_some_and(|candidate| {
-                !has_known || candidate_fits_known_args(ctx, &candidate, args, known_arg_tys)
-            })
-        });
+    let in_scope = |accepts: &dyn Fn(&super::receivers::Reached<'db>) -> bool| {
+        super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, accepts)
+    };
+    let fits = |name: &super::receivers::Reached<'db>| {
+        map(name).is_some_and(|candidate| {
+            !has_known || candidate_fits_known_args(ctx, &candidate, args, known_arg_tys)
+        })
+    };
+    let names = super::kotlin_call::by_priority(ctx, &fits, &in_scope);
     let candidates: Vec<Candidate<'db>> = names.iter().filter_map(map).collect();
     if !candidates.is_empty() || !has_known {
         return candidates;
     }
-    super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {
-        map(name).is_some()
-    })
-    .iter()
-    .filter_map(map)
-    .collect()
+    super::kotlin_call::by_priority(ctx, &|name| map(name).is_some(), &in_scope)
+        .iter()
+        .filter_map(map)
+        .collect()
 }
 
 /// A disagreement between extension overloads can concern only the lambda's
@@ -6085,13 +6131,14 @@ fn generic_param_types<'db>(
         {
             actual = element;
         }
-        if !super::flow::is_java(ctx)
-            && let Some(kind) = super::kotlin_call::joint_argument(ctx, arg, param)
-        {
-            joined.push(super::solve::Joined {
-                pair: pairs.len(),
-                kind,
-            });
+        if !super::flow::is_java(ctx) {
+            actual = super::callable_ref::reflected_type_for_target(ctx, arg, param, actual);
+            if let Some(kind) = super::kotlin_call::joint_argument(ctx, arg, param) {
+                joined.push(super::solve::Joined {
+                    pair: pairs.len(),
+                    kind,
+                });
+            }
         }
         pairs.push((param, actual));
     }
@@ -6146,14 +6193,14 @@ fn generic_param_types<'db>(
         declared_bounds,
         pairs,
         return_target,
-        lower: (0..own.names.len() as u16)
+        recorded: (0..own.names.len() as u16)
             .filter(|&i| !pending_builder_for(i))
             .flat_map(|i| {
                 ctx.postponed_bindings
                     .get(&InferVarId::new(mint_postponed_var_id(expr_id, i)))
                     .into_iter()
                     .flatten()
-                    .map(move |&(kind, ty)| (i, kind, ty))
+                    .map(move |known| (i, known.bound))
             })
             .collect(),
         exact: exact.clone(),

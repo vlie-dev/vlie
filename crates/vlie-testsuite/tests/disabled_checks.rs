@@ -1046,6 +1046,11 @@ fn kotlin_version(kind: DiagnosticKind) -> Option<KotlinVersion> {
             Some(KotlinVersion::V2_3)
         }
         DiagnosticKind::KTypeMismatchWhenFlexibilityChanges => Some(KotlinVersion::V2_0),
+        // From Kotlin 2.5 the read-only type of an `@Unmodifiable` collection
+        // is enforced, so the warning on a mutating call is gone.
+        DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations => {
+            Some(KotlinVersion::V2_4)
+        }
         _ => None,
     }
 }

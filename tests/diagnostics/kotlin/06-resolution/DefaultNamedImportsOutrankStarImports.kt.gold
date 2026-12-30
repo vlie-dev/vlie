@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5812c3a26599851f WRONG_NUMBER_OF_TYPE_ARGUMENTS@29:31
+//! verdict: kotlinc 2.5.0 reject h=5812c3a26599851f WRONG_NUMBER_OF_TYPE_ARGUMENTS@29:31
 // ===== file: p.kt =====
 package p
 

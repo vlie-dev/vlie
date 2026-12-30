@@ -1,5 +1,5 @@
 //! tests: K13007 any-member
-//! verdict: kotlinc 2.4.20 reject h=db0bfa20122e6360 RETURN_TYPE_MISMATCH_ON_OVERRIDE@4:30 RETURN_TYPE_MISMATCH_ON_OVERRIDE@6:30 RETURN_TYPE_MISMATCH_ON_OVERRIDE@8:39
+//! verdict: kotlinc 2.5.0 reject h=db0bfa20122e6360 RETURN_TYPE_MISMATCH_ON_OVERRIDE@4:30 RETURN_TYPE_MISMATCH_ON_OVERRIDE@6:30 RETURN_TYPE_MISMATCH_ON_OVERRIDE@8:39
 class Wrong {
     override fun hashCode(): String = ""
 //               ^^^^^^^^ K13007

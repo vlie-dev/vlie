@@ -77,9 +77,9 @@ infrastructure. `vlie-infer` never depends on `vlie-cfg`, and
 `InferenceResult` (`REQ-2700`), taking constant values
 (`BodyConstants`), the Java `SwitchCoverage`, and the Kotlin
 compound-assignment rebinding predicate
-(`compound_assign_rebinds(assignment, binding)`) and the set of calls
-whose inferred type is non-null `Nothing` as explicit side inputs.
-Keeping flow outside inference requires a second body walk and keeps
+(`assignment_rebinds(assignment, binding)`) and the set of calls whose
+inferred type is non-null `Nothing` as explicit side inputs. Keeping
+flow outside inference requires a second body walk and keeps
 type-dependent exception flow (Java checked-exception checking,
 `SPC-0650`) in `infer_body` while CFG exception edges remain
 over-approximated; `flow_diagnostics` reads `InferenceResult` for
@@ -193,7 +193,7 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
   `instanceof`/`is`/`!is`, safe-call (`?.`), and elvis (`?:`) branch
   edges, `!!` assertions, and `InferenceResult` smart-cast narrowings,
   iteratively evaluating Elvis fallback chains, propagating
-  `called_in_place` callback and `NestedLoopExit` effects while
+  `called_in_place` callback and `NestedExit` effects while
   conservatively widening mutable captures written by non-in-place
   lambdas, joining duplicated `finally` copies, and preserving narrowed
   states across non-in-place lambda captures only for
@@ -228,7 +228,7 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lib.rs`                                           | Public exports for CFG types, builder, dataflow solver, analyses, dominators/SSA, exhaustiveness, and Salsa flow queries.                                                                                                                                                                                                                                                                       |
 | `cfg.rs`                                           | `Cfg`, `BasicBlock`, `BasicBlockId`, `CfgOp`, `Terminator`, `NestedGraph`, `Traversal`, `rpo`/`po`/`traversal` walks.                                                                                                                                                                                                                                                                           |
-| `builder.rs`                                       | `cfg(body, scopes, constants, switches)` and `kotlin_cfg(body, scopes, compound_assign_rebinds, called_in_place, nonlocal_loop_jumps, inputs, names_unknown_label)` HIR → CFG lowering, exception/finally duplication, constant folding, Kotlin dead edges after jumps, and nested lambda graphs.                                                                                               |
+| `builder.rs`                                       | `cfg(body, scopes, constants, switches)` and `kotlin_cfg(source, assignment_rebinds, called_in_place, nonlocal_loop_jumps, inputs)` HIR → CFG lowering, exception/finally duplication, constant folding, Kotlin dead edges after jumps, and nested lambda graphs.                                                                                                                               |
 | `bitset.rs`                                        | Fixed-width `BitSet` for dataflow lattice states: a tree of `u64` words that shares unchanged subtrees between sets cloned from one another, keeps them shared through an operation that changes nothing, and holds a subtree of equal bits as one node (`REQ-8530`).                                                                                                                           |
 | `dataflow.rs`                                      | Generic forward/backward worklist `Analysis` trait (with optional forward `edge_transfer` refinement) and `solve` engine (10,000-round cap).                                                                                                                                                                                                                                                    |
 | `single_write.rs`                                  | `single_write_analysis` Salsa query (`SingleWriteResult`) tracking single-write locals, parameters, and fields for Java and Kotlin bodies.                                                                                                                                                                                                                                                      |
@@ -342,8 +342,8 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 ### CFG construction and exception modeling
 
 `cfg(body, scopes, constants, switches)` and `kotlin_cfg` (with the
-compound-assignment, in-place lambda, non-returning call and
-unknown-label inputs) (`crates/vlie-cfg/src/builder.rs`) lower HIR
+body's source map and the compound-assignment, in-place lambda and
+non-returning call inputs) (`crates/vlie-cfg/src/builder.rs`) lower HIR
 structurally (`REQ-8581`). `builder.rs` takes `BodyScopes` specifically
 because raw HIR lowers local reads and writes as `Expr::Path` rather
 than `Expr::LocalRef`. Kotlin variable paths skip local function
@@ -355,9 +355,9 @@ function binding for their read operation. Although
 `builder.rs` free of `InferenceResult`, passing inference-derived facts
 (such as the Java `SwitchCoverage`, the Kotlin compound-assignment
 rebinding predicate, the predicate for a lambda run in place and the set
-of non-returning calls) as explicit side inputs. `names_unknown_label`,
-the predicate for a jump to a label nothing has, comes from the body's
-source map.
+of non-returning calls) as explicit side inputs. A jump to a label
+nothing has and the function literal a `return@label` leaves are read
+from the body's source map.
 
 `CfgBuilder` drives HIR lowering with one heap-backed LIFO worklist
 (`REQ-2903`, `REQ-9889`). Tasks carry arena IDs, operands to visit, and
@@ -537,10 +537,20 @@ Key CFG lowering invariants and trade-offs:
   `InferenceResult::is_called_in_place`: a `callsInPlace` contract of
   `EXACTLY_ONCE` or `AT_LEAST_ONCE`) is the exception: the enclosing
   graph takes what the lambda definitely assigns where it completes
-  normally. An unlabeled `return` in a Kotlin lambda returns from the
-  enclosing function, so the lambda's graph records it in
-  `Cfg::nonlocal_returns`, and `Cfg::completes_normally` doesn't count
-  it.
+  normally. A jump out of the lambda, which is a `break` or `continue`
+  of an enclosing loop, a `return@label` out of an enclosing lambda or a
+  `return` from the function around them, is in `Cfg::nonlocal_exits` of
+  its graph. Each graph around it passes the jump on until the one it
+  leaves, which takes the state at the jump through `CfgOp::NestedExit`.
+  When such a lambda has no normal completion, its call has none either:
+  the path ends there as at a call of type `Nothing`, and the code after
+  it is dead and starts from the facts before the call. So
+  `once { once { return 1 } }` ends a function that has to return.
+  `Cfg::normal_exits` leaves the jumps out, and is what every analysis
+  reads as the body's normal completion (`Cfg::completes_normally`).
+  `BodyWithSourceMap::returned_scope` in `vlie-hir` resolves which
+  function or lambda a `return` leaves, for the graph builder and for
+  type inference alike.
 - Effective-finality analysis iterates the nested graphs, treating
   enclosing locals as possibly assigned on lambda entry. Its declaration
   worklist includes parameters and declarations of the entire lambda
@@ -838,15 +848,15 @@ with a level, re-levels it or turns it off, as it does `K20003`
 
 The targets are SHOULD budgets for one pass over one function body,
 measured locally and gated by no CI check. `cargo xtask bench flow`
-measures them (`SPC-0830`). It loads each project of the five-project
-probe set in process, prepares the flow inputs of every body flow
-analysis checks untimed through `FlowBody::prepare` (a declaration with
-no body is skipped), on a thread with the analysis stack, and times four
-passes over each body: `FlowBody::graph` (the Java `cfg` builder or the
-Kotlin builder), `definite_assignment` (with lambda bodies for Java),
-`liveness` over every local, and `unreachable_code`. Those four run over
-every local and graph, where the diagnostics query reads Java's
-unreachable statements from
+measures them (`SPC-0830`). It loads each project of the eight-project
+multilingual probe set in process, prepares the flow inputs of every
+body flow analysis checks untimed through `FlowBody::prepare` (a
+declaration with no body is skipped), on a thread with the analysis
+stack, and times four passes over each body: `FlowBody::graph` (the Java
+`cfg` builder or the Kotlin builder), `definite_assignment` (with lambda
+bodies for Java), `liveness` over every local, and `unreachable_code`.
+Those four run over every local and graph, where the diagnostics query
+reads Java's unreachable statements from
 `vlie_resolve::completion::body_reachability` and runs liveness only for
 the locals its codes report. It reports each pass's median, 95th
 percentile, 99th percentile and slowest body beside the budget, with the
@@ -869,8 +879,11 @@ hikaricp and jackson-databind loaded with theirs.
 | jackson-databind (29,416) | 1.0 / 6.3 / 13.1 / 49  | 0.4 / 2.7 / 9.5 / 45        | 0.5 / 4.2 / 12.5 / 64  | 0.1 / 0.5 / 1.3 / 9.3  |
 | pmd (25,816)              | 1.0 / 6.5 / 13.4 / 101 | 0.4 / 4.0 / 12.2 / 242      | 0.5 / 5.3 / 12.4 / 297 | 0.1 / 0.6 / 1.4 / 32.6 |
 
-Every pass meets its budget at every percentile on every project; the
-slowest body of the set takes 297 µs in liveness (pmd), against 500 µs.
+Every pass meets its budget at every percentile for the five projects in
+the table; their slowest body takes 297 µs in liveness (pmd), against
+500 µs. The table contains no measurements for `hamkrest`, `ktlint`, or
+`strikt`.
+
 The median is a fraction of a microsecond, near the timer's resolution,
 so the spread of the run-to-run minimum is large for the low percentiles
 (a few percent to several thousand percent) and small for the slowest

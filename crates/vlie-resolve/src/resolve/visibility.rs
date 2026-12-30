@@ -4,6 +4,7 @@
 //! Visibility, static-import eligibility, and declaration-kind predicates for
 //! name resolution candidates.
 
+use vlie_def::Visibility;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use crate::types::{ImportTarget, ResolvedName};
@@ -46,6 +47,49 @@ pub(crate) fn is_static_imported_member<'db>(
                 || decl.modifiers(db).contains(vlie_def::Modifiers::STATIC)
         }
         _ => true,
+    }
+}
+
+/// Whether a static import of a Java file in `package` binds the member
+/// `candidate`: a static one that every class of the package can use (JLS
+/// 7.5.3, 7.5.4). A private member is out of reach also for an import in the
+/// file that declares it, and a protected one for an import in another
+/// package, whatever its classes inherit (javac's `Check.importAccessible`).
+pub(crate) fn is_java_static_importable<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    package: &str,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    if !is_static_imported_member(db, from, candidate) {
+        return false;
+    }
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *candidate
+    else {
+        return true;
+    };
+    vlie_def::type_decl_from(db, from, owner)
+        .member(db, member_index)
+        .is_none_or(|member| java_import_reaches(db, owner, member.visibility, package))
+}
+
+/// Whether a declaration with `visibility` in the package of `class` is
+/// accessible in all of `package`.
+pub(crate) fn java_import_reaches(
+    db: &dyn Db,
+    class: TypeId<'_>,
+    visibility: Visibility,
+    package: &str,
+) -> bool {
+    match visibility {
+        Visibility::Private => false,
+        Visibility::PackagePrivate | Visibility::Protected => {
+            class.fqn(db).package.as_str() == package
+        }
+        Visibility::Public | Visibility::Internal => true,
     }
 }
 
@@ -125,8 +169,8 @@ pub(super) fn is_resolved_name_visible<'db>(
         ResolvedName::TopLevelFn { file, item_index } => {
             vlie_salsa::same_declaring_file(db, file, from_file)
                 || match top_level_fn_visibility(db, file, item_index) {
-                    Some(vlie_def::Visibility::Private) => false,
-                    Some(vlie_def::Visibility::Internal) => {
+                    Some(Visibility::Private) => false,
+                    Some(Visibility::Internal) => {
                         vlie_salsa::can_read_internal(db, from_file, file)
                     }
                     _ => true,
@@ -182,14 +226,14 @@ pub fn visible_by_origin<'db>(
             from_package,
         ),
         DeclOrigin::Bytecode => match visibility {
-            vlie_def::Visibility::Private => false,
-            vlie_def::Visibility::PackagePrivate => package.as_str() == from_package,
-            vlie_def::Visibility::Internal => vlie_def::is_friend_archive(
+            Visibility::Private => false,
+            Visibility::PackagePrivate => package.as_str() == from_package,
+            Visibility::Internal => vlie_def::is_friend_archive(
                 db,
                 vlie_def::ClassViewKey::of_file(db, from_file),
                 owner,
             ),
-            vlie_def::Visibility::Public | vlie_def::Visibility::Protected => true,
+            Visibility::Public | Visibility::Protected => true,
         },
         _ => true,
     }

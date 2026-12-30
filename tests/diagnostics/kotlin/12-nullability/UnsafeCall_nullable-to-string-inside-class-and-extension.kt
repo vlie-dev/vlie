@@ -1,5 +1,5 @@
 //! tests: K12004 nullable-to-string-inside-class-and-extension
-//! verdict: kotlinc 2.4.20 reject h=8fbd24dc06287710 UNSAFE_CALL@47:28 UNSAFE_CALL@57:28
+//! verdict: kotlinc 2.5.0 reject h=8fbd24dc06287710 UNSAFE_CALL@47:28 UNSAFE_CALL@57:28
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

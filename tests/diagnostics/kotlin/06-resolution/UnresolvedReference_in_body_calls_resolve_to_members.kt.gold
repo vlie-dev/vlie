@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=22e5c9a027e34485
+//! verdict: kotlinc 2.5.0 accept h=22e5c9a027e34485
 //! tests: K06004 in-body-calls-resolve-to-members
 //! expect: none
 // In-body calls `g(...)`, `a.b(...)` and `a?.b(...)` reach name resolution

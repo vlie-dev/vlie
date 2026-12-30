@@ -1126,8 +1126,9 @@ fn resolve_static_member<'db>(
     // included, and a member is inherited unless one the type declares or
     // inherits nearer hides it by signature (JLS 8.4.8). That is the member
     // set a static-import-on-demand reads at its use site, so both come from
-    // one closure. Access to a field or method is left to the use, which
-    // reports an inaccessible member as such.
+    // one closure. A member the file's package can't use is no member the
+    // import finds.
+    let package = package_name(db, file);
     let mut targets: SmallVec<[ImportTarget<'db>; 1]> =
         crate::resolve::members_over_type_closure_keyed(
             db,
@@ -1138,7 +1139,9 @@ fn resolve_static_member<'db>(
             crate::resolve::ParamKeys::Written,
         )
         .into_iter()
-        .filter(|resolved| crate::resolve::is_static_imported_member(db, from_file, resolved))
+        .filter(|resolved| {
+            crate::resolve::is_java_static_importable(db, from_file, &package, resolved)
+        })
         .filter_map(|resolved| match resolved {
             crate::ResolvedName::Member {
                 owner,
@@ -1170,13 +1173,12 @@ fn resolve_static_member<'db>(
     targets.extend(
         member_type
             .filter(|&nested| {
-                match vlie_def::type_decl_from(db, from_file, nested).visibility(db) {
-                    Visibility::Private => false,
-                    Visibility::PackagePrivate | Visibility::Protected => {
-                        nested.fqn(db).package.as_str() == package_name(db, file)
-                    }
-                    Visibility::Public | Visibility::Internal => true,
-                }
+                crate::resolve::java_import_reaches(
+                    db,
+                    nested,
+                    vlie_def::type_decl_from(db, from_file, nested).visibility(db),
+                    &package,
+                )
             })
             .map(ImportTarget::Type),
     );

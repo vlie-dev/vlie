@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=6103d35711c860cf WRONG_NUMBER_OF_TYPE_ARGUMENTS@7:15 TYPE_ARGUMENTS_NOT_ALLOWED@9:13
+//! verdict: kotlinc 2.5.0 reject h=6103d35711c860cf WRONG_NUMBER_OF_TYPE_ARGUMENTS@7:15 TYPE_ARGUMENTS_NOT_ALLOWED@9:13
 //! tests: K09002 binary-nongeneric-type
 //! tests: K09003 binary-nongeneric-type
 //! tests: K09003 type-parameter-head

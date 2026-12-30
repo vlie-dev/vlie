@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=f4395cec72f9e874
+//! verdict: kotlinc 2.5.0 accept h=f4395cec72f9e874
 //! tests: K10001 implicit-property-reads-are
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

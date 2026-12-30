@@ -25,13 +25,15 @@ tracing = { workspace = true }
 unicode-general-category = "1"
 xxhash-rust = { workspace = true }
 serde = { version = "1", optional = true, features = ["derive"] }
+# The reference compiler pins (MIT or Apache-2.0).
+toml = { version = "1", optional = true }
 
 [features]
 ## Count and attribute allocations. Off by default: the counters cost about
 ## 2.7% on paths entered tens of millions of times per run.
 alloc-stats = []
 default = ["serde"]
-serde = ["dep:serde"]
+serde = ["dep:serde", "dep:toml"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

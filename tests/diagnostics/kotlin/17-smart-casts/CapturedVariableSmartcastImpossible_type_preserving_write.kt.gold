@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=8d784b87be4660c3
+//! verdict: kotlinc 2.5.0 accept h=8d784b87be4660c3
 //! tests: K17005 type-preserving-write
 //! tests: K17006 type-preserving-write
 //! expect: none

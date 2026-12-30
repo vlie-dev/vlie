@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06008 overloads-of-integer-constants
-//! verdict: kotlinc 2.4.20 reject h=adf80086709eaf60 OVERLOAD_RESOLUTION_AMBIGUITY@22:5
+//! verdict: kotlinc 2.5.0 reject h=adf80086709eaf60 OVERLOAD_RESOLUTION_AMBIGUITY@22:5
 package overloads.constants
 
 fun literals(x: Int, y: Long, xs: List<Int>) {

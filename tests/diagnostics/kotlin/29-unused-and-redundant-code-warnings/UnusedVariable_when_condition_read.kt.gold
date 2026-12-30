@@ -2,7 +2,7 @@
 //! tests: K29001 when-condition-read
 //! options: -Wextra
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=72c35d67d52723cb
+//! verdict: kotlinc 2.5.0 accept h=72c35d67d52723cb
 fun byValue(n: Int): Int {
     val limit = 10
     val low = 1

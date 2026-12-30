@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=79eaaa77187c03d8
+//! verdict: kotlinc 2.5.0 accept h=79eaaa77187c03d8
 //! tests: K06003 enum-entry-access
 //! expect: none
 enum class E { A, B }

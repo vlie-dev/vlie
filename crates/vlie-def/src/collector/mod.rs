@@ -13,8 +13,7 @@ pub(crate) mod types;
 pub use java::implied_permits;
 pub use kotlin::annot::kt_annotation_entry as kotlin_annotation_entry;
 pub(crate) use kotlin::annot::{
-    kt_annotation_entries as kotlin_annotation_entries, kt_annotations as kotlin_annotations,
-    use_site_target as kotlin_use_site_target,
+    kt_annotation_entries as kotlin_annotation_entries, use_site_target as kotlin_use_site_target,
 };
 pub(crate) use types::primitive_from_name;
 pub use types::{

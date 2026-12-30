@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=2b5fc6b3c22f14ba
+//! verdict: kotlinc 2.5.0 accept h=2b5fc6b3c22f14ba
 //! tests: K10004 platform-generic-fallback
 // ===== file: review/Api.java =====
 package review;

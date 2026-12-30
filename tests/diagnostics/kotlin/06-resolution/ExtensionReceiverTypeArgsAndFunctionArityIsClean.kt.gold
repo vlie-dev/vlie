@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e5d3fd4c0151b1fb
+//! verdict: kotlinc 2.5.0 accept h=e5d3fd4c0151b1fb
 import kotlin.reflect.KProperty
 
 object Filters {

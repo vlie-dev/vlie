@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=72acd3694a4879fe REDECLARATION@5:13 REDECLARATION@6:18
+//! verdict: kotlinc 2.5.0 reject h=72acd3694a4879fe REDECLARATION@5:13 REDECLARATION@6:18
 class Outer {
     typealias LocalInt = Int
 

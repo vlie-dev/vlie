@@ -1,6 +1,6 @@
 //! tests: K24005 destructuring-shadow
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=778a0110c18e4c4e
+//! verdict: kotlinc 2.5.0 accept h=778a0110c18e4c4e
 open class Base(val n: Int)
 
 class Pair2 {

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=c87bd45091fb07df UNSAFE_INFIX_CALL@7:25
+//! verdict: kotlinc 2.5.0 reject h=c87bd45091fb07df UNSAFE_INFIX_CALL@7:25
 //! tests: K12008 on-nullable-local
 infix fun String.shout(times: Int): String = this
 

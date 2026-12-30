@@ -103,7 +103,7 @@ enum SamTypeArgs {
 /// is disabled (language version `< 2.1` or explicit `-XXLanguage:-...`), and
 /// for `K12001` when that feature is enabled.
 ///
-/// Matches `kotlinc 2.4.20`: applies to `java.util.function.*` JDK functional
+/// Matches the reference kotlinc: applies to `java.util.function.*` JDK functional
 /// interfaces where the SAM constructor's type arguments are inferred from an
 /// expected type (or explicit in Kotlin `< 2.1`), and stays silent on
 /// non-JDK Java interfaces and `java.util.concurrent.Callable`.
@@ -142,10 +142,14 @@ fn check_sam_constructor_flexibility<'db>(
     };
     if expected_ret.has_error(db)
         || crate::kotlin_view::is_unit(db, ctx.view, expected_ret)
-        || expected_ret.nullability(db) != Nullability::NotNull
+        || expected_ret.nullability(db) == Nullability::Nullable
     {
         return;
     }
+    // These interfaces annotate no result, so kotlinc reads it as `T!` and
+    // takes the declared type of a read under an unstable smart cast.
+    let platform_ret = expected_ret.with_platform_occurrence(db);
+    let expected_ret = crate::kotlin_view::non_null(db, ctx.view, expected_ret);
     let mut returned = Vec::new();
     collect_lambda_returned_exprs(&ctx.bwsm, body, &mut returned);
     let prohibit = versions.kotlin_feature_enabled(
@@ -155,6 +159,7 @@ fn check_sam_constructor_flexibility<'db>(
         return;
     }
     for ret_expr in returned {
+        crate::walk::settle_for_target(ctx, ret_expr, platform_ret);
         let InferTy::Resolved(actual) = ctx.table.shallow_resolve(ctx.expr_ty(ret_expr)) else {
             continue;
         };
@@ -197,7 +202,7 @@ fn check_sam_constructor_flexibility<'db>(
 
 /// Collect tail and labeled `return` value expressions of a lambda body
 /// without recursing into nested lambdas.
-pub(super) fn collect_lambda_returned_exprs<'db>(
+pub(crate) fn collect_lambda_returned_exprs<'db>(
     bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     root: ExprId<'db>,
     out: &mut Vec<ExprId<'db>>,

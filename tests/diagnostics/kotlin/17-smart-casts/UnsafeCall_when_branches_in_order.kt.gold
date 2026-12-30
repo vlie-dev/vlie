@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=da37fae4c83111d7
+//! verdict: kotlinc 2.5.0 accept h=da37fae4c83111d7
 //! tests: K12004 when-branches-in-order
 // A subjectless `when` tests its branch conditions in order: a branch sees
 // each condition before it fail, and the code after a `when` whose branches

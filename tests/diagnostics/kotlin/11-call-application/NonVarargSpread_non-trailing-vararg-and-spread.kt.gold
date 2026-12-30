@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11008 non-trailing-vararg-and-spread
-//! verdict: kotlinc 2.4.20 accept h=4054dbbcb0f26dd8 REDUNDANT_SPREAD_OPERATOR_IN_NAMED_FORM_IN_FUNCTION@18:40
+//! verdict: kotlinc 2.5.0 accept h=4054dbbcb0f26dd8 REDUNDANT_SPREAD_OPERATOR_IN_NAMED_FORM_IN_FUNCTION@18:40
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

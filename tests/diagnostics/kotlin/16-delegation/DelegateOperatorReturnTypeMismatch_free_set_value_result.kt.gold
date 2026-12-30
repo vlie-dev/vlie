@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f43b395ad6c0a293
+//! verdict: kotlinc 2.5.0 accept h=f43b395ad6c0a293
 //! tests: K16015 free-set-value-result
 //! tests: K16017 free-set-value-result
 object Cell {

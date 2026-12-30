@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=6b2146e986129bc4
+//! verdict: kotlinc 2.5.0 accept h=6b2146e986129bc4
 //! tests: K17001 outer-scope-takes-declared-type
 //! expect: none
 // The function that takes the declared type of an argument is called, even

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=29fa5e8cc7764c2c
+//! verdict: kotlinc 2.5.0 accept h=29fa5e8cc7764c2c
 //! expect: none
 //! tests: K12004 do-while-reachable-exits
 fun afterNestedBreak(value: String?, repeat: Boolean): Int {

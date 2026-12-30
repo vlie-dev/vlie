@@ -1,7 +1,7 @@
 //! language-version: 2.3
 //! expect: none
 //! tests: K20002 explicit-type-gate
-//! verdict: kotlinc 2.4.20 accept h=2a926f79808504ee REDUNDANT_RETURN@17:21
+//! verdict: kotlinc 2.5.0 accept h=f95e2e5123362e55 REDUNDANT_RETURN@17:21
 fun testExprBodyReturn(flag: Boolean, x: Boolean?): Boolean =
     when (flag) {
         true -> {

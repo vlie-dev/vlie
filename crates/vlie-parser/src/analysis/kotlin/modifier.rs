@@ -5,9 +5,9 @@
 //! K02010 — KConflictingModifiers
 //! K02011 — KModifierNotApplicable
 
-use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, KotlinVersion, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::parser::SyntaxNode;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -97,7 +97,7 @@ enum Compatibility {
     CompatibleForClassesOnly,
 }
 
-fn compatibility(first: KtModifier, second: KtModifier) -> Compatibility {
+fn compatibility(first: KtModifier, second: KtModifier, version: KotlinVersion) -> Compatibility {
     use KtModifier as M;
 
     if first == second {
@@ -125,8 +125,7 @@ fn compatibility(first: KtModifier, second: KtModifier) -> Compatibility {
             M::Value,
             M::Expect,
         ]) && (first == M::Data || second == M::Data))
-        // `kotlinc` 2.4.20 has no feature that admits `inline value`.
-        || both_in(&[M::Inline, M::Value])
+        || (both_in(&[M::Inline, M::Value]) && version < KotlinVersion::V2_5)
         || (both_in(&[M::Const, M::Abstract, M::Open, M::Override])
             && (first == M::Const || second == M::Const))
         || both_in(&[M::Private, M::Override])
@@ -215,8 +214,19 @@ impl SyntaxCheck for ModifierListCheck {
 
     fn visit(
         &self,
+        _node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        _out: &mut Vec<Diagnostic>,
+    ) {
+    }
+
+    fn visit_with_context(
+        &self,
         node: &SyntaxNode,
         _parent_map: &ParentMap,
+        context: &SyntaxContext,
         _file: FileId,
         _language: Language,
         out: &mut Vec<Diagnostic>,
@@ -258,7 +268,7 @@ impl SyntaxCheck for ModifierListCheck {
             };
             let mut repeated = false;
             for first in &mut earlier {
-                match compatibility(first.kind, kind) {
+                match compatibility(first.kind, kind, context.kotlin_version()) {
                     Compatibility::Compatible => {}
                     Compatibility::CompatibleForClassesOnly if owner_is_class => {}
                     Compatibility::Repeated => {
@@ -315,6 +325,17 @@ mod tests {
             &[Box::new(ModifierListCheck)],
             vlie_common::TargetVersions::default(),
         )
+    }
+
+    #[test]
+    fn inline_value_conflicts_before_language_version_2_5() {
+        for (version, expected) in [(KotlinVersion::V2_4, 2), (KotlinVersion::V2_5, 0)] {
+            assert_eq!(
+                compatibility(KtModifier::Inline, KtModifier::Value, version)
+                    == Compatibility::Incompatible,
+                expected > 0
+            );
+        }
     }
 
     #[test]

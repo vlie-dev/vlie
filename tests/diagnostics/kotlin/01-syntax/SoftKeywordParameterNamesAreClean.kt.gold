@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=1a3c9f0cafce5451
+//! verdict: kotlinc 2.5.0 accept h=1a3c9f0cafce5451
 //! expect: none
 class Annotated(@Suppress("unused") data: Int, vararg open: String) {
     val count: Int = data + open.size

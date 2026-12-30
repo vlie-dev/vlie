@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=17d294d0d32525cd
+//! verdict: kotlinc 2.5.0 accept h=17d294d0d32525cd
 import kotlin.reflect.KProperty1
 
 sealed class Validated<out E, out A> {

@@ -1,6 +1,6 @@
 //! tests: K06001 reference-through-a-generic-type
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9fc3d97daca74795
+//! verdict: kotlinc 2.5.0 accept h=9fc3d97daca74795
 abstract class Plain<T> { val key: Int = 1 }
 abstract class Scope<A> {
     class Nested<T>(val key: T)

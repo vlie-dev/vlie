@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=4d29f8b6c31bc7bf UNRESOLVED_REFERENCE@32:8
+//! verdict: kotlinc 2.5.0 reject h=4d29f8b6c31bc7bf UNRESOLVED_REFERENCE@32:8
 //! options: -Xnullability-annotations=@org.jetbrains.annotations.Unmodifiable:strict
 //! tests: K12015 mutability-strict-gate
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

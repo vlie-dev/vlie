@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=147f36424dd29e6c
+//! verdict: kotlinc 2.5.0 accept h=147f36424dd29e6c
 //! tests: K06004 cast-of-stable-member
 // A cast `p as T` that completes proves a stable member property a `T` for
 // the code after it, as it does a local.

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=bd9555f253f54410 UNINITIALIZED_VARIABLE@5:9 UNINITIALIZED_VARIABLE@10:12
+//! verdict: kotlinc 2.5.0 reject h=bd9555f253f54410 UNINITIALIZED_VARIABLE@5:9 UNINITIALIZED_VARIABLE@10:12
 // `x?.(f)(n)` calls the value `f`, so it reads `f` and each argument.
 fun function(x: String?) {
     val f: String.() -> Unit

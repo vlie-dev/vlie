@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=1cdf5b2366bc1b67 NO_ELSE_IN_WHEN@8:42 NO_ELSE_IN_WHEN@13:46 NO_ELSE_IN_WHEN@18:46 NO_ELSE_IN_WHEN@24:18 NO_ELSE_IN_WHEN@31:18
+//! verdict: kotlinc 2.5.0 reject h=1cdf5b2366bc1b67 NO_ELSE_IN_WHEN@8:42 NO_ELSE_IN_WHEN@13:46 NO_ELSE_IN_WHEN@18:46 NO_ELSE_IN_WHEN@24:18 NO_ELSE_IN_WHEN@31:18
 //! from: compiler/testData/diagnostics/tests/when/exhaustiveBooleanWhenWithUntrivialConst.kt
 const val YES = true
 const val NO = false

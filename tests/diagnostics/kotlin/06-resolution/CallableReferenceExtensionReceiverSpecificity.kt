@@ -1,5 +1,5 @@
 //! language-version: 2.2
-//! verdict: kotlinc 2.4.20 reject h=7810038caa0f9b60 OVERLOAD_RESOLUTION_AMBIGUITY@28:43 OVERLOAD_RESOLUTION_AMBIGUITY@33:54
+//! verdict: kotlinc 2.5.0 reject h=1a75c40b24aac211 OVERLOAD_RESOLUTION_AMBIGUITY@28:43 OVERLOAD_RESOLUTION_AMBIGUITY@33:54
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

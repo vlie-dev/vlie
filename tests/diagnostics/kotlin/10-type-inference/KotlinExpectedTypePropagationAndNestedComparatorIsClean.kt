@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f233a39be87e9c44
+//! verdict: kotlinc 2.5.0 accept h=f233a39be87e9c44
 interface Named {
     fun name(): String
 }

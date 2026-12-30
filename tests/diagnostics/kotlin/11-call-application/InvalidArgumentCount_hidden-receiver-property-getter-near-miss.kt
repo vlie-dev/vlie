@@ -1,5 +1,5 @@
 //! tests: K11002 hidden-receiver-property-getter-near-miss
-//! verdict: kotlinc 2.4.20 reject h=4b7c7fa87f2af882 NO_VALUE_FOR_PARAMETER@14:15 TOO_MANY_ARGUMENTS@18:19 INVISIBLE_REFERENCE@23:5
+//! verdict: kotlinc 2.5.0 reject h=4b7c7fa87f2af882 NO_VALUE_FOR_PARAMETER@14:15 TOO_MANY_ARGUMENTS@18:19 INVISIBLE_REFERENCE@23:5
 // ===== file: ValueProvider.java =====
 public interface ValueProvider<T> {
     T get();

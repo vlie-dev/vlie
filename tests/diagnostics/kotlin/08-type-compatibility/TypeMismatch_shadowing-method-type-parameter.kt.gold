@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=3f219fc3d8a8aede INITIALIZER_TYPE_MISMATCH@68:22 INITIALIZER_TYPE_MISMATCH@69:22 INITIALIZER_TYPE_MISMATCH@70:22 INITIALIZER_TYPE_MISMATCH@71:22 INITIALIZER_TYPE_MISMATCH@72:22
+//! verdict: kotlinc 2.5.0 reject h=3f219fc3d8a8aede INITIALIZER_TYPE_MISMATCH@68:27 INITIALIZER_TYPE_MISMATCH@69:30 INITIALIZER_TYPE_MISMATCH@70:32 INITIALIZER_TYPE_MISMATCH@71:29 INITIALIZER_TYPE_MISMATCH@72:32
 //! tests: K08001 shadowing-method-type-parameter
 // Generic methods whose type parameter shadows the declaring class's type
 // parameter resolve their return type through the method's own type parameter

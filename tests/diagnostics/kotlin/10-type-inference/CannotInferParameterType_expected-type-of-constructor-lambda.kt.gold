@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10006 expected-type-of-constructor-lambda
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=875743540591116c
+//! verdict: kotlinc 2.5.0 accept h=875743540591116c RETURN_VALUE_NOT_USED_COERCION@12:38 RETURN_VALUE_NOT_USED@18:5 RETURN_VALUE_NOT_USED@26:5
 // A constructor's parameters give the lambdas passed to it their types.
 class Req {
     val session: Map<String, String> = mapOf()

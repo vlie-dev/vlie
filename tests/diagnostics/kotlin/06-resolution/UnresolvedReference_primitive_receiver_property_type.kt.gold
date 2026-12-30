@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06004 primitive-receiver-property-type
-//! verdict: kotlinc 2.4.20 reject h=a1110845dfbf1030 INITIALIZER_TYPE_MISMATCH@8:19 INITIALIZER_TYPE_MISMATCH@10:19
+//! verdict: kotlinc 2.5.0 reject h=a1110845dfbf1030 INITIALIZER_TYPE_MISMATCH@8:23 INITIALIZER_TYPE_MISMATCH@10:23
 // A property selected on a number has the type it declares.
 val Int.cube: Int get() = this * this * this
 val <T> T.boxed: List<T> get() = listOf(this)

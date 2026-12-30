@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=4a589d8ad0adb85e INVISIBLE_SETTER@15:19
+//! verdict: kotlinc 2.5.0 reject h=4a589d8ad0adb85e INVISIBLE_SETTER@15:19
 //! tests: K04003 of-package-qualified-property
 // ===== file: values.kt =====
 package sample.values

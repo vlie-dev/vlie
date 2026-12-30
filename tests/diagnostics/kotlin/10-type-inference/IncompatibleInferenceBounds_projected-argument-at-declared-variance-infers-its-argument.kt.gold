@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=82f5d2a7c6822f8f REDUNDANT_PROJECTION@10:27
+//! verdict: kotlinc 2.5.0 accept h=82f5d2a7c6822f8f REDUNDANT_PROJECTION@10:27
 //! tests: K10004 projected-argument-at-declared-variance-infers-its-argument
 open class Animal
 class Cat : Animal()

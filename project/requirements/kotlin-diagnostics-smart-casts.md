@@ -13,7 +13,11 @@ revised: 2026-12-29
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/JavaBytecodeUnannotatedParamAcceptsNullableVar.kt,
+  tests/diagnostics/kotlin/17-smart-casts/JavaSourceUnannotatedParamAcceptsNullableVar.kt,
+  tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReturnOwnershipSmartcastDemand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_named_nullable_argument.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_non_null_parameter.kt,
@@ -26,11 +30,13 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_this_qualified.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_unqualified_read.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_unqualified_read_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePropertyCallApplicability.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result_safe_call_result_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_result.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverTakenByDeclaredTypeIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableSmartcastNotDemandedByNullableOrPlatformTarget.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableSuperclassArgument.kt,
   tests/layers/types/kotlin/UnstableArgumentScopeTower.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentOfLocalCallableIsClean.kt,
@@ -75,6 +81,7 @@ body preserves the stability of a final val.
   [tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible_this_qualified.kt,
   tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible_unqualified_read.kt,
   tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible_unqualified_read_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableSmartcastNotDemandedByNullableOrPlatformTarget.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt]
 
 When a Kotlin read needs a smart cast on a delegated val member property
@@ -85,15 +92,18 @@ DelegatedPropertySmartcastImpossible.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenDelegatedPropertyReadIntoItsLoopVariableIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenNullablePropertyToStringIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_abstract_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_interface_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_open_property.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_override_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableSmartcastNotDemandedByNullableOrPlatformTarget.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_this_qualified.kt]
 
 When a Kotlin read needs a smart cast on an open or abstract val member
@@ -109,7 +119,8 @@ interface is open, and an `override` property is open unless it is
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableBesideLocalFunction.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVarAssignedAndReadInSameLambda.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableBesideLocalFunction.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_in_place_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,

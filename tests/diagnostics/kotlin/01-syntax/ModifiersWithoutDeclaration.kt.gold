@@ -1,7 +1,7 @@
 ## Source
 //! tests: K01020 code-after-the-fault
 //! tests: K02010 no-declaration
-//! verdict: kotlinc 2.4.20 reject h=22534643f9fb6dd8 SYNTAX@7:22 SYNTAX@9:26
+//! verdict: kotlinc 2.5.0 reject h=22534643f9fb6dd8 SYNTAX@7:22 SYNTAX@9:26
 // A run of modifiers that leads to no declaration is one fault, at the token
 // after it.
 annotation class Mark

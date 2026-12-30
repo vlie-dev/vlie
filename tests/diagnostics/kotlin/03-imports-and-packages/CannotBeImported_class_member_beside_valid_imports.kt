@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=3d4423471b756c42 CANNOT_BE_IMPORTED@7:21
+//! verdict: kotlinc 2.5.0 reject h=3d4423471b756c42 CANNOT_BE_IMPORTED@7:21
 package sample
 
 import sample.Outer.Companion.make

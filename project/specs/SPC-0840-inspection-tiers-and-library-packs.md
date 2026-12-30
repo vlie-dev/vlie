@@ -154,13 +154,14 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
 
 `cargo xtask bench edit` evaluates the 50 ms budget for recomputing a
 changed file's diagnostics. It loads a corpus project in process via
-`vlied::Session`, analyzes every file once, inserts a statement into the
-first method body of the median-size Java file, and times from before
-`Session::set_text` through `Session::diagnostics` for that file alone
-and for the whole project; the minimum over `--runs` is the `body:file`
-figure. The report prints each project's figure with a `within` or
-`OVER` verdict against `EDIT_BUDGET` (50 ms) and separates the work each
-phase re-ran between the single-file refresh
+`vlied::Session`, analyzes every file once, and walks outward from the
+median-size `.java` or `.kt` file until it finds a method or function
+block body to edit. It inserts a statement into that body and times from
+before `Session::set_text` through `Session::diagnostics` for that file
+alone and for the whole project; the minimum over `--runs` is the
+`body:file` figure. The report prints each project's figure with a
+`within` or `OVER` verdict against `EDIT_BUDGET` (50 ms) and separates
+the work each phase re-ran between the single-file refresh
 (`<edit>:file:rerun:<phase>:<counter>`) and the project refresh
 (`<edit>:project:rerun:<phase>:<counter>`).
 

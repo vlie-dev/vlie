@@ -1,6 +1,6 @@
 //! tests: K06008 specific-overload-beats-self-bounded-one
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=afae6406a033dcfa
+//! verdict: kotlinc 2.5.0 accept h=afae6406a033dcfa
 // An overload for the argument's class is more specific than one for a type
 // parameter bounded by `Comparable` of itself.
 fun Int.pick(other: Int): Int = other

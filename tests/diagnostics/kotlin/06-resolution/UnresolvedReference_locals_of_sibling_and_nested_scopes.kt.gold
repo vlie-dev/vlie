@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=d285d878e6ca809a
+//! verdict: kotlinc 2.5.0 accept h=d285d878e6ca809a
 //! tests: K06004 locals-of-sibling-and-nested-scopes
 //! expect: none
 // Each use binds the declaration whose scope holds it: the branches of an

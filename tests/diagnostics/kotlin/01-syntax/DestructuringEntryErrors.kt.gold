@@ -1,6 +1,6 @@
 ## Source
 //! tests: K01035 code-after-the-fault
-//! verdict: kotlinc 2.4.20 reject h=5a3534e18ad8d663 SYNTAX@7:10 SYNTAX@8:15 SYNTAX@9:15 SYNTAX@10:13 SYNTAX@13:11 SYNTAX@14:16 SYNTAX@15:16 SYNTAX@16:14 SYNTAX@18:15 SYNTAX@19:30 SYNTAX@20:31 SYNTAX@21:21
+//! verdict: kotlinc 2.5.0 reject h=5a3534e18ad8d663 SYNTAX@7:10 SYNTAX@8:15 SYNTAX@9:15 SYNTAX@10:13 SYNTAX@13:11 SYNTAX@14:16 SYNTAX@15:16 SYNTAX@16:14 SYNTAX@18:15 SYNTAX@19:30 SYNTAX@20:31 SYNTAX@21:21
 // A declaration, a `for` header and a lambda parameter reject the same entries.
 annotation class Mark
 

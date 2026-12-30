@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=bf3fafc470a327ae
+//! verdict: kotlinc 2.5.0 accept h=bf3fafc470a327ae
 //! tests: K00011 populated-radix
 //! expect: none
 val a = 0x0

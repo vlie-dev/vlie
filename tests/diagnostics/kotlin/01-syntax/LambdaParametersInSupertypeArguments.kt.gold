@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=2573e4258f165795
+//! verdict: kotlinc 2.5.0 accept h=2573e4258f165795
 // `Base(x: T)` is a function type with a named parameter. A name and a colon
 // further inside the arguments are those of a lambda or a declaration.
 open class Base(val value: Any)

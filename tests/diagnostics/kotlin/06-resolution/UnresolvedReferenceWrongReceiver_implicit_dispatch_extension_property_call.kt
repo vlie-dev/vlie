@@ -1,6 +1,6 @@
 //! tests: K06011 implicit-dispatch-extension-property-call
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1385ef400f37884e
+//! verdict: kotlinc 2.5.0 accept h=1385ef400f37884e
 //! from: kotlin/compiler/testData/diagnostics/tests/resolve/invoke/invokeAsExtension.kt
 class Action
 operator fun Action.invoke(): String = ""

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=10aac361ea6c6259
+//! verdict: kotlinc 2.5.0 accept h=10aac361ea6c6259
 //! tests: K03006 operator-aliased-to-non-operator
 //! expect: none
 // ===== file: lib.kt =====

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=e71c498299834e70 SMARTCAST_IMPOSSIBLE@7:36 SMARTCAST_IMPOSSIBLE@13:52
+//! verdict: kotlinc 2.5.0 reject h=e71c498299834e70 SMARTCAST_IMPOSSIBLE@7:36 SMARTCAST_IMPOSSIBLE@13:52
 // A property of an interface is open: an implementation can give it a getter.
 interface Named {
     val name: Any

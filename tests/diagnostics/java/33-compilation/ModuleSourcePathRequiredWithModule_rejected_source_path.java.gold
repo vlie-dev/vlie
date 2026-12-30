@@ -3,15 +3,16 @@
 //! class-output: none
 //! options: -m example -d out --module-source-path a*b
 //! compilation: J33010 J33011
-//! verdict: javac 27.0.1.1 reject h=a7922ad1489356ae compiler.err.illegal.argument.for.option@0:0 compiler.err.modulesourcepath.must.be.specified.with.dash.m.option@0:0
+//! xlint: divzero
+//! verdict: javac 27.0.1.1 reject h=0a5f56c49400da4d compiler.err.illegal.argument.for.option@0:0 compiler.err.modulesourcepath.must.be.specified.with.dash.m.option@0:0
 class RejectedModuleSourcePath {
-    int x = "s";
-//~^ J08001
+    int x = 1 / 0;
+//              ^ J32002
 }
 
 ## Diagnostics
   (count: 1)
-J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  7:13..7:16    ""s""
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  8:17..8:18    "0"
 
 ## Compilation diagnostics
 J33010 The compiler option '--module-source-path' has a value javac rejects: illegal use of * in a*b. javac compiles nothing until the value is fixed.

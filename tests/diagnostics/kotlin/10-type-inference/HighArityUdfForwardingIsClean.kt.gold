@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=bdbfb913f629ac87
+//! verdict: kotlinc 2.5.0 accept h=bdbfb913f629ac87
 // Regression for high-arity generic UDF forwarding (arity 16..22): simultaneous
 // equality substitution in the constraint solver settles in O(K) steps instead
 // of hitting the incorporation step cap (K90001).

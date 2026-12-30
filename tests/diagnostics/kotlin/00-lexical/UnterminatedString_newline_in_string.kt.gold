@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=eb4da0cadb5a221d SYNTAX@5:13 INT_LITERAL_WITH_LEADING_ZEROS@7:9 SYNTAX@8:16
+//! verdict: kotlinc 2.5.0 reject h=eb4da0cadb5a221d SYNTAX@5:13 INT_LITERAL_WITH_LEADING_ZEROS@7:9 SYNTAX@8:16
 //! tests: K00004 newline-in-string
 //! tests: K00004 crlf-in-string
 //! tests: K00004 continues-after-newline

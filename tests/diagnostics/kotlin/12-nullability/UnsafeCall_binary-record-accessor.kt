@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=40a51ae79bdcfbe0 UNSAFE_CALL@22:20 UNSAFE_CALL@27:19
+//! verdict: kotlinc 2.5.0 reject h=40a51ae79bdcfbe0 UNSAFE_CALL@22:20 UNSAFE_CALL@27:19
 //! tests: K12004 binary-record-accessor
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

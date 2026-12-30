@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10003 explicit-backing-field
-//! verdict: kotlinc 2.4.20 reject h=162ade2e7e8121f8 UNRESOLVED_REFERENCE@28:19 UNRESOLVED_REFERENCE@30:34 INCONSISTENT_BACKING_FIELD_TYPE@32:5 UNRESOLVED_REFERENCE@33:17
+//! verdict: kotlinc 2.5.0 reject h=162ade2e7e8121f8 UNRESOLVED_REFERENCE@28:19 UNRESOLVED_REFERENCE@30:34 INCONSISTENT_BACKING_FIELD_TYPE@32:5 UNRESOLVED_REFERENCE@33:17
 val top: List<String>
     field = mutableListOf<String>()
 fun useTop() { top.add("x") }

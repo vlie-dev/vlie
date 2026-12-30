@@ -20,13 +20,17 @@
 //! - its `//!` header or an annotation is malformed;
 //! - it states no expectation at all, neither an annotation, an `at:`
 //!   position nor `expect: none` (REQ-9403);
-//! - every file it embeds is Java and its `//! verdict:` is missing, or was
-//!   captured on other source text or with a javac other than the one
-//!   `tests/oracle/reference.toml` pins (REQ-9423, REQ-9425); the message
-//!   names the `cargo xtask verdict` command that records it again;
-//! - such a fixture's diagnostics disagree with that verdict: in acceptance,
+//! - every file it embeds is Java and its `//! verdict:` is missing
+//!   (REQ-9423);
+//! - its `//! verdict:` was captured on other source text, or with a compiler
+//!   other than the one `tests/oracle/reference.toml` pins for its release or
+//!   language version (REQ-9425); the message names the `cargo xtask verdict`
+//!   command that records it again;
+//! - a Java fixture's diagnostics disagree with that verdict: in acceptance,
 //!   in an error line, in the code on one, or in a recorded key no descriptor
 //!   maps (REQ-9424, REQ-9428, `vlie_gold::compare_with_verdict`);
+//! - kotlinc's recorded verdict accepts it and Vlie reports an Error
+//!   (REQ-9424);
 //! - it is a Java fixture and the two judgements of reachability disagree over
 //!   one of its Java files (REQ-4950, `reachability_agreement`).
 //!
@@ -50,7 +54,8 @@ use std::sync::OnceLock;
 
 use libtest_mimic::{Arguments, Failed};
 use vlie_common::{
-    CompilerKeyMap, Language, Severity, Verdict, carries_javac_verdict, fixture_source_hash,
+    CompilerKeyMap, FixtureCompiler, Language, ReferencePins, Severity, Verdict,
+    carries_javac_verdict, fixture_source_hash,
 };
 use vlie_gold::annotations::{
     StatedEdit, check_fixture_expectations, parse_annotations, split_edits,
@@ -101,112 +106,31 @@ fn edit_target(writer: &GoldWriter, edit: &StatedEdit) -> Result<usize, Failed> 
     }
 }
 
-/// Parsed `tests/oracle/reference.toml` pins.
-fn reference_pins() -> &'static toml::Table {
-    static PINS: OnceLock<toml::Table> = OnceLock::new();
-    PINS.get_or_init(|| {
-        let path = workspace_root().join("tests/oracle/reference.toml");
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        toml::from_str(&text).unwrap_or_else(|e| panic!("parsing {}: {e}", path.display()))
-    })
+/// The compiler versions `tests/oracle/reference.toml` pins verdicts to.
+fn reference_pins() -> &'static ReferencePins {
+    static PINS: OnceLock<ReferencePins> = OnceLock::new();
+    PINS.get_or_init(|| ReferencePins::load(workspace_root()).unwrap_or_else(|e| panic!("{e:?}")))
 }
 
-/// The javac version `tests/oracle/reference.toml` pins verdicts to.
-fn reference_javac(release: Option<vlie_common::JavaVersion>) -> &'static str {
-    let javac = &reference_pins()["javac"];
-    release
-        .and_then(|level| javac.get("releases")?.get(level.0.to_string())?.as_str())
-        .or_else(|| javac.get("version")?.as_str())
-        .expect("reference.toml gives a javac version")
-}
-
-/// The kotlinc version `tests/oracle/reference.toml` pins verdicts to.
-fn reference_kotlinc() -> &'static str {
-    reference_pins()["kotlinc"]
-        .get("version")
-        .and_then(toml::Value::as_str)
-        .expect("reference.toml gives a kotlinc version")
-}
-
-/// Checks a recorded `//! verdict: kotlinc ...` line for version, source-hash,
-/// and accept-agreement against Vlie's error-level diagnostics.
-fn stale_kotlinc_verdict(
-    whole: &[u8],
-    writer: &GoldWriter,
-    diags: &[vlie_common::Diagnostic],
-    compilation: &[vlie_common::Diagnostic],
-) -> Vec<String> {
-    let mut out = Vec::new();
-    let Some(verdict) = &writer.header().verdict else {
-        return out;
-    };
-    if verdict.compiler != "kotlinc" {
-        return out;
-    }
-    let reference = reference_kotlinc();
-    if verdict.version != reference {
-        out.push(format!(
-            "the verdict was captured with kotlinc {}, and the reference is {reference}",
-            verdict.version
-        ));
-    }
-    let hash = fixture_source_hash(whole);
-    if verdict.source_hash != hash {
-        out.push(format!(
-            "the verdict was captured on other source text (h={}, now h={hash})",
-            verdict.source_hash
-        ));
-    }
-    if verdict.accepts {
-        // `kotlinc` only checks Kotlin sources; embedded `.java` files in a
-        // cross-language `.kt` fixture are checked by javac and report `J*`
-        // diagnostics that `kotlinc` does not emit.
-        let errors: Vec<String> = diags
-            .iter()
-            .filter(|d| d.kind.default_severity() == Severity::Error && !d.code().starts_with('J'))
-            .map(|d| format!("{}@{}", d.code(), writer.start_of(d)))
-            .chain(
-                compilation
-                    .iter()
-                    .filter(|d| {
-                        d.kind.default_severity() == Severity::Error && !d.code().starts_with('J')
-                    })
-                    .map(|d| d.code().to_string()),
-            )
-            .collect();
-        if !errors.is_empty() {
-            out.push(format!(
-                "the recorded kotlinc verdict accepts the fixture, but Vlie reports error(s): {}",
-                errors.join(", ")
-            ));
-        }
-    }
-    out
-}
-
-/// Why a Java fixture's recorded verdict can't be trusted, if it can't: it is
-/// missing (REQ-9423), or was captured from other source text or with
-/// another javac version than the reference (REQ-9425).
+/// Why a fixture's recorded verdict can't be trusted, if it can't: a Java
+/// fixture records none (REQ-9423), or a recorded one was captured from other
+/// source text or with another compiler than the reference for the fixture's
+/// level (REQ-9425).
 fn stale_verdict(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Option<String> {
-    let rerun = format!("run `cargo xtask verdict {}`", trial_name(fixture));
-    let Some(verdict) = &writer.header().verdict else {
-        return Some(format!("the fixture records no javac verdict; {rerun}"));
+    let header = writer.header();
+    let java = carries_javac_verdict(writer.files(), header.kotlin_module_name.is_some());
+    let compiler = if java {
+        FixtureCompiler::Javac(header.release.or(header.source))
+    } else {
+        FixtureCompiler::kotlinc(header.language_version, header.api_version)
     };
-    let hash = fixture_source_hash(whole);
-    let reference = reference_javac(writer.header().release.or(writer.header().source));
-    if verdict.version != reference {
-        return Some(format!(
-            "the verdict was captured with javac {}, and the reference is {}; {rerun}",
-            verdict.version, reference
-        ));
-    }
-    (verdict.source_hash != hash).then(|| {
-        format!(
-            "the verdict was captured on other source text (h={}, now h={hash}); {rerun}",
-            verdict.source_hash
-        )
-    })
+    let rerun = format!("run `cargo xtask verdict {}`", trial_name(fixture));
+    let Some(verdict) = &header.verdict else {
+        return java.then(|| format!("the fixture records no javac verdict; {rerun}"));
+    };
+    reference_pins()
+        .stale_verdict(compiler, verdict, whole)
+        .map(|stale| format!("{stale}; {rerun}"))
 }
 
 /// How a Java fixture's diagnostics compare with its recorded verdict
@@ -234,6 +158,40 @@ fn verdict_agreement(
     compare_with_verdict(verdict, &reported, keys, |diagnostic, codes| {
         writer.withholding_requirement(diagnostic, codes, &files)
     })
+}
+
+/// The Errors among a fixture's diagnostics, `diags` of the analyzed file and
+/// `compilation`'s, when kotlinc accepts the fixture: it has none to answer
+/// them (REQ-9424). kotlinc doesn't judge an analyzed Java file.
+fn errors_kotlinc_accepts(
+    writer: &GoldWriter,
+    verdict: &Verdict,
+    diags: &[vlie_common::Diagnostic],
+    compilation: &[vlie_common::Diagnostic],
+) -> Vec<String> {
+    let judged = writer
+        .files()
+        .last()
+        .is_some_and(|file| file.language.is_kotlin());
+    if verdict.compiler != "kotlinc" || !verdict.accepts || !judged {
+        return Vec::new();
+    }
+    // `kotlinc` only checks Kotlin sources; embedded `.java` files in a
+    // cross-language `.kt` fixture are checked by javac and report `J*`
+    // diagnostics that `kotlinc` does not emit.
+    let is_error = |d: &&vlie_common::Diagnostic| {
+        d.kind.default_severity() == Severity::Error && !d.code().starts_with('J')
+    };
+    let located = diags.iter().filter(is_error);
+    located
+        .map(|d| format!("{} at {}", d.code(), writer.start_of(d)))
+        .chain(
+            compilation
+                .iter()
+                .filter(is_error)
+                .map(|d| d.code().to_string()),
+        )
+        .collect()
 }
 
 /// A diagnostics fixture in its database, before any stated edit.
@@ -355,24 +313,33 @@ impl<'a> DiagnosticsFixture<'a> {
         {
             problems.push(problem);
         }
-        problems.extend(stale_kotlinc_verdict(whole, writer, &diags, &compilation));
 
         let mut withheld = Vec::new();
-        if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some()) {
-            // A stale verdict says nothing about this text, so it is not compared.
-            if let Some(stale) = stale_verdict(fixture, whole, writer) {
-                problems.push(stale);
-            } else if let Some(verdict) = &writer.header().verdict {
-                let agreement = verdict_agreement(writer, verdict, &compilation);
-                withheld = agreement.withheld;
-                if !agreement.disagreements.is_empty() {
-                    problems.push(format!(
-                        "diagnostics disagree with the recorded javac verdict (to capture it again, \
-                         run `cargo xtask verdict {}`):\n    {}",
-                        trial_name(fixture),
-                        agreement.disagreements.join("\n    ")
-                    ));
-                }
+        // A stale verdict says nothing about this text, so it is not compared.
+        if let Some(stale) = stale_verdict(fixture, whole, writer) {
+            problems.push(stale);
+        } else if carries_javac_verdict(
+            writer.files(),
+            writer.header().kotlin_module_name.is_some(),
+        ) && let Some(verdict) = &writer.header().verdict
+        {
+            let agreement = verdict_agreement(writer, verdict, &compilation);
+            withheld = agreement.withheld;
+            if !agreement.disagreements.is_empty() {
+                problems.push(format!(
+                    "diagnostics disagree with the recorded javac verdict (to capture it again, \
+                     run `cargo xtask verdict {}`):\n    {}",
+                    trial_name(fixture),
+                    agreement.disagreements.join("\n    ")
+                ));
+            }
+        } else if let Some(verdict) = &writer.header().verdict {
+            let errors = errors_kotlinc_accepts(writer, verdict, &diags, &compilation);
+            if !errors.is_empty() {
+                problems.push(format!(
+                    "the recorded kotlinc verdict accepts the fixture, and Vlie reports {}",
+                    errors.join(", ")
+                ));
             }
         }
 
@@ -544,6 +511,41 @@ fn check_pipeline_fixture(fixture: &Path) -> Result<(), Failed> {
     Ok(())
 }
 
+/// The harness fails a Kotlin verdict of another compiler than the pins give
+/// for the fixture's language and API version, the default's included.
+fn a_verdict_of_another_compiler_is_stale() -> Result<(), Failed> {
+    let pins = reference_pins();
+    for (header, older) in [
+        ("", None),
+        ("//! language-version: 2.0\n", Some("2.0")),
+        ("//! language-version: 2.1\n", Some("2.1")),
+        (
+            "//! language-version: 2.3\n//! api-version: 2.0\n",
+            Some("2.0"),
+        ),
+    ] {
+        let source = format!("{header}class A\n");
+        let level = older
+            .map(str::parse)
+            .transpose()
+            .map_err(|e| Failed::from(format!("{e:?}")))?;
+        let reference = pins.version_for(FixtureCompiler::Kotlinc(level));
+        let hash = fixture_source_hash(source.as_bytes());
+        for (version, stale) in [(reference, false), ("1.0.0", true)] {
+            let text = format!("//! verdict: kotlinc {version} accept h={hash}\n{source}");
+            let writer = GoldWriter::try_new(&text, "A.kt", Language::Kotlin)
+                .map_err(|e| Failed::from(e.to_string()))?;
+            let found = stale_verdict(Path::new("A.kt"), text.as_bytes(), &writer);
+            if found.is_some() != stale {
+                return Err(Failed::from(format!(
+                    "a kotlinc {version} verdict with the header {header:?}: {found:?}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Which fixtures get an `edit::` trial, by `VLIE_GOLD_EDITS` (`full`,
 /// `sample`, `stated`, `none`; defaults to `full`).
 fn edit_mode() -> EditMode {
@@ -563,7 +565,11 @@ fn edit_mode() -> EditMode {
 
 fn main() {
     let args = Arguments::from_args();
-    let trials = gold_trials(edit_mode(), &Selection::from_env())
+    let harness = fixture_trial(
+        "harness::a_verdict_of_another_compiler_is_stale".to_string(),
+        a_verdict_of_another_compiler_is_stale,
+    );
+    let fixtures = gold_trials(edit_mode(), &Selection::from_env())
         .into_iter()
         .map(|trial| {
             let fixture = trial.fixture;
@@ -574,7 +580,7 @@ fn main() {
                 Check::Edits => check_edits(&fixture),
                 Check::Pipeline => check_pipeline_fixture(&fixture),
             })
-        })
-        .collect();
+        });
+    let trials = std::iter::once(harness).chain(fixtures).collect();
     libtest_mimic::run(&args, trials).exit();
 }

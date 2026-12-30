@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=995f6f7a0af2ce9f EXPRESSION_EXPECTED_PACKAGE_FOUND@11:14
+//! verdict: kotlinc 2.5.0 reject h=995f6f7a0af2ce9f EXPRESSION_EXPECTED_PACKAGE_FOUND@11:14
 //! tests: K06010 package-as-argument
 // ===== file: lib.kt =====
 package net.tool

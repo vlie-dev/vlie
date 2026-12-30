@@ -1,6 +1,6 @@
 ## Source
 //! tests: K08001 receiver-function-interchange
-//! verdict: kotlinc 2.4.20 reject h=22c7562ed567d2e6 INITIALIZER_TYPE_MISMATCH@35:17 INITIALIZER_TYPE_MISMATCH@49:37
+//! verdict: kotlinc 2.5.0 reject h=22c7562ed567d2e6 INITIALIZER_TYPE_MISMATCH@35:19 INITIALIZER_TYPE_MISMATCH@49:39
 // `A.(B) -> C` and `(A, B) -> C` are one type, so a value of either is a
 // value of the other and infers its type variables; the receiver still has to
 // be the first parameter.

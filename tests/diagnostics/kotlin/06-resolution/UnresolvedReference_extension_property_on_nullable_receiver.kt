@@ -1,5 +1,5 @@
 //! tests: K06004 extension-property-on-nullable-receiver
-//! verdict: kotlinc 2.4.20 reject h=465fa2c9ab5171a4 UNSAFE_CALL@10:37 UNRESOLVED_REFERENCE@11:39
+//! verdict: kotlinc 2.5.0 reject h=465fa2c9ab5171a4 UNSAFE_CALL@10:37 UNRESOLVED_REFERENCE@11:39
 // ===== file: Holder.java =====
 public class Holder {
     public Holder other() { return null; }

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d8c7450733060249
+//! verdict: kotlinc 2.5.0 accept h=d8c7450733060249
 // ===== file: p/Pick.java =====
 package p;
 

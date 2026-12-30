@@ -1,7 +1,7 @@
 //! tests: K13003 same-package-member
 //! tests: K13005 package-private-implemented
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=98e94bb37ccfe42a
+//! verdict: kotlinc 2.5.0 accept h=98e94bb37ccfe42a
 // ===== file: p/Base.java =====
 package p;
 

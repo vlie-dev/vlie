@@ -15,6 +15,7 @@ use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_types::{InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
+use crate::infer::{Bound, BoundKind};
 pub(crate) use crate::platform_reading::canonicalize_type_in_view;
 use crate::refinements::TypeRefinementMap;
 use crate::subtype_checker::SubtypeChecker;
@@ -288,32 +289,11 @@ pub(crate) struct DeferredLambda<'db> {
     pub(crate) refinements: crate::refinements::RefinementLayer<'db>,
 }
 
-/// How a `return` inside a lambda or anonymous-function body targets that
-/// callable's own local exit.
-pub(crate) enum LambdaReturnKind {
-    /// A Java lambda: every `return` inside it (not caught by an inner lambda)
-    /// exits this lambda.
-    Java,
-    /// A Kotlin anonymous or local function (`fun() { ... }` or
-    /// `fun name() { ... }`): catches unlabeled `return` or an explicit
-    /// `label@` on the expression, and blocks outer `return@` labels.
-    KotlinLocalFun {
-        explicit_label: Option<vlie_hir::LabelId>,
-    },
-    /// A Kotlin lambda literal (`{ ... }`): never catches unlabeled `return`;
-    /// catches `return@label` matching its explicit `label@` (which suppresses
-    /// any implicit call-site label) or its enclosing call's implicit label.
-    KotlinLambda {
-        explicit_label: Option<vlie_hir::LabelId>,
-        implicit_label: Option<smol_str::SmolStr>,
-    },
-}
-
 /// Active local-return accumulator for one lambda or anonymous function body
 /// currently on the inference walk stack.
 pub(crate) struct LambdaReturnFrame<'db> {
     pub(crate) lambda: ExprId<'db>,
-    pub(crate) kind: LambdaReturnKind,
+    pub(crate) scope: vlie_hir::ReturnScope,
     /// What is expected of the callable's results.
     pub(crate) target: Expected<'db>,
     /// `(try_depth_at_return, refinement_snapshot)` for each local `return`
@@ -321,6 +301,21 @@ pub(crate) struct LambdaReturnFrame<'db> {
     pub(crate) return_exits: Vec<(usize, crate::refinements::RefinementLayer<'db>)>,
     /// Each local return's value expression and type (`Unit` for a bare return).
     pub(crate) returns: Vec<(Option<ExprId<'db>>, InferTy<'db>)>,
+}
+
+/// The value-producing exit expressions recorded for one Kotlin lambda or
+/// anonymous function, owned by that callable via return-frame resolution.
+#[derive(Clone, Debug)]
+pub(crate) struct LambdaValueExits<'db> {
+    /// Expressions carried by explicit `return` / `return@label` statements
+    /// targeting this callable.
+    pub(crate) returns: Vec<ExprId<'db>>,
+    /// Normal-exit tail expressions of this callable's body (excluding
+    /// diverging branches and nested lambdas).
+    pub(crate) tails: Vec<ExprId<'db>>,
+    /// Expected return type recorded on the callable's return frame, used as a
+    /// fallback when `lambda_targets` has no resolved entry.
+    pub(crate) frame_target: Option<InferTy<'db>>,
 }
 
 /// The receiver a Kotlin function literal's body has, and the literal.
@@ -553,6 +548,15 @@ impl<'db> SmartcastDemand<'db> {
     }
 }
 
+/// What a call in a builder lambda says about the builder's type variable.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct BuilderBound<'db> {
+    pub(crate) bound: Bound<'db>,
+    /// Whether an integer literal can give the bound, whose type is then any
+    /// integer type that the literal is still free to take.
+    pub(crate) from_literal: bool,
+}
+
 /// In-progress mutable accumulator for the inference walk.
 pub(crate) struct InProgressResult<'db> {
     /// Inferred `InferTy` per expression, filled during the walk.
@@ -565,6 +569,9 @@ pub(crate) struct InProgressResult<'db> {
     pub call_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Calls without a uniquely selected overload, for navigation.
     pub call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
+    /// The implicit receiver that dispatches the member extension of a
+    /// generic class that the call selects, for the DSL-marker restriction.
+    pub dispatch_receivers: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Receiver candidates rejected before a later Kotlin scope is considered.
     pub refused_call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
     /// Kotlin calls reported because no candidate takes their arguments, whose
@@ -640,6 +647,7 @@ impl<'db> InProgressResult<'db> {
             dispatch_receiver_types: FxHashMap::default(),
             call_resolutions: ArenaMap::default(),
             call_candidates: FxHashMap::default(),
+            dispatch_receivers: FxHashMap::default(),
             refused_call_candidates: FxHashMap::default(),
             reported_calls: FxHashSet::default(),
             path_resolutions: ArenaMap::default(),
@@ -768,6 +776,10 @@ pub(crate) struct InferenceContext<'db> {
     /// The return type of each lambda's target function type, as the last
     /// typing of the lambda saw it, for the congruence check after inference.
     pub(crate) lambda_targets: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// The owned value-producing exit expressions (explicit targeted returns
+    /// and normal-exit tails) recorded for each Kotlin lambda or anonymous
+    /// function when its body finishes.
+    pub(crate) lambda_value_exits: FxHashMap<ExprId<'db>, LambdaValueExits<'db>>,
     /// Each lambda argument attributed against its generic invocation's
     /// parameter as the invocation's completion instantiated it, with that
     /// invocation: javac checks such a lambda while it infers the
@@ -930,14 +942,12 @@ pub(crate) struct InferenceContext<'db> {
     /// The inference stage determines which lexical ancestor results may be
     /// read without creating a query dependency back into this pass.
     pub(crate) stage: crate::InferenceStage,
-    /// Body-driven reduced lower bounds for postponed inference variables,
-    /// keyed by the variable's identity. A nullable Kotlin occurrence
-    /// contributes the non-null part of the actual type. Each entry also
-    /// carries its [`crate::infer::bounds::BoundKind`] so reverse expected-type
-    /// contexts contribute directional upper/equal/lower bounds alongside
-    /// forward lower bounds.
-    pub(crate) postponed_bindings:
-        FxHashMap<InferVarId, Vec<(crate::infer::bounds::BoundKind, Type<'db>)>>,
+    /// Body-driven reduced bounds for postponed inference variables, keyed by
+    /// the variable's identity, each with how it bounds the variable: a call
+    /// on the builder bounds it from below or makes it equal to a type, and an
+    /// expected type also bounds it from above. A nullable Kotlin occurrence
+    /// contributes the non-null part of the actual type.
+    pub(crate) postponed_bindings: FxHashMap<InferVarId, Vec<BuilderBound<'db>>>,
     /// Deferred Kotlin assignability checks recorded when a local initializer
     /// or assignment's actual type still carried a postponed PCLA variable.
     /// Replayed once the owning builder call solves its type parameters so a
@@ -1167,7 +1177,10 @@ impl<'db> InferenceContext<'db> {
     /// The rule deciding which interfaces a lambda or method reference of
     /// this body converts to: that of the language the body is written in.
     pub(crate) fn sam_rule(&self) -> crate::subtype_checker::SamRule {
-        crate::subtype_checker::SamRule::of(self.file_import_map.language)
+        crate::subtype_checker::SamRule::of(
+            self.file_import_map.language,
+            vlie_salsa::resolve_target_versions(self.db, self.file).kotlin,
+        )
     }
 
     /// The modifiers of the method at `member_index` of `owner`, read from
@@ -1446,6 +1459,7 @@ impl<'db> InferenceContext<'db> {
             deferred_lambdas: Vec::new(),
             targeted_calls: FxHashSet::default(),
             lambda_targets: FxHashMap::default(),
+            lambda_value_exits: FxHashMap::default(),
             lambda_inference_sites: FxHashMap::default(),
             functional_targets: FxHashMap::default(),
             serializable_functions: FxHashSet::default(),
@@ -2131,36 +2145,31 @@ impl<'db> InferenceContext<'db> {
         // the call whose return type embedded it was already recorded —
         // Phase 1 finishes the whole function body, including that
         // recording, before Phase 2 (which runs inside `walk_body`, before
-        // `fixup` is ever called) revisits any deferred lambda. LUB-fold
-        // every id's recorded bindings once, up front.
+        // `fixup` is ever called) revisits any deferred lambda. A
+        // recorded equality decides an id, and the common supertype of its
+        // lower bounds does otherwise.
         let solved_postponed: FxHashMap<InferVarId, Type<'db>> = self
             .postponed_bindings
             .iter()
-            .filter_map(|(&id, candidates)| {
-                use crate::infer::bounds::BoundKind;
-                let lowers: Vec<Type<'db>> = candidates
-                    .iter()
-                    .filter(|(k, _)| matches!(k, BoundKind::Equal | BoundKind::Lower))
-                    .map(|(_, ty)| *ty)
-                    .collect();
-                if let Some((first, rest)) = lowers.split_first() {
-                    let mut checker = SubtypeChecker::new(db, self.view);
-                    let solved = rest
-                        .iter()
-                        .fold(*first, |acc, c| checker.common_supertype(acc, *c));
-                    return Some((id, solved));
+            .filter_map(|(&id, bounds)| {
+                let of = |kind| {
+                    let of_kind = bounds.iter().filter(move |known| known.bound.kind == kind);
+                    of_kind.map(|known| known.bound.ty)
+                };
+                if let Some(ty) = of(BoundKind::Equal).next() {
+                    return Some((id, ty));
                 }
-                let uppers: Vec<Type<'db>> = candidates
-                    .iter()
-                    .filter(|(k, _)| *k == BoundKind::Upper)
-                    .map(|(_, ty)| *ty)
-                    .collect();
-                (!uppers.is_empty()).then(|| {
-                    (
-                        id,
-                        crate::infer::kotlin::resolve_upper_glb(db, self.view, &uppers),
-                    )
-                })
+                let mut lower = of(BoundKind::Lower);
+                let Some(first) = lower.next() else {
+                    let upper: Vec<Type<'db>> = of(BoundKind::Upper).collect();
+                    return (!upper.is_empty()).then(|| {
+                        let glb = crate::infer::kotlin::resolve_upper_glb(db, self.view, &upper);
+                        (id, glb)
+                    });
+                };
+                let mut checker = SubtypeChecker::new(db, self.view);
+                let solved = lower.fold(first, |acc, ty| checker.common_supertype(acc, ty));
+                Some((id, solved))
             })
             .collect();
 

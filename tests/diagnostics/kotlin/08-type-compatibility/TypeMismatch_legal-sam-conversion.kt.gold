@@ -1,19 +1,7 @@
 ## Source
 //! tests: K08001 legal-sam-conversion
-//! verdict: kotlinc 2.4.20 accept h=040ef575e1b7c64e
+//! verdict: kotlinc 2.5.0 accept h=4026a19a2eeee0bb RETURN_VALUE_NOT_USED_COERCION@146:34 RETURN_VALUE_NOT_USED_COERCION@147:47
 //! expect: none
-// ===== file: j/Shape.java =====
-package j;
-
-public sealed interface Shape permits Circle {
-    double area();
-}
-// ===== file: j/Circle.java =====
-package j;
-
-public final class Circle implements Shape {
-    public double area() { return 1.0; }
-}
 // ===== file: j/Job.java =====
 package j;
 
@@ -53,7 +41,6 @@ import j.BoxedOp
 import j.Both
 import j.IntOp
 import j.Job
-import j.Shape
 import java.util.Comparator
 import java.util.function.IntUnaryOperator
 
@@ -165,7 +152,6 @@ fun f() {
     takeOp { x -> x + 1 }
     val r: Runnable = { }
     val c: Comparator<String> = { a: String, b: String -> a.length - b.length }
-    val s: Shape = { 1.0 }
 }
 
 ## Diagnostics

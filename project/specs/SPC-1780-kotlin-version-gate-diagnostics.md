@@ -36,7 +36,7 @@ states:
 | Implemented codes | `10` (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`; severity: `10` errors, `0` warnings)        |
 | Reserved codes    | `0`                                                                                                          |
 | Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
-| Gold fixtures     | `51` fixtures in the theme directory                                                                         |
+| Gold fixtures     | `52` fixtures in the theme directory                                                                         |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`kotlin_jumps.rs`, `K27013`) |
 
 ## Scope
@@ -92,13 +92,14 @@ never reused (`REQ-0800`).
 - Each gate defaults to the construct's stable release (`REQ-7220`).
   Explicit opt-ins apply to the individual feature in the requesting
   compilation.
-- The named context parameter fixtures record kotlinc 2.4.20 accepting
-  `-Xcontext-parameters` at language levels 2.1 and 2.2, the language
-  switch at 2.1, and no flag at 2.4. At 2.3 without a flag the compiler
-  reports `UNSUPPORTED_FEATURE`. Kotlinc 2.4.20 rejects the legacy
-  receiver flag itself (`CONTEXT_PARAMETERS_ARE_DEPRECATED`) and reports
-  `CONTEXT_RECEIVERS_DEPRECATED` on a bare list. Vlie retains the legacy
-  opt-in for older projects under REQ-6856.
+- The named context parameter fixtures record the
+  [reference kotlinc](SPC-0790-gold-test-harness.md#reference-compilers)
+  accepting `-Xcontext-parameters` at language levels 2.1 and 2.2, the
+  language switch at 2.1, and no flag at 2.4. At 2.3 without a flag the
+  compiler reports `UNSUPPORTED_FEATURE`. That compiler rejects the
+  legacy receiver flag itself (`CONTEXT_PARAMETERS_ARE_DEPRECATED`) and
+  reports `CONTEXT_RECEIVERS_DEPRECATED` on a bare list. Vlie retains
+  the legacy opt-in for older projects under REQ-6856.
 - `K27006` (`ContextReceiverBelowMinVersion`) single-code threshold:
   `KT_CONTEXT_RECEIVER_LIST` gates at `KotlinVersion::V2_4`, where named
   `context(name: Type)` parameters are stable; legacy unnamed
@@ -292,17 +293,18 @@ releases after Kotlin 2.0 and for experimental gates (`REQ-3435`,
 | `K27018` | `opt-in-below-25`                         | `gate`      | `NameBasedDestructuringBelowMinVersion_opt_in_below_25.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.4 with `-Xname-based-destructuring=only-syntax` |
 | `K27018` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
 | `K27018` | `short-and-positional-near-miss`          | `near-miss` | `NameBasedDestructuringBelowMinVersion_short_and_positional_near_miss.kt`: short form `val (a = x) = p` and positional `val (b, c) = p` stay ungated at Kotlin 2.4                                    |
+| `K27018` | `stable-source-below-25`                  | `fires`     | `NameBasedDestructuringBelowMinVersion_stable_at_25_source_at_24.kt`: the source `_stable_at_25.kt` accepts at 2.5 reports `K27018` at 2.4                                                            |
 | `K27018` | `stable-at-25`                            | `gate`      | `NameBasedDestructuringBelowMinVersion_stable_at_25.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.5                                                  |
 
 ### Compiler verdicts
 
 The named version fixtures state the language level and feature options
-under which each construct is analyzed. Kotlinc 2.4.20 supports language
-versions from 2.0 onward. `DeclaredVersion14.kt` and
+under which each construct is analyzed. The reference compilers support
+language versions from 2.0 onward. `DeclaredVersion14.kt` and
 `DeclaredVersion19.kt` declare an older version and record the
 diagnostics of `DeclaredVersion20.kt`, which declares 2.0 (`REQ-1173`).
 Legacy context receiver opt-ins remain supported in Vlie under REQ-6856
-even though kotlinc 2.4.20 rejects the legacy flag. The short
+even though the reference kotlinc rejects the legacy flag. The short
 destructuring form remains ungated in Vlie under REQ-8175 and the
 fixture records the compiler's `UNSUPPORTED_FEATURE` for that
 experimental syntax.

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a8e8562c7df649c3
+//! verdict: kotlinc 2.5.0 accept h=a8e8562c7df649c3
 //! tests: K10005 self-bounded-supertype-arguments-are
 //! expect: none
 abstract class Base<T : Base<T>>

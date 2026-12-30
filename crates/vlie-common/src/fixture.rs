@@ -122,11 +122,13 @@ pub const SOURCE_PATH_DIR: &str = "sourcepath/";
 impl FixtureFile {
     /// A class file the fixture puts on the class path: the path below
     /// `classfiles/`, such as `p/Test.class`, and the bytes its content
-    /// spells as hexadecimal pairs, whitespace between them ignored. `None`
-    /// for any other file, or one whose content isn't hexadecimal pairs.
+    /// spells as hexadecimal pairs, whitespace between them ignored. A Kotlin
+    /// module file, such as `META-INF/lib.kotlin_module`, is one too: kotlinc
+    /// finds a library's top-level declarations through it. `None` for any
+    /// other file, or one whose content isn't hexadecimal pairs.
     pub fn class_path_class(&self) -> Option<(&str, Vec<u8>)> {
         let path = self.name.as_deref()?.strip_prefix(CLASS_FILES_DIR)?;
-        if !path.ends_with(".class") {
+        if !path.ends_with(".class") && !path.ends_with(".kotlin_module") {
             return None;
         }
         Some((path, hex_bytes(&self.content)?))

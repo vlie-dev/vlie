@@ -1,5 +1,5 @@
 //! tests: K11002 receiver-named-and-default-overload-selection
-//! verdict: kotlinc 2.4.20 accept h=f583d46275baa7cd
+//! verdict: kotlinc 2.5.0 accept h=f583d46275baa7cd
 //! expect: none
 class X
 class Y

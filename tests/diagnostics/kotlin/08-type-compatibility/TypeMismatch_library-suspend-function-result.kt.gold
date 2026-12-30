@@ -1,6 +1,6 @@
 ## Source
 //! tests: K08001 library-suspend-function-result
-//! verdict: kotlinc 2.4.20 reject h=cf9c572d0c54081e INITIALIZER_TYPE_MISMATCH@23:33
+//! verdict: kotlinc 2.5.0 reject h=cf9c572d0c54081e INITIALIZER_TYPE_MISMATCH@23:35
 // The metadata of the standard library writes `suspend () -> T` as the JVM
 // function type, with a continuation parameter and the result `Any?`. A call
 // sees the type its source declares, at any depth.

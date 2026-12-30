@@ -1,5 +1,5 @@
 //! tests: K06009 class-name-reaches-its-companion-past-instance-members
-//! verdict: kotlinc 2.4.20 accept h=12a34007156a78a6
+//! verdict: kotlinc 2.5.0 accept h=12a34007156a78a6
 //! expect: none
 // An instance member, a private one too, neither answers a read through the
 // class's name nor hides the companion's member of its name.

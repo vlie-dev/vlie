@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=3c248793c1773ed9 UNRESOLVED_IMPORT@11:10 UNRESOLVED_IMPORT@13:10 UNRESOLVED_REFERENCE@18:18
+//! verdict: kotlinc 2.5.0 reject h=3c248793c1773ed9 UNRESOLVED_IMPORT@11:10 UNRESOLVED_IMPORT@13:10 UNRESOLVED_REFERENCE@18:18
 //! tests: K06004 unresolved-facade-class-name
 // ===== file: p/Box.kt =====
 package p

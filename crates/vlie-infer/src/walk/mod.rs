@@ -72,8 +72,8 @@ pub(crate) use deprecation::check_deprecated_uses;
 pub(crate) use dsl_scope::check_dsl_scopes;
 pub(crate) use entry::walk_body;
 pub use extension::{
-    ExtensionKind, ExtensionOverload, callables_applicable_to_call, extension_overloads,
-    extensions_accepting, implicit_receivers_at,
+    ExtensionKind, ExtensionOverload, ImplicitReceivers, callables_applicable_to_call,
+    extension_overloads, extensions_accepting, implicit_receivers_at,
 };
 pub(crate) use final_fields::check_final_field_assignments;
 pub(crate) use flow::is_never;
@@ -91,9 +91,11 @@ pub(crate) use narrow_places::resolve_narrow_target;
 pub(crate) use operator_call::convention_argument;
 pub(crate) use overload::{ReceiverSelection, explicit_type_arg_types};
 pub(crate) use property::typing_body;
+pub(crate) use receivers::Reached;
 pub(crate) use serial_access::check_serializable_access;
 pub(crate) use solve::NestedCall;
 pub(crate) use switch_labels::check_switch_labels;
+pub(crate) use unstable_smartcast::settle_for_target;
 
 /// The capture of `ty`, the type of the Java expression `id`, identified by
 /// that expression (ADR-0610).

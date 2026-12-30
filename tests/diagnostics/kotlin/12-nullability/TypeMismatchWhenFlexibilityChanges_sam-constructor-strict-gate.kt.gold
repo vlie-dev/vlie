@@ -1,6 +1,6 @@
 ## Source
 //! tests: K12001 java-sam-flexibility-strict
-//! verdict: kotlinc 2.4.20 reject h=c2ca3be8301f0176 ARGUMENT_TYPE_MISMATCH@23:42 ARGUMENT_TYPE_MISMATCH@24:47
+//! verdict: kotlinc 2.5.0 reject h=c2ca3be8301f0176 ARGUMENT_TYPE_MISMATCH@23:42 ARGUMENT_TYPE_MISMATCH@24:47
 //! tests: K12017 sam-constructor-strict-gate
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

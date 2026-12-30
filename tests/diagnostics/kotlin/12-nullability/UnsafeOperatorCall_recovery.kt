@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=fe33aece834cc046 UNSAFE_OPERATOR_CALL@3:35 INITIALIZER_TYPE_MISMATCH@7:20
+//! verdict: kotlinc 2.5.0 reject h=fe33aece834cc046 UNSAFE_OPERATOR_CALL@3:35 INITIALIZER_TYPE_MISMATCH@7:20
 //! tests: K12005 recovery
 fun add(a: Int?, b: Int): Int = a + b
                              // ^ K12005

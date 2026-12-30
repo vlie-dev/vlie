@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=650a7736d6b1c843
+//! verdict: kotlinc 2.5.0 accept h=650a7736d6b1c843
 //! tests: K11003 factory-function-takes-leading-vararg
 //! expect: none
 package p

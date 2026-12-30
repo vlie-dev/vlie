@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06008 sam-priority-review
-//! verdict: kotlinc 2.4.20 accept h=293923db92725ac5
+//! verdict: kotlinc 2.5.0 accept h=293923db92725ac5
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

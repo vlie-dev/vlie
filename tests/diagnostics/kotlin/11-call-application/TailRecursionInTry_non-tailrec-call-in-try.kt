@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=c6b5bee41128647c
+//! verdict: kotlinc 2.5.0 accept h=c6b5bee41128647c
 //! tests: K11010 non-tailrec-call-in-try
 //! expect: none
 fun f(n: Int): Int {

@@ -1,6 +1,6 @@
 ## Source
 //! tests: K04002 private-java-field-on-inner-receiver-does-not-shadow-outer-property
-//! verdict: kotlinc 2.4.20 reject h=b417790c01db6be7 INVISIBLE_REFERENCE@63:17
+//! verdict: kotlinc 2.5.0 reject h=b417790c01db6be7 INVISIBLE_REFERENCE@63:17
 // ===== file: p/Context.java =====
 package p;
 

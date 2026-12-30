@@ -1,6 +1,6 @@
 //! tests: K06011 invariant-inner-extension-call-chain
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=357e7c9387cc7db9
+//! verdict: kotlinc 2.5.0 accept h=357e7c9387cc7db9
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

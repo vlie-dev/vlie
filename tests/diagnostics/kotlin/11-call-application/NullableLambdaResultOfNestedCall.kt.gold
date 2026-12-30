@@ -1,0 +1,29 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=ec85313f72424979 ARGUMENT_TYPE_MISMATCH@22:10
+//! tests: K11003 nullable-lambda-result
+// A nullable lambda result bounds `R` of `(T) -> R?` by its non-null part,
+// and `R` of `(T) -> R` by itself.
+class Menu
+
+fun find(name: String): Menu? = null
+
+fun take(menus: Collection<Menu>) {}
+
+fun <T, R : Any> T.pick(transform: (T) -> R?): R = transform(this)!!
+
+fun takeMenu(menu: Menu) {}
+
+fun nonNull(names: List<String>) {
+    take(names.mapNotNull { find(it) })
+    take(names.mapNotNull { null as Menu? })
+    takeMenu("".pick { find(it) })
+}
+
+fun nullable(names: List<String>) {
+    take(names.map { find(it) })
+ // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ K11003
+}
+
+## Diagnostics
+  (count: 1)
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  22:5..22:33   "take(names.map { find(it) })"

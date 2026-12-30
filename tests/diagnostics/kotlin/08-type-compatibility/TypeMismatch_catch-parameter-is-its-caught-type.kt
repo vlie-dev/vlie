@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=6d8f141372bf3f0f INITIALIZER_TYPE_MISMATCH@6:20 INITIALIZER_TYPE_MISMATCH@17:20
+//! verdict: kotlinc 2.5.0 reject h=6d8f141372bf3f0f INITIALIZER_TYPE_MISMATCH@6:22 INITIALIZER_TYPE_MISMATCH@17:24
 fun caught(action: () -> Unit) {
     try {
         action()

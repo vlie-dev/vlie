@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=1611c4d35c9c8070
+//! verdict: kotlinc 2.5.0 accept h=1611c4d35c9c8070
 //! expect: none
 //! tests: K10003 invoked-value-parameter
 // The type parameter `R` of a key occurs in none of its constructor's

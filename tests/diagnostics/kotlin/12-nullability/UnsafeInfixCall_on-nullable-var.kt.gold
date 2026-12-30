@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=4a2bb0ef46e79a40 UNSAFE_INFIX_CALL@7:15
+//! verdict: kotlinc 2.5.0 reject h=4a2bb0ef46e79a40 UNSAFE_INFIX_CALL@7:15
 //! tests: K12008 on-nullable-var
 infix fun Int.plusTwice(n: Int): Int = n
 

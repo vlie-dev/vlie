@@ -1,5 +1,5 @@
 //! tests: K13003 jar-supertypes
-//! verdict: kotlinc 2.4.20 accept h=661db05fab5af4da REDUNDANT_PROJECTION@46:63 REDUNDANT_PROJECTION@55:72 PROPERTY_HIDES_JAVA_FIELD@136:18
+//! verdict: kotlinc 2.5.0 accept h=661db05fab5af4da REDUNDANT_PROJECTION@46:63 REDUNDANT_PROJECTION@55:72 PROPERTY_HIDES_JAVA_FIELD@136:18
 // Supertypes from the JDK and the standard library, overridden as kotlinc
 // accepts them.
 import java.io.OutputStream

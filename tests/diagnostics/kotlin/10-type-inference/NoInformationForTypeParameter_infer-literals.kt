@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0494cc6ffe13fb7e
+//! verdict: kotlinc 2.5.0 accept h=0494cc6ffe13fb7e
 //! tests: K10003 infer-literals
 //! expect: none
 fun intLiteral() = 42

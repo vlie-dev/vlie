@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=6c7eb63fcb62c0c8
+//! verdict: kotlinc 2.5.0 accept h=6c7eb63fcb62c0c8
 //! tests: K17001 argument-takes-declared-type
 //! tests: K17005 argument-takes-declared-type
 //! tests: K17007 argument-takes-declared-type

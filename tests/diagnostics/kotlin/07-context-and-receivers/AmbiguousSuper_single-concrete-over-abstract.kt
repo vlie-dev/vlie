@@ -1,6 +1,6 @@
 //! tests: K07003 single-concrete-over-abstract
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9e9bf679277edc73
+//! verdict: kotlinc 2.5.0 accept h=9e9bf679277edc73
 // An unqualified `super` call selects the single concrete implementation
 // when other supertypes only declare an abstract member.
 interface Disposable { fun dispose() }

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=f24c9ba6535f333a
+//! verdict: kotlinc 2.5.0 accept h=43680923e71411ba
 //! tests: K22006 data-flow-flag
 //! expect: none
 //! language-version: 2.2

@@ -135,12 +135,18 @@ be recorded in the one file `tests/corpus-allowlist.json`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests:
+  [crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_input_tests.rs,
+  crates/vlie-corpus/src/main.rs]
 
 When `vlie sync` fails for a corpus project, `check-corpus` MUST report
 the failure and still check the project with the classpath available.
+When the build declares an Android SDK that is unavailable, the corpus
+check MUST use the affected compilation's incomplete classpath and
+retain unresolved-name diagnostics on complete sibling compilations.
 
 ## REQ-3751
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=1b5438f68c9087fb
+//! verdict: kotlinc 2.5.0 accept h=1b5438f68c9087fb
 //! tests: K06008 star-import-tiers
 //! expect: none
 // Two star imports declare each name, and something decides which one a use

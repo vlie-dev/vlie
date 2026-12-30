@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=7340ff3e60e71b6a RETURN_NOT_ALLOWED@10:39 RETURN_NOT_ALLOWED@13:47
+//! verdict: kotlinc 2.5.0 reject h=7340ff3e60e71b6a RETURN_NOT_ALLOWED@10:39 RETURN_NOT_ALLOWED@13:47
 fun <T> fromList(values: List<T>): T? = values.getOrElse(0) {
     return null
 }

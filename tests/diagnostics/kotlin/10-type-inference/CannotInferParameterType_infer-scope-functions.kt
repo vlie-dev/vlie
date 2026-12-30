@@ -1,6 +1,6 @@
 //! tests: K10006 infer-scope-functions
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=75a32b2ae80601ee
+//! verdict: kotlinc 2.5.0 accept h=75a32b2ae80601ee
 // User-defined scope-function equivalents to test receiver-lambda type inference.
 
 fun <T, R> T.myLet(block: (T) -> R): R = block(this)

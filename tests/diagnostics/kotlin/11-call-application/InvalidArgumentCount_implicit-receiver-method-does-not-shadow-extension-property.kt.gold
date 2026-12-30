@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11002 implicit-receiver-method-does-not-shadow-extension-property
-//! verdict: kotlinc 2.4.20 reject h=9141cf0249451eb1 TOO_MANY_ARGUMENTS@27:23
+//! verdict: kotlinc 2.4.21 reject h=48027348bcfbbde1 TOO_MANY_ARGUMENTS@27:23
 //! language-version: 2.0
 class Box {
     fun take(): String = "ok"

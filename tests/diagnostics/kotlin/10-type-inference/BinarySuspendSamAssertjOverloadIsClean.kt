@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=388451a09d2a618d
+//! verdict: kotlinc 2.5.0 accept h=388451a09d2a618d
 // Regression for #2893: fixed-arity Java Consumer SAM overload beats generic
 // vararg overload inside a bytecode-backed suspend runBlocking + AssertJ call.
 // ===== file: classpath/redislib/META-INF/corolib.kotlin_module =====

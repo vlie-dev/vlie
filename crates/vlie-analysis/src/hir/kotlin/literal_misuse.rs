@@ -3,7 +3,7 @@
 
 //! The kotlinc warnings on a call whose arguments are literals:
 //! `DIVISION_BY_ZERO` (K32001), `EMPTY_RANGE` (K32002) and
-//! `TRIM_MARGIN_BLANK_PREFIX` (K32003), as kotlinc 2.4.20 reports them.
+//! `TRIM_MARGIN_BLANK_PREFIX` (K32003), as the reference kotlinc reports them.
 //!
 //! kotlinc reads only literal operands, so a `val` that holds zero, or a
 //! prefix held in a variable, is no finding. Each check reads the literal

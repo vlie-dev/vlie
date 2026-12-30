@@ -1,6 +1,6 @@
 ## Source
 //! tests: K04002 private-java-field-access-siblings
-//! verdict: kotlinc 2.4.20 reject h=23b6262398ab8794 INVISIBLE_REFERENCE@50:38
+//! verdict: kotlinc 2.5.0 reject h=23b6262398ab8794 INVISIBLE_REFERENCE@50:38
 // ===== file: p/ActionBase.kt =====
 package p
 

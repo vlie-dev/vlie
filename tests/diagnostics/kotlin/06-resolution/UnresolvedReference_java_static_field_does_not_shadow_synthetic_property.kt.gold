@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06004 java-static-field-does-not-shadow-synthetic-property
-//! verdict: kotlinc 2.4.20 reject h=9f982649dbf14bd8 INITIALIZER_TYPE_MISMATCH@31:26 INITIALIZER_TYPE_MISMATCH@33:30 INITIALIZER_TYPE_MISMATCH@35:27 INITIALIZER_TYPE_MISMATCH@37:28
+//! verdict: kotlinc 2.5.0 reject h=9f982649dbf14bd8 INITIALIZER_TYPE_MISMATCH@31:34 INITIALIZER_TYPE_MISMATCH@33:38 INITIALIZER_TYPE_MISMATCH@35:36 INITIALIZER_TYPE_MISMATCH@37:37
 // ===== file: p/Swatch.java =====
 package p;
 

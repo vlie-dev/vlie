@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=f49839ca4209e997 REDUNDANT_ELSE_IN_WHEN@70:5
+//! verdict: kotlinc 2.5.0 accept h=f49839ca4209e997 REDUNDANT_ELSE_IN_WHEN@70:5
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 binary-imported-leaf-identity
 //! expect: none

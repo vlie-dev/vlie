@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=e878b69fc0d098b4
+//! verdict: kotlinc 2.5.0 accept h=e878b69fc0d098b4
 //! expect: none
 //! tests: K10004 platform-generic-fallback
 // ===== file: sibling/Api.java =====

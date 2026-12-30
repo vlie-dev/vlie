@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06004 java-members-of-mapped-types
-//! verdict: kotlinc 2.4.20 reject h=c7f645bf819404e6 UNRESOLVED_REFERENCE@47:7 UNRESOLVED_REFERENCE@48:7 UNRESOLVED_REFERENCE@49:7 UNRESOLVED_REFERENCE@50:7
+//! verdict: kotlinc 2.5.0 reject h=c7f645bf819404e6 UNRESOLVED_REFERENCE@47:7 UNRESOLVED_REFERENCE@48:7 UNRESOLVED_REFERENCE@49:7 UNRESOLVED_REFERENCE@50:7
 // A mapped type shows Kotlin some of its Java class's members.
 fun maps(m: MutableMap<String, MutableList<Int>>, counts: MutableMap<String, Int>) {
     m.computeIfAbsent("a") { mutableListOf() }.add(1)

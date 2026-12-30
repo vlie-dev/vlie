@@ -1,7 +1,7 @@
 ## Source
 //! tests: K12004 nested-result-sequence-map-not-null
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e238a7cfea45afa4
+//! verdict: kotlinc 2.5.0 accept h=59f69a1e47fe521e
 //! language-version: 2.2
 //! varies: a nested generic callback result in Sequence.mapNotNull followed by flatMap
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

@@ -158,21 +158,14 @@ pub(crate) fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Des
     descriptor_for_rule(ty, ctx, SamRule::Java)
 }
 
-/// Kotlin SAM conversion uses the target declaration's language to choose
-/// between a Kotlin fun interface and a Java SAM interface.
-fn kotlin_descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Descriptor<'db> {
-    descriptor_for_rule(ty, ctx, SamRule::Kotlin)
-}
-
-/// Selects the descriptor rule of the body being inferred.
+/// Selects the descriptor rule of the body being inferred. Kotlin SAM
+/// conversion uses the target declaration's language to choose between a
+/// Kotlin fun interface and a Java SAM interface.
 pub(super) fn target_descriptor<'db>(
     ty: Type<'db>,
     ctx: &InferenceContext<'db>,
 ) -> Descriptor<'db> {
-    match ctx.sam_rule() {
-        SamRule::Java => descriptor(ty, ctx),
-        SamRule::Kotlin => kotlin_descriptor(ty, ctx),
-    }
+    descriptor_for_rule(ty, ctx, ctx.sam_rule())
 }
 
 fn descriptor_for_rule<'db>(
@@ -213,7 +206,7 @@ fn descriptor_for_rule<'db>(
                 };
                 match descriptor {
                     Descriptor::Function(mut f)
-                        if rule == SamRule::Kotlin
+                        if rule.is_kotlin()
                             && f.receiver.is_none()
                             && !f.params.is_empty()
                             && sam_with_receiver_applies(ctx, *base) =>
@@ -254,11 +247,7 @@ fn intersection_descriptor<'db>(
         if shape == Some(FunctionalShape::NotInterface) {
             return Descriptor::NotFunctional(NotFunctional::IntersectionComponent(part));
         }
-        let part_descriptor = match rule {
-            SamRule::Java => descriptor(part, ctx),
-            SamRule::Kotlin => kotlin_descriptor(part, ctx),
-        };
-        match part_descriptor {
+        match descriptor_for_rule(part, ctx, rule) {
             Descriptor::Function(f) => {
                 let Some(FunctionalShape::Functional {
                     method: (owner, index),

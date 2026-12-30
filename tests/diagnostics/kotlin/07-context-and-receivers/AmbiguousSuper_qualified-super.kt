@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=5b5dcd5e9c863b53
+//! verdict: kotlinc 2.5.0 accept h=5b5dcd5e9c863b53
 //! tests: K07003 qualified-super
 //! expect: none
 interface A { fun f() {} }

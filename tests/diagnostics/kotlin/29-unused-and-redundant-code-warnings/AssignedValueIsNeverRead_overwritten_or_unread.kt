@@ -1,5 +1,5 @@
 //! options: -Wextra
-//! verdict: kotlinc 2.4.20 accept h=5d42e543c0527fcc ASSIGNED_VALUE_IS_NEVER_READ@8:5 ASSIGNED_VALUE_IS_NEVER_READ@17:5
+//! verdict: kotlinc 2.5.0 accept h=5d42e543c0527fcc ASSIGNED_VALUE_IS_NEVER_READ@8:5 ASSIGNED_VALUE_IS_NEVER_READ@17:5
 fun use(value: Any?) {}
 
 fun overwritten(): Int {

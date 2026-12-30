@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=e21bae386fb15fc8 REDUNDANT_PROJECTION@5:19
+//! verdict: kotlinc 2.5.0 accept h=e21bae386fb15fc8 REDUNDANT_PROJECTION@5:19
 //! tests: K09018 in-param-in-use
 class Consumer<in T>
 

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=2a7193831f13d881 ARGUMENT_TYPE_MISMATCH@9:40 INITIALIZER_TYPE_MISMATCH@14:20
+//! verdict: kotlinc 2.5.0 reject h=2a7193831f13d881 ARGUMENT_TYPE_MISMATCH@9:40 INITIALIZER_TYPE_MISMATCH@14:20
 //! tests: K10004 recovery
 class A
 class B

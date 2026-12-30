@@ -249,6 +249,8 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
         scenario.project
     );
     Ok(ProjectRecord {
+        language: None,
+        invalid_reason: None,
         name: scenario.project.to_owned(),
         figures,
     })

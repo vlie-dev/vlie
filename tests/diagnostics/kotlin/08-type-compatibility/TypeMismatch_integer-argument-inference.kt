@@ -1,5 +1,5 @@
 //! tests: K08001 integer-argument-inference
-//! verdict: kotlinc 2.4.20 reject h=1e83df27c38d2d5b ARGUMENT_TYPE_MISMATCH@36:15 ARGUMENT_TYPE_MISMATCH@37:15 INITIALIZER_TYPE_MISMATCH@38:22 INITIALIZER_TYPE_MISMATCH@39:29 INITIALIZER_TYPE_MISMATCH@40:20 INITIALIZER_TYPE_MISMATCH@41:27
+//! verdict: kotlinc 2.5.0 reject h=1e83df27c38d2d5b ARGUMENT_TYPE_MISMATCH@36:15 ARGUMENT_TYPE_MISMATCH@37:15 INITIALIZER_TYPE_MISMATCH@38:24 INITIALIZER_TYPE_MISMATCH@39:31 INITIALIZER_TYPE_MISMATCH@40:22 INITIALIZER_TYPE_MISMATCH@41:29
 // A constant meets a parameter as each integer type that holds it, and an
 // Int parameter is preferred to one of another integer type.
 fun takesLong(x: Long) {}

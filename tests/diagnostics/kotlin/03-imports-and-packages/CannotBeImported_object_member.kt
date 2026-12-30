@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=0049125b8dbd034f
+//! verdict: kotlinc 2.5.0 accept h=0049125b8dbd034f
 //! tests: K03003 object-member
 //! expect: none
 // ===== file: lib.kt =====

@@ -1,5 +1,5 @@
 //! options: -Wextra
-//! verdict: kotlinc 2.4.20 accept h=8dd96a1081c5a956 VARIABLE_INITIALIZER_IS_REDUNDANT@4:13
+//! verdict: kotlinc 2.5.0 accept h=8dd96a1081c5a956 VARIABLE_INITIALIZER_IS_REDUNDANT@4:13
 fun redundant(flag: Boolean): Int {
     var x = 0
          // ^ K29004 overwritten-before-read

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=ab1eeef47cebaeb9 ITERATOR_ON_NULLABLE@4:21
+//! verdict: kotlinc 2.5.0 reject h=ab1eeef47cebaeb9 ITERATOR_ON_NULLABLE@4:21
 //! tests: K12009 with-label
 fun f(xs: IntBox?) {
     loop@ for (x in xs) {

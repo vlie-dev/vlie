@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=7a57e965df75c1ac UNRESOLVED_REFERENCE@22:5 UNRESOLVED_REFERENCE@24:5
+//! verdict: kotlinc 2.5.0 reject h=7a57e965df75c1ac UNRESOLVED_REFERENCE@22:5 UNRESOLVED_REFERENCE@24:5
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06004 sealed-when-unrelated-leaf
 // ===== file: Hierarchy.kt =====

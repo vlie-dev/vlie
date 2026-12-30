@@ -2,7 +2,7 @@
 //! language-version: 2.2
 //! expect: none
 //! tests: K20002 local-property-initializer
-//! verdict: kotlinc 2.4.20 accept h=f6cc0713eb02d317
+//! verdict: kotlinc 2.5.0 accept h=ed5a14456040e45d
 fun explicit(flag: Boolean, x: Boolean?): Boolean =
     when (flag) {
         true -> {

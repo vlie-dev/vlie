@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=3e7174f98253538c WRONG_MODIFIER_TARGET@6:10
+//! verdict: kotlinc 2.5.0 reject h=3e7174f98253538c WRONG_MODIFIER_TARGET@6:10
 //! tests: K12012 redundant-nullable-single
 //! expect: none
 fun a(x: String?, y: (Int)?) {}

@@ -1,6 +1,6 @@
 ## Source
 //! tests: K07003 inherited-implementation
-//! verdict: kotlinc 2.4.20 accept h=0503d41a58cda395
+//! verdict: kotlinc 2.5.0 accept h=0503d41a58cda395
 //! expect: none
 // The superclass chain only inherits `tags`. The implementation arrives
 // through an interface that extends the one overriding it.

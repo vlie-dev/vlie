@@ -1509,9 +1509,86 @@ allprojects {
         }
     }
 }
+// The platform SDK is an input to both Java and Kotlin Android compilations.
+// A different installed API cannot stand in for the configured compile SDK.
+def vlieAndroidPlatform = { proj, androidExt ->
+    def variants = []
+    try {
+        if (androidExt.hasProperty('libraryVariants')) {
+            variants = androidExt.libraryVariants as List
+        } else if (androidExt.hasProperty('applicationVariants')) {
+            variants = androidExt.applicationVariants as List
+        }
+    } catch (Exception ignored) {
+        variants = []
+    }
+    def chosenVariant = variants.find { it.name == 'debug' } ?:
+        (variants.isEmpty() ? null : variants[0])
+    def selectedVariantName = chosenVariant?.name ?: 'debug'
+    def sdk = null
+    for (key in ['compileSdk', 'compileSdkVersion']) {
+        try {
+            def value = androidExt."$key"
+            if (value != null) {
+                sdk = value.toString()
+                break
+            }
+        } catch (Exception ignored) {
+        }
+    }
+    def platform = sdk == null ? null : (sdk.startsWith('android-') ? sdk : "android-${sdk}")
+    def files = [] as LinkedHashSet
+    def missing = false
+    def hasPlatform = { files.any { it.name == 'android.jar' } }
+    def needsPlatform = { platform != null && !hasPlatform() }
+    def readBoot = { read ->
+        try {
+            read()?.each { f ->
+                if (f.isFile() && f.name.endsWith('.jar')) {
+                    files << f
+                } else {
+                    missing = true
+                }
+            }
+        } catch (Exception ignored) {
+            missing = true
+        }
+    }
+    readBoot { proj.tasks.findByName("compile${selectedVariantName.capitalize()}JavaWithJavac")?.options?.bootstrapClasspath?.files }
+    if (files.isEmpty() || missing || needsPlatform()) {
+        missing = false
+        readBoot { androidExt.bootClasspath }
+    }
+    if (files.isEmpty() || missing || needsPlatform()) {
+        def sdkHome = null
+        try {
+            sdkHome = androidExt.sdkDirectory
+        } catch (Exception ignored) {
+        }
+        if (sdkHome == null) {
+            try {
+                def props = new Properties()
+                new File(proj.rootProject.projectDir, 'local.properties').withInputStream { props.load(it) }
+                sdkHome = props.getProperty('sdk.dir')
+            } catch (Exception ignored) {
+            }
+        }
+        sdkHome = sdkHome ?: System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+        if (sdkHome && platform) {
+            def jar = new File(proj.rootProject.file(sdkHome), "platforms/${platform}/android.jar")
+            if (jar.isFile()) {
+                files << jar
+                missing = false
+            }
+        }
+    }
+    def unavailable = missing || needsPlatform()
+    [variant: chosenVariant, variantName: selectedVariantName, files: files,
+        unavailable: unavailable ? "Android SDK ${platform ?: 'boot classpath'} unavailable".toString() : null]
+}
+
 // Extract just the variant that supplies the Android compilation.
-def vlieAndroidModel = { proj, module, ownerOf, internJar ->
-    def selectedVariantName = 'debug'
+def vlieAndroidModel = { proj, module, ownerOf, internJar, androidPlatform ->
     try {
         def androidExt = proj.extensions.findByName('android')
         def generated = { dir -> dir.toPath().startsWith(proj.buildDir.toPath()) }
@@ -1539,19 +1616,8 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
         } catch (Exception ignored) {
         }
 
-        def variants = []
-        try {
-            if (androidExt.hasProperty('libraryVariants')) {
-                variants = androidExt.libraryVariants as List
-            } else if (androidExt.hasProperty('applicationVariants')) {
-                variants = androidExt.applicationVariants as List
-            }
-        } catch (Exception ignored) {
-            variants = []
-        }
-        def chosenVariant = variants.find { it.name == 'debug' } ?:
-            (variants.isEmpty() ? null : variants[0])
-        selectedVariantName = chosenVariant?.name ?: selectedVariantName
+        def chosenVariant = androidPlatform.variant
+        def selectedVariantName = androidPlatform.variantName
         def selLower = selectedVariantName.toLowerCase()
 
         // Filter skipped-proto fallbacks strictly to the selected Android variant
@@ -1636,84 +1702,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 }
         }
 
-        def bootJars = []
-        try {
-            def debugCompile = proj.tasks.findByName('compileDebugJavaWithJavac')
-            debugCompile?.options?.bootstrapClasspath?.files?.each { f ->
-                if (f.exists() && f.name.endsWith('.jar')) {
-                    bootJars << f
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        if (bootJars.isEmpty()) {
-            try {
-                androidExt.bootClasspath?.each { f ->
-                    if (f.exists() && f.name.endsWith('.jar')) {
-                        bootJars << f
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        if (bootJars.isEmpty()) {
-            def sdkHome = System.getenv('ANDROID_HOME') ?:
-                System.getenv('ANDROID_SDK_ROOT')
-            if (sdkHome) {
-                def platformsDir = new File(sdkHome, 'platforms')
-                if (platformsDir.isDirectory()) {
-                    def hasJar = { dir ->
-                        dir.isDirectory() && new File(dir, 'android.jar').isFile()
-                    }
-                    def apiLevel = { dir ->
-                        def m = dir.name =~ /^android-(\d+)/
-                        m.find() ? (m.group(1) as int) : -1
-                    }
-                    def plainPlatform = { dir -> dir.name ==~ /android-\d+/ ? 1 : 0 }
-                    def platformOrder = { a, b ->
-                        (apiLevel(a) <=> apiLevel(b)) ?:
-                            (plainPlatform(a) <=> plainPlatform(b)) ?:
-                            (a.name <=> b.name)
-                    }
-                    def best = null
-                    def sdk = null
-                    try {
-                        if (androidExt.hasProperty('compileSdk') &&
-                            androidExt.compileSdk != null) {
-                            sdk = androidExt.compileSdk.toString()
-                        }
-                    } catch (Exception ignored) {
-                    }
-                    if (!sdk) {
-                        try {
-                            if (androidExt.hasProperty('compileSdkVersion') &&
-                                androidExt.compileSdkVersion != null) {
-                                sdk = androidExt.compileSdkVersion.toString()
-                            }
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    if (sdk) {
-                        def wanted = new File(
-                            platformsDir,
-                            sdk.startsWith('android-') ? sdk : "android-${sdk}"
-                        )
-                        if (hasJar(wanted)) {
-                            best = wanted
-                        }
-                    }
-                    if (best == null) {
-                        def installed = (platformsDir.listFiles() ?: []).findAll(hasJar)
-                        if (!installed.isEmpty()) {
-                            best = installed.max(platformOrder as Comparator)
-                        }
-                    }
-                    if (best != null) {
-                        bootJars << new File(best, 'android.jar')
-                    }
-                }
-            }
-        }
+        def bootJars = androidPlatform.files
 
         def collectAndroidClasspath = { String sourceSet, filesList, scope ->
             def order = []
@@ -1956,12 +1945,14 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             if (variantOutputs[name] != null) {
                 comp.java_output = variantOutputs[name]
             }
+            if (androidPlatform.unavailable != null) {
+                vlieNoteResolutionFailure(proj.path, name, androidPlatform.unavailable, '')
+            }
             module.compilations << comp
         }
     } catch (Exception failure) {
         vlieNoteResolutionError(proj.path, 'android', 'Android model', failure)
     }
-    return selectedVariantName
 }
 // Extract projects serially so dependency resolution holds the right project lock.
 allprojects {
@@ -2218,6 +2209,17 @@ allprojects {
                     return dep.path
                 } catch (MissingPropertyException ignored) {
                     return dep.dependencyProject.path
+                }
+            }
+            // Declared project edges are available without resolving external artifacts.
+            // A source-less producer still needs its classpath for its readers.
+            def referencedProjects = [] as Set
+            rootProject.allprojects.each { p ->
+                p.configurations.each { conf ->
+                    conf.dependencies.withType(org.gradle.api.artifacts.ProjectDependency).each { dep ->
+                        def target = projectDependencyPath(dep)
+                        if (target != p.path) referencedProjects << target
+                    }
                 }
             }
             // The compilation of its own project that a project dependency
@@ -2668,7 +2670,17 @@ allprojects {
                     ss.name == 'main' ? 'compile' : (ss.name == 'test' ? 'test' : ss.name)
                 }
                 def compilationRoots = [:].withDefault { [] }
-                def androidVariant = 'debug'
+                def androidExt = proj.extensions.findByName('android')
+                def androidPlatform = null
+                if (androidExt != null) {
+                    try {
+                        androidPlatform = vlieAndroidPlatform(proj, androidExt)
+                    } catch (Exception failure) {
+                        androidPlatform = [variant: null, variantName: 'debug', files: [],
+                            unavailable: "Android SDK boot classpath unavailable: ${vlieFirstLine(failure)}".toString()]
+                    }
+                }
+                def androidVariant = androidPlatform?.variantName ?: 'debug'
                 def useStandardSourceSets = hasStandardSourceSets(proj)
 
                 if (useStandardSourceSets) {
@@ -2807,6 +2819,77 @@ allprojects {
                     }
                 }
 
+                // Discover the Kotlin extension's language roots before the
+                // standard source sets decide whether their classpaths have readers.
+                def kotlin = proj.extensions.findByName('kotlin')
+                // KGP 2.x uses Gradle properties. KGP 1.x exposes plain values.
+                def readFor = { String sourceSet, obj, key ->
+                    try {
+                        vlieReadOptional(obj, key)
+                    } catch (Exception | LinkageError failure) {
+                        vlieNoteResolutionError(proj.path, sourceSet,
+                            "Kotlin ${key}".toString(), failure)
+                        return null
+                    }
+                }
+                def readKotlin = { obj, key -> readFor('kotlin', obj, key) }
+                def android = androidPlatform != null
+                // AGP names compiler tasks and generated directories by variant,
+                // while its source roots belong to main, test and androidTest.
+                def variantSets = [main:androidVariant, test:androidVariant+'UnitTest',
+                    androidTest:androidVariant+'AndroidTest', testFixtures:androidVariant+'TestFixtures']
+                def taskSet = { name -> android ? (variantSets[name] ?: name) : name }
+                def targets = readKotlin(kotlin,'targets') ?: []
+                def kotlinSets = kotlinTargets[proj.path] ?: [:]
+                def kotlinSourceSets = readKotlin(kotlin,'sourceSets') ?: []
+                def kotlinRootsBySet = [:].withDefault { [] }
+                def rootFor = { name, dir, language, generated ->
+                    if (!dir.isDirectory()) return
+                    def root = rootProject.projectDir.toPath().normalize()
+                    def source = dir.toPath().normalize()
+                    if (!source.startsWith(root)) return
+                    def path = root.relativize(source).toString() ?: '.'
+                    kotlinRootsBySet[name] << [path:path,
+                        kind:name.toLowerCase().endsWith('test')?'test':'source',
+                        language:language,generated:generated]
+                }
+                kotlinModel(proj, 'kotlin', 'source sets') {
+                    kotlinSourceSets.each { ss ->
+                        kotlinModel(proj, kotlinNameOf { ss.name }, 'source set') {
+                            def name = ss.name
+                            if (android && !targets && !variantSets.containsKey(name)) return
+                            ss.kotlin.srcDirs.each { dir ->
+                                rootFor(name, dir, 'kotlin', dir.toPath().startsWith(proj.buildDir.toPath()))
+                            }
+                            def variant = taskSet(name)
+                            def target = name.replaceFirst(/(Main|Test)$/, '')
+                            def set = name.endsWith('Test') ? 'test' : 'main'
+                            def taskSuffix = variant == 'main' ? '' : variant.capitalize()
+                            def processors = ["ksp${taskSuffix}Kotlin", "kapt${taskSuffix}Kotlin"]
+                            if (name == 'commonMain') processors << 'kspCommonMainKotlinMetadata'
+                            if (target && kotlinSets[name]) processors << "ksp${set == 'test' ? 'Test' : ''}Kotlin${target.capitalize()}"
+                            if (target && kotlinSets[name]) processors << "ksp${target.capitalize()}${set == 'test' ? 'Test' : ''}Kotlin"
+                            processors.each { processor ->
+                                def generator = proj.tasks.findByName(processor)
+                                if (!generator) return
+                                ['javaOutputDir':'java','kotlinOutputDir':'kotlin','destinationDir':'java'].each { key, lang ->
+                                    def output = readFor(name,generator,key)
+                                    if (output) rootFor(name,readFor(name,output,'asFile') ?: output,lang,true)
+                                }
+                            }
+                            ["ksp/$variant","ksp/$target/$set","ksp/$target/$name","source/kapt/$variant",
+                             "source/kaptKotlin/$variant", (name == 'commonMain' ? 'ksp/metadata/commonMain' : null),
+                             "source/buildConfig/$variant","data_binding_base_class_source_out/$variant/out"].each { sub ->
+                                if (!sub) return
+                                def dir = new File(proj.buildDir,"generated/$sub")
+                                if (sub.startsWith('ksp/')) {
+                                    ['java','kotlin'].each { rootFor(name,new File(dir,it),it,true) }
+                                } else rootFor(name,dir,sub.startsWith('source/kaptKotlin/') ? 'kotlin' : 'java',true)
+                            }
+                        }
+                    }
+                }
+
                 // A source set with only compiled Scala, Groovy, or other
                 // unanalyzed classes still has a compilation and consumers.
                 // An absent output alone does not create an empty compilation.
@@ -2814,6 +2897,7 @@ allprojects {
                 def compilationNames = [] as Set
                 if (useStandardSourceSets) {
                     proj.sourceSets.each { ss ->
+                        compilationRoots[ss.name].addAll(kotlinRootsBySet[ss.name].collect { it.path })
                         def outputs = standardOutputs[proj.path]?.get(ss.name)?.other ?: []
                         compilationOutputs[ss.name] = outputs
                         if (!compilationRoots[ss.name].isEmpty() || vlieHasUnanalyzedOutput(outputs) ||
@@ -2822,10 +2906,12 @@ allprojects {
                         }
                     }
                 }
+                def hasReaders = module.source_roots.any { it.language != null } ||
+                    kotlinRootsBySet.values().any { !it.isEmpty() } || referencedProjects.contains(proj.path)
                 def readsClasspathOf = { ss ->
-                    !module.source_roots.isEmpty() || compilationNames.contains(ss.name)
+                    hasReaders || compilationNames.contains(ss.name)
                 }
-                def readsModuleClasspath = !module.source_roots.isEmpty() || !compilationNames.isEmpty()
+                def readsModuleClasspath = hasReaders || !compilationNames.isEmpty()
                 def skipStandardArtifacts = useStandardSourceSets && !readsModuleClasspath
 
                 def directDeps = new HashSet()
@@ -3279,38 +3365,12 @@ allprojects {
                         }
                         module.compilations << compilation
                     }
-                } else if (proj.extensions.findByName('android') != null) {
-                    androidVariant = vlieAndroidModel(proj, module, ownerOf, internJar)
+                } else if (androidPlatform != null) {
+                    vlieAndroidModel(proj, module, ownerOf, internJar, androidPlatform)
                 }
 
                 module.dependency_refs = module.dependency_refs.findAll {
                     !ownOutputs.contains(vlieOutputKey(new File(model.jar_pool[it.ref].path)))
-                }
-
-                def sourceConf = proj.configurations.findByName('compileClasspath')
-                if (!skipStandardArtifacts && sourceConf && sourceConf.canBeResolved) {
-                    try {
-                        // Lenient, so one dependency that doesn't resolve, or
-                        // ships no sources, leaves the others theirs.
-                        def artifacts = sourceConf.resolvedConfiguration.lenientConfiguration.artifacts
-                        def sourceDeps = artifacts.collect { art ->
-                            def mid = art.moduleVersion.id
-                            "${mid.group}:${mid.name}:${mid.version}:sources"
-                        }
-                        def detached = proj.configurations.detachedConfiguration(
-                            *sourceDeps.collect { proj.dependencies.create(it) }
-                        )
-                        detached.transitive = false
-                        detached.resolvedConfiguration.lenientConfiguration.artifacts.each { art ->
-                            def mid = art.moduleVersion.id
-                            def gav = "${mid.group}:${mid.name}:${mid.version}"
-                            def pooled = jarById[gav.toString()]
-                            if (pooled) {
-                                pooled.source_path = art.file.absolutePath
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
                 }
 
                 try {
@@ -3326,24 +3386,12 @@ allprojects {
                     )
                 }
                 kotlinModel(proj, 'kotlin', 'source sets') {
-                def kotlin = proj.extensions.findByName('kotlin')
                 if (kotlin != null) {
-                    // KGP 2.x uses Gradle properties. KGP 1.x exposes plain values.
-                    def readFor = { String sourceSet, obj, key ->
-                        try {
-                            vlieReadOptional(obj, key)
-                        } catch (Exception | LinkageError failure) {
-                            vlieNoteResolutionError(proj.path, sourceSet,
-                                "Kotlin ${key}".toString(), failure)
-                            return null
-                        }
-                    }
-                    def read = { obj, key -> readFor('kotlin', obj, key) }
                     // The plugin version also selects the metadata visibility rule.
                     def metadataVisibility = null
                     def experimentalMetadataResolution = false
                     try {
-                        def version = read(kotlin,'kotlinPluginVersion')
+                        def version = readKotlin(kotlin,'kotlinPluginVersion')
                         if (!version) {
                             def plugin = proj.plugins.find { it.class.name.startsWith('org.jetbrains.kotlin.gradle.') }
                             if (plugin != null) {
@@ -3376,31 +3424,11 @@ allprojects {
                     } catch (Exception | LinkageError failure) {
                         vlieNoteResolutionError(proj.path, 'kotlin', 'Kotlin plugin version', failure)
                     }
-                    def android = proj.extensions.findByName('android') != null
-                    // AGP names compiler tasks and generated directories by variant,
-                    // while its source roots belong to main, test and androidTest.
-                    def variantSets = [main:androidVariant, test:androidVariant+'UnitTest',
-                        androidTest:androidVariant+'AndroidTest', testFixtures:androidVariant+'TestFixtures']
-                    def taskSet = { name -> android ? (variantSets[name] ?: name) : name }
-                    def targets = read(kotlin,'targets') ?: []
-                    def sets = kotlinTargets[proj.path] ?: [:]
                     def tasksBySet = [:]
                     def sourceSetsByName = [:]
                     def bySet = [:]
-                    def rootFor = { c, dir, language, generated ->
-                        if (!dir.isDirectory()) return
-                        def root = rootProject.projectDir.toPath().normalize()
-                        def source = dir.toPath().normalize()
-                        if (!source.startsWith(root)) return
-                        def path = root.relativize(source).toString() ?: '.'
-                        if (!module.source_roots.any { it.path == path && it.language == language }) {
-                            module.source_roots << [path:path,kind:c.name.toLowerCase().endsWith('test')?'test':'source',
-                                language:language,generated:generated]
-                        }
-                        if (!c.source_roots.contains(path)) c.source_roots << path
-                    }
                     def standardCompilations = useStandardSourceSets ? (module.compilations.collect { it.name } as Set) : ([] as Set)
-                    (read(kotlin,'sourceSets') ?: []).each { ss ->
+                    kotlinSourceSets.each { ss ->
                       kotlinModel(proj, kotlinNameOf { ss.name }, 'source set') {
                         def name = ss.name
                         def readSet = { obj, key -> readFor(name, obj, key) }
@@ -3412,16 +3440,21 @@ allprojects {
                         }
                         bySet[name] = c
                         sourceSetsByName[name] = ss
-                        def platform = sets[name]?.platform ?: (targets ? 'common' : 'jvm')
+                        def platform = kotlinSets[name]?.platform ?: (targets ? 'common' : 'jvm')
                         c.target_platform = platform.contains('android') || (android && !targets) ? 'android' :
                             (platform in ['jvm','js','native','wasm'] ? platform : 'common')
                         if (c.target_platform == 'common' && metadataVisibility != null) c.kmp_metadata_visibility = metadataVisibility
                         c.kmp_depends_on = (readSet(ss,'dependsOn') ?: []).collect { readSet(it,'name') }.findAll { it }
                         c.friend_compilations = c.friend_compilations ?: []
-                        ss.kotlin.srcDirs.each { dir -> rootFor(c,dir,'kotlin',dir.toPath().startsWith(proj.buildDir.toPath())) }
+                        kotlinRootsBySet[name].each { root ->
+                            if (!module.source_roots.any { it.path == root.path && it.language == root.language }) {
+                                module.source_roots << root
+                            }
+                            if (!c.source_roots.contains(root.path)) c.source_roots << root.path
+                        }
                         def taskName = taskSet(name)
                         def suffix = taskName == 'main' ? '' : taskName.capitalize()
-                        def task = readSet(sets[name]?.compilation,'compileTaskProvider') ?: proj.tasks.findByName("compile${suffix}Kotlin")
+                        def task = readSet(kotlinSets[name]?.compilation,'compileTaskProvider') ?: proj.tasks.findByName("compile${suffix}Kotlin")
                         if (task != null) tasksBySet[name] = task
                       }
                     }
@@ -3572,7 +3605,7 @@ allprojects {
                             .toList().sort { friendOrder[it] })
                         // Associated Kotlin compilations grant friend access,
                         // including KMP Android host and device tests.
-                        (readSet(sets[name]?.compilation, 'associatedCompilations') ?: []).each { associated ->
+                        (readSet(kotlinSets[name]?.compilation, 'associatedCompilations') ?: []).each { associated ->
                             def friend = readSet(readSet(associated, 'defaultSourceSet'), 'name')
                             if (friend != name && bySet[friend] && !c.friend_compilations.contains(friend)) {
                                 c.friend_compilations << friend
@@ -3612,11 +3645,17 @@ allprojects {
                             if (!module.dependency_refs.any { it.ref == idx && it.scope == name })
                                 module.dependency_refs << [ref:idx,scope:name]
                         }
+                        if (c.target_platform == 'android' && androidPlatform != null) {
+                            androidPlatform.files.each { addArchive(it, null) }
+                            if (androidPlatform.unavailable != null) {
+                                vlieNoteResolutionFailure(proj.path, name, androidPlatform.unavailable, '')
+                            }
+                        }
                         // A source set of one platform compiles against that platform's variant of
                         // each producer; only a shared source set reads the metadata variant.
-                        def platformSet = sets[name] != null && sets[name].platform != 'common'
+                        def platformSet = kotlinSets[name] != null && kotlinSets[name].platform != 'common'
                         def confNames = platformSet
-                            ? [sets[name].classpath ?: variant+'CompileClasspath', variant+'CompileClasspath'].unique()
+                            ? [kotlinSets[name].classpath ?: variant+'CompileClasspath', variant+'CompileClasspath'].unique()
                             : [
                                 variant+'CompileClasspath',
                                 name+'ResolvableDependenciesMetadata',
@@ -3692,11 +3731,11 @@ allprojects {
                         // a platform compilation, which picks the source sets of the
                         // library's composite metadata a shared source set reads.
                         if ((!useStandardSourceSets || !standardCompilations.contains(name)) &&
-                                c.target_platform != 'common' && sets[name]?.compilation != null) {
+                                c.target_platform != 'common' && kotlinSets[name]?.compilation != null) {
                             c.kmp_default_source_set = true
                         }
                         def compileConf = c.target_platform == 'common' ? null :
-                            proj.configurations.findByName(readSet(sets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
+                            proj.configurations.findByName(readSet(kotlinSets[name]?.compilation,'compileDependencyConfigurationName') ?: '')
                         if (compileConf?.canBeResolved && needsClasspath) {
                             kotlinModel(proj, name, 'variants') {
                                 def variants = [:]
@@ -3713,30 +3752,6 @@ allprojects {
                                 }
                                 c.kmp_variants = variants
                             }
-                        }
-                        def target = name.replaceFirst(/(Main|Test)$/, '')
-                        def set = name.endsWith('Test') ? 'test' : 'main'
-                        def taskSuffix = variant == 'main' ? '' : variant.capitalize()
-                        def processors = ["ksp${taskSuffix}Kotlin", "kapt${taskSuffix}Kotlin"]
-                        if (name == 'commonMain') processors << 'kspCommonMainKotlinMetadata'
-                        if (target && sets[name]) processors << "ksp${set == 'test' ? 'Test' : ''}Kotlin${target.capitalize()}"
-                        if (target && sets[name]) processors << "ksp${target.capitalize()}${set == 'test' ? 'Test' : ''}Kotlin"
-                        processors.each { processor ->
-                            def generator = proj.tasks.findByName(processor)
-                            if (!generator) return
-                            ['javaOutputDir':'java','kotlinOutputDir':'kotlin','destinationDir':'java'].each { key, lang ->
-                                def output = readSet(generator,key)
-                                if (output) rootFor(c,readSet(output,'asFile') ?: output,lang,true)
-                            }
-                        }
-                        ["ksp/$variant","ksp/$target/$set","ksp/$target/$name","source/kapt/$variant",
-                         "source/kaptKotlin/$variant", (name == 'commonMain' ? 'ksp/metadata/commonMain' : null),
-                         "source/buildConfig/$variant","data_binding_base_class_source_out/$variant/out"].each { sub ->
-                            if (!sub) return
-                            def dir = new File(proj.buildDir,"generated/$sub")
-                            if (sub.startsWith('ksp/')) {
-                                ['java','kotlin'].each { rootFor(c,new File(dir,it),it,true) }
-                            } else rootFor(c,dir,sub.startsWith('source/kaptKotlin/') ? 'kotlin' : 'java',true)
                         }
                         if (android) {
                             ["compile_and_runtime_not_namespaced_r_class_jar","compile_r_class_jar"].each { folder ->
@@ -3843,6 +3858,33 @@ allprojects {
                         module.exported_classpath = exportedOrder.unique()
                     }
                 }
+                def sourceConf = proj.configurations.findByName('compileClasspath')
+                if (sourceConf && sourceConf.canBeResolved &&
+                        (readsModuleClasspath || module.source_roots.any { it.language != null })) {
+                    try {
+                        // Lenient, so one dependency that doesn't resolve, or
+                        // ships no sources, leaves the others theirs.
+                        def artifacts = sourceConf.resolvedConfiguration.lenientConfiguration.artifacts
+                        def sourceDeps = artifacts.collect { art ->
+                            def mid = art.moduleVersion.id
+                            "${mid.group}:${mid.name}:${mid.version}:sources"
+                        }
+                        def detached = proj.configurations.detachedConfiguration(
+                            *sourceDeps.collect { proj.dependencies.create(it) }
+                        )
+                        detached.transitive = false
+                        detached.resolvedConfiguration.lenientConfiguration.artifacts.each { art ->
+                            def mid = art.moduleVersion.id
+                            def gav = "${mid.group}:${mid.name}:${mid.version}"
+                            def pooled = jarById[gav.toString()]
+                            if (pooled) {
+                                pooled.source_path = art.file.absolutePath
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
                 def compileJava = proj.tasks.findByName('compileJava')
                 if (compileJava && !skipStandardArtifacts) {
                     def args = vlieReadJavacArgs(proj, 'main', compileJava)

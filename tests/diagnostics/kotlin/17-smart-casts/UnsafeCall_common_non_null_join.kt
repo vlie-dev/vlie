@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=99d5f6a5849f53db
+//! verdict: kotlinc 2.5.0 accept h=99d5f6a5849f53db
 //! expect: none
 //! tests: K12004 common-non-null-join
 open class Counter(val count: Int)

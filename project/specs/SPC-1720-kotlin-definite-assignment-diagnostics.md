@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `99` (`K21001`: 31, `K21002`: 36, both: 9, `K21003`: 9, other codes only: 7, clean: 26)                                                      |
+| Gold fixtures     | `104` (`K21001`: 33, `K21002`: 36, both: 9, `K21003`: 10, other codes only: 7, clean: 28)                                                    |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -125,16 +125,20 @@ lint category, and `Counterpart::Kotlinc` in
   and `with`) assigns at its call site what it assigns on every path on
   which it completes normally, so
   `val v: Int; 1.also { v = it }; return v` reads an assigned `v`. A
-  lambda that may not run, such as one passed to `forEach`, assigns
-  nothing there. A parameter's default value that reads that parameter
-  or a later one reports K21001. A property read covered by the K10001
-  cycle rule (SPC-1610) is excluded from K21001. So is a read of a
-  `lateinit` local (`Body::lateinit_locals`), which throws at run time
-  when nothing has assigned it. So is a read of a component of a
-  destructuring declaration, whose value never comes from an assignment:
-  a missing initializer is the declaration's own error. A forward read
-  such as `val a = c` before `val c = "p" + c` still reports K21001 at
-  the read in `a`.
+  `return@label` completes the lambda it names: with that lambda's own
+  label it is one of its normal completions, and out of a nested lambda
+  it carries the state at the jump to the end of the lambda it names, so
+  `run { if (c) { v = 1; return@run }; v = 2 }` assigns `v`. A lambda
+  that may not run, such as one passed to `forEach`, assigns nothing
+  there. A parameter's default value that reads that parameter or a
+  later one reports K21001. A property read covered by the K10001 cycle
+  rule (SPC-1610) is excluded from K21001. So is a read of a `lateinit`
+  local (`Body::lateinit_locals`), which throws at run time when nothing
+  has assigned it. So is a read of a component of a destructuring
+  declaration, whose value never comes from an assignment: a missing
+  initializer is the declaration's own error. A forward read such as
+  `val a = c` before `val c = "p" + c` still reports K21001 at the read
+  in `a`.
 - **Stage and range**: flow analysis
   (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the read
   expression.
@@ -219,15 +223,19 @@ lint category, and `Counterpart::Kotlinc` in
     `crates/vlie-infer/src/walk/expr.rs`) visits Kotlin
     `Expr::CompoundAssign` (`+=`, `-=`, `*=`, `/=`, `%=`) whose target
     is a definitely non-lvalue HIR expression and uses
-    `value_lacks_operators` (`crates/vlie-infer/src/walk/call.rs`) to
-    verify that neither the target's type closure nor any applicable
-    in-scope extension declares the corresponding `*Assign` convention
-    (`plusAssign`, `minusAssign`, `timesAssign`, `divAssign`,
+    `value_lacks_operators` (`crates/vlie-infer/src/walk/call.rs`),
+    which gates on `walk/resolve.rs::member_closure_complete` (treating
+    the class of a Kotlin function type as complete and checking
+    `DeclOrigin::Source`, `DeclOrigin::Local`, and
+    `DeclOrigin::Anonymous` supertypes through
+    `vlie_resolve::resolved_supertypes_complete`) and delegates to
+    `operator_selection::select` over the target's `member_classes`
+    (including smart-cast intersections, function types, and local
+    classes) and in-scope extensions for the corresponding `*Assign`
+    convention (`plusAssign`, `minusAssign`, `timesAssign`, `divAssign`,
     `remAssign`/`modAssign`), staying silent whenever the supertype
     closure is incomplete or an operator cannot be ruled out. Source
-    candidates must declare or inherit `operator`. The call resolver
-    checks visibility, arity, the right operand and the extension
-    receiver together with any generic constraints. A known non-`Unit`
+    candidates must declare or inherit `operator`. A known non-`Unit`
     result disqualifies an assignment operator.
   - Syntax analysis also reports the operand of `++` and `--` that has
     one of those shapes, other than a unary or postfix expression.

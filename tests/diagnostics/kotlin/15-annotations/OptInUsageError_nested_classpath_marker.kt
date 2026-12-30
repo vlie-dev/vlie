@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=f06b010284a4bfd1 OPT_IN_USAGE_ERROR@99:9 OPT_IN_USAGE_ERROR@101:9 OPT_IN_USAGE_ERROR@103:9 OPT_IN_USAGE_ERROR@105:5
+//! verdict: kotlinc 2.5.0 reject h=f06b010284a4bfd1 OPT_IN_USAGE_ERROR@99:9 OPT_IN_USAGE_ERROR@101:9 OPT_IN_USAGE_ERROR@103:9 OPT_IN_USAGE_ERROR@105:5
 //! tests: K15001 nested-classpath-opt-in
 //! tests: K15001 binary-property-and-constructor
 // Compiled with kotlinc 2.4.20 from:

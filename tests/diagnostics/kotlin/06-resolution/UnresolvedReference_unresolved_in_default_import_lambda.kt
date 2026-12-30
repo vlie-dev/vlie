@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=fccd7fc17534b2de UNRESOLVED_REFERENCE@20:22 ARGUMENT_TYPE_MISMATCH@23:20
+//! verdict: kotlinc 2.5.0 reject h=fccd7fc17534b2de UNRESOLVED_REFERENCE@20:22 ARGUMENT_TYPE_MISMATCH@23:20
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: a/text/Viewer.kt =====

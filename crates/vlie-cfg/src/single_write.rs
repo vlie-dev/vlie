@@ -17,7 +17,7 @@ use vlie_hir::{
 use vlie_salsa::Db;
 
 use crate::bitset::BitSet;
-use crate::cfg::{BasicBlock, Cfg, CfgOp, Terminator};
+use crate::cfg::{BasicBlock, Cfg, CfgOp};
 use crate::dataflow::{Analysis, Direction, solve};
 use crate::definite_assignment::{declared_in, graphs_with_lambdas};
 use crate::effective_finality::inner_class_uses;
@@ -241,7 +241,7 @@ fn analyze_locals<'db>(
         // Union `uninitialized` across all reachable normal-completion
         // predecessors of `graph.exit`.
         let mut uninit_at_normal_exit = BitSet::new_empty(graph.num_locals());
-        for pred in normal_exit_predecessors(graph, &solved.traversal) {
+        for pred in graph.normal_exits(&solved.traversal.reachable) {
             uninit_at_normal_exit.union_with(&solved.block_exit[pred].uninitialized);
         }
 
@@ -420,7 +420,7 @@ fn analyze_fields<'db>(
     };
     let solved = solve(&analysis, root);
 
-    let normal_preds = normal_exit_predecessors(root, &solved.traversal);
+    let normal_preds = root.normal_exits(&solved.traversal.reachable);
     if normal_preds.is_empty() {
         return FxHashSet::default();
     }
@@ -487,30 +487,4 @@ fn collect_loop_body_exprs<'db>(body: &Body<'db>) -> FxHashSet<ExprId<'db>> {
         }
     });
     in_loop
-}
-
-pub(crate) fn normal_exit_predecessors<'db>(
-    cfg: &Cfg<'db>,
-    traversal: &crate::Traversal<'db>,
-) -> Vec<crate::BasicBlockId<'db>> {
-    let nonlocal: FxHashSet<_> = cfg.nonlocal_returns.iter().copied().collect();
-    cfg.predecessors(cfg.exit)
-        .iter()
-        .copied()
-        .filter(|&pred| {
-            if !traversal.is_reachable(pred) {
-                return false;
-            }
-            let normal = match cfg.blocks[pred].terminator {
-                Terminator::Goto(t) => t == cfg.exit,
-                Terminator::Return { .. } => !nonlocal.contains(&pred),
-                _ => false,
-            };
-            normal
-                && !cfg
-                    .nonlocal_loop_exits
-                    .iter()
-                    .any(|(_, block)| *block == pred)
-        })
-        .collect()
 }

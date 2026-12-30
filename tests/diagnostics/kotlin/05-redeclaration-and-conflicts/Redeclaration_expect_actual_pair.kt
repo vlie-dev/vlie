@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=e19cedac5585e548 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@9:1 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@15:1
+//! verdict: kotlinc 2.5.0 accept h=e19cedac5585e548 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@9:1 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@15:1
 //! expect: none
 //! tests: K05001 expect-actual-pair
 //! tests: K05002 expect-actual-pair

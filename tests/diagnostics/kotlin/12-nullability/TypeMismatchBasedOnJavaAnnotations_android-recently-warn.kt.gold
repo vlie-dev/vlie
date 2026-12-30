@@ -3,7 +3,7 @@
 //! tests: K12013 custom-type-qualifier-default-warn
 //! tests: K12013 nullability-flag-precedence-warn
 //! tests: K12014 android-recently-warn
-//! verdict: kotlinc 2.4.20 accept h=ef964b218da9b310 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@174:12 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@179:19 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@181:20 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@182:21
+//! verdict: kotlinc 2.5.0 accept h=ef964b218da9b310 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@174:12 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@179:19 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@181:20 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@182:21
 //! options: -Xnullability-annotations=@jakarta.annotation:warn -Xnullability-annotations=@jakarta.annotation.Nullable:ignore -Xjsr305=under-migration:ignore
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

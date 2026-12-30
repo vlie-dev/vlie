@@ -1,7 +1,7 @@
 //! tests: K12001 java-annotations-j-specify-strict-mode
 //! tests: K12004 java-annotations-j-specify-strict-mode
 //! tests: K12001 binary-annotation-strict
-//! verdict: kotlinc 2.4.20 reject h=ad1e6d4bde0dc4d4 INITIALIZER_TYPE_MISMATCH@45:19 UNSAFE_CALL@47:24
+//! verdict: kotlinc 2.5.0 reject h=ad1e6d4bde0dc4d4 INITIALIZER_TYPE_MISMATCH@45:23 UNSAFE_CALL@47:24
 //! options: -Xjspecify-annotations=strict
 //! tests: K12013 jspecify-strict-gate
 //! tests: K12014 jspecify-strict-gate

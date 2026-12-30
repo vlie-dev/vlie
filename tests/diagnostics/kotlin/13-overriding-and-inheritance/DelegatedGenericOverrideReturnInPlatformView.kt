@@ -1,7 +1,7 @@
 //! tests: K13007 near-miss
 //! tests: K13008 near-miss
 //! no-stdlib-modules: commonMain
-//! verdict: kotlinc 2.4.20 reject h=9f4161b28364909b RETURN_TYPE_MISMATCH_ON_OVERRIDE@19:36
+//! verdict: kotlinc 2.5.0 reject h=9f4161b28364909b RETURN_TYPE_MISMATCH_ON_OVERRIDE@19:36
 // ===== file: Page.kt =====
 // MODULE: commonMain
 interface Page<T> : List<T>

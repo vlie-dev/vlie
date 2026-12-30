@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06004 nested-class-constructor-calls
 //! tests: K06006 nested-class-constructor-calls
-//! verdict: kotlinc 2.4.20 reject h=7ad256aaaf6a074f UNRESOLVED_REFERENCE@28:26 UNRESOLVED_REFERENCE@39:13 INNER_CLASS_CONSTRUCTOR_NO_RECEIVER@40:11 UNRESOLVED_REFERENCE@41:11 UNRESOLVED_REFERENCE@42:11
+//! verdict: kotlinc 2.5.0 reject h=7ad256aaaf6a074f UNRESOLVED_REFERENCE@28:26 UNRESOLVED_REFERENCE@39:13 INNER_CLASS_CONSTRUCTOR_NO_RECEIVER@40:11 UNRESOLVED_REFERENCE@41:11 UNRESOLVED_REFERENCE@42:11
 // `Outer.Nested(x)` creates a nested class, and an inner class is created on
 // an instance of the outer one.
 class Outer {

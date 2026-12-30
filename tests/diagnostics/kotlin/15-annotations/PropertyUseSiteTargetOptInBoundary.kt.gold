@@ -1,6 +1,6 @@
 ## Source
 //! tests: K15001 property-use-site-target-opt-in
-//! verdict: kotlinc 2.4.20 reject h=49f6a4e7d0e35d12 OPT_IN_USAGE_ERROR@11:26 OPT_IN_USAGE_ERROR@19:32
+//! verdict: kotlinc 2.5.0 reject h=49f6a4e7d0e35d12 OPT_IN_USAGE_ERROR@11:26 OPT_IN_USAGE_ERROR@19:32
 @RequiresOptIn(level = RequiresOptIn.Level.ERROR)
 annotation class InternalApi
 

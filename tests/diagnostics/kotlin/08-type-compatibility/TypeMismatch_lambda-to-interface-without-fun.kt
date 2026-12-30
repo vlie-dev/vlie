@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=de9bf3e0605a19d2 INITIALIZER_TYPE_MISMATCH@15:18 INITIALIZER_TYPE_MISMATCH@17:35 INITIALIZER_TYPE_MISMATCH@19:18
+//! verdict: kotlinc 2.5.0 reject h=de9bf3e0605a19d2 INITIALIZER_TYPE_MISMATCH@15:18 INITIALIZER_TYPE_MISMATCH@17:35 INITIALIZER_TYPE_MISMATCH@19:26
 // A Kotlin lambda or callable reference converts to no Kotlin interface
 // declared without `fun`.
 interface Plain {

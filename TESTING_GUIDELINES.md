@@ -91,9 +91,9 @@ the test, such as a type in another module that must stay invisible
 CI runs no compiler: it checks Vlie's output against each fixture's
 recorded verdict and fails a fixture whose hash or compiler version is
 stale. Capture verdicts locally with `cargo xtask verdict <path>`, which
-compiles each fixture alone at its stated level against the version for
-its target in `tests/oracle/reference.toml` and rewrites only the
-`//! verdict:` lines. Run it on every fixture you add or edit, and
+compiles each fixture alone at its stated level with the javac or
+kotlinc that `tests/oracle/reference.toml` pins for it and rewrites only
+the `//! verdict:` lines. Run it on every fixture you add or edit, and
 commit the result with the fixture.
 
 The recorded verdicts are the layer CI runs on every change; a local
@@ -291,10 +291,11 @@ same change.
   `VLIE_GOLD_EDITS=sample|stated|none` when scoping `edit::` trials
   during local iteration; `full` is the default and runs in
   `verify-push` and CI.
-- Point `KOTLIN_STDLIB` at a kotlin-stdlib 2.4.20 jar before you run the
-  Kotlin gold themes, because CI fetches that jar and sets the variable,
-  and without it the harness takes whichever stdlib `KOTLIN_HOME`,
-  `kotlinc` on `PATH` or a common install root holds
+- Point `KOTLIN_STDLIB` at a kotlin-stdlib jar of the default version
+  `tests/oracle/reference.toml` pins before you run the Kotlin gold
+  themes, because CI fetches that jar and sets the variable, and without
+  it the harness takes whichever stdlib `KOTLIN_HOME`, `kotlinc` on
+  `PATH` or a common install root holds
   (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches
   CI's only with the same jar.
 - Cargo and nextest test executables run with a temporary per-process
@@ -449,9 +450,9 @@ shows both.
 - Add a benchmark to the `vlie-bench` crate. Run time and memory
   benchmarks locally. Nightly runs check the fixed reference workspace
   memory gate and the LSP latency and editing-session memory gate
-  (`SPC-0830`). Run the `vlie check` timing on the five-project probe
-  set with `mise run bench-check`, which saves its figures under
-  `target/bench/`.
+  (`SPC-0830`). Run the `vlie check` timing on the eight-project
+  multilingual probe set with `mise run bench-check`, which saves its
+  figures under `target/bench/`.
 - If a performance change alters documented behavior, update the
   specification in the same pull request.
 

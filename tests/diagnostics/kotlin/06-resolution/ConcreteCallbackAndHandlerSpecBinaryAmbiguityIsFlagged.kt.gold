@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=a94e339250d2b9bd OVERLOAD_RESOLUTION_AMBIGUITY@201:9 OVERLOAD_RESOLUTION_AMBIGUITY@203:9 OVERLOAD_RESOLUTION_AMBIGUITY@205:9 OVERLOAD_RESOLUTION_AMBIGUITY@207:9
+//! verdict: kotlinc 2.5.0 reject h=a94e339250d2b9bd OVERLOAD_RESOLUTION_AMBIGUITY@201:9 OVERLOAD_RESOLUTION_AMBIGUITY@203:9 OVERLOAD_RESOLUTION_AMBIGUITY@205:9 OVERLOAD_RESOLUTION_AMBIGUITY@207:9
 // Compiled with javac 25.0.5 (--release 17) and kotlinc 2.4.20 (-jvm-target 17) from:
 // package binaryambig
 // SamA<P, R>, SamB<P, R>, MessageHandler, SpecA<H>, SpecB<H>, DualSpec<H>, DualSam, AmbiguousDsl.

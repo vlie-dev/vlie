@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=f6b02c7ea89b43fe
+//! verdict: kotlinc 2.5.0 accept h=f6b02c7ea89b43fe
 //! tests: K12009 after-null-check
 //! expect: none
 fun f(xs: IntBox?) {

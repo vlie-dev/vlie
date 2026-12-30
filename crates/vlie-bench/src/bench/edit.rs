@@ -113,7 +113,7 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     for project in &selected {
         let Some(file) = representative_file(&project.dir) else {
             eprintln!(
-                "skipping {} — no Java source with a method body",
+                "skipping {} — no Java or Kotlin source with a block body",
                 project.name
             );
             continue;
@@ -134,6 +134,8 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
                 .to_string(),
         ));
         projects.push(ProjectRecord {
+            language: project.language,
+            invalid_reason: None,
             name: project.name.clone(),
             figures,
         });
@@ -205,7 +207,7 @@ fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The Java file of median size with a method body to edit, ties broken by
+/// The Java or Kotlin file of median size with a block body to edit, ties broken by
 /// path, so two runs edit the same file. Median rather than first, because
 /// sort order tends to select a tiny `package-info.java` that understates the
 /// work an edit causes.
@@ -214,7 +216,12 @@ fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
         .into_iter()
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_file())
-        .filter(|entry| entry.path().extension().is_some_and(|e| e == "java"))
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|e| e == "java" || e == "kt")
+        })
         .filter_map(|entry| Some((entry.metadata().ok()?.len(), entry.into_path())))
         .collect();
     sources.sort();
@@ -232,7 +239,7 @@ fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
         .find(|(_, path)| {
             std::fs::read_to_string(path)
                 .ok()
-                .is_some_and(|text| edit(&text, EditKind::Body).is_some())
+                .is_some_and(|text| edit(path, &text, EditKind::Body).is_some())
         })
         .map(|(_, path)| path.clone())
 }
@@ -240,13 +247,28 @@ fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
 /// `text` with one edit of `kind` applied to its first method: a local
 /// declaration after the body's opening brace, or a suffix on the method's
 /// name. `None` when the file has no method with a body.
-fn edit(text: &str, kind: EditKind) -> Option<String> {
-    let parse = vlie_parser::parse_java(text, vlie_parser::ParseMode::Full);
-    let root = parse.tree().syntax().clone();
-    let method = root.descendants().find(|node| {
-        node.kind() == SyntaxKind::METHOD_DECL
-            && node.children().any(|c| c.kind() == SyntaxKind::BLOCK)
-    })?;
+fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
+    let kotlin = path.extension().is_some_and(|extension| extension == "kt");
+    let (root, declaration, block, name) = if kotlin {
+        let parse = vlie_parser::parse_kotlin(text, vlie_parser::ParseMode::Full);
+        (
+            parse.tree().syntax().clone(),
+            SyntaxKind::KT_FUN_DECL,
+            SyntaxKind::KT_BLOCK,
+            SyntaxKind::KT_NAME,
+        )
+    } else {
+        let parse = vlie_parser::parse_java(text, vlie_parser::ParseMode::Full);
+        (
+            parse.tree().syntax().clone(),
+            SyntaxKind::METHOD_DECL,
+            SyntaxKind::BLOCK,
+            SyntaxKind::NAME,
+        )
+    };
+    let method = root
+        .descendants()
+        .find(|node| node.kind() == declaration && node.children().any(|c| c.kind() == block))?;
     // Offsets come from tokens, not nodes: a node's range starts at the trivia
     // the tree attaches in front of it.
     let token_end = |node: &vlie_parser::SyntaxNode, kind: SyntaxKind| {
@@ -257,15 +279,21 @@ fn edit(text: &str, kind: EditKind) -> Option<String> {
     };
     let offset = match kind {
         EditKind::Body => {
-            let block = method.children().find(|c| c.kind() == SyntaxKind::BLOCK)?;
+            let block = method.children().find(|c| c.kind() == block)?;
             token_end(&block, SyntaxKind::L_BRACE)?
         }
         EditKind::Signature => {
-            let name = method.children().find(|c| c.kind() == SyntaxKind::NAME)?;
-            token_end(&name, SyntaxKind::IDENT)?
+            let name = method.children().find(|c| c.kind() == name)?;
+            let end = token_end(&name, SyntaxKind::IDENT)?;
+            if kotlin && text.get(..end)?.ends_with('`') {
+                end - 1
+            } else {
+                end
+            }
         }
     };
     let insert = match kind {
+        EditKind::Body if kotlin => " val vlieBenchEdit = 0;",
         EditKind::Body => " int vlieBenchEdit = 0;",
         EditKind::Signature => "VlieBench",
     };
@@ -362,7 +390,7 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
     )];
 
     for kind in [EditKind::Body, EditKind::Signature] {
-        let text = edit(&original, kind).context("the chosen file has no method to edit")?;
+        let text = edit(file, &original, kind).context("the chosen file has no method to edit")?;
         let text: Arc<str> = Arc::from(text);
         let (mut to_file, mut to_project) = (Vec::new(), Vec::new());
         let (mut file_work, mut project_work) = (Vec::new(), Vec::new());
@@ -513,8 +541,26 @@ mod tests {
     const SOURCE: &str = "class A {\n    int f() {\n        return 1;\n    }\n}\n";
 
     #[test]
+    fn kotlin_probe_selects_and_edits_a_block_function() {
+        let project = tempfile::tempdir().unwrap();
+        let file = project.path().join("A.kt");
+        let source = "fun expression() = 1\nfun `a name`() { return }\n";
+        std::fs::write(&file, source).unwrap();
+        assert_eq!(representative_file(project.path()), Some(file.clone()));
+        assert_eq!(
+            edit(&file, source, EditKind::Body).unwrap(),
+            "fun expression() = 1\nfun `a name`() { val vlieBenchEdit = 0; return }\n"
+        );
+        assert!(
+            edit(&file, source, EditKind::Signature)
+                .unwrap()
+                .contains("`a nameVlieBench`()")
+        );
+    }
+
+    #[test]
     fn a_body_edit_adds_a_statement_inside_the_first_body() {
-        let edited = edit(SOURCE, EditKind::Body).unwrap();
+        let edited = edit(Path::new("A.java"), SOURCE, EditKind::Body).unwrap();
         assert_eq!(
             edited,
             "class A {\n    int f() { int vlieBenchEdit = 0;\n        return 1;\n    }\n}\n"
@@ -523,13 +569,20 @@ mod tests {
 
     #[test]
     fn a_signature_edit_renames_the_first_method() {
-        let edited = edit(SOURCE, EditKind::Signature).unwrap();
+        let edited = edit(Path::new("A.java"), SOURCE, EditKind::Signature).unwrap();
         assert!(edited.contains("int fVlieBench()"), "{edited}");
     }
 
     #[test]
     fn a_file_without_a_body_has_no_edit() {
-        assert_eq!(edit("interface I { void f(); }\n", EditKind::Body), None);
+        assert_eq!(
+            edit(
+                Path::new("I.java"),
+                "interface I { void f(); }\n",
+                EditKind::Body
+            ),
+            None
+        );
     }
 
     #[test]
@@ -542,6 +595,8 @@ mod tests {
     #[test]
     fn check_names_each_project_over_the_budget() {
         let project = |name: &str, seconds: f64| ProjectRecord {
+            language: None,
+            invalid_reason: None,
             name: name.to_string(),
             figures: vec![Figure::new("body:file", Unit::Seconds, vec![seconds])],
         };

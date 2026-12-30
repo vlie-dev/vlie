@@ -82,33 +82,37 @@ table, with Kotlin qualifiers already substituted through the owner
   platform nullability. A compiled Kotlin class's supertypes are those
   its metadata names, not the JVM interfaces its class file lists, and
   its member names and modality come from the metadata. Private and
-  static members are left out. When a class or supertype delegates an
-  interface with `by`, the override table models concrete forwarding
-  members for the delegated interface and its superinterfaces, skipping
-  `Any`'s exact `equals(Any?)`, `hashCode()`, and `toString()`
-  signatures (while retaining non-`Any` overloads such as
-  `equals(String)`) and deferring to direct overrides on the delegating
-  class. Single-delegate signatures satisfy the slot on the delegating
-  class and its subclasses, unrelated abstract members remain required,
-  and two `by` clauses supplying the same signature without a direct
-  override produce a `K13006` conflict. `equals`, `hashCode` and
-  `toString` of `Any` are always present, returning `Boolean`, `Int` and
-  `String`.
+  static members are left out. `equals`, `hashCode` and `toString` of
+  `Any` are always present, returning `Boolean`, `Int` and `String`.
+- **Delegated members.** A class that delegates an interface with `by`
+  implements each of the interface's members, own and inherited, but not
+  those it declares itself, final ones and Java `default` methods, which
+  it inherits as they are, nor the exact `equals(Any?)`, `hashCode()`
+  and `toString()` of `Any`, whose overloads such as `equals(String)` it
+  does implement. The delegated members are the class's own in its table
+  and in those of its subclasses. They override what the superclass and
+  the other interfaces declare with the same signature, and an overload
+  of another signature stays. Two delegates with one signature conflict
+  (`K13006`) unless the class overrides the member. An abstract member
+  that no delegate has is checked as in any other class.
 - **Visibility.** A Java package-private member of another package than
   the class is inaccessible: the class neither overrides nor calls it,
   and it implements nothing there. An abstract one is still left
   unimplemented.
 - **Signatures.** Two members have one signature when they agree on
   name, kind (function or property), extension receiver, context and
-  value parameter types, `vararg` and type parameter count. The other
-  member's type parameters are renamed to the first's, preserving each
-  occurrence's nullability so a Java member's platform type variable
-  stays flexible. Kotlin types also agree on nullability; a Java or
-  platform type accepts either. Types that differ in nullability, a
-  classifier or an argument's classifier make two signatures, also when
-  their JVM erasures agree. Modeled Kotlin builtin classifiers and their
-  arguments are known for signature comparisons even without a standard
-  library in the reader's classpath.
+  value parameter types, `vararg`, and the count and upper bounds of
+  their type parameters. The other member's type parameters are renamed
+  to the first's, preserving each occurrence's nullability so a Java
+  member's platform type variable stays flexible. Kotlin types also
+  agree on nullability; a Java or platform type accepts either. Types
+  that differ in nullability, a classifier or an argument's classifier
+  make two signatures, also when their JVM erasures agree. `<S> set(S)`
+  and `<S : Any> set(S)` so are two functions. Upper bounds are read
+  from source or from the class file's metadata, take the type arguments
+  that the class gives the supertype, and match in any order. Modeled
+  Kotlin builtin classifiers and their arguments are known for signature
+  comparisons even without a standard library in the reader's classpath.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
   way the model can't decide, such as a projection alone. A failed
@@ -465,6 +469,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13003` | `overload-without-override`                        | near-miss | a function without `override` whose name matches an inherited one                                                                  |
 | `K13003` | `any-members`                                      | near-miss | overrides of the members of `Any`                                                                                                  |
 | `K13003` | `jar-supertypes`                                   | near-miss | overrides of JDK and standard library members                                                                                      |
+| `K13003` | `type-parameter-bounds`                            | fires     | an override that differs in the bounds of a source or Java type parameter                                                          |
 | `K13003` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
 | `K13003` | `raw-java-supertype`                               | unknown   | a signature from a raw Java supertype                                                                                              |
 | `K13003` | -                                                  | gate      | no language version changes the result                                                                                             |
@@ -476,6 +481,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13004` | `java-final-member`                                | fires     | an `override` of a `final` Java method                                                                                             |
 | `K13004` | `near-miss`                                        | near-miss | overrides of `open` and interface members                                                                                          |
 | `K13004` | `open-java-member`                                 | near-miss | an `override` of an open Java method                                                                                               |
+| `K13004` | `type-parameter-bounds`                            | fires     | a final overload that differs in the bound of its type parameter                                                                   |
 | `K13004` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
 | `K13004` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13004` | `binary`                                           | binary    | `Thread.join`, final in its class file                                                                                             |
@@ -504,6 +510,8 @@ The conditions of each rule (`REQ-9433`).
 | `K13005` | `abstract-class-member-implemented`                | near-miss | an implemented abstract member of a superclass                                                                                     |
 | `K13005` | `mapped-supertypes`                                | near-miss | mapped and standard library supertypes                                                                                             |
 | `K13005` | `jdk-supertypes`                                   | near-miss | abstract JDK and standard library types                                                                                            |
+| `K13005` | `delegated-member`                                 | near-miss | a superclass delegates an interface with inherited members                                                                         |
+| `K13005` | `beside-delegate`                                  | fires     | a member that no delegated interface has                                                                                           |
 | `K13005` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
 | `K13005` | `raw-java-supertype`                               | unknown   | an implementation for a raw Java supertype                                                                                         |
 | `K13005` | -                                                  | gate      | no language version changes the result                                                                                             |
@@ -518,6 +526,10 @@ The conditions of each rule (`REQ-9433`).
 | `K13006` | `resolved-by-override`                             | near-miss | an `override` that settles two interfaces                                                                                          |
 | `K13006` | `shared-base`                                      | near-miss | one member reached by two paths                                                                                                    |
 | `K13006` | `java-shared-default-through-abstract-superclass`  | near-miss | Kotlin subclasses of nested Java abstract classes inherit one implementation of the common interface default.                      |
+| `K13006` | `type-parameter-bounds`                            | near-miss | two overloads of one interface that differ in their bounds                                                                         |
+| `K13006` | `beside-delegate`                                  | fires     | implementations of two interfaces, neither of them delegated                                                                       |
+| `K13006` | `two-delegates`                                    | fires     | a member that two delegated interfaces have                                                                                        |
+| `K13006` | `java-default`                                     | fires     | a superclass member beside a Java `default` method of the delegate                                                                 |
 | `K13006` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
 | `K13006` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13006` | `binary`                                           | binary    | a source default beside `Runnable.run`                                                                                             |
@@ -531,6 +543,8 @@ The conditions of each rule (`REQ-9433`).
 | `K13007` | `binary`                                           | binary    | `Runnable.run` returning `Int`                                                                                                     |
 | `K13007` | `binary-mapped-arguments`                          | binary    | Java collection returns with fitting and unfitting type arguments                                                                  |
 | `K13007` | `java-generic-method-return`                       | fires     | nullable Kotlin return over a Java generic method returning `T`                                                                    |
+| `K13007` | `delegated-member`                                 | fires     | a return type wider than that of a member the superclass delegates                                                                 |
+| `K13007` | `java-type-parameter`                              | near-miss | a nullable result where the Java method returns its `T`                                                                            |
 | `K13007` | `recovery`                                         | recovery  | one report, with the later classes still read                                                                                      |
 | `K13008` | `var-narrowed`                                     | fires     | a `var` whose type is narrowed                                                                                                     |
 | `K13008` | `property-type`                                    | fires     | a property type that is no subtype                                                                                                 |

@@ -1,5 +1,5 @@
 //! tests: K07003 inherited-private-members
-//! verdict: kotlinc 2.4.20 reject h=461f5e68816bb1b7 AMBIGUOUS_SUPER@14:30 AMBIGUOUS_SUPER@16:30
+//! verdict: kotlinc 2.5.0 reject h=461f5e68816bb1b7 AMBIGUOUS_SUPER@14:30 AMBIGUOUS_SUPER@16:30
 // A supertype's scope holds private members too, inherited ones among them.
 open class Grand {
     private val v = "g"

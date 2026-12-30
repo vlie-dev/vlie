@@ -1,5 +1,5 @@
 //! tests: K06011 extension-property-most-specific-receiver
-//! verdict: kotlinc 2.4.20 reject h=47d36ff105f7725b INITIALIZER_TYPE_MISMATCH@15:23
+//! verdict: kotlinc 2.5.0 reject h=47d36ff105f7725b INITIALIZER_TYPE_MISMATCH@15:27
 interface Base
 class Model : Base
 

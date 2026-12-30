@@ -247,8 +247,9 @@ Each card names the single stage that owns and emits it (`SPC-0230`):
 ### Sampled compiler conformance
 
 The Kotlin error conformance status uses the `--kotlin-testdata` oracle
-(`SPC-0815`) with kotlinc-jvm 2.4.20 (JRE 25.0.5+8-LTS), the JVM
-standard library from that distribution, and analyzer revision
+(`SPC-0815`) with the
+[reference kotlinc](SPC-0790-gold-test-harness.md#reference-compilers),
+the JVM standard library from that distribution, and analyzer revision
 `1835e8893d4a13c1a124785ad461ab6268af6186` (development profile). The
 upstream test tree is `compiler/testData/diagnostics/tests` at Kotlin
 revision `e9084139b3ee7678f7aa0786f14f6883f4ef25ac`. The sample takes

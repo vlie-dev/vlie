@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a339308e8e96a78f
+//! verdict: kotlinc 2.5.0 accept h=a339308e8e96a78f
 //! expect: none
 // ===== file: Main.kt =====
 // MODULE: main

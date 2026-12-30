@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=05ddc065c83ba187 UNRESOLVED_REFERENCE@17:47
+//! verdict: kotlinc 2.5.0 reject h=05ddc065c83ba187 UNRESOLVED_REFERENCE@17:47
 // ===== file: version.kt =====
 package e.util
 class BuildNumber(val productCode: String)

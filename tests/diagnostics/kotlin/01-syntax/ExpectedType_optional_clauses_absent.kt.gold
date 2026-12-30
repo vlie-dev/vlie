@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: K01010 optional-clauses-absent
-//! verdict: kotlinc 2.4.20 accept h=4c739959fe53dc72
+//! verdict: kotlinc 2.5.0 accept h=4c739959fe53dc72
 var a: Int = 1
     set(value) { field = value }
 val f: (Int) -> Unit = { x -> }

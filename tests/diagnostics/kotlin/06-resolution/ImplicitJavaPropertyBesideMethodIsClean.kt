@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a119ebf929e0d753
+//! verdict: kotlinc 2.5.0 accept h=a119ebf929e0d753 RETURN_VALUE_NOT_USED@21:39 RETURN_VALUE_NOT_USED@22:36
 // ===== file: q/J.java =====
 package q;
 import java.util.List;

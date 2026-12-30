@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=617b9d303d9152bc
+//! verdict: kotlinc 2.5.0 accept h=617b9d303d9152bc RETURN_VALUE_NOT_USED_COERCION@7:15 RETURN_VALUE_NOT_USED@13:15 RETURN_VALUE_NOT_USED_COERCION@14:15 RETURN_VALUE_NOT_USED_COERCION@20:53 RETURN_VALUE_NOT_USED_COERCION@29:19
 //! tests: K10006 star-projected-for-each
 fun List<*>.p() {
     this.forEach { value ->

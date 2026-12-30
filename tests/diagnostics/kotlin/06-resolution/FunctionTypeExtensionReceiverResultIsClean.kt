@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=455ac07c4cc2a121
+//! verdict: kotlinc 2.5.0 accept h=455ac07c4cc2a121
 //! expect: none
 // ===== file: Outcome.kt =====
 package outcome

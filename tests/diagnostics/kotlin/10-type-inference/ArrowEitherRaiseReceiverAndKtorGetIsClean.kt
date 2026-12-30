@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=6c655d3a31a29b66
+//! verdict: kotlinc 2.5.0 accept h=6c655d3a31a29b66
 // Reproduction for #3122: Arrow `either` Raise receiver, `ensure`, member
 // extension `bind`, and Ktor `suspend inline fun HttpClient.get(urlString, block)`.
 // ===== file: ArrowAndKtorStubs.kt =====

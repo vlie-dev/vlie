@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=935b6b10aafb1838 UNSAFE_CALL@33:42 UNSAFE_CALL@38:44 SMARTCAST_IMPOSSIBLE@44:44 UNSAFE_CALL@49:45 UNSAFE_CALL@52:44 UNSAFE_CALL@58:65 UNSAFE_CALL@64:66 UNSAFE_CALL@70:27 ARGUMENT_TYPE_MISMATCH@78:80 ARGUMENT_TYPE_MISMATCH@79:89 ARGUMENT_TYPE_MISMATCH@85:62 ARGUMENT_TYPE_MISMATCH@90:23 ARGUMENT_TYPE_MISMATCH@96:84
+//! verdict: kotlinc 2.5.0 reject h=0c7a621fe00629e0 UNSAFE_CALL@33:42 UNSAFE_CALL@38:44 SMARTCAST_IMPOSSIBLE@44:44 UNSAFE_CALL@49:45 UNSAFE_CALL@52:44 UNSAFE_CALL@58:65 UNSAFE_CALL@64:66 UNSAFE_CALL@70:27 ARGUMENT_TYPE_MISMATCH@85:62 ARGUMENT_TYPE_MISMATCH@90:23
 // A true equality with a non-null value proves the safe-call receiver is non-null.
 class Address(val scheme: String, val host: String)
 object Schemes { val FILE: String = "file" }
@@ -76,8 +76,8 @@ class Comparator(var scheme: String?) {
 }
 
 fun takesAny(a: Any) = a
-fun <T : CharSequence?> template(t: T, n: Int): Any = if (t == "x$n") takesAny(t) else "" //~ K11003 template
-fun <T : CharSequence?> templateEntry(t: T, n: Int): Any = when (t) { "x$n" -> takesAny(t); else -> "" } //~ K11003 template-entry
+fun <T : CharSequence?> template(t: T, n: Int): Any = if (t == "x$n") takesAny(t) else ""
+fun <T : CharSequence?> templateEntry(t: T, n: Int): Any = when (t) { "x$n" -> takesAny(t); else -> "" }
 
 class Tag
 class Slot { var tag = System.getProperties()!!.get("k") }
@@ -94,10 +94,10 @@ fun unstableSafeCallEntry(x: Slot?, z: Tag?): Any {
     return ""
 }
 
-fun <T : CharSequence?> interpolatedLiteral(t: T): Any = if (t == "${1}") takesAny(t) else "" //~ K11003 interpolated-literal
+fun <T : CharSequence?> interpolatedLiteral(t: T): Any = if (t == "${1}") takesAny(t) else ""
 
 ## Diagnostics
-  (count: 13)
+  (count: 10)
 K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  33:38..33:42  "base"
 K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  38:40..38:44  "base"
 K17001    KMutablePropertySmartcastImpossible  Smart cast to 'Address' is impossible because 'base' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  44:44..44:48  "base"
@@ -106,8 +106,5 @@ K12004    KUnsafeCall                          Only safe (?.) or non-null assert
 K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  58:61..58:65  "base"
 K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  64:62..64:66  "base"
 K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Address?'. Use '?.', assert non-null with '!!', or guard with a null check.  70:23..70:27  "base"
-K11003    KInapplicableCandidate               None of the candidates for 'takesAny' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  78:71..78:82  "takesAny(t)"
-K11003    KInapplicableCandidate               None of the candidates for 'takesAny' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  79:80..79:91  "takesAny(t)"
 K11003    KInapplicableCandidate               None of the candidates for 'use' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  85:58..85:64  "use(z)"
 K11003    KInapplicableCandidate               None of the candidates for 'use' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  90:19..90:25  "use(z)"
-K11003    KInapplicableCandidate               None of the candidates for 'takesAny' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  96:75..96:86  "takesAny(t)"

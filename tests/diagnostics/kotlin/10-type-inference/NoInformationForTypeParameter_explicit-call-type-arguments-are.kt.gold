@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=a294723e9aab55f0
+//! verdict: kotlinc 2.5.0 accept h=a294723e9aab55f0
 //! tests: K10003 explicit-call-type-arguments-are
 //! expect: none
 fun <T> none(): List<T> = emptyList()

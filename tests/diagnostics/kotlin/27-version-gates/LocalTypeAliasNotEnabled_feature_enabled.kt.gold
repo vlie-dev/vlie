@@ -3,7 +3,7 @@
 //! language-version: 2.5
 //! options: -Xlocal-type-aliases
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=6dcc2186639633ea
+//! verdict: kotlinc 2.5.0 accept h=a6b6fe0580bba5d5
 fun count(): Int {
     typealias Count = Int
     return 1

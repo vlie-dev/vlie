@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=7e70d5c2f9c93658
+//! verdict: kotlinc 2.5.0 accept h=7e70d5c2f9c93658
 //! tests: K03004 named-import-from-object
 //! expect: none
 // ===== file: lib.kt =====

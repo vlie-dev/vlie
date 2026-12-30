@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8c35372462d8e3e2 NAMED_ARGUMENTS_NOT_ALLOWED@12:12 NAMED_ARGUMENTS_NOT_ALLOWED@12:19
+//! verdict: kotlinc 2.5.0 reject h=8c35372462d8e3e2 NAMED_ARGUMENTS_NOT_ALLOWED@12:12 NAMED_ARGUMENTS_NOT_ALLOWED@12:19
 //! tests: K11006 on-java-method-via-interface
 // ===== file: Ops.java =====
 package a;

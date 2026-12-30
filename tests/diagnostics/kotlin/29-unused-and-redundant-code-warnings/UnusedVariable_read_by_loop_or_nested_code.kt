@@ -1,7 +1,7 @@
 //! tests: K29001 read-by-loop-or-nested-code
 //! options: -Wextra
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=97f56f81679c2625
+//! verdict: kotlinc 2.5.0 accept h=97f56f81679c2625
 // Each local is read by a loop's own condition or the code after the loop, a
 // local function, an anonymous function, a callable reference, a string
 // template, a `when` subject, an index or a `finally`.

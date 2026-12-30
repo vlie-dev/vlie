@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=86376882626e9531 SENSELESS_COMPARISON@65:9 USELESS_IS_CHECK@96:9 SENSELESS_COMPARISON@143:9
+//! verdict: kotlinc 2.5.0 accept h=86376882626e9531 SENSELESS_COMPARISON@65:9 USELESS_IS_CHECK@96:9 SENSELESS_COMPARISON@143:9
 //! tests: K21001 exhaustive-when-assignment
 //! expect: none
 sealed interface Source {

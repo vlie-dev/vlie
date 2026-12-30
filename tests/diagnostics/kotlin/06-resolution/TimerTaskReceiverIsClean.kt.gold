@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=77e30b4b324d2471
+//! verdict: kotlinc 2.5.0 accept h=77e30b4b324d2471 RETURN_VALUE_NOT_USED@43:5 RETURN_VALUE_NOT_USED@52:9 RETURN_VALUE_NOT_USED@55:9 RETURN_VALUE_NOT_USED@61:27 RETURN_VALUE_NOT_USED@66:27 RETURN_VALUE_NOT_USED@70:27 RETURN_VALUE_NOT_USED@71:28
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

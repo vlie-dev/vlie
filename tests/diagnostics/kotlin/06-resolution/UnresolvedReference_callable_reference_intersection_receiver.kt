@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=96abc8e618d552d3
+//! verdict: kotlinc 2.5.0 accept h=96abc8e618d552d3
 //! tests: K06004 callable-reference-intersection-receiver
 //! expect: none
 interface First { fun first(): String }

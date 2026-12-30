@@ -14,12 +14,13 @@ mod candidate;
 mod diagnostics;
 mod mapping;
 mod postponed;
+mod priority;
 mod selection;
 
 pub(super) use postponed::{
-    PostponedAtoms, Targets, branch_results, complete_kotlin_call, has_nested_branch_call,
-    joint_argument, lambda_tail, post_call_receiver, record_nested, refresh_branch_expr,
-    schedule_call,
+    PostponedAtoms, Targets, branch_results, complete_kotlin_call, has_incomplete_result,
+    has_nested_branch_call, is_incomplete_result, joint_argument, lambda_tail, post_call_receiver,
+    record_nested, refresh_branch_expr, schedule_call,
 };
 
 pub(super) use candidate::{
@@ -35,6 +36,7 @@ pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
     kt_candidate_params, map_arguments,
 };
+pub(super) use priority::{by_priority, has_low_priority};
 pub(super) use selection::{KotlinSelection, select_reference};
 
 use vlie_resolve::ResolvedName;
@@ -162,16 +164,18 @@ fn inherited_members<'db>(
         base.is(ctx.db, WellKnownType::KotlinAny) || base.is(ctx.db, WellKnownType::JavaLangObject)
     };
     let is = |ty: Type<'db>, class| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if base.is(ctx.db, class));
-    let mut classes: Vec<_> = super::call::overriders_first(ctx, &types, method_name)
-        .into_iter()
-        .map(|ty| {
-            let root = types
-                .iter()
-                .position(|t| *t == ty)
-                .map_or(0, |i| reached[i]);
-            (root, ty)
-        })
-        .collect();
+    let mut classes: Vec<_> = super::call::overriders_first(ctx, &types, &|class| {
+        super::call::declares_method_named(ctx, class, method_name)
+    })
+    .into_iter()
+    .map(|ty| {
+        let root = types
+            .iter()
+            .position(|t| *t == ty)
+            .map_or(0, |i| reached[i]);
+        (root, ty)
+    })
+    .collect();
     // Kotlin reads `java.lang.Object` as `kotlin.Any`, so the members that
     // `Any` declares come before the ones of the class file: `toString()` is
     // a `String` on a Java class, not a `String!`.
@@ -214,6 +218,12 @@ fn inherited_members<'db>(
                 };
                 if super::call::is_extension_function(ctx, &name)
                     || met.iter().any(|(_, _, _, m)| m.candidate.name == name)
+                    || super::call::replaced_by_delegation(
+                        ctx,
+                        roots[root].tid,
+                        &roots[root].supers,
+                        (part, member_index),
+                    )
                 {
                     continue;
                 }
@@ -528,6 +538,9 @@ pub(super) enum ArityFallback {
     Allowed,
     /// Continue the applicable-candidate search without recovery.
     Refused,
+    /// As [`Self::Refused`], and pass over declarations of low priority, for
+    /// which a farther level is asked first.
+    OrdinaryOnly,
 }
 
 /// The type of the Kotlin call `lookup` through its receiver, selected once
@@ -613,7 +626,7 @@ pub(super) fn type_receiver_call_among<'db>(
         &witnesses,
     );
     let chosen = match fallback {
-        ArityFallback::Refused => selection.applicable_candidate(),
+        ArityFallback::Refused | ArityFallback::OrdinaryOnly => selection.applicable_candidate(),
         ArityFallback::Allowed => selection.typed_candidate(call.arg_tys.len()),
     };
     let lookup = &lookups[0];
@@ -633,9 +646,19 @@ pub(super) fn type_receiver_call_among<'db>(
             call.arg_tys,
         );
     }
+    // A low-priority member leaves the call to an ordinary extension.
+    if fallback != ArityFallback::Allowed
+        && chosen.is_some_and(|candidate| has_low_priority(ctx, &candidate.name))
+        && (fallback == ArityFallback::OrdinaryOnly
+            || lookup.written.is_some_and(|receiver| {
+                super::extension::has_ordinary_extension(ctx, call, receiver)
+            }))
+    {
+        return None;
+    }
     let Some(candidate) = chosen.cloned() else {
         return match fallback {
-            ArityFallback::Refused => {
+            ArityFallback::Refused | ArityFallback::OrdinaryOnly => {
                 ctx.in_progress
                     .refused_call_candidates
                     .entry(call.expr_id)

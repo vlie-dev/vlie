@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=7bd5c2d2513f397e UNRESOLVED_REFERENCE@6:35 UNRESOLVED_REFERENCE@8:37
+//! verdict: kotlinc 2.5.0 reject h=7bd5c2d2513f397e UNRESOLVED_REFERENCE@6:35 UNRESOLVED_REFERENCE@8:37
 //! varies: annotation on a plain parameter type
 @Target(AnnotationTarget.TYPE)
 annotation class A

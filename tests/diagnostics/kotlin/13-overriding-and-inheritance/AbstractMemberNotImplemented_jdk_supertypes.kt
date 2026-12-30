@@ -1,6 +1,6 @@
 //! tests: K13005 jdk-supertypes
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=464dd85e9b3fa822 DEPRECATION@79:21 DEPRECATION@80:38
+//! verdict: kotlinc 2.5.0 accept h=464dd85e9b3fa822 DEPRECATION@79:21 DEPRECATION@80:38
 // Abstract JDK and standard library types, implemented as kotlinc accepts.
 class A : java.util.AbstractMap<String, Int>() {
     override val entries: MutableSet<MutableMap.MutableEntry<String, Int>> get() = TODO()

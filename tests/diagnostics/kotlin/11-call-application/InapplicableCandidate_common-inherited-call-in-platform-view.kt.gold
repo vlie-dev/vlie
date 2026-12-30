@@ -1,7 +1,7 @@
 ## Source
 //! tests: K11003 common-inherited-call-in-platform-view
 //! no-stdlib-modules: commonTest
-//! verdict: kotlinc 2.4.20 reject h=e281f5090ffb53c8 ARGUMENT_TYPE_MISMATCH@21:27
+//! verdict: kotlinc 2.5.0 reject h=e281f5090ffb53c8 ARGUMENT_TYPE_MISMATCH@21:27
 // ===== file: p/Suite.kt =====
 // MODULE: commonTest
 package p

@@ -1,7 +1,7 @@
 ## Source
 //! language-version: 2.5
 //! options: -XXLanguage:-NameBasedDestructuring
-//! verdict: kotlinc 2.4.20 reject h=9200ebf79d5b95d3 UNSUPPORTED_FEATURE@8:9 UNSUPPORTED_FEATURE@9:9 UNSUPPORTED_FEATURE@11:9
+//! verdict: kotlinc 2.5.0 reject h=6ac4e40a9fbee320 UNSUPPORTED_FEATURE@8:9 UNSUPPORTED_FEATURE@9:9 UNSUPPORTED_FEATURE@11:9
 data class Point(val x: Int, val y: Int)
 
 fun f(p: Point): Int {

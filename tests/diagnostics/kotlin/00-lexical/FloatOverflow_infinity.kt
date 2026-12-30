@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=809039a7c14c5295
+//! verdict: kotlinc 2.5.0 accept h=809039a7c14c5295
 //! tests: K00018 infinity
 //! expect: none
 val doubleOverflow = 1e1000

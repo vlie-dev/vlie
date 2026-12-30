@@ -1936,6 +1936,32 @@ fn a_value_class_member_is_named_by_its_kotlin_name() {
     assert!(member.signature.return_type.is_some());
 }
 
+/// A value class that overrides `toString` compiles it to a static
+/// `toString-impl` and an instance `toString`. Both are the one Kotlin
+/// member, so a call has a single candidate.
+#[test]
+fn a_value_class_override_is_one_member() {
+    let Some(jar_path) = detect_kotlin_stdlib() else {
+        lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let mut reader = JarReader::from_path(&jar_path).expect("open kotlin-stdlib JAR");
+    for class in ["kotlin/ULong.class", "kotlin/Result.class"] {
+        let bytes = reader.read_class_bytes(class).expect("read the class");
+        let stub = parse_class_from_bytes(&bytes).expect("parse the class");
+        let members: Vec<_> = stub
+            .members
+            .iter()
+            .filter(|m| m.name == "toString")
+            .collect();
+        let [member] = members[..] else {
+            panic!("{class} has one toString, got {members:?}");
+        };
+        assert!(member.kotlin_info.is_some());
+        assert_eq!(member.jvm_descriptor, "()Ljava/lang/String;");
+    }
+}
+
 /// A `@Deprecated(level = DeprecationLevel.HIDDEN)` `@JvmStatic` overload
 /// compiles to an `ACC_SYNTHETIC` JVM method. Enriching the class stub from
 /// `@Metadata` must not pair that hidden function onto a visible same-arity

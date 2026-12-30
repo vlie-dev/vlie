@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=74fcf5279c8ca696
+//! verdict: kotlinc 2.5.0 accept h=38b919d55c1b2549
 //! tests: K06001 inherited-type-alias-as-supertype
 //! language-version: 2.4
 //! expect: none

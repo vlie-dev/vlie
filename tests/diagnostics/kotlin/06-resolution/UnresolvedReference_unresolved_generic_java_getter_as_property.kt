@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=1e9c85f79839dbbf UNRESOLVED_REFERENCE@14:30
+//! verdict: kotlinc 2.5.0 reject h=1e9c85f79839dbbf UNRESOLVED_REFERENCE@14:30
 //! tests: K06004 unresolved-generic-java-getter-as-property
 // ===== file: j/JBase.java =====
 package j;

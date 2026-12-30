@@ -1,6 +1,6 @@
 //! tests: K06004 library-type-alias-member-use
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1b08dc2dd4a9756e
+//! verdict: kotlinc 2.5.0 accept h=1b08dc2dd4a9756e
 package p
 
 fun add(l: ArrayList<String>): Boolean = l.add("x")

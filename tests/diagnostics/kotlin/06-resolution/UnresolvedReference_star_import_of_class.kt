@@ -1,5 +1,5 @@
 //! tests: K06004 star-import-of-class
-//! verdict: kotlinc 2.4.20 reject h=b034397265e1e302 UNRESOLVED_REFERENCE@10:5 UNRESOLVED_REFERENCE@11:5
+//! verdict: kotlinc 2.5.0 reject h=b034397265e1e302 UNRESOLVED_REFERENCE@11:5 UNRESOLVED_REFERENCE@12:5
 // ===== file: a.kt =====
 // A star import of a class leaves its instance members out.
 package lib

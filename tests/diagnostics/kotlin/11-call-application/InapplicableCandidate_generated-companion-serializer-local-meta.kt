@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=330a5813c0c5c147 UNRESOLVED_REFERENCE@18:59
+//! verdict: kotlinc 2.5.0 reject h=330a5813c0c5c147 UNRESOLVED_REFERENCE@18:59
 //! tests: K11003 generated-companion-serializer-local-meta
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

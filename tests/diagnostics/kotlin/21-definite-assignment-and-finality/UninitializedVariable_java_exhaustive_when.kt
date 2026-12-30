@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=cab6efd3d80e62cb
+//! verdict: kotlinc 2.5.0 accept h=cab6efd3d80e62cb WHEN_SUBJECT_CAN_BE_NULL_IN_JAVA@33:5 WHEN_SUBJECT_CAN_BE_NULL_IN_JAVA@42:5
 //! expect: none
 //! tests: K21001 java-exhaustive-when
 // ===== file: p/Shape.java =====

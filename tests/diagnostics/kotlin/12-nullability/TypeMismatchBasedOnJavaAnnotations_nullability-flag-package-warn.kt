@@ -1,6 +1,6 @@
 //! tests: K12013 nullability-flag-package-warn
 //! tests: K12014 nullability-flag-package-warn
-//! verdict: kotlinc 2.4.20 accept h=4f057bafdef82ebc TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@42:12 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@43:12
+//! verdict: kotlinc 2.5.0 accept h=4f057bafdef82ebc TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@42:12 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@43:12
 //! options: -Xnullability-annotations=@javax.annotation:warn
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

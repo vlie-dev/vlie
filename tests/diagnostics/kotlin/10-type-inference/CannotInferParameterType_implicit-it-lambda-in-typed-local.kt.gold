@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=cd8607d5d7475546
+//! verdict: kotlinc 2.5.0 accept h=cd8607d5d7475546
 //! tests: K10006 implicit-it-lambda-in-typed-local
 //! expect: none
 // A lambda written without a parameter list takes the one parameter of the

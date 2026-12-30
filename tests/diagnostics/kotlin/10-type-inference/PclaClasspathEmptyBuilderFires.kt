@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=5606aa1a6712475e CANNOT_INFER_PARAMETER_TYPE@12:14 CANNOT_INFER_PARAMETER_TYPE@13:15 INITIALIZER_TYPE_MISMATCH@20:29 CANNOT_INFER_PARAMETER_TYPE@27:14 CANNOT_INFER_PARAMETER_TYPE@35:14
+//! verdict: kotlinc 2.5.0 reject h=5606aa1a6712475e CANNOT_INFER_PARAMETER_TYPE@12:14 CANNOT_INFER_PARAMETER_TYPE@13:15 INITIALIZER_TYPE_MISMATCH@20:31 CANNOT_INFER_PARAMETER_TYPE@27:14 CANNOT_INFER_PARAMETER_TYPE@35:14
 // Regression for #667 and #2392: lifting the bytecode-callee gate lets
 // classpath builders with no type information report K10003, directional
 // reverse expected-type constraints catch K08001 contradictions, and passing

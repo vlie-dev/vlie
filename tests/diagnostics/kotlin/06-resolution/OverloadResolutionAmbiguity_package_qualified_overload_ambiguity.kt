@@ -1,5 +1,5 @@
 //! tests: K06008 package-qualified-overload-ambiguity
-//! verdict: kotlinc 2.4.20 reject h=034bf532a4231f45 OVERLOAD_RESOLUTION_AMBIGUITY@21:39
+//! verdict: kotlinc 2.5.0 reject h=034bf532a4231f45 OVERLOAD_RESOLUTION_AMBIGUITY@21:39
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: lib/Api.kt =====

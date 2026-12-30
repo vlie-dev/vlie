@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=adbc15592ea752d7 INITIALIZER_TYPE_MISMATCH@25:17 INITIALIZER_TYPE_MISMATCH@27:18 INITIALIZER_TYPE_MISMATCH@29:18
+//! verdict: kotlinc 2.5.0 reject h=adbc15592ea752d7 INITIALIZER_TYPE_MISMATCH@25:17 INITIALIZER_TYPE_MISMATCH@27:18 INITIALIZER_TYPE_MISMATCH@29:18
 //! tests: K10003 built-in-arithmetic-follows-kotlin-promotion
 // The built-in operators: the wider operand decides, nothing is narrower
 // than `Int`, and a `Char` minus a `Char` is an `Int`.

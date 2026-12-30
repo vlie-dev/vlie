@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=d410eda9ffc4d4d2
+//! verdict: kotlinc 2.5.0 accept h=d410eda9ffc4d4d2
 //! tests: K06004 generic-top-level-function-return-type-from-declaring-file
 //! expect: none
 // ===== file: x/Node.kt =====

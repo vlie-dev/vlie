@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=446dcb4ba0873f78
+//! verdict: kotlinc 2.5.0 accept h=446dcb4ba0873f78
 //! tests: K46001 inherited-any-member
 //! expect: none
 // Kotlin reads `java.lang.Object` as `Any`, so the `toString` that a Java

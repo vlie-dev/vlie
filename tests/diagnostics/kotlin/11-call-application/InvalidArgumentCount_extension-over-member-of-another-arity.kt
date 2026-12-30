@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=b8cba0c8cb0575a4
+//! verdict: kotlinc 2.5.0 accept h=b8cba0c8cb0575a4
 //! tests: K11002 extension-over-member-of-another-arity
 //! expect: none
 // ===== file: r/Rule.java =====

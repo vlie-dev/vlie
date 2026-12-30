@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=49277a84468aa019 SMARTCAST_IMPOSSIBLE@11:27 SMARTCAST_IMPOSSIBLE@20:27 SMARTCAST_IMPOSSIBLE@35:27
+//! verdict: kotlinc 2.5.0 reject h=49277a84468aa019 SMARTCAST_IMPOSSIBLE@11:27 SMARTCAST_IMPOSSIBLE@20:27 SMARTCAST_IMPOSSIBLE@35:27
 // A genuine escaping closure nested inside or wrapping an in-place lambda, or
 // an anonymous-object method inside an in-place lambda, still captures the
 // local variable and makes smart casts unstable.

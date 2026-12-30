@@ -1769,6 +1769,9 @@ pub(super) fn post_let<'db>(
         return;
     };
     let (pat, initializer) = (*pat, *initializer);
+    let has_explicit_type = declared.is_some();
+    let is_mutable = *is_mutable;
+    let is_delegate = delegate.is_some();
     let binding_ty = if let Some(d) = *delegate {
         // A `by`-delegated property has its written type, or else the one
         // `getValue` returns, not the delegate expression's own.
@@ -1782,7 +1785,7 @@ pub(super) fn post_let<'db>(
         let get_ty = super::delegate::check_delegate_contract(
             ctx,
             d,
-            *is_mutable,
+            is_mutable,
             declared.as_ref(),
             kinds,
             member,
@@ -1811,12 +1814,108 @@ pub(super) fn post_let<'db>(
         let_binding_type(ctx, Some(pat), initializer, declared, init_ty)
     };
     infer_pat(ctx, pat, binding_ty);
-    // The variable holds the value its initializer read.
     if !is_java(ctx)
+        && !is_delegate
         && let Some(init) = initializer
         && let vlie_hir::Pat::Bind { binding, .. } = hir.body.pats[pat]
     {
-        alias_assigned(ctx, &NarrowTarget::Local(binding), init);
+        // A variable without a written type holds the value its initializer
+        // read. kotlinc makes one with a type no alias of it.
+        if !has_explicit_type {
+            alias_assigned(ctx, &NarrowTarget::Local(binding), init);
+        }
+        record_local_implications(ctx, binding, init, has_explicit_type, is_mutable);
+    }
+}
+
+/// Record value-derived dataflow implications on a Kotlin local variable
+/// from its initializer (matching K2's `exitVariableInitialization` rules):
+/// - An untyped local initialized from a stable place (`val a = x`) aliases
+///   that place so null checks and type tests on `a` narrow `x`.
+/// - An immutable `val` initialized from a condition (`val ok = x != null`),
+///   safe call (`val n = cid?.name`), safe cast (`val s = x as? Sub`), or
+///   contract call carries those facts until any implicated target is written.
+/// - A local `var` does not carry Boolean condition implications.
+fn record_local_implications<'db>(
+    ctx: &mut InferenceContext<'db>,
+    binding: vlie_hir::BindingId<'db>,
+    init: ExprId<'db>,
+    has_explicit_type: bool,
+    is_mutable: bool,
+) {
+    if is_mutable && super::resolve::closure_reassigns(ctx, binding) {
+        return;
+    }
+    let self_target = NarrowTarget::Local(binding);
+    let mut imp = crate::refinements::VariableImplications::default();
+    let keep_other = |facts: &mut Vec<(NarrowTarget<'db>, Narrowing<'db>)>| {
+        facts.retain(|(t, _)| *t != self_target);
+    };
+
+    if let Some(target) = super::resolve_narrow_target(ctx, init) {
+        if target == self_target {
+            return;
+        }
+        let is_stable_alias = match &target {
+            NarrowTarget::Local(other) => !super::resolve::closure_reassigns(ctx, *other),
+            NarrowTarget::ImplicitIt(_) | NarrowTarget::Receiver(_) => true,
+            NarrowTarget::Captured { owner, binding } => {
+                !vlie_hir::function_body(ctx.db, *owner).body.bindings[*binding].is_mutable
+            }
+            NarrowTarget::Property { .. } | NarrowTarget::Qualified { .. } => false,
+        };
+        if !has_explicit_type && is_stable_alias {
+            imp.alias_of = Some(target.clone());
+            imp.on_not_null = crate::refinements::non_null_facts(ctx, init);
+            imp.on_null.push((target.clone(), Narrowing::Null));
+            if let NarrowTarget::Local(other) = target
+                && let Some(other_imp) = ctx.refinements.implications(other)
+            {
+                imp.on_null.extend(other_imp.on_null.iter().cloned());
+                if !is_mutable {
+                    imp.on_true.extend(other_imp.on_true.iter().cloned());
+                    imp.on_false.extend(other_imp.on_false.iter().cloned());
+                }
+            }
+        } else if !is_mutable
+            && let NarrowTarget::Local(other) = target
+            && let Some(other_imp) = ctx.refinements.implications(other)
+        {
+            imp.on_true.extend(other_imp.on_true.iter().cloned());
+            imp.on_false.extend(other_imp.on_false.iter().cloned());
+            imp.on_not_null
+                .extend(other_imp.on_not_null.iter().cloned());
+            imp.on_null.extend(other_imp.on_null.iter().cloned());
+        }
+        if !is_mutable && let Some(contract) = ctx.call_contract_narrowings.get(&init) {
+            imp.on_true.extend(contract.on_true.iter().cloned());
+            imp.on_false.extend(contract.on_false.iter().cloned());
+            imp.on_not_null.extend(contract.on_not_null.iter().cloned());
+            imp.on_null.extend(contract.on_null.iter().cloned());
+        }
+    } else if !is_mutable {
+        let (pos, neg) = narrowings_of(ctx, init);
+        imp.on_true = pos;
+        imp.on_false = neg;
+        imp.on_not_null = crate::refinements::non_null_facts(ctx, init);
+        if let Some(contract) = ctx.call_contract_narrowings.get(&init) {
+            imp.on_null.extend(contract.on_null.iter().cloned());
+        }
+    } else if !has_explicit_type
+        && matches!(
+            ctx.bwsm.body.exprs[init],
+            Expr::SafeCall { call, .. } if matches!(ctx.bwsm.body.exprs[call], Expr::FieldAccess { .. })
+        )
+    {
+        imp.on_not_null = crate::refinements::non_null_facts(ctx, init);
+    }
+
+    keep_other(&mut imp.on_true);
+    keep_other(&mut imp.on_false);
+    keep_other(&mut imp.on_not_null);
+    keep_other(&mut imp.on_null);
+    if !imp.is_empty() {
+        ctx.refinements.record_implications(binding, imp);
     }
 }
 
@@ -3035,10 +3134,11 @@ fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) ->
 pub(super) fn extension_accepts_nullable_receiver<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
-    extension: &vlie_resolve::ResolvedName<'db>,
+    extension: &super::receivers::Reached<'db>,
     actual: Type<'db>,
 ) -> bool {
-    if let Some(function) = super::candidate::Candidate::extension_function(ctx, extension) {
+    let site = extension.site(ctx);
+    if let Some(function) = super::candidate::Candidate::extension_function(ctx, extension, site) {
         return super::delegate::extension_result(ctx, &function, actual).is_some();
     }
     if let Some((receiver_ref, imports)) = super::call::declared_extension_receiver(ctx, extension)
@@ -3154,9 +3254,10 @@ fn extension_function_takes<'db>(
     super::call::extensions_in_scope(ctx, expr, name, receiver)
         .iter()
         .any(|extension| {
-            super::candidate::Candidate::extension_function(ctx, extension).is_some_and(
-                |function| super::delegate::extension_probe(ctx, &function, receiver).is_some(),
-            )
+            super::candidate::Candidate::extension_function(ctx, extension, extension.site(ctx))
+                .is_some_and(|function| {
+                    super::delegate::extension_probe(ctx, &function, receiver).is_some()
+                })
         })
 }
 

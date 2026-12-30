@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=28663b21c3b0ab63
+//! verdict: kotlinc 2.5.0 accept h=28663b21c3b0ab63
 //! expect: none
 fun libraryIs(list: List<String>): Int {
     if (list is ArrayList) {

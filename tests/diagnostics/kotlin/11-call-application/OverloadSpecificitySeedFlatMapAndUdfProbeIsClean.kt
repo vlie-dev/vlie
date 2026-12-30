@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=01a5348b1c13ac45
+//! verdict: kotlinc 2.5.0 accept h=01a5348b1c13ac45
 // ===== file: JavaOverloads.java =====
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;

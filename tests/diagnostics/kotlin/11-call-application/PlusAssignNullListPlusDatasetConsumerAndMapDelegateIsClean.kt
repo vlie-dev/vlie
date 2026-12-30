@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=9fcfedc1bcc58dae
+//! verdict: kotlinc 2.5.0 accept h=9fcfedc1bcc58dae RETURN_VALUE_NOT_USED@51:58
 // ===== file: JavaContextBuilder.java =====
 import java.util.Map;
 import java.util.function.Consumer;

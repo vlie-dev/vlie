@@ -1,5 +1,5 @@
 //! tests: K06008 reordered-overloads-are-ambiguous
-//! verdict: kotlinc 2.4.20 reject h=74c073935bacd2ab OVERLOAD_RESOLUTION_AMBIGUITY@8:14
+//! verdict: kotlinc 2.5.0 reject h=74c073935bacd2ab OVERLOAD_RESOLUTION_AMBIGUITY@8:14
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 fun select(first: String, second: Int) = first.length + second

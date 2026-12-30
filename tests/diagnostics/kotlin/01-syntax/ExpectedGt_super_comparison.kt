@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: K01008 super-comparison
-//! verdict: kotlinc 2.4.20 accept h=3332dd51f5486044
+//! verdict: kotlinc 2.5.0 accept h=3332dd51f5486044
 open class B : Comparable<Int> {
     override fun compareTo(other: Int) = 0
     operator fun plus(other: Int) = 0

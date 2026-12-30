@@ -1,5 +1,5 @@
 //! tests: K06011 common-extension-used-from-refining-source-set
-//! verdict: kotlinc 2.4.20 accept h=7a54ab15769953d7
+//! verdict: kotlinc 2.5.0 accept h=7a54ab15769953d7
 //! expect: none
 // ===== file: p/Sheet.kt =====
 // MODULE: commonMain ->

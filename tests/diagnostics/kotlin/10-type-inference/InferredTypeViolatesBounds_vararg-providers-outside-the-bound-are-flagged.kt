@@ -1,5 +1,5 @@
 //! tests: K10005 vararg-providers-outside-the-bound-are-flagged
-//! verdict: kotlinc 2.4.20 reject h=7a77fdbfa0e36aed NONE_APPLICABLE@15:5 NONE_APPLICABLE@16:5 RETURN_TYPE_MISMATCH@17:23 ARGUMENT_TYPE_MISMATCH@18:10
+//! verdict: kotlinc 2.5.0 reject h=7a77fdbfa0e36aed NONE_APPLICABLE@15:5 NONE_APPLICABLE@16:5 RETURN_TYPE_MISMATCH@17:23 ARGUMENT_TYPE_MISMATCH@18:10
 open class Base
 class App : Base()
 class Web : Base()

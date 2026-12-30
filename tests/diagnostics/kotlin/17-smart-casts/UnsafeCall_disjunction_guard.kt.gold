@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=0c52ab78770d6284 UNSAFE_CALL@9:26 UNSAFE_CALL@18:27 UNSAFE_CALL@29:19
+//! verdict: kotlinc 2.5.0 reject h=0c52ab78770d6284 UNSAFE_CALL@9:26 UNSAFE_CALL@18:27 UNSAFE_CALL@29:19
 class Node(val parent: Node?)
 
 fun stop(node: Node): Boolean = node.parent == null

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06001 long-type-alias-chain
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a417e855b50b8643
+//! verdict: kotlinc 2.5.0 accept h=a417e855b50b8643
 typealias A0 = List<Int>
 typealias A1 = A0
 typealias A2 = A1

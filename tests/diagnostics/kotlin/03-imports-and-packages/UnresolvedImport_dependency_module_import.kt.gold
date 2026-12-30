@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=700ed3b3cd4224d6
+//! verdict: kotlinc 2.5.0 accept h=700ed3b3cd4224d6
 //! tests: K03001 dependency-module-import
 //! expect: none
 // ===== file: lib/Sheet.kt =====

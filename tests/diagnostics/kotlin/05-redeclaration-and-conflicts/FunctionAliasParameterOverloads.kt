@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=b9842e074220e81d CONFLICTING_OVERLOADS@14:1 CONFLICTING_OVERLOADS@16:1
+//! verdict: kotlinc 2.5.0 reject h=b9842e074220e81d CONFLICTING_OVERLOADS@14:1 CONFLICTING_OVERLOADS@16:1
 class Left
 class Right
 

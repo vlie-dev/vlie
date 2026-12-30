@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=0906e8c1c387b1eb CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON@8:12
+//! verdict: kotlinc 2.5.0 reject h=0906e8c1c387b1eb CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON@8:12
 // ===== file: lib.kt =====
 package a.b
 object Obj {

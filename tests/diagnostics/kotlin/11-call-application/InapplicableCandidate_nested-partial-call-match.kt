@@ -1,5 +1,5 @@
 //! tests: K11003 nested-partial-call-mismatch
-//! verdict: kotlinc 2.4.20 reject h=70ab54e6b5d58180 NONE_APPLICABLE@18:5 CANNOT_INFER_PARAMETER_TYPE@19:15 UNRESOLVED_REFERENCE@19:21
+//! verdict: kotlinc 2.5.0 reject h=70ab54e6b5d58180 NONE_APPLICABLE@18:5 CANNOT_INFER_PARAMETER_TYPE@19:15 UNRESOLVED_REFERENCE@19:21
 //! tests: K11003 nested-partial-call-match
 //! tests: K11003 nested-partial-call-unknown-child
 class Alpha

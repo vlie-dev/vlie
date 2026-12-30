@@ -1,5 +1,5 @@
 //! tests: K10006 function-type-overload-beats-a-vararg-of-a-fun-interface
-//! verdict: kotlinc 2.4.20 reject h=68daf9f4aadb568c CANNOT_INFER_VALUE_PARAMETER_TYPE@27:23
+//! verdict: kotlinc 2.5.0 reject h=68daf9f4aadb568c CANNOT_INFER_VALUE_PARAMETER_TYPE@27:23
 package p
 
 fun interface Check<T> {

@@ -1,6 +1,6 @@
 //! tests: K06008 collection-bound-receiver-intersect
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=3bd2ca49c429637e
+//! verdict: kotlinc 2.5.0 accept h=3bd2ca49c429637e
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // A receiver whose type is a type parameter bounded by a collection selects the

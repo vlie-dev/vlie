@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=4520ce6c061763d6 NO_COMPANION_OBJECT@8:13 UNRESOLVED_REFERENCE@10:7 NO_COMPANION_OBJECT@11:10
+//! verdict: kotlinc 2.5.0 reject h=4520ce6c061763d6 NO_COMPANION_OBJECT@8:13 UNRESOLVED_REFERENCE@10:7 NO_COMPANION_OBJECT@11:10
 //! tests: K06009 no-companion-sibling-recovery
 class Widget
 

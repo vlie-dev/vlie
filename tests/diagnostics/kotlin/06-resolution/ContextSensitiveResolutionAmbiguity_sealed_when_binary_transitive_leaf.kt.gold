@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=56a80841e5441259 UNRESOLVED_REFERENCE@76:5
+//! verdict: kotlinc 2.5.0 reject h=56a80841e5441259 UNRESOLVED_REFERENCE@76:5
 //! options: -Xcontext-sensitive-resolution
 //! tests: K06016 sealed-when-binary-transitive-leaf
 //! expect: none

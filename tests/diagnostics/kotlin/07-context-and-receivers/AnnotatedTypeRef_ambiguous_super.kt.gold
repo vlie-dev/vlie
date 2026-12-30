@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=1a6708734705acbe AMBIGUOUS_SUPER@9:24
+//! verdict: kotlinc 2.5.0 reject h=1a6708734705acbe AMBIGUOUS_SUPER@9:24
 //! varies: annotated direct supertype
 @Target(AnnotationTarget.TYPE)
 annotation class Mark

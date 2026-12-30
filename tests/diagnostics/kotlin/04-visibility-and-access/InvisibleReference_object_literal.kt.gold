@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=259386ff0b51d1e4 INVISIBLE_REFERENCE@8:17 INVISIBLE_REFERENCE@9:24 INVISIBLE_REFERENCE@11:5 INVISIBLE_REFERENCE@13:5
+//! verdict: kotlinc 2.5.0 reject h=259386ff0b51d1e4 INVISIBLE_REFERENCE@8:17 INVISIBLE_REFERENCE@9:24 INVISIBLE_REFERENCE@11:5 INVISIBLE_REFERENCE@13:5
 class Hidden private constructor(val s: String)
 class Mixed internal constructor(val n: Int) { private constructor(s: String) : this(1) }
 open class Base private constructor(val n: Int) {

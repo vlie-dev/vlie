@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: name-resolution
-revised: 2026-12-20
+revised: 2026-12-29
 ---
 
 # Name Resolution requirements
@@ -369,11 +369,12 @@ name.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_implicit_receiver_extension_order.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 Kotlin implicit receivers MUST be searched from the innermost outward,
@@ -386,9 +387,10 @@ receiver outward and before a top-level declaration.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/DslMarkerHidesDispatchReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_hides_outer_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_in_nested_literals.kt,
   crates/vlie-resolve/src/receivers.rs]
@@ -397,7 +399,8 @@ When an inner implicit receiver's type carries a `@DslMarker`
 annotation, resolution MUST hide every outer implicit receiver whose
 type carries the same marker, the receivers of function literals
 included. A bare name MUST NOT reach a member of a hidden receiver or an
-extension through it. `this@label` still names the receiver.
+extension through it, and a call on a written receiver MUST NOT take a
+member extension from it. `this@label` still names the receiver.
 
 ## REQ-2526
 
@@ -666,7 +669,7 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs,
   crates/vlie-testsuite/tests/layers.rs,
@@ -687,6 +690,7 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/06-resolution/KtorRouteHandlerReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorTestApplicationReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionPropertyOnPlatformResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_priority.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_explicit_generic_callback_tower.kt,

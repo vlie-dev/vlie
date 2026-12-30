@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=ea9be1f37f29660a
+//! verdict: kotlinc 2.5.0 accept h=ea9be1f37f29660a EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@12:1 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@13:1 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@24:1 EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING@25:1
 //! expect: none
 //! tests: K06004 multiplatform-getter-contract
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

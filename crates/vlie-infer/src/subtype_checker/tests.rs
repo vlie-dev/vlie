@@ -1127,8 +1127,9 @@ fn sam_conversion_ignores_a_redeclared_object_public_method() {
 #[test]
 fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
     // Java converts a lambda to any interface with one abstract method (JLS
-    // 9.8); Kotlin only to a `fun interface` or a Java interface, as kotlinc
-    // rejects `val p: Plain = { }` for a Kotlin `interface Plain`.
+    // 9.8) that isn't sealed; Kotlin only to a `fun interface` or a Java
+    // interface, as kotlinc rejects `val p: Plain = { }` for a Kotlin
+    // `interface Plain`, and from 2.2 on to no sealed one.
     let mut db = TestDb::new();
     let (_sf, kotlin) = db.add_kotlin(
         "interface Plain { fun run() }\n\
@@ -1138,7 +1139,11 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
          interface PlainJavaBacked : Job\n\
          fun interface JavaBackedTask : Job",
     );
-    let (_sf, java) = db.add_java("interface Job { void run(); }");
+    let (_sf, java) = db.add_java(
+        "interface Job { void run(); }\n\
+         sealed interface Shape permits Open { void run(); }\n\
+         non-sealed interface Open extends Shape {}",
+    );
     db.seal_workspace();
     let target = |file, name| {
         let id = TypeId::new(
@@ -1171,6 +1176,13 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
         (kotlin, "JavaBackedTask", SamRule::Kotlin, true),
         (java, "Job", SamRule::Java, true),
         (java, "Job", SamRule::Kotlin, true),
+        (java, "Job", SamRule::Kotlin2_2, true),
+        (java, "Shape", SamRule::Java, false),
+        (java, "Shape", SamRule::Kotlin, true),
+        (java, "Shape", SamRule::Kotlin2_2, false),
+        (java, "Open", SamRule::Kotlin2_2, true),
+        (kotlin, "Plain", SamRule::Kotlin2_2, false),
+        (kotlin, "Task", SamRule::Kotlin2_2, true),
     ];
     for (file, name, rule, converts) in cases {
         let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL).with_sam_rule(rule);

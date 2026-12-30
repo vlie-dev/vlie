@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=c400c1223fd9c3f8 INVISIBLE_REFERENCE@12:5 INVISIBLE_REFERENCE@14:9
+//! verdict: kotlinc 2.5.0 reject h=c400c1223fd9c3f8 INVISIBLE_REFERENCE@12:5 INVISIBLE_REFERENCE@14:9
 // ===== file: a/One.kt =====
 package a
 

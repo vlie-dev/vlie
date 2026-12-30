@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=5be851e98d724407 CLASSIFIER_REDECLARATION@7:7 REDECLARATION@8:5
+//! verdict: kotlinc 2.5.0 reject h=5be851e98d724407 CLASSIFIER_REDECLARATION@7:7 REDECLARATION@8:5
 // No single-invocation kotlinc verdict: kotlinc compiles .kts scripts separately
 // from .kt sources in the same package.
 // ===== file: Other.kt =====

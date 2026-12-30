@@ -1,6 +1,6 @@
 //! tests: K15001 property-and-delegate-opt-in
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=966832268382ae9b
+//! verdict: kotlinc 2.5.0 accept h=966832268382ae9b
 @RequiresOptIn(level = RequiresOptIn.Level.ERROR)
 annotation class InternalApi
 

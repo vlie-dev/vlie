@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11003 builtins-are-java-serializable
-//! verdict: kotlinc 2.4.20 reject h=fa9acac556f622db ARGUMENT_TYPE_MISMATCH@20:18 ARGUMENT_TYPE_MISMATCH@21:18 ARGUMENT_TYPE_MISMATCH@22:18 ARGUMENT_TYPE_MISMATCH@23:15
+//! verdict: kotlinc 2.5.0 reject h=fa9acac556f622db ARGUMENT_TYPE_MISMATCH@20:18 ARGUMENT_TYPE_MISMATCH@21:18 ARGUMENT_TYPE_MISMATCH@22:18 ARGUMENT_TYPE_MISMATCH@23:15
 // The JVM classes of these builtins implement `java.io.Serializable`.
 enum class E { A }
 fun serializable(x: java.io.Serializable) {}

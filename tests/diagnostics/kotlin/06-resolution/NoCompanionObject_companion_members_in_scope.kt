@@ -1,6 +1,6 @@
 //! tests: K06009 companion-members-in-scope
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=4fd8329b6ce64748
+//! verdict: kotlinc 2.5.0 accept h=4fd8329b6ce64748
 open class Base {
     companion object {
         const val LIMIT = 10

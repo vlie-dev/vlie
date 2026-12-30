@@ -367,6 +367,14 @@ pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: E
 /// `returns(null) implies` contract facts recorded for `expr`.
 pub(super) fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
     if let Some(target) = super::resolve_narrow_target(ctx, expr) {
+        if let NarrowTarget::Local(local) = target
+            && let Some(imp) = ctx.refinements.implications(local)
+        {
+            let on_null = imp.on_null.clone();
+            for (t, narrowing) in on_null {
+                ctx.refinements.narrow_target(t, narrowing);
+            }
+        }
         ctx.refinements.narrow_target(target, Narrowing::Null);
     }
     if let Some(facts) = ctx.call_contract_narrowings.get(&expr) {

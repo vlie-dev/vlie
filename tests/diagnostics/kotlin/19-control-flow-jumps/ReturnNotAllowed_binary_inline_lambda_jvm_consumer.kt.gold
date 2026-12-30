@@ -1,6 +1,6 @@
 ## Source
 //! tests: K19009 binary-inline-lambda
-//! verdict: kotlinc 2.4.20 accept h=5ba256802f8a1679
+//! verdict: kotlinc 2.5.0 accept h=5ba256802f8a1679
 //! expect: none
 // ===== file: javaMain/FirstPrefix.kt =====
 // MODULE: javaMain ->

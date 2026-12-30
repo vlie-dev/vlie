@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06004 java-property-pairs-with-open-nullness
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=8673663b1e7241f2
+//! verdict: kotlinc 2.5.0 accept h=8673663b1e7241f2
 // ===== file: org/jetbrains/annotations/NotNull.java =====
 package org.jetbrains.annotations;
 

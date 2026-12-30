@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=a850f3d1b093f782
+//! verdict: kotlinc 2.5.0 accept h=492fe8f80b45f699
 //! expect: none
 //! tests: K12004 safe-call-equality-non-literal
 // ===== file: JavaKinds.java =====
@@ -18,7 +18,6 @@ object Kinds { val COMMA: Kind = Kind() }
 fun property(x: Node?) { if (x?.kind == Kinds.COMMA) x.use() }
 fun parameter(x: Node?, k: Kind) { if (x?.kind == k) consume(x) }
 fun call(x: Node?, k: () -> Kind) { if (x?.kind == k()) x.use() }
-fun javaObject(x: Node?) { if (x?.kind == JavaKinds.TOKEN) x.use() }
 fun loop(start: Node?, k: Kind) {
     var current = start
     while (current?.kind == k) {
@@ -36,12 +35,6 @@ fun entry(x: Node?, k: Kind) { when (x?.kind) { k -> x.use(); else -> Unit } }
 
 class Address(val scheme: String, val host: String)
 fun javaConstant(x: Address?): String = if (x?.scheme == JavaKinds.FILE) x.host else ""
-fun javaPlatform(x: Address?): String = if (x?.scheme == JavaKinds.PLATFORM) x.host else ""
-fun javaEntry(x: Address?): String = when (x?.scheme) {
-    JavaKinds.PLATFORM -> x.host
-    else -> ""
-}
-fun <T> generic(x: Address?, t: T): String = if (x?.scheme == t) x.host else ""
 
 fun takesAny(a: Any) = a
 fun <T : CharSequence?> literalForward(t: T): Any = if (t == "x") takesAny(t) else ""

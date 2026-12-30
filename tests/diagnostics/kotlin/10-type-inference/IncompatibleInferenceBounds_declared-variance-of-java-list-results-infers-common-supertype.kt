@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=890a1d8bcfe59854
+//! verdict: kotlinc 2.5.0 accept h=890a1d8bcfe59854
 //! tests: K10004 declared-variance-of-java-list-results-infers-common-supertype
 //! expect: none
 // ===== file: Animal.java =====

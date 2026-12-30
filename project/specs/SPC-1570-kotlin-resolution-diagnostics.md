@@ -254,13 +254,16 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   in-scope extension otherwise. A call on a receiver whose own type is
   `TypeKind::Error` reports nothing, because the receiver already
   carries the root-cause diagnostic and its unknown type can't show the
-  callee is missing, as kotlinc reports the receiver alone. A `for`
-  loop's synthetic `hasNext()` and `next()` (`SPC-0610`) each report
-  when the iterator's type lacks them. A Java generic call with explicit
-  type arguments supplies the substituted result type of the applicable
-  method to the following member and extension lookups (`SPC-0550`).
-  Nullable extension receivers remain available after this substitution;
-  a missing extension on a known receiver still reports `K06004`. An
+  callee is missing, as kotlinc reports the receiver alone. A member
+  call on a callable reference looks in its reflection class
+  (`SPC-0560`), so `Node::plain.get(node)` resolves and
+  `node::plain.set(2)` on a `val` reports. A `for` loop's synthetic
+  `hasNext()` and `next()` (`SPC-0610`) each report when the iterator's
+  type lacks them. A Java generic call with explicit type arguments
+  supplies the substituted result type of the applicable method to the
+  following member and extension lookups (`SPC-0550`). Nullable
+  extension receivers remain available after this substitution; a
+  missing extension on a known receiver still reports `K06004`. An
   applicable local receiver-function value, including an implicit lambda
   parameter, resolves through a written receiver without `K06004`. A
   Kotlin library callback supplies its declared, substituted lambda
@@ -428,6 +431,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   classes supply member extensions through their declaring bodies.
   Inapplicable property values leave later tower levels open
   (`SPC-0550`, REQ-9716).
+- A member extension function called on an implicit receiver takes any
+  implicit receiver in scope as its extension receiver, a function
+  literal's or a declaration's. Its dispatch receiver is the innermost
+  implicit receiver with the declaring class's members and supplies the
+  class's type arguments for the extension receiver, the parameters and
+  the result.
 - A call on a receiver of unknown type takes only an extension as its
   candidate, and reports nothing about how its arguments fit it. A
   written or implicit value receiver with an unresolved upper bound or
@@ -512,13 +521,14 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   calls, and ordinary calls through a lambda receiver. Synthesized
   convention calls use `K06015`. At least two signatures apply and there
   is no unique most specific signature. The applicable pool excludes
-  lower-priority Kotlin declarations requiring Java SAM conversion when
-  an ordinary candidate applies at the same level (SPC-0550).
-  Specificity compares the function types of converted SAM parameters.
-  For callable references, it compares declared extension receivers,
-  including local and captured extensions, alongside the function
-  parameters, using the same Kotlin signature constraints as ordinary
-  calls. Callable-reference applicability holds the enclosing
+  lower-priority Kotlin declarations, those annotated
+  `LowPriorityInOverloadResolution` and those requiring Java SAM
+  conversion, when an ordinary candidate applies at the same level
+  (SPC-0550). Specificity compares the function types of converted SAM
+  parameters. For callable references, it compares declared extension
+  receivers, including local and captured extensions, alongside the
+  function parameters, using the same Kotlin signature constraints as
+  ordinary calls. Callable-reference applicability holds the enclosing
   declaration's type parameters rigid, so a concrete argument cannot
   satisfy an unrelated enclosing type variable simply by satisfying its
   bound (SPC-0550). A more specific receiver can select a unique
@@ -665,29 +675,32 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   among the members of an implicit receiver, as a `with` literal or a
   smart cast gives one, and, for a call, the values of a function type
   with a receiver: an implicit receiver's accessible property or a value
-  in scope. However many such property and non-lexical values there are,
-  they count as one candidate. Receiver incompatibility includes
-  unsatisfied invariant type arguments of an inner class or its
-  enclosing class (`SPC-0550`). A receiver's members count across its
-  classes, supertypes and bounds, one for each signature, and one
-  declaration reached two ways counts once. The access is a property
-  read or write, `receiver.name` or `receiver?.name`, whose candidates
-  are the extension properties and functions of the name, or a call,
-  `receiver.name(...)`, `receiver?.name(...)`, `receiver name arg` or
-  `receiver[index]`, whose candidates are the extension functions. The
-  default imports are no such scope: kotlinc skips a default import
-  whose receiver doesn't fit, so an access that only default-imported
-  extensions of the name match, such as `sheet.trim()` on a class of the
-  project, reports `K06004`. Two or more such extensions across those
-  scopes, or one beside such a value, report `K11003`
-  (`NONE_APPLICABLE`). An `expect` declaration beside `actual` ones of
-  the name doesn't count, since the `actual` stands for the pair. A call
-  a loop or a destructuring declaration desugars to reports `K06004`. An
-  operator reports as a call through its receiver does, at the operator.
-  (REQ-5861, REQ-6456). A call of a lexical receiver-function value,
-  including an implicit lambda parameter, reports `K06011` when its
-  written receiver does not fit and it is the only candidate. Multiple
-  wrong-receiver candidates report `K11003` (REQ-8498).
+  in scope. The receiver type of a member extension of an implicit
+  receiver is read through that receiver: on a `Scope<String>`,
+  `fun List<T>.pick()` takes no `List<Int>`. However many such property
+  and non-lexical values there are, they count as one candidate.
+  Receiver incompatibility includes unsatisfied invariant type arguments
+  of an inner class or its enclosing class (`SPC-0550`). A receiver's
+  members count across its classes, supertypes and bounds, one for each
+  signature, and one declaration reached two ways counts once. The
+  access is a property read or write, `receiver.name` or
+  `receiver?.name`, whose candidates are the extension properties and
+  functions of the name, or a call, `receiver.name(...)`,
+  `receiver?.name(...)`, `receiver name arg` or `receiver[index]`, whose
+  candidates are the extension functions. The default imports are no
+  such scope: kotlinc skips a default import whose receiver doesn't fit,
+  so an access that only default-imported extensions of the name match,
+  such as `sheet.trim()` on a class of the project, reports `K06004`.
+  Two or more such extensions across those scopes, or one beside such a
+  value, report `K11003` (`NONE_APPLICABLE`). An `expect` declaration
+  beside `actual` ones of the name doesn't count, since the `actual`
+  stands for the pair. A call a loop or a destructuring declaration
+  desugars to reports `K06004`. An operator reports as a call through
+  its receiver does, at the operator. (REQ-5861, REQ-6456). A call of a
+  lexical receiver-function value, including an implicit lambda
+  parameter, reports `K06011` when its written receiver does not fit and
+  it is the only candidate. Multiple wrong-receiver candidates report
+  `K11003` (REQ-8498).
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.
@@ -815,12 +828,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   objects also conflict. The check applies to single-segment conditions
   only. (REQ-5866)
 - The sealed-object lookup follows the contract in `REQ-8525`, which
-  includes the transitive subtype closure. Kotlin 2.4.20 resolves the
-  name using the expected type as a qualifier, which can reject a bare
-  transitive singleton name or report an ordinary type incompatibility
-  in an arm for which Vlie finds competing sealed-object candidates. The
-  fixtures retain both Vlie's required behavior and the compiler's
-  recorded verdicts for these cases.
+  includes the transitive subtype closure. The reference kotlinc
+  resolves the name using the expected type as a qualifier, which can
+  reject a bare transitive singleton name or report an ordinary type
+  incompatibility in an arm for which Vlie finds competing sealed-object
+  candidates. The fixtures retain both Vlie's required behavior and the
+  compiler's recorded verdicts for these cases.
 - Message:
   `"Context-sensitive resolution is ambiguous. Qualify the name explicitly, e.g. '{0}.{1}'."`
 - Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR
@@ -1135,6 +1148,9 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `callable-reference-intersection-receiver`                   | `near-miss` | A smart-cast intersection allows a reference to a member of one component.                                                                   |
 | `K06004` | `callable-reference-array-receiver`                          | `near-miss` | An array value can reference a member through its applied class view.                                                                        |
 | `K06004` | `callable-reference-local-extension`                         | `near-miss` | A visible local extension function supplies a valid callable-reference name.                                                                 |
+| `K06004` | `member-reference-on-receiver`                               | `fires`     | A reference to a member or a property is called on a receiver as an extension.                                                               |
+| `K06004` | `reflection-member`                                          | `near-miss` | A member of the reflection class of a callable reference resolves.                                                                           |
+| `K06004` | `stored-extension-reference`                                 | `near-miss` | A stored extension reference has its reflection members and is called on a receiver.                                                         |
 | `K06004` | `disabled-context-shorthand`                                 | `gate`      | An unqualified enum entry is unresolved without the context-sensitive resolution feature.                                                    |
 | `K06004` | `enabled-context-shorthand`                                  | `gate`      | The same enum entry resolves with the feature enabled.                                                                                       |
 | `K06004` | `bare-entry`                                                 | `fires`     | an enum entry used as a bare member of an instance receiver                                                                                  |
@@ -1259,6 +1275,11 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `star-imported-tested-type`                                  | `fires`     | The type of a tested value does not decide an ambiguous name after `is`.                                                                     |
 | `K06008` | `star-imported-binary`                                       | `binary`    | A library class competes with another library's or the source's own.                                                                         |
 | `K06008` | `star-import-tiers`                                          | `near-miss` | A nearer scope, a renaming import, visibility, the nested class or the only value decides the name.                                          |
+| `K06008` | `low-priority-callback`                                      | `near-miss` | A low-priority function is passed over for a call whose lambda has no written parameter type.                                                |
+| `K06008` | `low-priority-constructor`                                   | `near-miss` | A constructor stands beside a low-priority function of its name.                                                                             |
+| `K06008` | `low-priority-farther-scope`                                 | `near-miss` | A low-priority member stands beside an applicable extension or top-level function.                                                           |
+| `K06008` | `low-priority-implicit-receiver`                             | `near-miss` | A low-priority member of an implicit receiver stands beside an outer scope's function.                                                       |
+| `K06008` | `low-priority-operator`                                      | `near-miss` | An indexed assignment of `null` stands beside a low-priority `set`.                                                                          |
 | `K06008` | `unknown-receiver`                                           | `unknown`   | The receiver cannot resolve; only the underlying missing name or type is reported.                                                           |
 | `K06008` | `recovery-across-calls`                                      | `recovery`  | Ambiguous member, constructor, local, and receiver-extension calls each report once.                                                         |
 | `K06008` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                             |
@@ -1353,6 +1374,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06011` | `generic-receiver-extension-chains`                          | `near-miss` | A generic extension on a collection of bounded values or on a covariant result alias accepts its inferred receiver.                          |
 | `K06011` | `wrong-receiver-extension`                                   | `fires`     | The wrong receiver extension call or access finds an extension whose receiver cannot accept the actual receiver.                             |
 | `K06011` | `wrong-receiver-extension-unrelated`                         | `fires`     | The wrong receiver extension unrelated call or access finds an extension whose receiver cannot accept the actual receiver.                   |
+| `K06011` | `bound-names-type-parameter`                                 | `near-miss` | An extension whose receiver's bound names another type parameter applies to a star-projected value.                                          |
 | `K06011` | `unknown-receiver`                                           | `unknown`   | The receiver cannot resolve; only the underlying missing name or type is reported.                                                           |
 | `K06011` | `recovery-across-receiver-scopes`                            | `recovery`  | The wrong receiver reports at each call and inference continues into the next function.                                                      |
 | `K06011` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                             |

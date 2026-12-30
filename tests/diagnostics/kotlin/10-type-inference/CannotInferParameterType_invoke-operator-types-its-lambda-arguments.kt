@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=ab80510f9e71286f INITIALIZER_TYPE_MISMATCH@17:19
+//! verdict: kotlinc 2.5.0 reject h=ab80510f9e71286f INITIALIZER_TYPE_MISMATCH@17:21
 //! tests: K10006 invoke-operator-types-its-lambda-arguments
 // The call of a value of a class type is the call of its `invoke` operator,
 // so a lambda argument takes its types from the operator's parameter.

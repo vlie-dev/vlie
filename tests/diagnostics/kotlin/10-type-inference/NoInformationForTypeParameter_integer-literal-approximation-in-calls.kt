@@ -1,6 +1,6 @@
 //! tests: K10003 integer-literal-approximation-in-calls
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=cda4cd85babea3c9
+//! verdict: kotlinc 2.5.0 accept h=cda4cd85babea3c9 RETURN_VALUE_NOT_USED@64:10
 // Integer literal types approximate inside the solver: Int by default, a
 // fitting upper bound such as Long or Byte when present, UInt/ULong for
 // unsigned literals, and Int?/Long? when combined with null.

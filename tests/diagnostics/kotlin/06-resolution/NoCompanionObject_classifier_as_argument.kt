@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=e0e8b2b801d9ca65 NO_COMPANION_OBJECT@8:10
+//! verdict: kotlinc 2.5.0 reject h=e0e8b2b801d9ca65 NO_COMPANION_OBJECT@8:10
 //! tests: K06009 classifier-as-argument
 class Widget
 

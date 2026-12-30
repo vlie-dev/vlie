@@ -1,6 +1,6 @@
 ## Source
 //! tests: K10006 java-sam-bounded-type-parameter
-//! verdict: kotlinc 2.4.20 reject h=8c32fe8e49f7835a UNRESOLVED_REFERENCE@39:9 CANNOT_INFER_VALUE_PARAMETER_TYPE@39:16
+//! verdict: kotlinc 2.5.0 reject h=8c32fe8e49f7835a UNRESOLVED_REFERENCE@39:9 CANNOT_INFER_VALUE_PARAMETER_TYPE@39:16
 // ===== file: repro/JavaEnv.java =====
 package repro;
 

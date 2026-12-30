@@ -1,6 +1,6 @@
 //! tests: K01035 entries
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=45444592be74bcb5
+//! verdict: kotlinc 2.5.0 accept h=45444592be74bcb5
 // A declaration, a `for` header and a lambda parameter take the same entries.
 @Target(AnnotationTarget.LOCAL_VARIABLE)
 annotation class Mark

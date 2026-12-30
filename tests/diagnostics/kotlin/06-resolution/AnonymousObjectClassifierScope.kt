@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=3729874df5fb370b UNRESOLVED_REFERENCE@12:32
+//! verdict: kotlinc 2.5.0 reject h=3729874df5fb370b UNRESOLVED_REFERENCE@12:32
 open class Parent {
     class Inherited
 }

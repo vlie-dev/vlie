@@ -1,5 +1,5 @@
 //! tests: K06004 local-declarations-before-members
-//! verdict: kotlinc 2.4.20 reject h=6c9055bf2d711d17 INITIALIZER_TYPE_MISMATCH@13:20 INITIALIZER_TYPE_MISMATCH@21:24
+//! verdict: kotlinc 2.5.0 reject h=6c9055bf2d711d17 INITIALIZER_TYPE_MISMATCH@13:22 INITIALIZER_TYPE_MISMATCH@21:26
 // A local declaration of a body around a use comes before the members of an
 // implicit receiver and of a class declared in that body.
 interface Named { var name: Int }

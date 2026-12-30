@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=5aa213f1e9099d09
+//! verdict: kotlinc 2.5.0 accept h=5aa213f1e9099d09
 //! at: K46001@42:20
 // ===== file: Model.java =====
 public class Model {}

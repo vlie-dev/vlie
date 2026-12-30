@@ -3,7 +3,7 @@
 //! tests: K29003 assignment-operator
 //! options: -Wextra
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=ef283b746b02598f CAN_BE_VAL@20:5 CAN_BE_VAL@22:5 CAN_BE_VAL@31:5
+//! verdict: kotlinc 2.5.0 accept h=ef283b746b02598f CAN_BE_VAL@20:5 CAN_BE_VAL@22:5 CAN_BE_VAL@31:5
 import java.util.ArrayList
 
 fun append() {

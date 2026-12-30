@@ -83,12 +83,11 @@ pub struct Cfg<'db> {
     /// lambda is definitely unassigned before its body (JLS 16.1.10), so its
     /// graph starts with every local possibly assigned.
     pub lambda_body: bool,
-    /// The blocks of a Kotlin lambda body's graph that end in an unlabeled
-    /// `return`, which returns from the enclosing function: no completion of
-    /// the lambda itself.
-    pub nonlocal_returns: Box<[BasicBlockId<'db>]>,
-    /// Abrupt loop exits from this graph, with their original HIR jump.
-    pub nonlocal_loop_exits: Box<[(ExprId<'db>, BasicBlockId<'db>)]>,
+    /// The blocks of a Kotlin lambda body's graph that end in a jump to a
+    /// graph around it, each with the jump: a `break` or `continue` of an
+    /// enclosing loop, or a `return` out of an enclosing lambda or of the
+    /// function around them. No completion of the lambda itself.
+    pub nonlocal_exits: Box<[(ExprId<'db>, BasicBlockId<'db>)]>,
 }
 
 /// The graph of a lambda body inside another graph. It shares the enclosing
@@ -200,9 +199,10 @@ pub enum CfgOp<'db> {
     Unassign(BindingId<'db>),
     /// A lambda appears here: the index of its graph in [`Cfg::nested`].
     Nested(u32),
-    /// The selected abrupt loop exit of a nested callback, carrying its own
-    /// flow state to the enclosing graph instead of the normal completion.
-    NestedLoopExit(u32, ExprId<'db>),
+    /// The jump of a nested lambda to this graph or one around it
+    /// ([`Cfg::nonlocal_exits`]), carrying its own flow state to the
+    /// enclosing graph instead of the normal completion.
+    NestedExit(u32, ExprId<'db>),
 }
 
 /// How control leaves a [`BasicBlock`].
@@ -275,23 +275,29 @@ impl<'db> Cfg<'db> {
         (self.locals.get(index) == Some(&binding)).then_some(index)
     }
 
-    /// Whether the body can complete normally: a reachable block falls off
-    /// its end, or ends in a `return` that is not a lambda's non-local one.
-    pub fn completes_normally(&self) -> bool {
-        let nonlocal: FxHashSet<_> = self.nonlocal_returns.iter().copied().collect();
-        crate::reachable_blocks(self)
+    /// The blocks among `reachable` that the body completes normally from:
+    /// one that falls off its end, or ends in a `return` that leaves the body
+    /// itself. A jump out of a lambda, to a graph around it, completes none.
+    pub fn normal_exits(&self, reachable: &FxHashSet<BasicBlockId<'db>>) -> Vec<BasicBlockId<'db>> {
+        let nonlocal: FxHashSet<_> = self.nonlocal_exits.iter().map(|(_, block)| block).collect();
+        self.predecessors(self.exit)
             .iter()
-            .any(|&b| match self.blocks[b].terminator {
-                Terminator::Goto(t) => {
-                    t == self.exit
-                        && !self
-                            .nonlocal_loop_exits
-                            .iter()
-                            .any(|(_, block)| *block == b)
-                }
-                Terminator::Return { .. } => !nonlocal.contains(&b),
-                _ => false,
+            .copied()
+            .filter(|pred| {
+                reachable.contains(pred)
+                    && !nonlocal.contains(pred)
+                    && match self.blocks[*pred].terminator {
+                        Terminator::Goto(target) => target == self.exit,
+                        Terminator::Return { .. } => true,
+                        _ => false,
+                    }
             })
+            .collect()
+    }
+
+    /// Whether the body can complete normally ([`Cfg::normal_exits`]).
+    pub fn completes_normally(&self) -> bool {
+        !self.normal_exits(&crate::reachable_blocks(self)).is_empty()
     }
 
     /// Number of tracked locals (bit-vector width for dataflow).

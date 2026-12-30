@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=245cfd396e073f6d
+//! verdict: kotlinc 2.5.0 accept h=245cfd396e073f6d
 fun equal(a: Int, b: Int): Boolean = a ==
     b
 

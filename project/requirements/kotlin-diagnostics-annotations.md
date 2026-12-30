@@ -16,7 +16,16 @@ revised: 2026-12-29
   [tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
   tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/DataCopyInGenericCallbacksIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/InheritedMemberOfOptedInSubclassIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/InheritedPublicMemberFromExperimentalSuperclassIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/LocalOptInScope.kt,
+  tests/diagnostics/kotlin/15-annotations/MarkedClassNamedByAliasIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/MarkedClassOfReceiverIsFlagged.kt,
+  tests/diagnostics/kotlin/15-annotations/ModuleOptInSuppressesUsage.kt,
+  tests/diagnostics/kotlin/15-annotations/ObjectOfMarkedSuperclassIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInOnEnclosingDeclarationIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInOnOneStatementLeavesTheNextFlagged.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInOnUseSiteIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_bare_property.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_classpath_marker.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_constant_level_property.kt,
@@ -32,11 +41,12 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_top_level_call.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_unresolved_call.kt,
   tests/diagnostics/kotlin/15-annotations/PropertyUseSiteTargetOptInBoundary.kt,
+  tests/diagnostics/kotlin/15-annotations/StatementOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/PropertyDelegateAndInitializerOptInIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_warning_level.kt]
 
 When a resolved Kotlin call or property read reaches a source or
 classpath API marked with an error-level opt-in requirement and no
-enclosing opt-in or propagated marker covers it, HIR analysis MUST
-report K15001 OptInUsageError. An omitted marker level defaults to
-ERROR.
+enclosing opt-in, propagated marker or module compilation option
+(`-opt-in`) that names the marker covers it, HIR analysis MUST report
+K15001 OptInUsageError. An omitted marker level defaults to ERROR.

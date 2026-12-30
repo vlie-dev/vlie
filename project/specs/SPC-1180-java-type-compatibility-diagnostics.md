@@ -144,7 +144,7 @@ in theme `08` and 15 files in other themes target the rule.
 | `J08017` | `DeconstructionPatternVarNotAllowed`            | Error   | —                   | 2        | `vlie-infer`                  |
 | `J08018` | `IncorrectNumberOfNestedPatterns`               | Error   | —                   | 4        | `vlie-infer`                  |
 | `J08019` | `LambdaBodyNotStatementExpression`              | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08020` | `NotAFunctionalInterface`                       | Error   | —                   | 5        | `vlie-infer`                  |
+| `J08020` | `NotAFunctionalInterface`                       | Error   | —                   | 6        | `vlie-infer`                  |
 | `J08021` | `FunctionalInterfaceWithoutAbstractMethod`      | Error   | —                   | 4        | `vlie-infer`                  |
 | `J08022` | `FunctionalInterfaceWithSeveralAbstractMethods` | Error   | —                   | 5        | `vlie-infer`                  |
 | `J08023` | `IncompatibleFunctionDescriptors`               | Error   | —                   | 5        | `vlie-infer`                  |
@@ -712,12 +712,13 @@ a `void` function type whose body is not a statement expression
 - **javac ref:** `compiler.err.prob.found.req` (fragment
   `compiler.misc.not.a.functional.intf`)
 - **Message**:
-  `"'{0}' is no interface, so a lambda or method reference can't implement it. Target a functional interface."`,
+  `"'{0}' is no functional interface, so a lambda or method reference can't implement it. Target an interface with one abstract method that isn't sealed."`,
   where `{0}` is the target type.
 
 Fires in `vlie-infer/src/walk/functional.rs` (`report_not_functional`)
 at a lambda or method reference whose target type is a class, enum,
-record, or annotation interface (REQ-5464, JLS 9.8, 15.13.2, 15.27.3).
+record, annotation interface, or interface declared `sealed` (REQ-5464,
+JLS 9.8, 15.13.2, 15.27.3).
 
 ### J08021 FunctionalInterfaceWithoutAbstractMethod
 
@@ -1228,6 +1229,7 @@ that target under both kinds when it covers both properties.
 | `J08019` | `parenthesized-statement-expression`                               | `fires`      | `() -> (next())` and `() -> (count = 2)` for a `Runnable`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J08019` | `statement-expression-bodies`                                      | `near-miss`  | near miss: a call, an assignment, an increment and a creation for a `Runnable`, and a parenthesized call for an `IntSupplier`                                                                                                                                                                                                                                                                                                                                                                                   |
 | `J08020` | `class-target`                                                     | `fires`      | a lambda and a method reference for an abstract class                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `J08020` | `sealed-target`                                                    | `fires`      | a lambda and a method reference for a sealed interface, beside a non-sealed interface that extends it                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J08020` | `functional-targets`                                               | `near-miss`  | near miss: an interface redeclaring its inherited method, one redeclaring `Object` methods, one overriding with a default, `Comparator`, and intersections with `Serializable` and `Cloneable`                                                                                                                                                                                                                                                                                                                  |
 | `J08021` | `marker-interface`                                                 | `fires`      | a lambda for an interface with no method                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J08021` | `default-overrides-the-abstract-method`                            | `fires`      | a lambda for an interface whose default overrides `Runnable.run`                                                                                                                                                                                                                                                                                                                                                                                                                                                |

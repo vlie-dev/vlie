@@ -3,7 +3,7 @@
 //! tests: K01039 code-after-the-fault
 //! tests: K01045 code-after-the-fault
 //! tests: K01046 code-after-the-fault
-//! verdict: kotlinc 2.4.20 reject h=6b540cc41626e8a5 SYNTAX@8:41 SYNTAX@9:42 SYNTAX@11:7 SYNTAX@12:45 SYNTAX@14:34 SYNTAX@15:52 SYNTAX@16:17 SYNTAX@17:43
+//! verdict: kotlinc 2.5.0 reject h=6b540cc41626e8a5 SYNTAX@8:41 SYNTAX@9:42 SYNTAX@11:7 SYNTAX@12:45 SYNTAX@14:34 SYNTAX@15:52 SYNTAX@16:17 SYNTAX@17:43
 // Each place that needs a body or an operand reports a missing one.
 fun whenBranch(x: Int) { when (x) { 1 -> } } //~ K01025 when-branch
 fun whenElse(x: Int) { when (x) { else -> } } //~ K01025 when-else

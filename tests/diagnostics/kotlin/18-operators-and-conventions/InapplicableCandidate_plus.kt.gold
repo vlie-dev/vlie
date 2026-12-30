@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=1d7b03e8d905c6e0 NONE_APPLICABLE@19:7 NONE_APPLICABLE@20:7 NONE_APPLICABLE@21:5 ARGUMENT_TYPE_MISMATCH@22:7 NONE_APPLICABLE@23:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@24:7 UNRESOLVED_REFERENCE@25:10
+//! verdict: kotlinc 2.5.0 reject h=1d7b03e8d905c6e0 NONE_APPLICABLE@19:7 NONE_APPLICABLE@20:7 NONE_APPLICABLE@21:5 ARGUMENT_TYPE_MISMATCH@22:7 NONE_APPLICABLE@23:7 UNRESOLVED_REFERENCE_WRONG_RECEIVER@24:7 UNRESOLVED_REFERENCE@25:10
 // Operators exist and none takes the operands: kotlinc reports the operator
 // when several functions, or one extension, don't fit. When it is one member,
 // or one overload of the number of indices, it reports the argument, for

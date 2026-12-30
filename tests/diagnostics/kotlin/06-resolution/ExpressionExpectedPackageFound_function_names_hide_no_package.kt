@@ -1,6 +1,6 @@
 //! tests: K06010 function-names-hide-no-package
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=38c621bf70eec162
+//! verdict: kotlinc 2.5.0 accept h=38c621bf70eec162
 // ===== file: Objects.kt =====
 package a
 

@@ -106,8 +106,8 @@ cargo xtask oracle --javac-examples tests/.cache/java/test/langtools/tools/javac
 
 | Mode                  | Inputs                                                  | Compilers invoked                                                                                          | Staging directory               | Report path                                            |
 | --------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
-| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), `kotlinc` on `PATH`                                                         | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)          |
-| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | `kotlinc` on `PATH` (per module, or single `-Xmulti-platform` run for refining fragments, passing `.java`) | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)          |
+| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), reference `kotlinc`                                                         | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)          |
+| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | Reference `kotlinc` (per module, or single `-Xmulti-platform` run for refining fragments, passing `.java`) | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)          |
 | `--project`           | Synced Java projects with `.vlie/project.json`          | Pinned `javac` via `FullPathJavac.java` (or JDK)                                                           | Per-project scratch (cleaned)   | `<out>/<name>/<setting>/report.json`                   |
 | `--javac-examples`    | OpenJDK `test/langtools/tools/javac/diags/examples` dir | Pinned `javac` via `JavacVerdict.java` + `CaptureKit`                                                      | `target/oracle/examples/run`    | `--out` (default `target/oracle/examples/report.json`) |
 
@@ -603,12 +603,16 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 
 - **Pinned javac (`REQ-9793`, `REQ-9794`).** Every mode that invokes
   `javac` (default/`--isolate` with Java inputs, `--project`, and
-  `--javac-examples`) resolves the exact version pinned in
-  `tests/oracle/reference.toml` (currently `27.0.1.1`).
-  `jdk::reference_jdk` checks `--java`, `JAVA_HOME`, `PATH`, and
-  `~/.cache/vlie/jdk/<version>` in order, accepting a JDK only when
-  `javac -version` matches the pinned version verbatim. No JDK, build
-  tool, or corpus source is vendored in the repository.
+  `--javac-examples`) resolves the exact version of the
+  [reference javac](SPC-0790-gold-test-harness.md#reference-compilers).
+  Every mode that invokes `kotlinc` runs the reference kotlinc of the
+  same section, and in the default and `--isolate` modes a Kotlin input
+  whose `//!` header states a `language-version:` compiles with the
+  compiler of that version, at that version, in a Vlie module of that
+  language version. `jdk::reference_jdk` checks `--java`, `JAVA_HOME`,
+  `PATH`, and `~/.cache/vlie/jdk/<version>` in order, accepting a JDK
+  only when `javac -version` matches the pinned version verbatim. No
+  JDK, build tool, or corpus source is vendored in the repository.
 - **Network access (`REQ-9795`).** If no installed or cached JDK matches
   the pin (and `--java` was not passed), `jdk::download` queries the
   Adoptium v3 API (`https://api.adoptium.net/v3/assets/version/...`),

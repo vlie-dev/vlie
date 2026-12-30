@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=af247d6e8cc05b6e
+//! verdict: kotlinc 2.5.0 accept h=af247d6e8cc05b6e
 // Reduced from Hamkrest's conjunction of function references (#3498).
 import kotlin.reflect.KFunction1
 

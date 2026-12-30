@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10005 self-bounded-type-parameter
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=525e6139a55bdd41
+//! verdict: kotlinc 2.5.0 accept h=525e6139a55bdd41
 // A bound that names its own variable is met by the class whose supertype
 // arguments name the class.
 interface Cell<T>

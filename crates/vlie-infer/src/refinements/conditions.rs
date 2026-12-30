@@ -297,9 +297,11 @@ fn is_non_null_equality_literal<'db>(ctx: &InferenceContext<'db>, operand: ExprI
     }
 }
 
-/// Kotlin treats types without a nullable marker as non-null, including
-/// platform types and unmarked type parameters. Java retains its
-/// literal-based transfer. Unresolved expressions prove nothing.
+/// Before language version 2.5, Kotlin treats types without a nullable
+/// marker as non-null, including platform types and unmarked type parameters.
+/// From 2.5 on, neither a platform type nor a type parameter that can hold
+/// null proves the other operand non-null. Java retains its literal-based
+/// transfer. Unresolved expressions prove nothing.
 fn equality_value_is_non_null<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db>) -> bool {
     match &ctx.bwsm.body.exprs[operand] {
         Expr::StringConcat(_) => true,
@@ -309,10 +311,35 @@ fn equality_value_is_non_null<'db>(ctx: &InferenceContext<'db>, operand: ExprId<
                     .table
                     .peek_resolved(&ctx.expr_ty(operand), ctx.db)
                     .is_some_and(|ty| {
-                        !ty.has_error(ctx.db)
-                            && ty.nullability(ctx.db) != vlie_types::Nullability::Nullable
+                        !ty.has_error(ctx.db) && compares_as_non_null(ctx, operand, ty)
                     })
         }
+    }
+}
+
+fn compares_as_non_null<'db>(
+    ctx: &InferenceContext<'db>,
+    operand: ExprId<'db>,
+    ty: Type<'db>,
+) -> bool {
+    use vlie_types::Nullability;
+
+    let version = vlie_salsa::resolve_target_versions(ctx.db, ctx.file).kotlin;
+    if version < vlie_common::KotlinVersion::V2_5 {
+        return ty.nullability(ctx.db) != Nullability::Nullable;
+    }
+    match ty.nullability(ctx.db) {
+        Nullability::NotNull => !crate::kotlin_view::holds_null(ctx.db, ctx.view, ty),
+        // kotlinc types a Java constant as non-null.
+        Nullability::Unknown => vlie_resolve::constant::kotlin_constant_value_in(
+            ctx.db,
+            ctx.func,
+            &ctx.bwsm,
+            ctx.fim(),
+            operand,
+        )
+        .is_some(),
+        Nullability::Nullable => false,
     }
 }
 
@@ -350,6 +377,23 @@ fn atomic_facts<'db>(
             if ctx.fim().language != Language::Java {
                 facts.outcome(!negated).extend(type_facts(ctx, *expr, ty));
                 if let Some(target) = resolve_narrow_target(ctx, place_read(body, *expr)) {
+                    if let NarrowTarget::Local(local) = target {
+                        let mut visited = FxHashSet::default();
+                        let mut cur = local;
+                        while visited.insert(cur)
+                            && let Some(imp) = ctx.refinements.implications(cur)
+                            && let Some(aliased) = &imp.alias_of
+                        {
+                            facts
+                                .outcome(*negated)
+                                .push((aliased.clone(), Narrowing::IsNotType(ty)));
+                            if let NarrowTarget::Local(next) = aliased {
+                                cur = *next;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
                     facts
                         .outcome(*negated)
                         .push((target, Narrowing::IsNotType(ty)));
@@ -372,6 +416,11 @@ fn atomic_facts<'db>(
             if let Some(subject) = subject {
                 facts.outcome(!equal).extend(non_null_facts(ctx, subject));
                 if let Some(target) = resolve_narrow_target(ctx, subject) {
+                    if let NarrowTarget::Local(local) = target
+                        && let Some(imp) = ctx.refinements.implications(local)
+                    {
+                        facts.outcome(equal).extend(imp.on_null.iter().cloned());
+                    }
                     facts.outcome(equal).push((target, Narrowing::Null));
                 }
                 if let Some(contract) = ctx.call_contract_narrowings.get(&subject) {
@@ -412,6 +461,14 @@ fn atomic_facts<'db>(
             if let Some(contract) = ctx.call_contract_narrowings.get(&call) {
                 facts.positive.extend(contract.on_true.iter().cloned());
                 facts.negative.extend(contract.on_false.iter().cloned());
+            }
+        }
+        Expr::LocalRef(_) | Expr::Path(_) if ctx.fim().language != Language::Java => {
+            if let Some(NarrowTarget::Local(binding)) = resolve_narrow_target(ctx, id)
+                && let Some(imp) = ctx.refinements.implications(binding)
+            {
+                facts.positive.extend(imp.on_true.iter().cloned());
+                facts.negative.extend(imp.on_false.iter().cloned());
             }
         }
         Expr::NotNullAssert(inner) => {

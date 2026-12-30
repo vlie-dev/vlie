@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=9fe74df0c3ace500
+//! verdict: kotlinc 2.5.0 accept h=9fe74df0c3ace500
 //! tests: K10003 infer-control-flow
 //! expect: none
 fun ifExpr(x: Boolean) = if (x) 1 else 2

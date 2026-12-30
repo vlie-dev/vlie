@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=6320db8dfb8e05e5
+//! verdict: kotlinc 2.5.0 accept h=6320db8dfb8e05e5 RETURN_VALUE_NOT_USED_COERCION@64:30
 // ===== file: JavaFactoryAndExtract.java =====
 import java.util.List;
 import java.util.Map;

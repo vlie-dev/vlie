@@ -1,6 +1,6 @@
 //! tests: K04001 protected-exposure
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e49a593a5158883b
+//! verdict: kotlinc 2.5.0 accept h=e49a593a5158883b
 internal class Module
 
 abstract class Holder<T>

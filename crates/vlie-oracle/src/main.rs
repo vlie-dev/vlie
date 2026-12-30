@@ -20,6 +20,7 @@
 )]
 
 mod jdk;
+mod kotlinc;
 mod oracle;
 mod verdict;
 
@@ -40,7 +41,8 @@ struct Cli {
 enum Command {
     /// Compare `vlie check` with `javac` and `kotlinc` on the same files.
     Oracle(oracle::OracleArgs),
-    /// Record javac's verdict in each Java diagnostics fixture's header.
+    /// Record the reference compiler's verdict in each diagnostics fixture's
+    /// header.
     Verdict(verdict::VerdictArgs),
 }
 

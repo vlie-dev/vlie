@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=da42f5402b1b665d
+//! verdict: kotlinc 2.5.0 accept h=da42f5402b1b665d
 //! tests: K06004 companion-and-package-qualified-calls
 //! expect: none
 package forms

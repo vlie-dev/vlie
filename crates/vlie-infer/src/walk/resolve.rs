@@ -4684,6 +4684,8 @@ pub(super) struct SelectedField<'db> {
 }
 
 /// Record the selected field and apply the getter contract on a Kotlin read.
+/// `receiver` is the value it is read from: where the receiver names a
+/// classifier, that object or its companion object.
 fn record_selected_field<'db>(
     ctx: &mut InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -4695,11 +4697,9 @@ fn record_selected_field<'db>(
         .field_resolutions
         .insert(expr, Some((field.owner, field.member_index)));
     if !super::flow::is_java(ctx) {
-        if !ctx.in_progress.is_type_name(receiver_expr) {
-            ctx.in_progress
-                .dispatch_receiver_types
-                .insert(expr, receiver);
-        }
+        ctx.in_progress
+            .dispatch_receiver_types
+            .insert(expr, receiver);
         super::contract_returns::apply_getter_contracts(
             ctx,
             expr,
@@ -4712,6 +4712,27 @@ fn record_selected_field<'db>(
             },
         );
     }
+}
+
+/// Whether the class `tid` declares a field or property named `name` itself.
+fn declares_value_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &str) -> bool {
+    use vlie_def::{MemberDeclKind, MemberItem};
+    if vlie_hir::is_local_or_anonymous(ctx.db, tid) {
+        return vlie_hir::local_or_anon_members(ctx.db, tid).is_some_and(|members| {
+            members.iter().any(|member| match member {
+                MemberItem::Field(f) => f.name.as_str() == name,
+                MemberItem::Property(p) => p.name.as_str() == name,
+                _ => false,
+            })
+        });
+    }
+    ctx.type_decl(tid).members(ctx.db).iter().any(|m| {
+        m.name.as_str() == name
+            && matches!(
+                m.kind,
+                MemberDeclKind::Property { .. } | MemberDeclKind::Field { .. }
+            )
+    })
 }
 
 /// The field or property `name` that the class of `receiver_t` or a supertype
@@ -4786,7 +4807,8 @@ pub(super) fn select_field_for_use<'db>(
     }
     // Not found among accessible direct members — walk the supertypes. A Java
     // access selects the field `java_inherited_field_owner` names; Kotlin
-    // selects the first accessible supertype match (skipping inherited Java
+    // selects the first accessible supertype match, a property before those
+    // it overrides (skipping inherited Java
     // fields once a closer Java field was seen), falling back to an
     // inaccessible match only if no accessible one exists.
     let java_owner = if is_java {
@@ -4794,9 +4816,15 @@ pub(super) fn select_field_for_use<'db>(
     } else {
         None
     };
-    for &super_ty in
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t).iter()
-    {
+    let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t);
+    let ordered = if is_java {
+        supers.to_vec()
+    } else {
+        super::call::overriders_first(ctx, &supers, &|class| {
+            declares_value_named(ctx, class, name)
+        })
+    };
+    for &super_ty in &ordered {
         let TypeKind::Applied { base: owner, .. } = super_ty.kind(ctx.db) else {
             continue;
         };
@@ -4806,6 +4834,9 @@ pub(super) fn select_field_for_use<'db>(
         let Some((ty, index)) = lookup_field_in_type(ctx, *owner, name, scope) else {
             continue;
         };
+        if super::call::replaced_by_delegation(ctx, *base, &ordered, (*owner, index)) {
+            continue;
+        }
         let is_property = !is_java && is_kotlin_property(ctx, *owner, index);
         if !is_java && saw_field && !is_property {
             continue;
@@ -6119,7 +6150,6 @@ fn kotlin_classifier_value<'db>(
     }
 }
 
-/// True when the Kotlin classifier expression `expr` stands in **value
 /// Whether a Kotlin classifier itself denotes a singleton value.
 pub(super) fn is_singleton_classifier<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     match ty.kind(ctx.db) {
@@ -6886,6 +6916,13 @@ pub(super) fn member_closure_complete<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
 ) -> bool {
+    // The class of a function type declares `invoke` alone, and its
+    // supertypes nothing beyond `Any`.
+    if let TypeKind::Applied { base, .. } = receiver_t.kind(ctx.db)
+        && crate::subtype_checker::is_kotlin_function_class(ctx.db, *base)
+    {
+        return true;
+    }
     let mut chain = vec![receiver_t];
     chain.extend(
         crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
@@ -6894,32 +6931,26 @@ pub(super) fn member_closure_complete<'db>(
     );
 
     for ty in chain {
-        let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+        match ty.kind(ctx.db) {
+            TypeKind::Function { .. } if !super::flow::is_java(ctx) => continue,
+            TypeKind::Applied { base, .. } => match base.origin(ctx.db) {
+                DeclOrigin::Source(_) | DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+                    if !vlie_resolve::resolved_supertypes_complete(ctx.db, *base) {
+                        return false;
+                    }
+                }
+                _ => {
+                    // A builtin's member table is complete; any other bytecode ancestor
+                    // is an unknown gap.
+                    if vlie_def::is_kotlin_builtin(&base.fqn(ctx.db)) {
+                        continue;
+                    }
+                    return false;
+                }
+            },
             // A non-nominal ancestor (type parameter, intersection, …) cannot be
             // inspected for members here — treat as an unknown gap.
-            return false;
-        };
-        let DeclOrigin::Source(file_id) = base.origin(ctx.db) else {
-            // A builtin's member table is complete; any other bytecode ancestor
-            // is an unknown gap.
-            if vlie_def::is_kotlin_builtin(&base.fqn(ctx.db)) {
-                continue;
-            }
-            return false;
-        };
-        let Some(sf) = ctx.db.lookup_file(file_id) else {
-            return false;
-        };
-        let owner_fqn = base.fqn(ctx.db);
-        let fim = vlie_resolve::file_import_map(ctx.db, sf);
-        let tree = ctx.declarations(sf);
-        let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner_fqn) else {
-            return false;
-        };
-        for r in cls.interfaces.iter().chain(cls.superclass.as_ref()) {
-            if vlie_resolve::resolve_type_ref_to_id(ctx.db, &fim, r).is_none() {
-                return false;
-            }
+            _ => return false,
         }
     }
     true

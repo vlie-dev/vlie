@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06001 type-alias-argument-and-nullability-are-kept
-//! verdict: kotlinc 2.4.20 reject h=f59cfbbedbdb1b28 INITIALIZER_TYPE_MISMATCH@11:16 UNSAFE_CALL@14:40 UNSAFE_CALL@16:47
+//! verdict: kotlinc 2.5.0 reject h=f59cfbbedbdb1b28 INITIALIZER_TYPE_MISMATCH@11:20 UNSAFE_CALL@14:40 UNSAFE_CALL@16:47
 package p
 
 interface Callback { fun call(): Int }

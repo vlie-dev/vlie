@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=f8244cd44fdc9146
+//! verdict: kotlinc 2.5.0 accept h=f8244cd44fdc9146
 //! expect: none
 open class BaseRule(val cfg: Any, val desc: String)
 fun mkCfg(vararg p: Pair<String, Any>): Any = p

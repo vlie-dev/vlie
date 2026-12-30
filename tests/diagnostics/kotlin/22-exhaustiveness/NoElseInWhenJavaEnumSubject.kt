@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=300592655a83e608 NO_ELSE_IN_WHEN@11:29
+//! verdict: kotlinc 2.5.0 reject h=300592655a83e608 NO_ELSE_IN_WHEN@11:29
 //! from: compiler/testData/diagnostics/tests/unqualifiedEnum/incorrectJava.kt
 // ===== file: JavaEnum.java =====
 public enum JavaEnum {

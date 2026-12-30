@@ -1097,7 +1097,13 @@ discard so interrupted model recovery preserves generator
 incompleteness. Sync persists attribution before starting the model
 task. A malformed sidecar causes the interrupted model to be discarded
 and rebuilt. Failures to save the outcome are logged. Android boot
-archives carry a path without Maven coordinates.
+archives carry a path without Maven coordinates. compilations share the
+selected variant's boot classpath. When the Android plugin cannot supply
+it, sync looks for the configured compile SDK in the plugin SDK
+directory, `local.properties`, or the Android SDK environment variables.
+A missing required platform is reported against each affected
+compilation and marks its classpath incomplete. An installed SDK for a
+different API level cannot satisfy that platform requirement.
 
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
 compiler versions, arguments, JVM target, plugins and plugin options and
@@ -1319,11 +1325,11 @@ orchestrates Tier 2 extraction (REQ-8721):
    `sync_gradle` and `sync_maven` sync one build alone, merging no
    nested build, and write its model the same way.
 4. **Default-build operational guardrail**: Default-build sync
-   (including source generation) targets full sync of the five-project
-   probe set within 3x baseline wall time (minimum of 5 runs). Unbuilt
-   files remain in the workspace so navigation into test inputs and
-   inactive-profile modules continues to work while `Error`-severity
-   diagnostics are dropped.
+   (including source generation) targets full sync of the five projects
+   `bench daemon` measures within 3x baseline wall time (minimum of 5
+   runs). Unbuilt files remain in the workspace so navigation into test
+   inputs and inactive-profile modules continues to work while
+   `Error`-severity diagnostics are dropped.
 5. **Working-set preservation**: `sync`, `sync_gradle` and `sync_maven`
    all write through `publish` and `write_synced`, which gives a model
    synced with no working set the one the model on disk names, so a sync
@@ -1604,21 +1610,26 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
   comes from deduplicating every JAR and class directory once in
   `jar_pool` (keyed by absolute path via `internJar`, REQ-8701) and
   skipping artifact resolution for standard-source-set modules with no
-  source roots, no existing unanalyzed compiler output, and no
-  source-bearing compile task writing a declared unanalyzed output.
-  These modules keep their `module_deps` through the resolution result's
-  project components and selected variants (REQ-8702). A variant's
-  declared outgoing artifacts are matched to the output index;
-  source-set variant names and declared project dependencies supply
-  edges when older Gradle releases expose less metadata. This path does
-  not resolve consumer artifact views, task classpaths, processor paths,
-  or detached source attachment configurations. Source-bearing and
-  bytecode-bearing modules resolve their compile classpaths and source
-  attachments. Parallel subproject resolution is avoided because
-  Gradle's cross-project configuration locks serialize or fail
-  (`"was attempted without an exclusive lock"`). Source sets resolve
-  leniently via `lenientConfiguration.getArtifacts` and
-  `conf.incoming.artifactView { it.lenient = true }` inside `catch`
+  Java or Kotlin source roots, no existing unanalyzed compiler output,
+  no source-bearing compile task writing a declared unanalyzed output,
+  and no incoming declared project dependency. Resource roots do not
+  count as language roots. Kotlin extension source and generated roots
+  are discovered before deciding whether standard source sets have
+  classpath readers. The init script computes the project dependency
+  readers from declared configurations without resolving them, and
+  recomputes the skip on every sync. These modules keep their
+  `module_deps` through the resolution result's project components and
+  selected variants (REQ-8702). A variant's declared outgoing artifacts
+  are matched to the output index; source-set variant names and declared
+  project dependencies supply edges when older Gradle releases expose
+  less metadata. This path does not resolve consumer artifact views,
+  task classpaths, processor paths, or detached source attachment
+  configurations. Source-bearing and bytecode-bearing modules resolve
+  their compile classpaths and source attachments. Parallel subproject
+  resolution is avoided because Gradle's cross-project configuration
+  locks serialize or fail (`"was attempted without an exclusive lock"`).
+  Source sets resolve leniently via `lenientConfiguration.getArtifacts`
+  and `conf.incoming.artifactView { it.lenient = true }` inside `catch`
   blocks so a single failing artifact transform or subproject does not
   forfeit the entire project's classpath, and each branch resolves
   independently, so one failing never drops what another resolved.
@@ -1667,7 +1678,9 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
   their associated source sets. A module without source roots resolves
   and reports the compile classpaths of its source sets with existing
   unanalyzed compiler outputs or source-bearing compile tasks writing
-  declared unanalyzed outputs. The other source sets contribute module
+  declared unanalyzed outputs. A module referenced by another project's
+  declared dependency resolves its compile classpaths and source JARs
+  even without language roots. The other source sets contribute module
   edges without pooled classpath entries. A Kotlin target, source set or
   compilation whose reading throws is reported as
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
@@ -2180,15 +2193,17 @@ absent (AGP 9+), `vlieGenerate` and `vlieProjectModel` fall back
 directly to `compileDebugJavaWithJavac`,
 `compileDebugUnitTestJavaWithJavac`, and
 `compileDebugAndroidTestJavaWithJavac` (and lenient
-`debug*CompileClasspath` configurations). Every compilation's classpath
-starts with the module's boot classpath, seeded first from
-`compileDebugJavaWithJavac?.options?.bootstrapClasspath?.files`, then
-`androidExt.bootClasspath`, and finally `android.jar` under
-`$ANDROID_HOME/platforms` or `$ANDROID_SDK_ROOT/platforms` matching
-`androidExt.compileSdk` or `androidExt.compileSdkVersion`, else the
-installed platform of the highest API level (`android-34` above
-`android-9`), and a module with no platform installed gets none and
-keeps the rest of its model.
+`debug*CompileClasspath` configurations). Java and Kotlin Android
+compilations share the selected variant's boot classpath, seeded from
+its Java compile task's `options.bootstrapClasspath.files`, then
+`androidExt.bootClasspath`. If needed, sync looks for `android.jar` in
+the platform directory matching `androidExt.compileSdk` or
+`androidExt.compileSdkVersion` exactly. The SDK location comes from
+`androidExt.sdkDirectory`, `sdk.dir` in the root project's
+`local.properties`, `$ANDROID_HOME`, or `$ANDROID_SDK_ROOT`, in that
+order. A different API level cannot satisfy the configured platform.
+When the required platform is unavailable, sync reports the missing SDK
+and sets `classpath_incomplete: true` on the affected compilations.
 
 ### Bazel sync
 

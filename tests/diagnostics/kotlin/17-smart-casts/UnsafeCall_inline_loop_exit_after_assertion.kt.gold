@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=2ec85a2a5313677e
+//! verdict: kotlinc 2.5.0 accept h=2ec85a2a5313677e
 //! expect: none
 //! tests: K12004 inline-loop-exit-after-assertion
 fun inlineBreak(value: String?, stop: Boolean): Int {

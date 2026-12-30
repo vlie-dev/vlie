@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=d07158802067cf8b UNRESOLVED_REFERENCE@9:20 UNRESOLVED_REFERENCE@15:25 SMARTCAST_IMPOSSIBLE@22:12 SMARTCAST_IMPOSSIBLE@28:12
+//! verdict: kotlinc 2.5.0 reject h=d07158802067cf8b UNRESOLVED_REFERENCE@9:20 UNRESOLVED_REFERENCE@15:25 SMARTCAST_IMPOSSIBLE@22:12 SMARTCAST_IMPOSSIBLE@28:12
 interface Origin
 interface Detail { val label: String?; val number: Int; fun count(): Int }
 class Holder(val item: Origin)

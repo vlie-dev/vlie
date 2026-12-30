@@ -1,6 +1,6 @@
 ## Source
 //! tests: K11003 java-generic-member-platform-arguments
-//! verdict: kotlinc 2.4.20 accept h=f4dbcdd792acd5e9
+//! verdict: kotlinc 2.5.0 accept h=f4dbcdd792acd5e9
 //! expect: none
 // ===== file: j/Holder.java =====
 package j;

@@ -27,7 +27,6 @@ pub(in crate::walk) struct KotlinCandidate<'db> {
     pub(super) extension_receiver_has_error: bool,
     pub(super) context_parameters: Vec<Type<'db>>,
     modifiers: Modifiers,
-    pub(super) low_priority: bool,
     pub(super) parameters: Option<Vec<KotlinValueParam>>,
     pub(super) vararg_index: Option<usize>,
     pub(super) mapping: CandidateMapping,
@@ -51,7 +50,7 @@ impl<'db> KotlinCandidate<'db> {
     ) -> Self {
         let (parameters, vararg_is_element) = effective_kotlin_parameters(ctx, &signature.name)
             .map_or((None, false), |(params, is_elem)| (Some(params), is_elem));
-        let (dispatch_receiver, context_parameters, modifiers, low_priority) =
+        let (dispatch_receiver, context_parameters, modifiers) =
             declaration_metadata(ctx, &signature.name);
         let extension_receiver = extension_receiver(ctx, call, &signature).map(|receiver| {
             if let Some(own) = &signature.type_params
@@ -97,7 +96,6 @@ impl<'db> KotlinCandidate<'db> {
             extension_receiver_has_error,
             context_parameters,
             modifiers,
-            low_priority,
             parameters,
             vararg_index,
             mapping,
@@ -277,7 +275,7 @@ pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
                     declared_bounds: own.bounds.clone(),
                     pairs: open,
                     return_target: None,
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     exact: Vec::new(),
                     mode: crate::infer::CompletionMode::Kotlin(
                         crate::infer::KotlinCompletionMode::Full,
@@ -291,7 +289,7 @@ pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
     }
 }
 
-/// Resolve an extension receiver belonging to a call or callable reference.
+/// The extension receiver of a call or a callable reference.
 /// Local and captured functions supply their receiver through their type.
 pub(in crate::walk) fn extension_receiver<'db>(
     ctx: &InferenceContext<'db>,
@@ -308,24 +306,18 @@ pub(in crate::walk) fn extension_receiver<'db>(
     {
         (*receiver)?
     } else {
-        crate::walk::call::resolve_extension_receiver_type(
-            ctx,
-            &signature.name,
-            signature.type_params.as_ref(),
-            call,
-        )?
+        signature.extended?
     };
     Some(crate::context::canonicalize_type_in_view(
         ctx.db, ctx.view, ty,
     ))
 }
 
-/// The dispatch receiver, context parameters, modifiers, and low-priority
-/// overload flag of a declaration.
+/// The dispatch receiver, context parameters and modifiers of a declaration.
 fn declaration_metadata<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
-) -> (Option<Type<'db>>, Vec<Type<'db>>, Modifiers, bool) {
+) -> (Option<Type<'db>>, Vec<Type<'db>>, Modifiers) {
     let (owner, member_index) = match *name {
         ResolvedName::Member {
             owner,
@@ -350,21 +342,6 @@ fn declaration_metadata<'db>(
         .map(|(_, function)| function.modifiers)
         .or_else(|| member.as_ref().map(|member| member.modifiers))
         .unwrap_or_default();
-    let member_source = owner.and_then(|owner| match owner.origin(ctx.db) {
-        vlie_salsa::DeclOrigin::Source(file)
-        | vlie_salsa::DeclOrigin::Local { file, .. }
-        | vlie_salsa::DeclOrigin::Anonymous { file, .. } => Some(file),
-        _ => None,
-    });
-    let low_priority = source.is_some_and(|(file, function)| {
-        vlie_def::has_low_priority_in_overload_resolution(ctx.db, Some(file), &function.annotations)
-    }) || member.as_ref().is_some_and(|member| {
-        vlie_def::has_low_priority_in_overload_resolution(
-            ctx.db,
-            member_source,
-            &member.annotations,
-        )
-    });
     let dispatch_receiver = owner
         .filter(|&owner| {
             !ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
@@ -398,12 +375,7 @@ fn declaration_metadata<'db>(
     } else {
         Vec::new()
     };
-    (
-        dispatch_receiver,
-        context_parameters,
-        modifiers,
-        low_priority,
-    )
+    (dispatch_receiver, context_parameters, modifiers)
 }
 
 struct GenericSignature<'a, 'db> {

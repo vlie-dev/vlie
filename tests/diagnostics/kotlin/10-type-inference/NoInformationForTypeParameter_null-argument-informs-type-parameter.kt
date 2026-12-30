@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=06e2465831c5d6aa
+//! verdict: kotlinc 2.5.0 accept h=06e2465831c5d6aa
 //! tests: K10003 null-argument-informs-type-parameter
 //! expect: none
 sealed interface Outcome<out V, out E>

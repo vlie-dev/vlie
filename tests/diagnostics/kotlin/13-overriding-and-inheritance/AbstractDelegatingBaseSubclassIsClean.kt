@@ -1,6 +1,6 @@
 //! tests: K13005 abstract-delegating-base-subclass
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=80b1bfef882481dd
+//! verdict: kotlinc 2.5.0 accept h=80b1bfef882481dd
 interface BaseContract {
     fun base(): Int
 }

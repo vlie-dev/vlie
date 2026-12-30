@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=7899fe5964c2cb31 INVISIBLE_REFERENCE@17:36
+//! verdict: kotlinc 2.5.0 reject h=7899fe5964c2cb31 INVISIBLE_REFERENCE@17:36
 // ===== file: lib/Sheet.kt =====
 // MODULE: lib ->
 package lib

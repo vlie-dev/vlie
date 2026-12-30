@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=7dc0f33c5ffaba5d
+//! verdict: kotlinc 2.5.0 accept h=7dc0f33c5ffaba5d
 //! tests: K04002 accessible-callable-constructor
 //! expect: none
 class Mixed private constructor(val x: Int) {

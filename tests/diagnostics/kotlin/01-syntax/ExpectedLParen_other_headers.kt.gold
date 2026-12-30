@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: K01007 other-headers
-//! verdict: kotlinc 2.4.20 accept h=1e9093547dcb5c06
+//! verdict: kotlinc 2.5.0 accept h=1e9093547dcb5c06
 class A private constructor() {
     constructor(a: Int) : this()
 }

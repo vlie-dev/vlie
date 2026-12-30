@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a1c08711181ace7e
+//! verdict: kotlinc 2.5.0 accept h=a1c08711181ace7e ERROR_SUPPRESSION@3:16
 @file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
 
 import kotlin.internal.LowPriorityInOverloadResolution

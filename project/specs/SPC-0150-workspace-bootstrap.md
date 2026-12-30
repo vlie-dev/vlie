@@ -461,31 +461,31 @@ compiled root:
   `unresolved_only` failure report of a model without per-compilation
   flags). Completeness is evaluated per compilation view, so an
   incomplete view (such as a KMP target whose classpath failed to
-  resolve, or a test compilation with a failed test-only generator) does
-  not suppress diagnostics on a complete sibling view of the same source
-  file. A Maven compilation with a declared generator output missing
-  after an interrupted or skipped generation or processor compilation
-  phase uses this same incomplete view even when dependency-list
-  recovery resolves its classpath. The same per-root claims classify
-  files admitted after the initial scan. Membership merges across
-  workspace roots and is recomputed on re-index, so files claimed by a
-  complete synced compilation, including a merged nested build
-  (REQ-9762), regain full classpath diagnostics. At the shared
-  diagnostic emission boundary, `process_diagnostics` in
-  `crates/vlie-analysis/src/composition.rs`, only the 12
-  unresolved-symbol and import diagnostics (`UnresolvedImport`,
-  `PackageDoesNotExist`, `StaticImportNotFromClassOrInterface`,
-  `UnresolvedQualifierSegment`, `UnresolvedName`, `UnresolvedMethod`,
-  `UnresolvedField`, `UnresolvedTypeRef`, `KUnresolvedImport`,
-  `KUnresolvedTypeRef`, `KUnresolvedReference`,
-  `KUnresolvedReferenceWrongReceiver`) are suppressed identically across
-  `vlie check` and `vlie lsp` (REQ-1113, REQ-1115), while syntax,
-  structural, and intra-file semantic diagnostics plus navigation and
-  outline remain active (REQ-1114). Keeping catch-all and incomplete
-  synced views rather than excluding them preserves navigation and local
-  checks for partial syncs and unrecognized layouts (REQ-1110),
-  accepting the trade-off that genuine unresolved references in
-  classpath-incomplete views go unreported.
+  resolve, an Android compilation missing its required SDK, or a test
+  compilation with a failed test-only generator) does not suppress
+  diagnostics on a complete sibling view of the same source file. A
+  Maven compilation with a declared generator output missing after an
+  interrupted or skipped generation or processor compilation phase uses
+  this same incomplete view even when dependency-list recovery resolves
+  its classpath. The same per-root claims classify files admitted after
+  the initial scan. Membership merges across workspace roots and is
+  recomputed on re-index, so files claimed by a complete synced
+  compilation, including a merged nested build (REQ-9762), regain full
+  classpath diagnostics. At the shared diagnostic emission boundary,
+  `process_diagnostics` in `crates/vlie-analysis/src/composition.rs`,
+  only the 12 unresolved-symbol and import diagnostics
+  (`UnresolvedImport`, `PackageDoesNotExist`,
+  `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,
+  `UnresolvedName`, `UnresolvedMethod`, `UnresolvedField`,
+  `UnresolvedTypeRef`, `KUnresolvedImport`, `KUnresolvedTypeRef`,
+  `KUnresolvedReference`, `KUnresolvedReferenceWrongReceiver`) are
+  suppressed identically across `vlie check` and `vlie lsp` (REQ-1113,
+  REQ-1115), while syntax, structural, and intra-file semantic
+  diagnostics plus navigation and outline remain active (REQ-1114).
+  Keeping catch-all and incomplete synced views rather than excluding
+  them preserves navigation and local checks for partial syncs and
+  unrecognized layouts (REQ-1110), accepting the trade-off that genuine
+  unresolved references in classpath-incomplete views go unreported.
 - **Configuration advisories:** `J33061` reports the number of
   classpath-incomplete source files per workspace root. `J33062` reports
   missing JVM JDK or Kotlin stdlib libraries once per workspace,

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=a683c79c6fbd5bb4
+//! verdict: kotlinc 2.5.0 accept h=a683c79c6fbd5bb4
 //! tests: K06004 init-block-sees-constructor-parameters
 //! expect: none
 class Named(name: String) {

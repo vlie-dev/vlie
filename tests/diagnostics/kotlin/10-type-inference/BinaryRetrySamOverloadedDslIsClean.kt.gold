@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=f61cfbe5778a1af5
+//! verdict: kotlinc 2.5.0 accept h=f61cfbe5778a1af5 RETURN_VALUE_NOT_USED@85:8
 // Regression for #2979: Kotlin overloaded builder DSL inside a bytecode Java
 // SAM lambda preserves the RetryConfig.Builder receiver.
 // ===== file: classpath/retrylib/p1/Retry.class =====

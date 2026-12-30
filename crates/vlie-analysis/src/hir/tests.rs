@@ -315,3 +315,31 @@ fn context_check_enabled_follows_file_configuration() {
     let cx = HirContext::for_test(db.db(), func, sf, Language::Java, &bwsm, &infer);
     assert!(cx.check_enabled(DiagnosticKind::DivisionByConstantZero));
 }
+
+/// A check that asks for the implicit receivers at a use reads the
+/// inference result its pass holds: K15001 at each bare use of a member,
+/// and K07004 at a name only an outer instance has.
+#[test]
+fn a_check_of_implicit_receivers_infers_no_body_again() {
+    let member = "class C(val size: Int) { fun f(): Int { return size } }";
+    let outer = "class Outer(val size: Int) { class In { fun f(): Int { return size } } }";
+    for (source, reported) in [
+        (member, None),
+        (outer, Some(DiagnosticKind::KInaccessibleOuterClassReceiver)),
+    ] {
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let (file, _) = db.add_file_at("C.kt", source, Language::Kotlin);
+        db.seal_workspace();
+        *logs.lock() = Some(Vec::new());
+        let found = hir_diagnostics(db.db(), file);
+        assert!(found.iter().map(|d| d.kind).eq(reported), "{found:?}");
+        let entries = logs.lock().take().expect("the log is on");
+        let runs = |query: &str| {
+            let is_run = |line: &&String| line.contains("WillExecute") && line.contains(query);
+            entries.iter().filter(is_run).count()
+        };
+        assert!(runs("inference_acyclic(") > 0, "{source}");
+        assert_eq!(runs("inference_cyclic("), 0, "{source}");
+    }
+}

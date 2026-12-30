@@ -1548,7 +1548,7 @@ diagnostics! {
     LambdaBodyNotStatementExpression = "J08019" => javac["prob.found.req(stat.expr.expected)"], "A lambda for a 'void' function type needs a statement expression as its body, such as a call or an assignment. Use a block body, or drop the value.";
     /// A lambda or method reference whose target is a class, an enum, a
     /// record or an annotation interface (JLS 9.8, 15.13.2, 15.27.3).
-    NotAFunctionalInterface = "J08020" => javac["prob.found.req(not.a.functional.intf)"], "'{0}' is no interface, so a lambda or method reference can't implement it. Target a functional interface.";
+    NotAFunctionalInterface = "J08020" => javac["prob.found.req(not.a.functional.intf)"], "'{0}' is no functional interface, so a lambda or method reference can't implement it. Target an interface with one abstract method that isn't sealed.";
     /// A lambda or method reference whose target interface has no abstract
     /// method (JLS 9.8).
     FunctionalInterfaceWithoutAbstractMethod = "J08021" => javac["prob.found.req(not.a.functional.intf.1)"], "'{0}' has no abstract method, so it is no functional interface for a lambda or method reference. Target an interface with exactly one abstract method.";

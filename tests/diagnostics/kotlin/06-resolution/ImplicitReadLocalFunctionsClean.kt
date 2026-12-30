@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=1321384744fb095d
+//! verdict: kotlinc 2.5.0 accept h=1321384744fb095d
 // ===== file: Bean.java =====
 import java.util.List;
 public class Bean {

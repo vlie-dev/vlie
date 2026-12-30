@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=e05eeecbeb1df927 UNRESOLVED_REFERENCE@18:30 SMARTCAST_IMPOSSIBLE@25:38
+//! verdict: kotlinc 2.5.0 reject h=e05eeecbeb1df927 UNRESOLVED_REFERENCE@18:30 SMARTCAST_IMPOSSIBLE@25:38
 // A write to the value a chain starts at ends the smart cast of a property
 // read through it, and a chain through a mutable property cannot smart-cast.
 open class Base

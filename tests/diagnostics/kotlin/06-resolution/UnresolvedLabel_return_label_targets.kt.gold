@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06002 return-label-targets
-//! verdict: kotlinc 2.4.20 reject h=0fac51194107e0cb UNRESOLVED_LABEL@20:22 UNRESOLVED_LABEL@36:25 UNRESOLVED_LABEL@41:17
+//! verdict: kotlinc 2.5.0 reject h=0fac51194107e0cb UNRESOLVED_LABEL@20:22 UNRESOLVED_LABEL@36:25 UNRESOLVED_LABEL@41:17
 inline fun run(block: () -> Unit) = block()
 inline fun <T> compute(block: () -> T): T = block()
 infix fun Int.apply(block: () -> Unit) = block()

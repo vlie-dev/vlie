@@ -1,6 +1,6 @@
 //! tests: K06004 local-function-does-not-hide-variable
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=ddaabc761b59fa48
+//! verdict: kotlinc 2.5.0 accept h=ddaabc761b59fa48
 var counter = 0
 
 fun local(): Int {

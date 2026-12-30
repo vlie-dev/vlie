@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=9913cf22ce6bbb92
+//! verdict: kotlinc 2.5.0 accept h=9913cf22ce6bbb92
 //! tests: K17001 local-callable-takes-declared-type
 //! expect: none
 // A local function, a value of a function type and a local extension or

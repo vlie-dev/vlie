@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=405478346e149bdd
+//! verdict: kotlinc 2.5.0 accept h=405478346e149bdd RETURN_VALUE_NOT_USED@84:7
 // ===== file: JavaRetry.java =====
 import java.time.Duration;
 import java.util.function.Predicate;

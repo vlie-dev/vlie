@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=1d613f3595a22d31
+//! verdict: kotlinc 2.5.0 accept h=1d613f3595a22d31
 //! tests: K06004 backtick-escaped-call-resolves-real-member
 //! expect: none
 // Kotlin's backtick escaping (`` `when` ``, needed to reference a name that

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=dd080c96aa1b91ce
+//! verdict: kotlinc 2.5.0 accept h=dd080c96aa1b91ce
 //! expect: none
 // ===== file: defs/Deep.kt =====
 package defs

@@ -1,5 +1,6 @@
 //! tests: K12015 mutability-bytecode-warn
-//! verdict: kotlinc 2.4.20 accept h=255fb1d5f6969eec RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@31:5
+//! language-version: 2.4
+//! verdict: kotlinc 2.5.0 accept h=0abe6765cac2d8d1 RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@32:5
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

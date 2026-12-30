@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=311e4d278a3d7e3e
+//! verdict: kotlinc 2.5.0 accept h=311e4d278a3d7e3e
 //! tests: K00016 unsigned-maxima
 //! expect: none
 val a = 4294967295u

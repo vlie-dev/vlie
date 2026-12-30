@@ -777,35 +777,27 @@ fn captured_type_gold_fixture_verdicts_match_source() {
             false,
         ),
     ];
-    let mut mismatches = Vec::new();
+    let crate_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pins = vlie_common::ReferencePins::load(&crate_root.join("../..")).expect("pins");
+    let mut stale = Vec::new();
     for (rel, expected_accepts) in fixtures {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
-        let bytes = std::fs::read(&path).expect("fixture exists");
-        let expected_hash = vlie_common::fixture_source_hash(&bytes);
+        let bytes = std::fs::read(crate_root.join(rel)).expect("fixture exists");
         let text = std::str::from_utf8(&bytes).expect("utf-8 fixture");
-        let verdict_line = text
-            .lines()
-            .find_map(|line| {
-                vlie_common::fixture_header_line(line).filter(|(k, _)| *k == "verdict")
-            })
-            .map(|(_, v)| v)
-            .expect("verdict header line");
-        let verdict = vlie_common::Verdict::parse(verdict_line).expect("valid verdict");
-        assert_eq!(verdict.compiler, "kotlinc", "{rel}");
-        assert_eq!(verdict.version, "2.4.20", "{rel}");
+        let header = |key: &str| {
+            text.lines()
+                .filter_map(vlie_common::fixture_header_line)
+                .find_map(|(k, value)| (k == key).then_some(value))
+        };
+        let level = header("language-version").map(|v| v.parse().expect("valid version"));
+        let line = header("verdict").expect("verdict header line");
+        let verdict = vlie_common::Verdict::parse(line).expect("valid verdict");
         assert_eq!(verdict.accepts, expected_accepts, "{rel}");
-        if verdict.source_hash != expected_hash {
-            mismatches.push(format!(
-                "{rel}: got {}, expected {expected_hash}",
-                verdict.source_hash
-            ));
+        let compiler = vlie_common::FixtureCompiler::Kotlinc(level);
+        if let Some(reason) = pins.stale_verdict(compiler, &verdict, &bytes) {
+            stale.push(format!("{rel}: {reason}"));
         }
     }
-    assert!(
-        mismatches.is_empty(),
-        "hash mismatches:\n{}",
-        mismatches.join("\n")
-    );
+    assert!(stale.is_empty(), "{}", stale.join("\n"));
 }
 
 #[test]

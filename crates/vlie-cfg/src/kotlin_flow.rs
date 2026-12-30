@@ -13,7 +13,7 @@ use vlie_salsa::Db;
 
 use crate::Cfg;
 use crate::flow::expr_range;
-use crate::kotlin_jumps::{getter_type, is_block, is_function_literal};
+use crate::kotlin_jumps::{getter_type, is_block};
 
 /// The Kotlin diagnostics flow analysis reports, each counted once per
 /// body. `KUnreachableCode` and `KTailRecursionInTry` are configurable and
@@ -149,7 +149,7 @@ fn uninitialized_reads<'db>(
                 pat,
                 initializer: Some(value),
                 ..
-            } if is_function_literal(bwsm, *value) => match bwsm.body.pats[*pat] {
+            } if bwsm.is_function_expression(*value) => match bwsm.body.pats[*pat] {
                 Pat::Bind { binding, .. } => Some(binding),
                 _ => None,
             },
@@ -472,7 +472,7 @@ fn missing_returns<'db>(
                 body,
                 ..
             } = &bwsm.body.exprs[nested.lambda]
-                && is_function_literal(bwsm, nested.lambda)
+                && bwsm.is_function_expression(nested.lambda)
                 && is_block(bwsm, *body)
                 && returns_value(ty)
                 && seen.insert(nested.lambda)
@@ -559,9 +559,10 @@ fn is_destructuring_component<'db>(
 }
 
 /// Whether a Kotlin body's end is reachable from its entry along a path that
-/// meets no non-completing expression or in-place lambda, such as
-/// `with(b) { return build(b) }`. Non-returning calls already have abrupt
-/// CFG edges, including any exceptional continuation to a handler.
+/// meets no non-completing expression. Non-returning calls and in-place
+/// lambdas that never complete, such as `with(b) { return build(b) }`,
+/// already have abrupt CFG edges, including any exceptional continuation to
+/// a handler.
 /// The builder wires the sole normal fall-through as a `Goto(exit)`;
 /// returns and throws use dedicated
 /// terminators.
@@ -582,10 +583,6 @@ fn falls_through<'db>(
                     && !matches!(block.terminator, Terminator::Throw { .. }) =>
             {
                 infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db))
-            }
-            crate::CfgOp::Nested(index) => {
-                let nested = &cfg.nested[*index as usize];
-                nested.called_in_place && !nested.graph.completes_normally()
             }
             _ => false,
         })

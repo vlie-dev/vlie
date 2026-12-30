@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=26c4632d69a2a547 UNRESOLVED_REFERENCE@16:26 UNRESOLVED_REFERENCE@22:26
+//! verdict: kotlinc 2.5.0 reject h=26c4632d69a2a547 UNRESOLVED_REFERENCE@16:26 UNRESOLVED_REFERENCE@22:26
 //! tests: K06004 unresolved-name-in-member-delegate
 // A class's initialization sees its own primary constructor's parameters,
 // and neither a member function's local nor another class's constructor

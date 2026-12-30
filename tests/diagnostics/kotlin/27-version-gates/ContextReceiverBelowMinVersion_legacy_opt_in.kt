@@ -2,6 +2,6 @@
 //! language-version: 2.1
 //! options: -Xcontext-receivers
 //! expect: none
-//! verdict: kotlinc 2.4.20 reject h=a9cb53c4a187113f CONTEXT_RECEIVERS_DEPRECATED@6:1
+//! verdict: kotlinc 2.4.21 reject h=a870037d15957a35 CONTEXT_RECEIVERS_DEPRECATED@6:1
 context(String)
 fun consume() {}

@@ -25,6 +25,7 @@ use super::candidate::Candidate;
 use super::func::CallCandidates;
 use super::kotlin_call::{KotlinChoice, KotlinSelection};
 use super::overload::Applicability;
+use super::receivers::Reached;
 
 /// What an operator's call selects.
 pub(super) enum Selection<'db> {
@@ -376,9 +377,8 @@ impl<'a, 'db> Search<'a, 'db> {
         // An extension can take the arguments and a value of the receiver's
         // class while the type arguments the two infer disagree, which
         // inference doesn't weigh as kotlinc does.
-        let takes =
-            |name: &ResolvedName<'db>| self.takes(name) && self.extension_takes_arguments(name);
-        let applies = |name: &ResolvedName<'db>| self.extension_applies(name, receiver);
+        let takes = |name: &Reached<'db>| self.takes(name) && self.extension_takes_arguments(name);
+        let applies = |name: &Reached<'db>| self.extension_applies(name, receiver);
         let taking = self.extensions(receiver, &takes);
         if !missed.plain && !taking.is_empty() && self.extensions(receiver, &applies).is_empty() {
             if let [single] = taking.as_slice()
@@ -537,22 +537,24 @@ impl<'a, 'db> Search<'a, 'db> {
         let names = self.extensions(receiver, &|name| {
             self.takes(name) && self.extension_applies(name, receiver)
         });
-        match &names[..] {
-            [] => return None,
-            [ResolvedName::Local(binding)] => {
-                return super::call::local_extension(ctx, *binding, self.call)
-                    .map(|function| Selection::Unique(Box::new(Selected::Local(function))));
-            }
-            // Neither the overloads of a body's own functions nor those of
-            // the body around a class are read as candidates.
-            names
-                if names.iter().any(|name| {
-                    matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })
-                }) =>
-            {
-                return Some(Selection::Unknown);
-            }
-            _ => {}
+        if names.is_empty() {
+            return None;
+        }
+        if let [name] = &names[..]
+            && let ResolvedName::Local(binding) = name.name
+        {
+            return super::call::local_extension(ctx, binding, self.call)
+                .map(|function| Selection::Unique(Box::new(Selected::Local(function))));
+        }
+        // Neither the overloads of a body's own functions nor those of the
+        // body around a class are read as candidates.
+        if names.iter().any(|name| {
+            matches!(
+                name.name,
+                ResolvedName::Local(_) | ResolvedName::Captured { .. }
+            )
+        }) {
+            return Some(Selection::Unknown);
         }
         let selection = self.among(
             names
@@ -583,8 +585,8 @@ impl<'a, 'db> Search<'a, 'db> {
     fn extensions(
         &self,
         receiver: Type<'db>,
-        accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
-    ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+        accepts: &dyn Fn(&Reached<'db>) -> bool,
+    ) -> smallvec::SmallVec<[Reached<'db>; 1]> {
         let ctx = self.ctx;
         super::call::extensions_in_scope_matching(
             ctx,
@@ -592,12 +594,12 @@ impl<'a, 'db> Search<'a, 'db> {
             self.call.method_name,
             receiver,
             &|name| {
-                (match name {
+                (match &name.name {
                     ResolvedName::Local(binding) => {
                         super::call::local_function(&ctx.bwsm, *binding).is_some()
                     }
                     ResolvedName::Captured { .. } => true,
-                    name => {
+                    _ => {
                         super::call::is_extension_function(ctx, name)
                             && super::extension::takes_value(ctx, name, receiver)
                     }
@@ -614,7 +616,7 @@ impl<'a, 'db> Search<'a, 'db> {
             return Miss::Invisible(name);
         }
         let plain =
-            |name: &ResolvedName<'db>| !self.takes(name) && self.extension_applies(name, receiver);
+            |name: &Reached<'db>| !self.takes(name) && self.extension_applies(name, receiver);
         if missed.plain || !self.extensions(receiver, &plain).is_empty() {
             return Miss::NotOperator;
         }
@@ -625,9 +627,10 @@ impl<'a, 'db> Search<'a, 'db> {
             receiver,
         );
         if missed.members.is_empty()
-            && let Some(name) = hidden
-                .into_iter()
-                .find(|name| self.takes(name) && self.extension_applies(name, receiver))
+            && let Some(name) = hidden.into_iter().find(|name| {
+                let name = Reached::on_value(ctx, self.call.expr_id, name, receiver);
+                self.takes(&name) && self.extension_applies(&name, receiver)
+            })
         {
             return Miss::Invisible(name);
         }
@@ -675,11 +678,11 @@ impl<'a, 'db> Search<'a, 'db> {
 
     /// Whether the extension `name` takes the call's arguments on a value of
     /// type `receiver`, which its type parameters are inferred from too.
-    fn extension_applies(&self, name: &ResolvedName<'db>, receiver: Type<'db>) -> bool {
+    fn extension_applies(&self, name: &Reached<'db>, receiver: Type<'db>) -> bool {
         if !self.extension_takes_arguments(name) {
             return false;
         }
-        let Some(formal) = Candidate::extension_function(self.ctx, name)
+        let Some(formal) = Candidate::extension_function(self.ctx, name, name.site(self.ctx))
             .filter(Candidate::is_generic)
             .and_then(|function| function.params.first().copied())
         else {
@@ -705,19 +708,19 @@ impl<'a, 'db> Search<'a, 'db> {
 
     /// Whether the extension `name` takes the call's arguments, whatever the
     /// value it is called on.
-    fn extension_takes_arguments(&self, name: &ResolvedName<'db>) -> bool {
-        match name {
+    fn extension_takes_arguments(&self, name: &Reached<'db>) -> bool {
+        match &name.name {
             ResolvedName::Local(binding) => {
                 super::call::local_extension(self.ctx, *binding, self.call).is_some()
             }
             ResolvedName::Captured { .. } => true,
-            name => self
+            _ => self
                 .extension_candidate(name)
                 .is_some_and(|(candidate, mapped)| mapped && self.applies(&candidate)),
         }
     }
 
-    fn extension_candidate(&self, name: &ResolvedName<'db>) -> Option<(Candidate<'db>, bool)> {
+    fn extension_candidate(&self, name: &Reached<'db>) -> Option<(Candidate<'db>, bool)> {
         let mut candidate = super::extension::candidate(self.ctx, self.call.expr_id, name)?;
         let mapped = self.map_arguments(&mut candidate);
         Some((candidate, mapped))
@@ -837,6 +840,16 @@ impl<'db> Selected<'db> {
                 Some(&candidate.name)
             }
             Selected::Local(_) => None,
+        }
+    }
+
+    /// The probed result type of the selected operator function without
+    /// recording an implicit-return edge.
+    pub(super) fn probed_result(&self) -> Type<'db> {
+        match self {
+            Selected::Member { candidate, .. }
+            | Selected::Extension { candidate, .. }
+            | Selected::Local(candidate) => candidate.result.probe(),
         }
     }
 

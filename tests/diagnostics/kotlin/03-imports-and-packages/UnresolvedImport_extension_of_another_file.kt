@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=514b12fd60a2aa5c
+//! verdict: kotlinc 2.5.0 accept h=514b12fd60a2aa5c
 //! tests: K03001 extension-of-another-file
 //! expect: none
 // ===== file: p/Sheet.kt =====

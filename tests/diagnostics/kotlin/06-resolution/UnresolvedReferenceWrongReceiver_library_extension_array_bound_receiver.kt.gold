@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=83c63463c625e91a
+//! verdict: kotlinc 2.5.0 accept h=83c63463c625e91a
 //! tests: K06011 library-extension-array-bound-receiver
 //! expect: none
 // A library extension whose receiver is its own type parameter bounded by an

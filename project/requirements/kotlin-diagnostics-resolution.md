@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-resolution
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Resolution requirements
@@ -111,8 +111,11 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-object-argument-missing-member.kt,
+  tests/diagnostics/kotlin/10-type-inference/StoredExtensionReferenceIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_type_alias_expression_identity.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallableReferenceCalledOnAReceiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallableReferenceHasItsReflectionMembersIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_type_alias_declaration_identity.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_type_alias_argument_and_nullability_are_kept.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_member.kt,
@@ -214,7 +217,8 @@ type inference MUST report K06007 FunctionExpected.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/it/kotlin_source_sets.rs, crates/vlie-infer/src/lib.rs,
+- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+  tests/it/kotlin_source_sets.rs, crates/vlie-infer/src/lib.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
@@ -225,6 +229,10 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/JavaGenericSamListPlusReferenceIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
+  tests/diagnostics/kotlin/06-resolution/LowPriorityFunctionBesideConstructorIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LowPriorityMemberYieldsToFartherFunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LowPriorityYieldsInEveryScopeIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NullIndexedAssignmentSelectsNullableOverloadIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review_ambiguity.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_collection_bound_receiver_ambiguity.kt,
@@ -245,6 +253,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_string_contains_regex.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_string_contains_string.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadedReferenceAfterSafeCall.kt,
+  tests/diagnostics/kotlin/06-resolution/PropertyReferenceDelegateOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/PropertyReferenceReceiversSelectOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/RecursiveBinaryBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
@@ -257,6 +266,8 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_library_extension_regex_split.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_bounded_receiver_recovery_and_mismatch.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_call_tower_review_cascade.kt,
+  tests/diagnostics/kotlin/06-resolution/UnsignedRangeEndpointToStringIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ValueClassOverrideIsOneMember.kt,
   tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
@@ -302,10 +313,14 @@ ExpressionExpectedPackageFound.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/ActualExtensionPropertyOfAnotherReceiverFiresOnce.kt,
+  tests/diagnostics/kotlin/06-resolution/BareMemberExtensionTakesImplicitReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOnImplicitDispatchReceiverOfOtherReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyFromAnotherFileOnOtherReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/GenericReceiverExtensionChains.kt,
   tests/diagnostics/kotlin/06-resolution/InheritedMemberExtensionsOfOtherReceiversFire.kt,
+  tests/diagnostics/kotlin/06-resolution/MemberExtensionOfGenericReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/MemberExtensionTakesDispatchArgument.kt,
+  tests/diagnostics/kotlin/06-resolution/StandaloneReferenceIsReflective.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_actual_of_another_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_receiver_safe_call.kt,
@@ -315,6 +330,8 @@ ExpressionExpectedPackageFound.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_wrong_receiver_extension.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_default_import_of_another_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt,
+  tests/diagnostics/kotlin/11-call-application/StarProjectedReceiverBoundedByTypeParameterIsClean.kt,
   tests/it/multiplatform.rs]
 
 When an access through a receiver, a property read or write or a call,

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06007 uncallable-local-hides-no-function
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=85304dab03ba1c17
+//! verdict: kotlinc 2.5.0 accept h=85304dab03ba1c17
 // A local whose value can't be called hides no function of its name.
 fun only(s: String): String = s
 class Box(val size: Int) { fun total(scale: Int): Int = size * scale }

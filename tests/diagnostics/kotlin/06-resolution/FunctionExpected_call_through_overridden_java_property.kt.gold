@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06007 call-through-overridden-java-property
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=09a8400a15362bdf
+//! verdict: kotlinc 2.5.0 accept h=09a8400a15362bdf
 // ===== file: p/Hooks.java =====
 package p;
 

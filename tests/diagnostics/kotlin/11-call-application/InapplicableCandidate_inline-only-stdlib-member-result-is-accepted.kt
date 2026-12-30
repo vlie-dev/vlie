@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=3fcce5aa15951c63
+//! verdict: kotlinc 2.5.0 accept h=3fcce5aa15951c63
 //! tests: K11003 inline-only-stdlib-member-result-is-accepted
 //! expect: none
 fun take(s: String?) {}

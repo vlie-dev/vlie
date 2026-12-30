@@ -2,7 +2,7 @@
 //! options: -Wextra
 //! tests: K29005 expression-nullable-or-other
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e4ec1056e72f16cc
+//! verdict: kotlinc 2.5.0 accept h=e4ec1056e72f16cc
 @Target(AnnotationTarget.TYPE)
 annotation class Tag
 

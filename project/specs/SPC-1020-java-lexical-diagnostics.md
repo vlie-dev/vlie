@@ -165,6 +165,8 @@ descriptors in `crates/vlie-common/src/diagnostics/kind.rs`
 at its end. javac scans the second fraction as a separate token and
 reports `compiler.err.expected` during parsing. Diagnostic collection
 keeps the more specific lexical diagnostic at that shared position.
+Further fractions in the same run, as in `1.2.3.4`, are part of that
+fault and report nothing.
 
 ### Escapes
 

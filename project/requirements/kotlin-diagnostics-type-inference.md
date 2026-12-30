@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-inference
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Type Inference requirements
@@ -87,12 +87,13 @@ ImplicitNothingType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-unconstrained.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_lambda-decides-the-receiver-of-another.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-003.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-basic-basic.kt,
@@ -126,6 +127,8 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnknownArgumentReportsNoMissingInformation.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnknownFunctionValueReportsNoMissingInformation.kt,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/completion.rs,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
@@ -139,6 +142,8 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/GenericFactoryNestedLambdaTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/BranchArgumentsElvisLabeledLazyAndGenericCastIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
 When a Kotlin generic call with no expected-type context, whose
@@ -159,6 +164,7 @@ completion.
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/readiness.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
+  tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinCaptureStarSiblingAndOnlyInputTypesFires.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinCaptureStarSiblingAndOnlyInputTypesIsClean.kt,
@@ -190,7 +196,7 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/walk/tests.rs,
   tests/diagnostics/kotlin/10-type-inference/ActualOverrideGenericBoundsInPlatformView.kt,
@@ -206,8 +212,13 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_self-bounded-type-parameter.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_star-projected-receiver-satisfies-bound.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/NonNullPartInfersItsTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableLambdaResultOfJavaCallIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableReceiverSelectsNullableTransformIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
   crates/vlie-infer/src/subtype_checker/tests.rs,
   crates/vlie-infer/src/infer/kotlin/capture/tests.rs,
+  crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/bounds_check.rs,
   crates/vlie-infer/src/infer/forks.rs]
 

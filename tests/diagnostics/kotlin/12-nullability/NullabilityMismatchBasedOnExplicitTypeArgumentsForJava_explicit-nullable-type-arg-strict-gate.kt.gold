@@ -1,6 +1,6 @@
 ## Source
 //! tests: K12001 java-explicit-nullable-type-arg-strict
-//! verdict: kotlinc 2.4.20 reject h=d66becbcc98ae8bb INITIALIZER_TYPE_MISMATCH@18:19
+//! verdict: kotlinc 2.5.0 reject h=d66becbcc98ae8bb INITIALIZER_TYPE_MISMATCH@18:25
 //! tests: K12016 explicit-nullable-type-arg-strict-gate
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

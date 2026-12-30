@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=13ebfc661922bdbc UNRESOLVED_REFERENCE@42:15 UNRESOLVED_REFERENCE@43:25 UNRESOLVED_REFERENCE@44:22
+//! verdict: kotlinc 2.5.0 reject h=13ebfc661922bdbc UNRESOLVED_REFERENCE@42:15 UNRESOLVED_REFERENCE@43:25 UNRESOLVED_REFERENCE@44:22
 //! tests: K10006 lambda-operands-take-the-operators-parameter-types
 class Box {
     fun size() = 1

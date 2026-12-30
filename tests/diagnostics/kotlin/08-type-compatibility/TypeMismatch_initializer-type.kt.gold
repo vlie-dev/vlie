@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=9088e22a5afcbaa6 INITIALIZER_TYPE_MISMATCH@12:16
+//! verdict: kotlinc 2.5.0 reject h=9088e22a5afcbaa6 INITIALIZER_TYPE_MISMATCH@12:16
 // An expression of type `Nothing` stands wherever a value is expected, and adds
 // nothing to the type of a branch beside it.
 fun fail(): Nothing = throw Exception()

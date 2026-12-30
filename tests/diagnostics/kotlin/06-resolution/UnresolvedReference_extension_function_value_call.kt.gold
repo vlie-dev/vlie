@@ -1,6 +1,6 @@
 ## Source
 //! tests: K06004 extension-function-value-call
-//! verdict: kotlinc 2.4.20 reject h=c3c08737203aa803 UNRESOLVED_REFERENCE@12:22 UNRESOLVED_REFERENCE@17:22
+//! verdict: kotlinc 2.5.0 reject h=c3c08737203aa803 UNRESOLVED_REFERENCE@12:22 UNRESOLVED_REFERENCE@17:22
 // A value of a function type with a receiver is called through a receiver or
 // with it as the first argument. A value of any other type takes none.
 val ext: String.(Int) -> Int = { n -> length + n }

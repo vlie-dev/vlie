@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=49243e9aeef85765 OPERATOR_RENAMED_ON_IMPORT@11:16
+//! verdict: kotlinc 2.5.0 accept h=49243e9aeef85765 OPERATOR_RENAMED_ON_IMPORT@11:16
 //! disable: K03006
 //! tests: K03006 disabled-by-config
 //! expect: none

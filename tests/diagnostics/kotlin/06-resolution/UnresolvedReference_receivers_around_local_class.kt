@@ -1,6 +1,6 @@
 //! tests: K06004 receivers-around-local-class
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e4c31a2b327026b6
+//! verdict: kotlinc 2.5.0 accept h=e4c31a2b327026b6 RETURN_VALUE_NOT_USED@11:5 RETURN_VALUE_NOT_USED@22:5 RETURN_VALUE_NOT_USED@32:5 RETURN_VALUE_NOT_USED@38:13
 // A class declared in a body keeps the receivers around it, and an extension
 // it declares has its own receiver first.
 class A {

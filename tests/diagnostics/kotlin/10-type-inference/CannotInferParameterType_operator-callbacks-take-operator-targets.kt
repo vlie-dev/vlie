@@ -1,5 +1,5 @@
 //! tests: K10006 operator-callbacks-take-operator-targets
-//! verdict: kotlinc 2.4.20 accept h=b9006bd328d8a18d
+//! verdict: kotlinc 2.5.0 accept h=b9006bd328d8a18d
 //! expect: none
 class App { fun get() = "" }
 

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=c145ae02ea6a2b3d UNRESOLVED_REFERENCE_WRONG_RECEIVER@8:27
+//! verdict: kotlinc 2.5.0 reject h=c145ae02ea6a2b3d UNRESOLVED_REFERENCE_WRONG_RECEIVER@8:27
 //! tests: K06011 wrong-receiver-extension
 class Reader
 class Writer

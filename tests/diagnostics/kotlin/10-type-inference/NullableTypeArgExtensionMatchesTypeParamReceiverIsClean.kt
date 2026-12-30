@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=9b605e2b69d55559
+//! verdict: kotlinc 2.5.0 accept h=9b605e2b69d55559
 class Builder<T>
 
 fun <T> expectThat(v: T): Builder<T> = Builder()

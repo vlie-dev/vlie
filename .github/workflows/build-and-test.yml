@@ -52,8 +52,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
-  KOTLIN_STDLIB_VERSION: "2.4.20"
-  KOTLIN_STDLIB_SHA256: "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f"
   # The real Kotlin libraries the class-stub tests parse (REQ-8939).
   KOTLINX_COROUTINES_VERSION: "1.10.2"
   KOTLINX_COROUTINES_SHA256: "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
@@ -124,6 +122,16 @@ jobs:
             cp -R "$(mise where "java@$version")/." "$RUNNER_TEMP/test-environment/jdk-$release"
           done
           install "$(mise which cargo-nextest)" "$RUNNER_TEMP/test-environment/bin/cargo-nextest"
+      # The Kotlin standard library is that of the reference kotlinc.
+      - name: Read the reference Kotlin version
+        run: |
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import tomllib
+          with open("tests/oracle/reference.toml", "rb") as pins:
+              pin = tomllib.load(pins)["kotlinc"]
+          print(f"KOTLIN_STDLIB_VERSION={pin['version']}")
+          print(f"KOTLIN_STDLIB_SHA256={pin['stdlib-sha256']}")
+          PY
       - name: Restore the Kotlin libraries
         id: kotlin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

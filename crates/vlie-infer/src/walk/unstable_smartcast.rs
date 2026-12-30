@@ -34,7 +34,7 @@ use super::kotlin_call::KotlinSelection;
 use super::overload::arg_type;
 
 /// Whether no smart cast of the body waits for its use.
-fn is_settled(ctx: &InferenceContext<'_>) -> bool {
+pub(super) fn is_settled(ctx: &InferenceContext<'_>) -> bool {
     let pending = &ctx.in_progress;
     super::flow::is_java(ctx)
         || (pending.unstable_smartcasts.is_empty()
@@ -211,7 +211,7 @@ pub(super) fn settle_in_nullable_value<'db>(ctx: &mut InferenceContext<'db>, roo
 
 /// What a place of a known type makes of the unstable smart cast of a value.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum Settled<'db> {
+pub(crate) enum Settled<'db> {
     /// The value has the type it is read by.
     AsRead,
     /// The value is given by this type, the declared one of what it reads.
@@ -242,7 +242,7 @@ fn takes_of<'db>(
 ///
 /// A read keeps its report only when `target` takes its narrowed type and
 /// not its declared one. A read neither satisfies is a mismatch of its own.
-pub(super) fn settle_for_target<'db>(
+pub(crate) fn settle_for_target<'db>(
     ctx: &mut InferenceContext<'db>,
     value: ExprId<'db>,
     target: Type<'db>,

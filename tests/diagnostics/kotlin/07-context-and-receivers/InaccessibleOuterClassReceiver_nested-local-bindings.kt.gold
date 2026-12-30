@@ -2,7 +2,7 @@
 //! tests: K07004 nested-local-bindings
 //! options: -Xcontext-parameters
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=8b03357cd3e1d215
+//! verdict: kotlinc 2.5.0 accept h=8b03357cd3e1d215
 class Outer(private val state: String, private val it: String = "") {
     fun ping(): Int = 0
 

@@ -1,7 +1,7 @@
 ## Source
 //! tests: K13005 mapped-supertypes
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=7d9eea115431cbd6
+//! verdict: kotlinc 2.5.0 accept h=7d9eea115431cbd6
 class Names : java.util.AbstractList<String>() {
     override val size: Int get() = 0
     override fun get(index: Int): String = ""

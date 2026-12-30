@@ -4,7 +4,7 @@
 //! tests: K08001 when-results-fit
 //! tests: K08001 try-results-fit
 //! tests: K08001 incompatible-branch-result
-//! verdict: kotlinc 2.4.20 reject h=b82c0023afab9269 INITIALIZER_TYPE_MISMATCH@21:24 INITIALIZER_TYPE_MISMATCH@22:25
+//! verdict: kotlinc 2.5.0 reject h=b82c0023afab9269 INITIALIZER_TYPE_MISMATCH@21:24 INITIALIZER_TYPE_MISMATCH@22:25
 // Each result of a branching expression meets the declared type, whatever
 // supertype the results share.
 interface A

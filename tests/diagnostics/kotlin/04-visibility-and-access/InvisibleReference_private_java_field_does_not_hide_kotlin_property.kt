@@ -1,5 +1,5 @@
 //! tests: K04002 private-java-field-does-not-hide-kotlin-property
-//! verdict: kotlinc 2.4.20 reject h=e58782aff5cc8ed3 INVISIBLE_REFERENCE@53:20 INVISIBLE_REFERENCE@55:19
+//! verdict: kotlinc 2.5.0 reject h=e58782aff5cc8ed3 INVISIBLE_REFERENCE@53:20 INVISIBLE_REFERENCE@55:19
 // ===== file: p/Holder.java =====
 package p;
 

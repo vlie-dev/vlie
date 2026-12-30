@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=78b5eceb75dec171 DELEGATE_SPECIAL_FUNCTION_MISSING@12:26 DELEGATE_SPECIAL_FUNCTION_MISSING@20:26
+//! verdict: kotlinc 2.5.0 reject h=78b5eceb75dec171 DELEGATE_SPECIAL_FUNCTION_MISSING@13:26 DELEGATE_SPECIAL_FUNCTION_MISSING@21:26
 //! tests: K16007 nested-class
 import kotlin.reflect.KProperty
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8e1cd4703e513e4f NO_ELSE_IN_WHEN@14:11 NO_ELSE_IN_WHEN@19:16 NO_ELSE_IN_WHEN@24:32 UNRESOLVED_REFERENCE@25:5
+//! verdict: kotlinc 2.5.0 reject h=8e1cd4703e513e4f NO_ELSE_IN_WHEN@14:11 NO_ELSE_IN_WHEN@19:16 NO_ELSE_IN_WHEN@24:32 UNRESOLVED_REFERENCE@25:5
 //! tests: K22006 condition-that-resolves-to-nothing
 // ===== file: Shapes.kt =====
 package p

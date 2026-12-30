@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=b94d82b6a9c1d933
+//! verdict: kotlinc 2.5.0 accept h=b94d82b6a9c1d933
 //! tests: K06004 safe-cast-null-origins
 interface Origin { val id: Int }
 interface Detail { val node: Node?; val number: Int }

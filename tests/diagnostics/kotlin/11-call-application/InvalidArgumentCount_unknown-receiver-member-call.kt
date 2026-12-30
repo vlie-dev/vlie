@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=23a4f10abd8be37e
+//! verdict: kotlinc 2.5.0 accept h=23a4f10abd8be37e
 //! tests: K11002 unknown-receiver-member-call
 //! expect: none
 val START = Regex("^\\s*")

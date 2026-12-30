@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=e3a244ebb45d31d6
+//! verdict: kotlinc 2.5.0 accept h=e3a244ebb45d31d6
 //! tests: K11003 factory-function-takes-trailing-lambda
 //! expect: none
 package p

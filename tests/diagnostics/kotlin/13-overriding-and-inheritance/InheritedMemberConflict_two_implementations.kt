@@ -1,5 +1,5 @@
 //! tests: K13006 two-implementations
-//! verdict: kotlinc 2.4.20 reject h=b8d4b6fdcc1fc621 MANY_IMPL_MEMBER_NOT_IMPLEMENTED@27:1
+//! verdict: kotlinc 2.5.0 reject h=b8d4b6fdcc1fc621 MANY_IMPL_MEMBER_NOT_IMPLEMENTED@27:1
 interface Named {
     val name: String
 }

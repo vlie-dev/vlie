@@ -159,9 +159,14 @@ impl JavaNullabilitySettings {
         }
 
         // 4. JetBrains mutability annotations (`@Unmodifiable`, `@UnmodifiableView`)
-        // default to `Warn` in `kotlinc` (overridable via `-Xnullability-annotations`).
+        // default to `Warn` before Kotlin 2.5 and `Strict` from it on
+        // (overridable via `-Xnullability-annotations`).
         if kind == JavaAnnotationKind::Mutability {
-            return JavaAnnotationReportLevel::Warn;
+            return if self.language_version >= KotlinVersion::V2_5 {
+                JavaAnnotationReportLevel::Strict
+            } else {
+                JavaAnnotationReportLevel::Warn
+            };
         }
 
         // 5. Direct nullability annotations — defaults per family and version.
@@ -454,6 +459,28 @@ mod tests {
             ),
             JavaAnnotationReportLevel::Strict
         );
+    }
+
+    #[test]
+    fn mutability_annotations_are_strict_from_2_5() {
+        for (version, level) in [
+            (KotlinVersion::V2_4, JavaAnnotationReportLevel::Warn),
+            (KotlinVersion::V2_5, JavaAnnotationReportLevel::Strict),
+        ] {
+            for fqn in [
+                "org.jetbrains.annotations.Unmodifiable",
+                "org.jetbrains.annotations.UnmodifiableView",
+            ] {
+                assert_eq!(
+                    JavaNullabilitySettings::for_version(version).report_level_for(
+                        fqn,
+                        JavaAnnotationKind::Mutability,
+                        None
+                    ),
+                    level
+                );
+            }
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! tests: K12001 java-not-null-type-variable
-//! verdict: kotlinc 2.4.20 reject h=a6869adabfa446af INITIALIZER_TYPE_MISMATCH@41:19 INITIALIZER_TYPE_MISMATCH@42:19
+//! verdict: kotlinc 2.5.0 reject h=a6869adabfa446af INITIALIZER_TYPE_MISMATCH@41:26 INITIALIZER_TYPE_MISMATCH@42:25
 // Kotlin reads Java's `@NotNull T` as `T & Any`, whatever the receiver's
 // argument for `T` is, and reads a bare `T` with platform nullability.
 // ===== file: org/jetbrains/annotations/NotNull.java =====

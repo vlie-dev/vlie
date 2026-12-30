@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a5c2487616249803
+//! verdict: kotlinc 2.5.0 accept h=a5c2487616249803
 //! tests: K06004 enum-implicit-superclass-with-interfaces
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

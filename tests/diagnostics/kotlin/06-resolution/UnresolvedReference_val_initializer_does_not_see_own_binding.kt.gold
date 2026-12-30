@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=d3ecede772a91825
+//! verdict: kotlinc 2.5.0 accept h=d3ecede772a91825
 //! tests: K06004 val-initializer-does-not-see-own-binding
 //! expect: none
 // Unlike Java's `int x = x;` (JLS §6.3: a local's scope begins at its own

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=7b57bd7d2b7bcac7
+//! verdict: kotlinc 2.5.0 accept h=7b57bd7d2b7bcac7
 //! tests: K06011 extension-property-access
 //! expect: none
 class Box

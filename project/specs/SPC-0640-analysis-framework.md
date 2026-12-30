@@ -191,7 +191,9 @@ package-independent descriptor catalog (see `SPC-0630`).
   (computed lazily once per body walk from the same inputs flow analysis
   passes to `vlie_cfg::cfg`), `expr`, `stmt`, `type_of` (applying
   `capture_upper_bound`), `call_resolution`, `path_resolution`,
-  `field_resolution`, `inference`, `source_map`, and
+  `field_resolution`, `inference`, `source_map`, `implicit_receivers`
+  (the Kotlin receivers in scope at an expression, from the pass's own
+  inference result; those around the body are read once per body), and
   `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
   file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per

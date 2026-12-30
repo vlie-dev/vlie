@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=bb96f074e014f137
+//! verdict: kotlinc 2.5.0 accept h=bb96f074e014f137
 //! release: 11
 //! expect: none
 //! tests: K21001 java-sealed-below-java-17

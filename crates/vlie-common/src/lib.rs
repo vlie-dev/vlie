@@ -78,6 +78,8 @@ mod language;
 pub mod memory;
 mod path;
 pub mod phase_spans;
+#[cfg(feature = "serde")]
+mod reference;
 pub mod scheduler;
 mod spelling;
 pub mod stage_spans;
@@ -135,6 +137,10 @@ pub use path::{
     Backslash, RootSpelling, below_logical_root, configured_user_cache_dir, join_path,
     logical_path, path_from_bytes, path_from_logical, replace_root, repo_group_cache_dir,
     user_cache_dir, user_config_dir,
+};
+#[cfg(feature = "serde")]
+pub use reference::{
+    CompilerPins, FixtureCompiler, ProcessorPins, REFERENCE_PINS, ReferencePins, ReferencePinsError,
 };
 pub use spelling::closest_name;
 pub use syntax_kind::SyntaxKind;

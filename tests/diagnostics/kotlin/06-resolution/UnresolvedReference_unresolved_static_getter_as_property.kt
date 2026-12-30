@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=2d2e87284ae63adb UNRESOLVED_REFERENCE@11:24
+//! verdict: kotlinc 2.5.0 reject h=2d2e87284ae63adb UNRESOLVED_REFERENCE@11:24
 //! tests: K06004 unresolved-static-getter-as-property
 // ===== file: J.java =====
 package a;

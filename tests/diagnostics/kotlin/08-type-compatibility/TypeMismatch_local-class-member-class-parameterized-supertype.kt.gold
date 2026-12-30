@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=831d986de00a47a3 INITIALIZER_TYPE_MISMATCH@14:26
+//! verdict: kotlinc 2.5.0 reject h=831d986de00a47a3 INITIALIZER_TYPE_MISMATCH@14:32
 // A member class of a Kotlin local class preserves type arguments on its
 // supertype clause in its own header scope.
 fun m() {

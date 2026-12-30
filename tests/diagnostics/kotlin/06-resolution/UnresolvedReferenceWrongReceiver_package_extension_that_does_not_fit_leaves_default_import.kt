@@ -1,5 +1,5 @@
 //! tests: K06011 package-extension-that-does-not-fit-leaves-default-import
-//! verdict: kotlinc 2.4.20 accept h=b38c1c6ec902e973
+//! verdict: kotlinc 2.5.0 accept h=b38c1c6ec902e973
 //! expect: none
 // ===== file: p/Lock.kt =====
 // MODULE: app ->

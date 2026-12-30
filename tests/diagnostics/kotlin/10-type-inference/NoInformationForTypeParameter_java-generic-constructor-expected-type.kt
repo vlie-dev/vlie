@@ -1,5 +1,5 @@
 //! tests: K10003 java-generic-constructor-expected-type
-//! verdict: kotlinc 2.4.20 reject h=61a9f35c3ba7a8dc INITIALIZER_TYPE_MISMATCH@38:27
+//! verdict: kotlinc 2.5.0 reject h=61a9f35c3ba7a8dc INITIALIZER_TYPE_MISMATCH@38:31
 // ===== file: zzrepro/H.java =====
 package zzrepro;
 

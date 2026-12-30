@@ -1,6 +1,6 @@
 //! tests: K06004 assignment-to-literal-receiver
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=0f09c609eae2b620
+//! verdict: kotlinc 2.5.0 accept h=0f09c609eae2b620
 package assignment.receiver
 
 class Box {

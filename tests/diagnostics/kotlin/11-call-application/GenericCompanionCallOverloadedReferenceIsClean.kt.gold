@@ -1,7 +1,7 @@
 ## Source
 //! tests: K06008 generic-companion-call-overloaded-reference
 //! tests: K11002 generic-companion-call-overloaded-reference
-//! verdict: kotlinc 2.4.20 accept h=6fcdd6ef2a3286db
+//! verdict: kotlinc 2.5.0 accept h=6fcdd6ef2a3286db
 //! expect: none
 class Codec<A, B>(val kind: Class<B>, val read: (A) -> B, val write: (B) -> A) {
     @JvmName("decode")

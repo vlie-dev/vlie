@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=045d4e907d011be6
+//! verdict: kotlinc 2.5.0 accept h=045d4e907d011be6
 //! tests: K10004 declared-in-variance-infers-common-subtype
 //! expect: none
 open class Animal

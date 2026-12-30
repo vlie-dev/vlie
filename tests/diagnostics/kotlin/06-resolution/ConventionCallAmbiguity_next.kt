@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=56cad4dbbc20b555 NEXT_AMBIGUITY@14:18
+//! verdict: kotlinc 2.5.0 reject h=56cad4dbbc20b555 NEXT_AMBIGUITY@14:18
 //! tests: K06015 next
 interface Left
 interface Right

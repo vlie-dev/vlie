@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=2c757ee8642bfedc
+//! verdict: kotlinc 2.5.0 accept h=2c757ee8642bfedc
 //! tests: K10003 builder-inference-body-driven-002
 //! expect: none
 // Body-driven builder inference with two calls against the postponed

@@ -1,6 +1,6 @@
 //! tests: K06004 nullable-java-generic-call-chain-finally
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=80d7b72495146cf7
+//! verdict: kotlinc 2.4.21 accept h=b05f10425741a544
 //! language-version: 2.0
 import java.util.concurrent.Executors
 

@@ -283,27 +283,25 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.lower_try(*body, catches, *finally, resource.is_some(), current);
             }
 
-            Expr::Return { value, target } => {
-                let nonlocal = self.lambda_body && self.kotlin.is_some() && target.is_none();
-                self.schedule_jump(Jump::Return { nonlocal }, *value);
+            Expr::Return { value, .. } => {
+                let jump = self.return_jump(expr);
+                self.schedule_jump(jump, *value);
             }
             Expr::Throw(operand) => self.schedule_jump(Jump::Throw, Some(*operand)),
             Expr::Break { .. } | Expr::Continue { .. }
                 if self
                     .kotlin
                     .as_ref()
-                    .is_some_and(|kotlin| (kotlin.names_unknown_label)(expr)) =>
+                    .is_some_and(|kotlin| kotlin.names_unknown_label(expr)) =>
             {
                 self.schedule_jump(Jump::Nowhere, None);
             }
             Expr::Break { label, value } => {
-                let jump = self.external_loop_jump(expr).unwrap_or(Jump::Break(*label));
+                let jump = self.external_jump(expr).unwrap_or(Jump::Break(*label));
                 self.schedule_jump(jump, *value);
             }
             Expr::Continue { label } => {
-                let jump = self
-                    .external_loop_jump(expr)
-                    .unwrap_or(Jump::Continue(*label));
+                let jump = self.external_jump(expr).unwrap_or(Jump::Continue(*label));
                 self.schedule_jump(jump, None);
             }
         }
@@ -315,14 +313,41 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    /// A resolved jump out of the graph currently being lowered.
-    fn external_loop_jump(&self, expr: ExprId<'db>) -> Option<Jump<'db>> {
+    /// Where the `return` expression `expr` goes: a Kotlin one leaves the
+    /// lambda whose graph this is, one around it, or the function around them.
+    fn return_jump(&mut self, expr: ExprId<'db>) -> Jump<'db> {
+        let Some(flow) = &self.kotlin else {
+            return Jump::Return;
+        };
+        let scopes = flow.literals.iter().map(|(_, scope)| scope);
+        let left = flow.source.returned_scope(expr, scopes);
+        let left = left.and_then(|index| flow.literals.get(index).map(|&(literal, _)| literal));
+        self.route_return(expr, left)
+    }
+
+    /// Where the Kotlin `return` expression `expr`, which returns from the
+    /// lambda `left` or from the function around every lambda, goes in this
+    /// graph: to its end, or on to the graph around it.
+    pub(super) fn route_return(
+        &mut self,
+        expr: ExprId<'db>,
+        left: Option<ExprId<'db>>,
+    ) -> Jump<'db> {
+        if self.enclosing_lambda == left {
+            return Jump::Return;
+        }
+        self.outer_returns.push((expr, left));
+        Jump::External(expr)
+    }
+
+    /// A `break` or `continue` out of the graph currently being lowered.
+    fn external_jump(&self, expr: ExprId<'db>) -> Option<Jump<'db>> {
         let lambda = self.enclosing_lambda?;
         let flow = self.kotlin.as_ref()?;
         (flow.nonlocal_loop_jumps)(lambda)
             .iter()
             .any(|jump| jump.source == expr)
-            .then_some(Jump::ExternalLoop(expr))
+            .then_some(Jump::External(expr))
     }
 
     fn schedule_jump(&mut self, jump: Jump<'db>, value: Option<ExprId<'db>>) {

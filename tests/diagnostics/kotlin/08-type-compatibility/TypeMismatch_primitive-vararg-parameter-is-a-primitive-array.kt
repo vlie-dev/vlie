@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8b4f53e49b73239e INITIALIZER_TYPE_MISMATCH@3:16 INITIALIZER_TYPE_MISMATCH@9:21
+//! verdict: kotlinc 2.5.0 reject h=8b4f53e49b73239e INITIALIZER_TYPE_MISMATCH@3:18 INITIALIZER_TYPE_MISMATCH@9:23
 fun primitive(vararg ns: Int) {
     val n: Int = ns
               // ^^ K08001 primitive-vararg-parameter-is-a-primitive-array

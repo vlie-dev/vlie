@@ -39,31 +39,12 @@ pub(crate) fn collect<'db>(
     .walk();
 }
 
-/// Whether `expr`, a HIR `Expr::Lambda`, is a local named function or an
-/// anonymous function, not a lambda literal.
-pub(crate) fn is_function_literal(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>) -> bool {
-    has_source_kind(bwsm, expr, |kind| {
-        matches!(
-            kind,
-            SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
-        )
-    })
-}
-
 /// Whether `expr` is written as a `{ .. }` block.
 pub(crate) fn is_block(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>) -> bool {
-    has_source_kind(bwsm, expr, |kind| kind == SyntaxKind::KT_BLOCK)
-}
-
-fn has_source_kind(
-    bwsm: &BodyWithSourceMap<'_>,
-    expr: ExprId<'_>,
-    test: impl Fn(SyntaxKind) -> bool,
-) -> bool {
     bwsm.source_map
         .expr_source(expr)
         .and_then(|p| p.as_ref())
-        .is_some_and(|ptr| test(ptr.kind()))
+        .is_some_and(|ptr| ptr.kind() == SyntaxKind::KT_BLOCK)
 }
 
 /// The property name and written type of the getter whose body `func` is, or
@@ -103,7 +84,7 @@ enum Frame {
     },
     /// A local named function (`fun a() { ... }` as a block statement) or an
     /// anonymous function-expression (`fun() { ... }`) boundary — both lower
-    /// to the same `Expr::Lambda` shape (see [`Walker::is_local_function_literal`]).
+    /// to the same `Expr::Lambda` shape (see [`BodyWithSourceMap::is_function_expression`]).
     /// Kotlin never inlines either literal form regardless of the parameter
     /// or scope it sits in, so this frame is never transparent: an unlabeled
     /// `return` inside it always targets that function itself (see
@@ -247,7 +228,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 tasks.extend(outer.map(Task::Visit));
             }
             Expr::Lambda { .. } => {
-                let frame = if self.is_local_function_literal(expr) {
+                let frame = if self.bwsm.is_function_expression(expr) {
                     self.local_function_frame(expr)
                 } else {
                     Frame::Lambda { transparent: false }
@@ -279,7 +260,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// otherwise [`Frame::Lambda`] with transparency from the resolved
     /// callee's `inline`/`noinline`/`crossinline` modifiers.
     fn lambda_frame(&self, arg: ExprId<'db>, call_expr: ExprId<'db>, arg_index: usize) -> Frame {
-        if self.is_local_function_literal(arg) {
+        if self.bwsm.is_function_expression(arg) {
             return self.local_function_frame(arg);
         }
         let transparent = self
@@ -296,16 +277,6 @@ impl<'a, 'db> Walker<'a, 'db> {
         Frame::LocalFunction {
             implicit_expression_body,
         }
-    }
-
-    /// Whether `expr` (a HIR `Expr::Lambda`) was lowered from a Kotlin
-    /// `KT_ANONYMOUS_FUN_EXPR` (`fun() { ... }`) or a local named function
-    /// declaration (`KT_FUN_DECL` as a block statement, lowered as `let name =
-    /// fun(...) { ... }`) rather than a lambda literal (`{ ... }`) — all three
-    /// shapes lower to the same `Expr::Lambda` node, so the distinction is
-    /// read back from the body source map's CST pointer.
-    fn is_local_function_literal(&self, expr: ExprId<'db>) -> bool {
-        is_function_literal(self.bwsm, expr)
     }
 
     /// Flag a `break`/`continue` whose target loop can only be reached by

@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=a172db984112712a
+//! verdict: kotlinc 2.5.0 accept h=a172db984112712a
 // ===== file: classpath/enums/lib/Holder$Companion.class =====
 cafebabe0000003400300100146c69622f486f6c64657224436f6d70616e696f6e070001
 0100106a6176612f6c616e672f4f626a6563740700030100063c696e69743e0100032829

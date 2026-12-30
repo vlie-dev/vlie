@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=dddb71111680e4fd
+//! verdict: kotlinc 2.5.0 accept h=dddb71111680e4fd
 // ===== file: JavaPromiseAndCriteria.java =====
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;

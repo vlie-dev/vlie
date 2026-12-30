@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=cd055d6512d61f7b INVISIBLE_REFERENCE@26:14 INVISIBLE_REFERENCE@27:14
+//! verdict: kotlinc 2.5.0 reject h=cd055d6512d61f7b INVISIBLE_REFERENCE@26:14 INVISIBLE_REFERENCE@27:14
 //! tests: K03001 mixed-visibility-statics-from-class-file
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

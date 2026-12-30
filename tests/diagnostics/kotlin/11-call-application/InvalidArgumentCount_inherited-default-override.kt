@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=35abea45b7d28b63
+//! verdict: kotlinc 2.5.0 accept h=35abea45b7d28b63
 //! expect: none
 //! tests: K11002 inherited-default-override
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

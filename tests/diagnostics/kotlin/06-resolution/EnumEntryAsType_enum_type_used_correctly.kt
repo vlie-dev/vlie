@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=8e82b4b3c57e436e
+//! verdict: kotlinc 2.5.0 accept h=8e82b4b3c57e436e
 //! tests: K06003 enum-type-used-correctly
 //! expect: none
 enum class Color { RED, GREEN }

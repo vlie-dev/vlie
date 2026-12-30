@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=8f789b4eda47a61b
+//! verdict: kotlinc 2.5.0 accept h=8f789b4eda47a61b
 //! tests: K10003 builder-inference-body-driven
 //! expect: none
 // Body-driven builder inference with no expected-type context at all: the

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=e246ed71d6b3aae6
+//! verdict: kotlinc 2.5.0 accept h=e246ed71d6b3aae6
 //! expect: none
 //! options: -Xjspecify-annotations=ignore
 //! tests: K12013 jspecify-ignore-gate
