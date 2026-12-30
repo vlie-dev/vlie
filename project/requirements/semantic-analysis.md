@@ -1459,6 +1459,7 @@ or item tree with synthetic members marked by origin.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/06-resolution/CompanionLateinitGetterIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-empty-parameter-list-takes-no-parameter.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target_is_the_outer_one.kt]
