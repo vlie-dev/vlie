@@ -656,12 +656,16 @@ return the property's type with receiver arguments substituted.
   `SubtypeChecker`, and reject adapted references. Standalone references
   produce their `KFunctionN`/`KSuspendFunctionN` or
   `KPropertyN`/`KMutablePropertyN` class during inference, which is
-  retained by inferred locals and properties. A function-type target can
-  type the reference as a function, and adapted references have plain
-  function types. A single non-generic reference that fails target
-  matching retains its declared reflective signature for constraint
-  solving and mismatch diagnostics. Candidate collection and read-only
-  target checks probe implicit return types without recording
+  retained by inferred locals and properties. A bound reference to a
+  `lateinit var` has type `KMutableProperty0<V>`, a subtype of
+  `KProperty0<V>`. This supplies the receiver of the standard library's
+  `KProperty0<*>.isInitialized` extension of type `Boolean`. An inferred
+  getter returning that expression keeps the same type. A function-type
+  target can type the reference as a function, and adapted references
+  have plain function types. A single non-generic reference that fails
+  target matching retains its declared reflective signature for
+  constraint solving and mismatch diagnostics. Candidate collection and
+  read-only target checks probe implicit return types without recording
   implicit-return edges until a candidate is selected, and track
   completeness across qualifiers, enclosing-class supertypes, bounds,
   receivers, and declarations. Receiver types with errors or inference
