@@ -3345,10 +3345,7 @@ pub(crate) fn switch_results<'db>(
 
 /// A written Kotlin block, distinguished from synthetic blocks that lower
 /// value expressions such as `when (val x = e) { ... }`.
-fn is_written_kotlin_block<'db>(
-    bwsm: &BodyWithSourceMap<'db>,
-    body: ExprId<'db>,
-) -> bool {
+fn is_written_kotlin_block<'db>(bwsm: &BodyWithSourceMap<'db>, body: ExprId<'db>) -> bool {
     bwsm.source_map
         .expr_source(body)
         .and_then(|p| p.as_ref())
@@ -3376,8 +3373,7 @@ fn lambda_result_expressions<'db>(
             continue;
         }
         if kotlin
-            && !(bwsm.is_function_expression(lambda)
-                && is_written_kotlin_block(bwsm, *lambda_body))
+            && !(bwsm.is_function_expression(lambda) && is_written_kotlin_block(bwsm, *lambda_body))
         {
             let mut tail = *lambda_body;
             while let Expr::Block {

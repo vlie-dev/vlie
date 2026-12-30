@@ -377,17 +377,16 @@ supertype. Enhancement expands aliases and reads a vararg element as an
 element of its non-null array. A fixed-array Java override inherits the
 element qualifier through both flexible reference-array projections and
 applies a rigid outer nullability qualifier to both bounds. A plain
-type-variable occurrence in an
-ordinary Kotlin declaration supplies no rigid non-null qualifier to an
-unannotated Java override, even when the Kotlin variable has a non-null
-bound. An explicit nullable occurrence or a definitely non-null
-intersection supplies its qualifier. The mapped Kotlin declarations and
-predefined JDK signatures model the Java API directly; their plain type
-variables keep the nullability of their replacements, so
-`ArrayList<String>.add` rejects null while `ArrayList<String?>.add`
-accepts it. A Java subclass that specializes a supertype with an
-unannotated Java reference type retains that platform argument. Explicit
-Java non-null qualifiers use `T & Any`.
+type-variable occurrence in an ordinary Kotlin declaration supplies no
+rigid non-null qualifier to an unannotated Java override, even when the
+Kotlin variable has a non-null bound. An explicit nullable occurrence or
+a definitely non-null intersection supplies its qualifier. The mapped
+Kotlin declarations and predefined JDK signatures model the Java API
+directly; their plain type variables keep the nullability of their
+replacements, so `ArrayList<String>.add` rejects null while
+`ArrayList<String?>.add` accepts it. A Java subclass that specializes a
+supertype with an unannotated Java reference type retains that platform
+argument. Explicit Java non-null qualifiers use `T & Any`.
 
 Enhancement merges inherited qualifiers at each signature position
 before applying them. A non-null qualifier prevails over a nullable one
