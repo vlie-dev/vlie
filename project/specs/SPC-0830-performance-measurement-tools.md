@@ -66,9 +66,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-xtask/src/release/pgo_train.rs`, `crates/vlie-xtask/src/release/pgo_train/`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `crates/vlie-xtask/src/release/first_use.rs`, `crates/vlie-xtask/src/release/server.rs`, `.github/workflows/{ci,release,first-use,release-verify,lsp-budgets,kotlin-probes,nightly}.yml` |
 
 ## Scope
@@ -81,10 +81,10 @@ reference workspace. Nightly CI gates LSP request latency, formatting a
 corpus file of up to 1,000 lines, the 5,000-edit soak, first-use
 diagnostic latency, and in-process keystroke reparse latency, and runs
 `bench check` and `bench edit` on the Kotlin and mixed probe projects,
-retaining their JSON records. Release
-acceptance also gates first-use diagnostic latency. Other benchmarks
-measure wall-clock latency and resident memory locally. No benchmark
-runs on a pull request or in the merge queue.
+retaining their JSON records. Release acceptance also gates first-use
+diagnostic latency. Other benchmarks measure wall-clock latency and
+resident memory locally. No benchmark runs on a pull request or in the
+merge queue.
 
 Cross-server Java LSP benchmarking (`cargo xtask bench servers`) is
 delegated to `SPC-0831`. LSP request latency budgets and protocol-level
@@ -825,17 +825,18 @@ flowchart LR
   `target/bench/<revision>-daemon.json`, and reports failure if any warm
   minimum is no faster than its cold comparison (`REQ-0774`).
 - **`bench edit`:** Measures editor open and edit paths (`REQ-3913`).
-  Opens the project session via `vlied::Session` and walks outward from
-  the median-size `.java` or `.kt` file in the loaded workspace until it
-  finds a method or function block body to edit. Runs
-  `vlie check --file` in fresh processes (`--runs`, default `3`;
-  `--cold` clears stub cache per run) for `open:total`, `open:fixed`,
-  and `open:analysis`. Then loads the project once in-process via
-  `vlied::Session`, warms all diagnostics, and measures a one-line body
-  edit (`body:file`, `body:project`) and a method or function rename
-  (`signature:file`, `signature:project`) plus per-phase rerun counters
-  split between the single-file and whole-project refreshes
-  (`<edit>:file:rerun:<phase>:<counter>` and
+  Discovers workspace source files via
+  `vlie_workspace::discover_workspace` (without loading the classpath or
+  starting archive prefetch) and walks outward from the median-size
+  `.java` or `.kt` file until it finds a method or function block body
+  to edit. Runs `vlie check --file` in fresh processes (`--runs`,
+  default `3`; `--cold` clears stub cache per run) for `open:total`,
+  `open:fixed`, and `open:analysis`. Then loads the project once
+  in-process via `vlied::Session`, warms all diagnostics, and measures a
+  one-line body edit (`body:file`, `body:project`) and a method or
+  function rename (`signature:file`, `signature:project`) plus per-phase
+  rerun counters split between the single-file and whole-project
+  refreshes (`<edit>:file:rerun:<phase>:<counter>` and
   `<edit>:project:rerun:<phase>:<counter>`). The report compares
   `body:file` with the 50 ms budget (`REQ-7112`); `--all-diagnostics`
   enables every configurable diagnostic, in generated files too, before
