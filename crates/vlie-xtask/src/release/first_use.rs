@@ -166,7 +166,17 @@ fn uri(path: &Path) -> Result<String> {
         .map_err(|()| anyhow::anyhow!("invalid file path: {}", path.display()))
 }
 
-fn incomplete_reason(project: &Path, report: &Value) -> Option<String> {
+fn sync_reason(project: &Path, status: Option<&str>, report: &Value) -> Option<String> {
+    let non_empty = |key: &str| {
+        report[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    if status == Some("failed") {
+        return non_empty("server_error");
+    }
     let from_model = fs::read_to_string(project.join(".vlie/project.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -182,15 +192,40 @@ fn incomplete_reason(project: &Path, report: &Value) -> Option<String> {
                 .collect();
             (!lines.is_empty()).then(|| lines.join("\n"))
         });
-    from_model.or_else(|| {
-        ["server_warning", "server_error"].into_iter().find_map(|k| {
-            report[k]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        })
-    })
+    from_model.or_else(|| non_empty("sync_warning"))
+}
+
+fn drain_failed_reason(server: &mut JsonRpcServer, report: &mut Value) {
+    if report
+        .get("server_error")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_millis(250);
+    while let Ok((_, message)) = server.receive_until(deadline) {
+        let method = message["method"].as_str();
+        let params = &message["params"];
+        match method {
+            Some("window/showMessageRequest") => {
+                if params["type"] == 1 {
+                    report["server_error"] = params["message"].clone();
+                }
+                if let Some(id) = message.get("id") {
+                    let _ = send(server, json!({"id": id, "result": Value::Null}));
+                }
+                if params["type"] == 1 {
+                    return;
+                }
+            }
+            Some("window/logMessage" | "window/showMessage") if params["type"] == 1 => {
+                report["server_error"] = params["message"].clone();
+                return;
+            }
+            _ => {}
+        }
+    }
 }
 
 fn send(server: &mut JsonRpcServer, message: Value) -> Result<()> {
@@ -266,6 +301,9 @@ fn session(
                         ])
                     }
                     "window/showMessageRequest" => {
+                        if params["type"] == 1 {
+                            report["server_error"] = params["message"].clone();
+                        }
                         let action = params["actions"].as_array().and_then(|actions| {
                             actions.iter().find(|action| action["title"] == "Sync")
                         });
@@ -281,8 +319,13 @@ fn session(
             Some("window/logMessage" | "window/showMessage") if params["type"] == 1 => {
                 report["server_error"] = params["message"].clone();
             }
-            Some("window/logMessage" | "window/showMessage") if params["type"] == 2 => {
-                report["server_warning"] = params["message"].clone();
+            Some("window/logMessage" | "window/showMessage")
+                if params["type"] == 2
+                    && params["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains("incomplete model")) =>
+            {
+                report["sync_warning"] = params["message"].clone();
             }
             Some("$/progress")
                 if params["value"]["kind"] == "begin"
@@ -294,8 +337,12 @@ fn session(
             }
             Some("vlie/syncStatus") if params["folderUri"] == root => {
                 report["sync_end_s"] = json!(elapsed);
-                if params["status"] != "succeeded" {
-                    if let Some(reason) = incomplete_reason(project, report) {
+                let status = params["status"].as_str();
+                if status != Some("succeeded") {
+                    if status == Some("failed") {
+                        drain_failed_reason(server, report);
+                    }
+                    if let Some(reason) = sync_reason(project, status, report) {
                         report["sync_reason"] = json!(reason);
                         bail!("sync failed: {params} ({reason})");
                     }
