@@ -186,7 +186,10 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   and constructors) as postponed atoms against expected function,
   reflective (`KFunctionN`, `KSuspendFunctionN`, `KProperty*`), and
   Kotlin SAM types, and probe candidate applicability and adaptation for
-  `KotlinSelection`. Callable references and ordinary calls share
+  `KotlinSelection`. A SAM target supplies its full function descriptor
+  (SPC-0560). Its receiver, when present, is the first expected input,
+  and its suspend shape participates in reference adaptation. Callable
+  references and ordinary calls share
   `signature_types_at_least_as_specific` for signature-type comparison,
   including the declared extension receivers and the other candidate's
   generic bounds (REQ-2443). Callable-reference target matching holds

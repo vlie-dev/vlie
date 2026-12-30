@@ -69,6 +69,7 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/06-resolution/ImplicitReadLocalFunctionsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ConfiguredSamReceiverAndAssignmentIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_init-block-property-parameter-means-the-property.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_dead_code_after_finally.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_dead_code_after_infinite_loop.kt,

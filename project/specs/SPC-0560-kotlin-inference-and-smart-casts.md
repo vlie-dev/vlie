@@ -268,7 +268,8 @@ return the property's type with receiver arguments substituted.
   `FunctionType`, with the interface's generic type arguments
   substituted in both the receiver and its value parameters. The same
   descriptor supplies direct SAM conversion, the function type of a SAM
-  constructor, and common callback input selection across overloads.
+  constructor, common callback input selection across overloads, and
+  expected callable-reference inputs and suspension (SPC-0550).
   Java readers keep the JVM parameter representation of an extension or
   suspension. Kotlin `FunctionN` / `KFunctionN` applied values also
   participate in SAM conversion and arity matching

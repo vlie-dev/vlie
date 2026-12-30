@@ -197,7 +197,9 @@ moving a trailing lambda inside parentheses, or restructuring
   provisional type is `Error` due to disagreeing call targets, and
   overloaded callable references whose complete concrete candidates fit
   no overload of a concrete expected callable type in
-  `walk/callable_ref.rs`). On a generic call, callable-reference
+  `walk/callable_ref.rs`). A SAM target's receiver counts as its first
+  expected callable-reference input, and its suspend shape is part of
+  applicability (SPC-0550). On a generic call, callable-reference
   arguments whose formal parameter mentions the callee's type parameters
   are postponed until receiver and non-reference argument constraints
   settle those input types, substituting partially solved types only

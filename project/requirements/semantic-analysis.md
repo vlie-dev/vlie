@@ -1566,6 +1566,7 @@ extension called on the wrong receiver type.
   tests/diagnostics/kotlin/10-type-inference/ArrowEitherWrongErrorTypeFires.kt,
   tests/diagnostics/kotlin/10-type-inference/BuntingLocalClassDelegatedPropertyIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/CallableRefVarargSuspendCoroutineAndCompletionStageProbeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ConfiguredSamReceiverAndAssignmentIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeferredLambdaNestedFactoryAndChainedGroupingProbeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/GradleActionSamWithReceiverIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/GradleActionWithoutSamWithReceiverFires.kt,

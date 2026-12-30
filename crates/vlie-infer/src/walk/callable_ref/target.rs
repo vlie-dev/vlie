@@ -109,12 +109,12 @@ pub(super) fn expected_callable_of<'db>(
             if let Some(expected) = reflection_or_function_class_target(db, ty, *base, args) {
                 return Some(expected);
             }
-            let (params, ret) = super::super::func::extract_sam_signature(ty, ctx)?;
+            let sam = super::super::functional::function_type(ty, ctx)?;
             Some(ExpectedCallable {
-                params: Some(params),
-                ret: Some(ret),
-                takes_receiver: false,
-                suspend: false,
+                params: Some(sam.receiver.into_iter().chain(sam.params).collect()),
+                ret: Some(sam.ret),
+                takes_receiver: sam.receiver.is_some(),
+                suspend: sam.suspend,
                 target_ty: Some(ty),
                 kind: TargetKind::Sam(ty),
             })

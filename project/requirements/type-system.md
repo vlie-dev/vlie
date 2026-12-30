@@ -288,6 +288,7 @@ analyzer MUST report `TypeMismatch`.
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_sealed_interface_target.java,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-bounded-type-parameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/ConfiguredSamReceiverAndAssignmentIsClean.kt,
   tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/kotlin/LambdaToLibraryKotlinInterface.kt,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
