@@ -1194,7 +1194,7 @@ fn java_sites_record_selections_creations_and_catch_alternatives() {
         .find(|(_, e)| matches!(e, Expr::Call { method_name, .. } if method_name == "toString"))
         .expect("the call of toString");
     let base = body_base_offset(db.db(), func);
-    let selection = *sites.member_selection(&call).expect("the member selection") + base;
+    let selection = sites.member_selection_at(&call, base).expect("the member selection");
     assert_eq!(text_at(source, selection), ". toString");
 
     let (creation, _) = bwsm
@@ -1295,7 +1295,7 @@ fn kotlin_sites_record_qualifiers_and_implicit_it() {
     assert!(!sites.is_qualifier_name(&it));
     assert!(sites.implicit_it(&it).is_some());
     let names: Vec<&str> = sites
-        .dotted_names(&xs)
+        .dotted_names_in_body(&xs)
         .expect("the dotted names of xs")
         .iter()
         .map(|(name, _)| name.as_str())
@@ -1475,7 +1475,7 @@ fn kotlin_class_init_body_records_sites_of_a_qualified_delegate() {
         .expect("the delegate's receiver `a`");
     assert!(sites.is_qualifier_name(&a));
     let names: Vec<&str> = sites
-        .dotted_names(&a)
+        .dotted_names_in_body(&a)
         .expect("the dotted names of a")
         .iter()
         .map(|(name, _)| name.as_str())

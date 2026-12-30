@@ -496,7 +496,9 @@ and `binding_for_node`, or through the source-pointer lookups and
 iterators. The corresponding node accessors take the body base and file
 root. Source entries distinguish a recorded synthetic node from an
 absent entry. Site metadata is exposed through individual lookups and
-iterators rather than the underlying tables.
+iterators rather than the underlying tables. Positional site accessors
+with the `_in_body` suffix return coordinates relative to the owning
+declaration, for use by inference and other body-local consumers.
 
 `BodySourceMap<'db>` stores:
 
@@ -1101,8 +1103,8 @@ recognized operator ends the spine and lowers as an ordinary operand, to
   scope of each local class) on demand from the lowered body and CST, so
   `vlie-infer` holds zero `full_cst` dependencies and does not compete
   for `full_cst` LRU capacity.
-  `KotlinSites::anonymous_supertype_arguments` records the ranges of
-  superclass argument lists of object literals, indexed by
+  `KotlinSites::anonymous_supertype_arguments_in_body` records the
+  ranges of superclass argument lists of object literals, indexed by
   `Body::anonymous_classes`, whose expressions see inherited classifiers
   without introducing an implicit instance receiver.
   `KotlinSites::qualifier_names` marks both simple names and selections

@@ -211,11 +211,10 @@ fn legacy_yield_call_sites_exclude_the_argument_list() {
                     .zip([("(1)", "1"), ("((2))", "(2)"), ("(() -> {})", "() -> {}")])
             {
                 assert_eq!(
-                    *sites
+                    sites
                         .java()
-                        .invocation_position(call)
-                        .expect("invocation position")
-                        + base,
+                        .invocation_position_at(call, base)
+                        .expect("invocation position"),
                     at(list)
                 );
                 assert_eq!(

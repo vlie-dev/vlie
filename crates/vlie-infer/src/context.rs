@@ -1934,7 +1934,7 @@ impl<'db> InferenceContext<'db> {
         let name = *self.bwsm.source_map.member_name(&expr)?;
         Some(
             self.java_sites()
-                .member_selection(&expr)
+                .member_selection_in_body(&expr)
                 .copied()
                 .unwrap_or(name),
         )
@@ -2075,7 +2075,7 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn local_header_range(&self, pat: vlie_hir::PatId<'db>) -> rowan::TextRange {
         let name = self.pat_range(pat);
         self.java_sites()
-            .local_header_start(&pat)
+            .local_header_start_in_body(&pat)
             .filter(|&&start| start <= name.end())
             .map_or(name, |&start| rowan::TextRange::new(start, name.end()))
     }

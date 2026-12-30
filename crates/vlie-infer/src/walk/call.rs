@@ -6985,7 +6985,7 @@ pub(super) fn report_target_contradiction<'db>(
     expr_id: ExprId<'db>,
 ) {
     let diagnostic = inference_failure(ctx, expr_id, false);
-    let diagnostic = match ctx.java_sites().invocation_position(&expr_id) {
+    let diagnostic = match ctx.java_sites().invocation_position_in_body(&expr_id) {
         Some(&at) => diagnostic.with_reported_at(at),
         None => diagnostic,
     };

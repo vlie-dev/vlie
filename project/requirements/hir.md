@@ -34,11 +34,15 @@ entry of its arena.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/lower_misc_tests.rs,
+- tests: [crates/vlie-hir/src/tests.rs,
+  crates/vlie-hir/tests/it/lower_java_misc_tests.rs,
+  crates/vlie-hir/tests/it/lower_misc_tests.rs,
   crates/vlie-hir/tests/it/main.rs]
 
 Every HIR node that lowering did not synthesize MUST have a `CstPtr` in
-the body source map's back-map.
+the body source map's back-map. File-coordinate source lookups MUST
+use the owning declaration's current base offset. Body-local sites
+MUST remain relative to that declaration.
 
 ## REQ-2603
 

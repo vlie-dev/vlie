@@ -313,7 +313,7 @@ fn raw_inferred_variable_type_arguments<'db>(
     found: &mut Vec<Diagnostic>,
 ) {
     let sites = std::sync::Arc::clone(ctx.sites());
-    for &(binding, at) in sites.java().inferred_type_variables().iter() {
+    for &(binding, at) in sites.java().inferred_type_variables_in_body().iter() {
         let Some(ty) = ctx
             .binding_types
             .get(&binding)

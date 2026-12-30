@@ -230,7 +230,8 @@ Fires while typing `return expr;` when the enclosing method returns
 Suppressed inside lambda bodies (checked by `J08043`).
 
 The range covers the statement, and `Diagnostic::reported_at` holds the
-position of the value's own tree, `JavaSites::return_value_positions`:
+position of the value's own tree, read from
+`JavaSites::return_value_position_in_body`:
 the `+` of `x + 1`, the `(` of a call, and for an operand the parser
 can't read, the token it stopped at. So an error elsewhere inside the
 value stays beside `J20005`, and a syntax error at that position

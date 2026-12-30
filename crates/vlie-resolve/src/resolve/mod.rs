@@ -451,7 +451,7 @@ pub fn kotlin_supertype_argument_classifiers<'db>(
     let mut result: SmallVec<[(rowan::TextRange, TypeId<'db>); 1]> = SmallVec::new();
     for (index, range) in sites
         .kotlin()
-        .anonymous_supertype_arguments()
+        .anonymous_supertype_arguments_in_body()
         .iter()
         .enumerate()
     {

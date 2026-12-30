@@ -156,7 +156,7 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
 /// nothing.
 fn report_inferred_variable_types(ctx: &mut InferenceContext<'_>, removal: bool, ordinary: bool) {
     let sites = std::sync::Arc::clone(ctx.sites());
-    for &(binding, at) in sites.java().inferred_type_variables().iter() {
+    for &(binding, at) in sites.java().inferred_type_variables_in_body().iter() {
         let Some(InferTy::Resolved(ty)) = ctx
             .binding_types
             .get(&binding)
@@ -305,11 +305,11 @@ fn use_range<'db>(
         Used::Constructor(..) => None,
     };
     let at = match selected {
-        Some(name) => sites.member_selection(&id).copied().unwrap_or(name),
+        Some(name) => sites.member_selection_in_body(&id).copied().unwrap_or(name),
         // A class literal's type is reported at its last name, `.Old` in
         // `p.Old.class`, where javac attributes the type.
         None => sites
-            .class_literal_name(&id)
+            .class_literal_name_in_body(&id)
             .copied()
             .unwrap_or_else(|| ctx.expr_diagnostic_range(id)),
     };

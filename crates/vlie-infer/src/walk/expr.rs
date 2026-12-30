@@ -267,7 +267,7 @@ fn eval_one_counted<'db>(
                         .with_before_attribution();
                         // javac reports it at the value, before it attributes
                         // that (`Attr.visitReturn`).
-                        let value_at = ctx.java_sites().return_value_position(&expr_id);
+                        let value_at = ctx.java_sites().return_value_position_in_body(&expr_id);
                         let diagnostic = match value_at {
                             Some(&at) => diagnostic.with_reported_at(at),
                             None => diagnostic,
@@ -2760,7 +2760,7 @@ fn maybe_emit_throwable_type_mismatch<'db>(
                 &InferTy::Resolved(target),
             );
             if ctx.in_progress.diagnostics.len() > before
-                && let Some(&at) = ctx.java_sites().throw_position(&throw)
+                && let Some(&at) = ctx.java_sites().throw_position_in_body(&throw)
             {
                 for diagnostic in &mut ctx.in_progress.diagnostics[before..] {
                     *diagnostic = diagnostic.clone().with_reported_at(at);

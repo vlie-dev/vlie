@@ -589,11 +589,11 @@ fn body_base_and_source_lookup_follow_edits() {
     for (language, source) in [
         (
             Language::Java,
-            "class C { int first() { return 1; } int bar() { return 2; } }",
+            "class C { int first() { return 1; } int bar() { return Integer.valueOf(2); } }",
         ),
         (
             Language::Kotlin,
-            "fun first(): Int { return 1 }\nfun bar() = 2",
+            "fun first(): Int { return 1 }\nfun bar() = kotlin.math.abs(2)",
         ),
     ] {
         let mut db = TestDb::new();
@@ -628,23 +628,37 @@ fn body_base_and_source_lookup_follow_edits() {
             let range = body.source_map.expr_range_at(literal, base);
             assert_eq!(range, node.text_range());
             assert_eq!(text[std::ops::Range::<usize>::from(range)].trim(), "2");
+            let sites = vlie_hir::body_sites(db, func);
+            let mut positions = Vec::new();
+            for (id, _) in body.body.exprs.iter() {
+                if let Some(names) = sites.kotlin().dotted_names_in_body(&id) {
+                    positions.extend(names.iter().map(|(_, range)| range.start()));
+                }
+                if let Some(at) = sites.java().invocation_position_in_body(&id) {
+                    positions.push(*at);
+                }
+            }
+            assert!(!positions.is_empty());
             (
                 base,
                 range,
                 body.source_map.expr_source(literal).unwrap().clone(),
                 vlie_hir::body_syntax(db, func).expect("declaration syntax"),
+                positions,
             )
         };
-        let (initial, range, pointer, syntax) = snapshot(&db, source);
+        let (initial, range, pointer, syntax, sites) = snapshot(&db, source);
         for insertion in ["1    ", "1 /* longer comment */", "1000"] {
             let edited = source.replacen('1', insertion, 1);
             db.set_file_text(file, &edited);
-            let (base, shifted, shifted_pointer, shifted_syntax) = snapshot(&db, &edited);
+            let (base, shifted, shifted_pointer, shifted_syntax, shifted_sites) =
+                snapshot(&db, &edited);
             let shift = TextSize::of(insertion) - TextSize::from(1);
             assert_eq!(base, initial + shift);
             assert_eq!(shifted, range + shift);
             assert_eq!(shifted_pointer, pointer);
             assert_eq!(shifted_syntax, syntax);
+            assert_eq!(shifted_sites, sites);
         }
     }
 }

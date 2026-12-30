@@ -324,7 +324,7 @@ pub(crate) fn collect_resource_variables<'db>(
         let mut diagnostic = Diagnostic::with_args(kind, range, [name]);
         // javac reports a field access at its `.`.
         let sites = vlie_hir::body_sites(db, func);
-        if let Some(selection) = sites.java().member_selection(&expr) {
+        if let Some(selection) = sites.java().member_selection_in_body(&expr) {
             diagnostic = diagnostic.with_reported_at(selection.start());
         }
         out.push(diagnostic);

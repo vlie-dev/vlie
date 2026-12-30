@@ -3915,7 +3915,7 @@ pub(super) fn check_java_lambda_congruence<'db>(ctx: &mut InferenceContext<'db>)
         .lambda_inference_sites
         .iter()
         .filter_map(|(&lambda, &call)| {
-            let at = *ctx.java_sites().invocation_position(&call)?;
+            let at = *ctx.java_sites().invocation_position_in_body(&call)?;
             Some((ctx.expr_range(lambda), at))
         })
         .collect();
@@ -4041,7 +4041,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                         .with_before_attribution();
                         // javac reports it at the value, before it attributes
                         // that (`Attr.visitReturn`).
-                        let diagnostic = match ctx.java_sites().return_value_position(&ret) {
+                        let diagnostic = match ctx.java_sites().return_value_position_in_body(&ret) {
                             Some(&at) => diagnostic.with_reported_at(at),
                             None => diagnostic,
                         };

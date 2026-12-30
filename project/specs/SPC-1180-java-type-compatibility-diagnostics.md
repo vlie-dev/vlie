@@ -333,7 +333,7 @@ of `Throwable` (JLS 14.20).
 
 For a thrown value the range covers the value, and
 `Diagnostic::reported_at` holds the start of the `throw` statement,
-where javac checks it (`JavaSites::throw_positions`).
+where javac checks it (`JavaSites::throw_position_in_body`).
 
 ### J08002 LossyConversion
 
