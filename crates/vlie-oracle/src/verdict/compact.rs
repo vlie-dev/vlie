@@ -294,15 +294,15 @@ mod tests {
         snapshot.schema = 1;
         let legacy = serde_json::to_vec_pretty(&snapshot).unwrap();
         fs::write(&record, &legacy).unwrap();
-        run(&[fixture.clone()], &pins, true, None).unwrap();
+        run(std::slice::from_ref(&fixture), &pins, true, None).unwrap();
         assert_eq!(fs::read(&record).unwrap(), legacy);
-        run(&[fixture.clone()], &pins, false, None).unwrap();
+        run(std::slice::from_ref(&fixture), &pins, false, None).unwrap();
         let compact = fs::read(&record).unwrap();
         assert!(compact.len() < legacy.len());
         assert_eq!(TypeSnapshot::from_compact_json(&compact).unwrap(), original);
 
         fs::write(&fixture, b"class Types { int n = 2; }\n").unwrap();
-        let error = run(&[fixture], &pins, false, None).unwrap_err();
+        let error = run(std::slice::from_ref(&fixture), &pins, false, None).unwrap_err();
         assert!(format!("{error:#}").contains("stale"));
         assert_eq!(fs::read(&record).unwrap(), compact);
     }

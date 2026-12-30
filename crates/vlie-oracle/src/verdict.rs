@@ -1669,7 +1669,7 @@ mod tests {
             && at(row, "{\"first\", \"second\"}")
             && matches!(&row.ty.shape, SemanticShape::Array { .. })));
         assert!(!rows.iter().any(|row| row.role == TypeRole::Expression
-            && (&text[row.start..row.end]).starts_with("value=")));
+            && text[row.start..row.end].starts_with("value=")));
         assert!(!rows.iter().any(|row| row.role == TypeRole::Expected
             && matches!(&row.ty.shape, SemanticShape::Function { .. })));
         for written in ["\"left\"", "\"right\"", "\"left\" + \"right\""] {
