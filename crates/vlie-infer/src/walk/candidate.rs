@@ -238,7 +238,7 @@ pub(super) enum TypeArgFit {
 }
 
 /// The declaration facts used to rank a projected Kotlin candidate.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct KotlinArgumentMapping<'db> {
     /// The number of defaulted parameters the call leaves unbound.
     pub(super) omitted_defaults: usize,
@@ -252,16 +252,71 @@ pub(super) struct KotlinArgumentMapping<'db> {
     pub(super) declaration_params: Option<Box<[Type<'db>]>>,
 }
 
-// The opt-in record is observational and does not change candidate ranking.
-impl PartialEq for KotlinArgumentMapping<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.omitted_defaults == other.omitted_defaults
-            && self.varargs == other.varargs
-            && self.vararg_element == other.vararg_element
+impl<'db> KotlinArgumentMapping<'db> {
+    /// The projected mapping used to determine overload equivalence. The
+    /// declaration-order signature is retained for opted-in lowering facts
+    /// and has no bearing on the specificity of the projected arguments.
+    pub(super) fn projection_key(&self) -> (usize, bool, Option<Type<'db>>) {
+        (self.omitted_defaults, self.varargs, self.vararg_element)
     }
 }
 
-impl Eq for KotlinArgumentMapping<'_> {}
+#[cfg(test)]
+mod argument_mapping_tests {
+    use super::*;
+
+    #[test]
+    fn kotlin_argument_mapping_equality_keeps_declaration_facts() {
+        let db = vlie_salsa::TestDb::default();
+        let db = db.db();
+        let ty = Type::new_unit(db);
+        let mapping = KotlinArgumentMapping {
+            omitted_defaults: 1,
+            varargs: true,
+            vararg_element: Some(ty),
+            declaration_params: None,
+        };
+        let recorded = KotlinArgumentMapping {
+            declaration_params: Some(Box::new([ty])),
+            ..mapping.clone()
+        };
+        assert_ne!(mapping, recorded);
+        assert_eq!(mapping.projection_key(), recorded.projection_key());
+
+        let different_declaration = KotlinArgumentMapping {
+            declaration_params: Some(Box::new([Type::new_error(db)])),
+            ..recorded.clone()
+        };
+        assert_ne!(recorded, different_declaration);
+        assert_eq!(
+            recorded.projection_key(),
+            different_declaration.projection_key()
+        );
+
+        let different_defaults = KotlinArgumentMapping {
+            omitted_defaults: 2,
+            ..recorded.clone()
+        };
+        assert_ne!(
+            recorded.projection_key(),
+            different_defaults.projection_key()
+        );
+        let different_element = KotlinArgumentMapping {
+            vararg_element: Some(Type::new_never(db, Nullability::NotNull)),
+            ..recorded.clone()
+        };
+        assert_ne!(
+            recorded.projection_key(),
+            different_element.projection_key()
+        );
+        let different_vararg = KotlinArgumentMapping {
+            varargs: false,
+            vararg_element: None,
+            ..mapping
+        };
+        assert_ne!(recorded.projection_key(), different_vararg.projection_key());
+    }
+}
 
 impl<'db> Candidate<'db> {
     /// The candidate `name` is, reached through `site`. `None` when `name`

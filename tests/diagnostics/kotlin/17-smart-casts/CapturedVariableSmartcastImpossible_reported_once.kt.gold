@@ -1,8 +1,22 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=2b67f1d72d892d75 UNSAFE_CALL@8:32 INITIALIZER_TYPE_MISMATCH@10:29 SMARTCAST_IMPOSSIBLE@21:27 INITIALIZER_TYPE_MISMATCH@23:29
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 fun read(start: String?): Int {
     var value = start
+    val clear = { value = null }
+    if (value != null) {
+        val length: Int = value.length
+                       // ^^^^^ K12004 alias-written-by-closure
+        val wrong: String = length //~ K08001
+        clear()
+        return length
+    }
+    return 0
+}
+
+fun readExplicitType(start: String?): Int {
+    var value: String? = start
     val clear = { value = null }
     if (value != null) {
         val length: Int = value.length
@@ -15,6 +29,8 @@ fun read(start: String?): Int {
 }
 
 ## Diagnostics
-  (count: 2)
-K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  7:27..7:32    "value"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  9:29..9:35    "length"
+  (count: 4)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  8:27..8:32    "value"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  10:29..10:35  "length"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  21:27..21:32  "value"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  23:29..23:35  "length"

@@ -1,6 +1,18 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=6223e64721ccf92c UNSAFE_IMPLICIT_INVOKE_CALL@6:16 SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER@17:16
 fun f(gp: (() -> Int)?): Int {
     var g = gp
+    val reset = { g = null }
+    if (g != null) {
+        return g()
+            // ^^^ K12006 alias-written-by-closure
+    }
+    reset()
+    return 0
+}
+
+fun fExplicitType(gp: (() -> Int)?): Int {
+    var g: (() -> Int)? = gp
     val reset = { g = null }
     if (g != null) {
         return g()
@@ -11,5 +23,6 @@ fun f(gp: (() -> Int)?): Int {
 }
 
 ## Diagnostics
-  (count: 1)
-K17006    KSmartcastImpossibleOnImplicitInvokeReceiver  Smart cast to '() -> Int' is impossible for the implicit 'invoke' receiver 'g' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that.  5:16..5:19    "g()"
+  (count: 2)
+K12006    KUnsafeImplicitInvokeCall            Implicit 'invoke' on a value of nullable function type '(() -> Int)?'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.  6:16..6:19    "g()"
+K17006    KSmartcastImpossibleOnImplicitInvokeReceiver  Smart cast to '() -> Int' is impossible for the implicit 'invoke' receiver 'g' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that.  17:16..17:19  "g()"

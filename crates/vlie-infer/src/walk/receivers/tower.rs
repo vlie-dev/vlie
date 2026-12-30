@@ -238,7 +238,7 @@ pub(in crate::walk) fn member_call_receivers<'db>(
                 || match receiver.id {
                     PropertyReceiver::Lambda { owner, .. } => owner == ctx.func,
                     PropertyReceiver::Extension(owner) => owner == ctx.func && in_inner,
-                    PropertyReceiver::Dispatch(_) => false,
+                    PropertyReceiver::Dispatch(_) | PropertyReceiver::Classifier(_) => false,
                 }
         })
         .map(|(_, receiver)| receiver)

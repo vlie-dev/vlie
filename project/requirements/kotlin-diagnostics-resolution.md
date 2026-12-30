@@ -83,7 +83,10 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_provider.rs,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinRawStarAndFunctionSamNearMissFires.kt,
+  crates/vlie-def/src/decl_provider.rs,
   crates/vlie-def/src/decl_provider/kotlin_api.rs,
   crates/vlie-def/src/type_aliases/tests.rs,
   crates/vlie-resolve/src/resolve/tests.rs,

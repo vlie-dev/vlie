@@ -372,35 +372,10 @@ fn inherit_type<'db>(
         {
             return crate::kotlin_view::definitely_non_null(db, ctx.view, ty);
         }
-        return inherit_top_nullability(ctx, ty, Nullability::NotNull);
+        return super::with_java_top_nullability(db, ctx.view, ty, Nullability::NotNull);
     }
     if nullable && !non_null {
-        return inherit_top_nullability(ctx, ty, Nullability::Nullable);
+        return super::with_java_top_nullability(db, ctx.view, ty, Nullability::Nullable);
     }
     ty
-}
-
-/// A rigid qualifier on a reference array applies to both ends of its
-/// flexible projection; subtyping reads the bounds rather than its outer
-/// nullability tag.
-fn inherit_top_nullability<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: Type<'db>,
-    nullability: Nullability,
-) -> Type<'db> {
-    let db = ctx.db;
-    if let TypeKind::Flexible { lower, upper } = ty.kind(db)
-        && crate::kotlin_view::array_element(db, ctx.view, ty).is_some()
-    {
-        return Type::new_with_warning(
-            db,
-            TypeKind::Flexible {
-                lower: lower.with_top_nullability(db, nullability),
-                upper: upper.with_top_nullability(db, nullability),
-            },
-            nullability,
-            ty.warning_enhancement(db),
-        );
-    }
-    ty.with_top_nullability(db, nullability)
 }

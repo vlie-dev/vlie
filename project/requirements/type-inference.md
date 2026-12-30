@@ -196,7 +196,10 @@ MUST supply type arguments for sibling subtypes when it determines them.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/src/refinements/tests.rs,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
+  crates/vlie-infer/src/refinements/tests.rs,
   crates/vlie-infer/src/kotlin_view.rs,
   crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
@@ -336,13 +339,15 @@ recorded for that binding and for every property read through it.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
   crates/vlie-infer/src/refinements/tests.rs]
 
 On loop entry, inference MUST clear narrowings only for bindings
 reassigned in the loop body, so a binding the loop never writes keeps
-its narrowing across iterations. Kotlin's repeatable-scope scan excludes
-increment, decrement and augmented assignments, as does FIR. The actual
-operator write still transfers facts at its execution point.
+its narrowing across iterations. Kotlin's repeatable-scope scan tracks
+effectively local declarations and excludes increment, decrement and
+augmented assignments, as does FIR. Property and operator writes still
+transfer facts at their execution points.
 
 Kotlin inference MUST join facts common to the reachable exits of a
 loop. A pre-test loop can execute zero times, whereas a `do`-`while`

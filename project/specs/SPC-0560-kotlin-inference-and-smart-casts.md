@@ -1177,12 +1177,19 @@ pub(crate) enum Narrowing<'db> {
   segment slice, `narrow_places::qualified_target`) without waiting for
   typing, so the write prepass resolves chains too and cloning,
   comparing, hashing, and dropping stay non-recursive (`REQ-9889`). A
-  successful non-null assertion keeps the identity of its operand, so
-  `a!!.b` and `a.b` identify the same property. Only after confirming a
-  Kotlin non-assignment read has an active narrowing does
-  `narrow_places::receiver_chain_stability` judge the chain: each
-  intermediate receiver must be a local that no closure reassigns, the
-  implicit `it`, an immutable captured local, or a Kotlin member
+  resolved classifier qualifier is a root, not a property chain through
+  package and enclosing class names. An object or explicitly named
+  companion uses its dispatch identity; an imported property uses the
+  declared property name, including aliases. A class name selecting its
+  companion is a distinct qualifier receiver, as in FIR. Enum entries
+  are stable property reads, and a qualified entry and an imported entry
+  keep their distinct receiver paths. A successful non-null assertion
+  keeps the identity of its operand, so `a!!.b` and `a.b` identify the
+  same property. Only after confirming a Kotlin non-assignment read has
+  an active narrowing does `narrow_places::receiver_chain_stability`
+  judge the chain: each intermediate receiver must be a local that no
+  closure reassigns, the implicit `it`, an immutable captured local, a
+  resolved classifier qualifier, an enum entry, or a Kotlin member
   property. When every receiver and the leaf property are stable, the
   chain narrows; when any property along the chain or at the leaf is
   unstable, the read reports its stability code naming that offending
@@ -1676,15 +1683,18 @@ pub(crate) enum Narrowing<'db> {
   the reachable normal continuation and the exceptional entry, and its
   own writes and facts update the normal continuation (or leave the
   `try` diverging when `finally` diverges).
-- A loop prepass uses a worklist to collect all written locals and
-  properties, including writes in nested expressions. Entry drops only
-  those targets (`REQ-2253`, `REQ-8458`). Kotlin loop exit facts
-  intersect the graph nodes at reachable breaks targeting that loop. A
-  `while` or `for` tests before its body and may execute zero times. A
-  `do`-`while` tests after its body; normal body completion and
-  continues targeting the loop join before that test. Jumps across
-  call-argument lambda literals contribute only when every crossed
-  argument resolves to an inline parameter without `noinline` or
+- A loop prepass uses a worklist to collect written targets, including
+  writes in nested expressions. Java includes all written locals and
+  properties. Kotlin's repeatable-scope scan follows FIR's effectively
+  local variable assignment analysis and clears only those bindings at
+  entry (`REQ-2253`, `REQ-8458`). Mutable property reads before an
+  actual write retain the candidate guard and its stability requirement.
+  Kotlin loop exit facts intersect the graph nodes at reachable breaks
+  targeting that loop. A `while` or `for` tests before its body and may
+  execute zero times. A `do`-`while` tests after its body; normal body
+  completion and continues targeting the loop join before that test.
+  Jumps across call-argument lambda literals contribute only when every
+  crossed argument resolves to an inline parameter without `noinline` or
   `crossinline` and the non-local jump feature is enabled. The walk
   retains pending graph edges until the enclosing calls resolve. Direct
   lambda arguments are registered before postponed-atom attribution, and
@@ -1694,10 +1704,10 @@ pub(crate) enum Narrowing<'db> {
   no continuing path. A jump across a `finally` drops facts invalidated
   by its writes, gains facts established by its normal completion, and
   has no exit when the `finally` diverges. Java loop exit restores the
-  cleared entry. Kotlin loop entry clears places with ordinary
+  cleared entry. Kotlin loop entry clears local bindings with ordinary
   assignments in the repeatable region. FIR's assignment prepass
   excludes increment, decrement, and augmented assignments (KT-57563).
-  Their actual writes still transfer facts when the operator is typed.
+  Property and operator writes still transfer facts at execution.
 - A loop has type `Unit` if a break can target it and non-null `Never`
   otherwise. Unlabeled breaks target the innermost loop or Java switch
   statement. Labeled breaks use HIR label identity. The Kotlin walk

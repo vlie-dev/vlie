@@ -68,7 +68,10 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
+  tests/diagnostics/kotlin/06-resolution/KspReceiverLexical.kt,
   tests/diagnostics/kotlin/06-resolution/LeakCanaryReceiverNested.kt,
   tests/diagnostics/kotlin/06-resolution/NullableAliasLocalUseIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ImplicitItOnAReceiverFires.kt,
@@ -95,6 +98,10 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_reported_once.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_to_library_function.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_local_function_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_nested_lambda_write.kt,
@@ -176,6 +183,11 @@ that type, the type inference MUST report K12005 UnsafeOperatorCall.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_unsafe-implicit-invoke-on-nullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_to_library_function.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_write_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_local_function_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_reported_once.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_alias_written_by_closure.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeImplicitInvokeCall_narrowed_receiver.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_recovery.kt,

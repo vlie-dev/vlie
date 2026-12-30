@@ -34,7 +34,7 @@ pub enum Narrowing<'db> {
     Null,
 }
 
-/// Which implicit receiver a narrowed property belongs to.
+/// Which receiver a narrowed property belongs to.
 ///
 /// Two receivers of the same class — such as nested `with(a) { with(b) { ... } }`
 /// or an extension `fun P.ext(b: P) { with(b) { ... } }` — can refer to
@@ -43,6 +43,10 @@ pub enum Narrowing<'db> {
 pub enum PropertyReceiver<'db> {
     /// A class dispatch receiver (`this`, `this@Class`, or an enclosing class).
     Dispatch(vlie_salsa::TypeId<'db>),
+    /// The written name of a classifier as a static qualifier. A class
+    /// name reaching its companion and the companion's own name are
+    /// different data-flow receivers in Kotlin.
+    Classifier(vlie_salsa::TypeId<'db>),
     /// The extension receiver of a Kotlin function or property body.
     Extension(FunctionLoc<'db>),
     /// The implicit receiver of a Kotlin function literal (`scope` in `owner`).
@@ -69,14 +73,14 @@ pub enum NarrowRoot<'db> {
     },
     /// The implicit parameter `it` of a Kotlin lambda.
     ImplicitIt(ParameterlessLambda<'db>),
-    /// A property on a specific implicit or explicit `this` receiver.
+    /// A property on a specific receiver.
     Property {
         /// Which receiver holds the property.
         receiver: PropertyReceiver<'db>,
         /// The property's name.
         name: smol_str::SmolStr,
     },
-    /// An implicit receiver itself, as `this` reads it.
+    /// The receiver itself, read as `this` or a classifier name.
     Receiver(PropertyReceiver<'db>),
 }
 /// A place whose type a [`Narrowing`] refines.
@@ -95,15 +99,15 @@ pub enum NarrowTarget<'db> {
     /// The implicit parameter `it` of a Kotlin lambda.
     ImplicitIt(ParameterlessLambda<'db>),
     /// A property, whose name identifies one slot only within a specific
-    /// implicit receiver.
+    /// receiver.
     Property {
         /// Which receiver holds the property.
         receiver: PropertyReceiver<'db>,
         /// The property's name.
         name: smol_str::SmolStr,
     },
-    /// An implicit receiver itself, as `this` reads it and as a name without
-    /// a receiver reaches its members. No write changes it.
+    /// A receiver itself, including `this` and classifier qualifiers.
+    /// No write changes it.
     Receiver(PropertyReceiver<'db>),
     /// A property read through a flat root place and non-empty property
     /// segment chain, as `a.b` or `this.a.b.c` reads one. Storing the segments

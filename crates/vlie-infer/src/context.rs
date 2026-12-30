@@ -3150,6 +3150,10 @@ fn write_receiver_key<'db>(
             let fqn = tid.fqn(db);
             let _ = write!(out, "cls:{}.{}", fqn.package, fqn.class_path.join("."));
         }
+        PropertyReceiver::Classifier(tid) => {
+            let fqn = tid.fqn(db);
+            let _ = write!(out, "qual:{}.{}", fqn.package, fqn.class_path.join("."));
+        }
         PropertyReceiver::Extension(func) => {
             let _ = write!(
                 out,

@@ -22,12 +22,5 @@
 ["8:12-19","e","x(kotlin.Array<x(kotlin.String!,kotlin.String?)>?,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],
 ["8:12-24","e","kotlin.Int!"],
 ["8:12-24","x","kotlin.Int!"]
-],
-"known_differences":[
-["7:9-16","d",["x(kotlin.Array<x(kotlin.String!,kotlin.String?)>?,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],["x(kotlin.Array<x(kotlin.String!,kotlin.String?)>!,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
-["7:19-35","e",["x(kotlin.Array<x(kotlin.String!,kotlin.String?)>?,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],["x(kotlin.Array<x(kotlin.String!,kotlin.String?)>!,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
-["7:19-35","s",["f(;;x(kotlin.Array<x(kotlin.String!,kotlin.String?)>?,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?))"],["f(;;x(kotlin.Array<x(kotlin.String!,kotlin.String?)>!,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
-["8:12-19","e",["x(kotlin.Array<x(kotlin.String!,kotlin.String?)>?,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],["x(kotlin.Array<x(kotlin.String!,kotlin.String?)>!,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
-["8:12-24","e",["kotlin.Int!"],["kotlin.Any!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."]
 ]
 }

@@ -675,17 +675,26 @@ pub(crate) fn collect_assigned_targets<'db>(
     collect_targets(ctx, root, written_target)
 }
 
-/// FIR's repeatable-scope assignment analysis excludes operator assignments
-/// (increment, decrement and augmented assignment; KT-57563). Ordinary
-/// assignments invalidate the incoming facts before a Kotlin loop is typed.
+/// FIR's repeatable-scope assignment analysis tracks effectively local
+/// declarations, excluding operator assignments (KT-57563). Property
+/// writes invalidate their facts at the write, not before the loop.
 pub(crate) fn collect_loop_assigned_targets<'db>(
     ctx: &InferenceContext<'db>,
     root: ExprId<'db>,
 ) -> FxHashSet<NarrowTarget<'db>> {
-    collect_targets(ctx, root, |expr| match expr {
+    let mut targets = collect_targets(ctx, root, |expr| match expr {
         Expr::Assign { target, .. } => Some(*target),
         _ => None,
-    })
+    });
+    targets.retain(|target| match target {
+        NarrowTarget::Local(binding) => !ctx.bwsm.body.constructor_properties.contains(binding),
+        NarrowTarget::Captured { owner, binding } => !vlie_hir::function_body(ctx.db, *owner)
+            .body
+            .constructor_properties
+            .contains(binding),
+        _ => false,
+    });
+    targets
 }
 
 fn collect_targets<'db>(

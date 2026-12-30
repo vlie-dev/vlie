@@ -2094,7 +2094,11 @@ pub(super) fn member_property_stability<'db>(
     let cross_module = vlie_common::DiagnosticKind::KCrossModulePropertySmartcastImpossible;
     let (is_var, has_custom_getter, has_delegate, modifiers) =
         if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
-            let MemberItem::Property(property) = members.get(member_index as usize)? else {
+            let member = members.get(member_index as usize)?;
+            if matches!(member, MemberItem::EnumConstant(_)) {
+                return Some(Ok(()));
+            }
+            let MemberItem::Property(property) = member else {
                 return None;
             };
             (
@@ -2105,10 +2109,13 @@ pub(super) fn member_property_stability<'db>(
             )
         } else {
             let decl = ctx.type_decl(owner);
+            let member = decl.member(ctx.db, member_index)?;
+            if matches!(member.kind, MemberDeclKind::EnumConstant { .. }) {
+                return Some(Ok(()));
+            }
             if !in_source && !decl.member_is_kotlin_property(ctx.db, member_index) {
                 return None;
             }
-            let member = decl.member(ctx.db, member_index)?;
             let MemberDeclKind::Property {
                 is_var,
                 has_custom_getter,
@@ -4950,7 +4957,8 @@ pub(super) fn select_field_for_use<'db>(
 }
 
 /// Select a field or property across all member classes of `receiver_t` (a
-/// single class, a multi-bound type parameter, or a Kotlin intersection):
+/// single class, a multi-bound type parameter, a Kotlin intersection, or a
+/// flexible Kotlin receiver's lower bound):
 /// prefers accessible mutable properties, then the most specific read type
 /// across the bounds, falling back to an inaccessible match when necessary.
 pub(super) fn select_field_on_receiver<'db>(
@@ -5496,10 +5504,14 @@ pub(super) fn infer_field_access<'db>(
     // A type variable's fields are its bounds' (JLS 4.4, 4.9), so spring's
     // `entity.createdDate` with `entity` an `E extends Entity` is `Entity`'s
     // `Instant` field, as a method call on it is `Entity`'s method.
-    // Kotlin reads an intersection's the same way.
+    // Kotlin reads the members of an intersection or a flexible receiver's
+    // lower bound through the same receiver class projection as method calls.
     if matches!(receiver_t.kind(ctx.db), TypeKind::TypeParam { .. })
         || (!super::flow::is_java(ctx)
-            && matches!(receiver_t.kind(ctx.db), TypeKind::Intersection(_)))
+            && matches!(
+                receiver_t.kind(ctx.db),
+                TypeKind::Intersection(_) | TypeKind::Flexible { .. }
+            ))
     {
         if !super::flow::is_java(ctx) {
             let base_scope = if ctx.in_progress.is_type_name(receiver_expr) {

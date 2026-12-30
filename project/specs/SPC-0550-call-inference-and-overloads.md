@@ -624,9 +624,12 @@ and its declared slot on the candidate. The selected candidate supplies
 that pair to builder inference (SPC-0560). For library extensions, the
 ambiguity check can group mapped declarations with equal parameter
 lists, vararg status, and default counts when each is at least as
-specific as the other. Receiver specificity compares the declared
-extension receiver types, using the receiver classifier when its
-declared type is unresolved.
+specific as the other. The mapped projection comparison uses the default
+count, vararg status, and vararg element type. Recording the
+declaration-order parameter types for lowering facts does not affect
+this comparison. Receiver specificity compares the declared extension
+receiver types, using the receiver classifier when its declared type is
+unresolved.
 
 Kotlin specificity compares parameter types by subtyping, reading a
 platform subtype at its non-null bound. On the JVM a flexible primitive
