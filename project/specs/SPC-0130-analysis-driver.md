@@ -370,14 +370,14 @@ between forcing and collection:
 - **LRU memo-capacity scaling**: Salsa LRU memo capacities scale with
   pool worker count
   (`vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)`
-  in `crates/vlied/src/load.rs`, `SPC-0120`) so concurrent workers do not
-  evict each other's hot entries and turn memo hits into re-parses.
+  in `crates/vlied/src/load.rs`, `SPC-0120`) so concurrent workers do
+  not evict each other's hot entries and turn memo hits into re-parses.
 - **Bounded prefetch and worker ceiling (`REQ-7385`, `REQ-3121`)**:
   Classpath archive prefetch (`vlie_stubs::prefetch_archives` in
-  `crates/vlied/src/load.rs` for `vlie check`, and `Prefetch::replace` in
-  `crates/vlie-lsp/src/server/indexing.rs` for the language server) runs
-  on the shared scheduler's background lane when one is active. Each
-  worker requires a background permit, up to `min(4, jobs)`. A
+  `crates/vlied/src/load.rs` for `vlie check`, and `Prefetch::replace`
+  in `crates/vlie-lsp/src/server/indexing.rs` for the language server)
+  runs on the shared scheduler's background lane when one is active.
+  Each worker requires a background permit, up to `min(4, jobs)`. A
   standalone CLI check uses a private bounded I/O pool
   (`vlie-prefetch-{i}`) and at most `jobs` CPU-bound analysis workers. A
   new archive list is handed to the workers already alive, so reloads

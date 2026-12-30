@@ -275,7 +275,8 @@ checkout cause no redundant work.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/disk_sync.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-vfs/src/validate.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-vfs/src/validate.rs,
   crates/vlie-vfs/tests/pipeline_ordering.rs,
   crates/vlie-workspace/tests/changes.rs,
   crates/vlied/src/watch/session.rs, crates/vlied/src/watch/tests.rs]

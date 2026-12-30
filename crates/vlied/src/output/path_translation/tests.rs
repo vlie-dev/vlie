@@ -346,8 +346,22 @@ fn translate_property_idempotent_and_total_on_arbitrary_inputs() {
     let map = PathMap::new(&[format!("/client_ws:{}", daemon.display())]).unwrap();
     let daemon_path = daemon.join("A.java").to_string_lossy().replace('\\', "/");
     let alphabet = [
-        "{", "}", "[", "]", "\"", "\\", "/", "\n", "\r", ":", ",", " ", "a",
-        "\x1b[31m", "\x1b[0m", &daemon_path,
+        "{",
+        "}",
+        "[",
+        "]",
+        "\"",
+        "\\",
+        "/",
+        "\n",
+        "\r",
+        ":",
+        ",",
+        " ",
+        "a",
+        "\x1b[31m",
+        "\x1b[0m",
+        &daemon_path,
     ];
     let mut state: u64 = 0x5EED_CAFE_1234_5678;
     let mut next = || {
@@ -364,6 +378,9 @@ fn translate_property_idempotent_and_total_on_arbitrary_inputs() {
         }
         let once = translate(&s, &map);
         let twice = translate(&once, &map);
-        assert_eq!(once, twice, "translate must be idempotent on disjoint roots: {s:?}");
+        assert_eq!(
+            once, twice,
+            "translate must be idempotent on disjoint roots: {s:?}"
+        );
     }
 }

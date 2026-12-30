@@ -177,8 +177,7 @@ fn check_reports_one_missing_jdk_for_all_module_compilations() {
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(
         root.join(".vlie/project.json"),
-        serde_json::json!({"version": 2, "build_system": "maven", "modules": modules})
-            .to_string(),
+        serde_json::json!({"version": 2, "build_system": "maven", "modules": modules}).to_string(),
     )
     .unwrap();
     let (mut loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
@@ -226,7 +225,6 @@ fn check_reports_one_missing_jdk_for_all_module_compilations() {
     );
 }
 
-
 #[test]
 fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
     use vlie_vfs::FileLanguage;
@@ -250,13 +248,8 @@ fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
         db.insert_file(id, file);
         file
     });
-    let config = vlie_workspace::diagnostics_config(
-        &db,
-        &Default::default(),
-        Path::new("."),
-        None,
-        None,
-    );
+    let config =
+        vlie_workspace::diagnostics_config(&db, &Default::default(), Path::new("."), None, None);
     let reporter = Reporter {
         fixes: true,
         db: &db,
@@ -358,8 +351,7 @@ fn collect_with_applies_config_disable_and_severity_override() {
         None,
         None,
     );
-    let with_default =
-        collect_with(&db, &vfs, tmp.path(), &file_ids, default_config, stub_query);
+    let with_default = collect_with(&db, &vfs, tmp.path(), &file_ids, default_config, stub_query);
     assert_eq!(with_default.len(), 1);
     assert_eq!(with_default[0].severity, Severity::Warning);
 
@@ -435,11 +427,7 @@ fn a_feature_gated_level_follows_the_files_features() {
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, tmp.path());
     let file_ids = report.files_indexed;
     let query = |db: &VlieDatabase, sf: vlie_salsa::SourceFile| {
-        vlie_analysis::compute_file_diagnostics(
-            db,
-            sf,
-            vlie_salsa::AvailabilityLevel::FullSemantic,
-        )
+        vlie_analysis::compute_file_diagnostics(db, sf, vlie_salsa::AvailabilityLevel::FullSemantic)
     };
     let config = |db: &VlieDatabase, disabled: &[&str]| {
         DiagnosticsConfig::new(
@@ -626,8 +614,16 @@ fn resolve_related_drops_missing_files() {
         DiagnosticKind::JUndefinedLabel,
         rowan::TextRange::new(0.into(), 1.into()),
     )
-    .with_related(present, rowan::TextRange::new(0.into(), 5.into()), "present")
-    .with_related(missing, rowan::TextRange::new(0.into(), 5.into()), "missing");
+    .with_related(
+        present,
+        rowan::TextRange::new(0.into(), 5.into()),
+        "present",
+    )
+    .with_related(
+        missing,
+        rowan::TextRange::new(0.into(), 5.into()),
+        "missing",
+    );
 
     let resolved = resolve_related(&db, &vfs, &root, &diagnostic);
     assert_eq!(resolved.len(), 1);

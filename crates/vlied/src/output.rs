@@ -366,7 +366,8 @@ pub(crate) fn normalize_text_sources(
     for (path, source) in sources {
         by_path.insert(path_to_json_string(path), *source);
     }
-    let mut normalized: Vec<(String, vlie_lsp::session::TextSource)> = by_path.into_iter().collect();
+    let mut normalized: Vec<(String, vlie_lsp::session::TextSource)> =
+        by_path.into_iter().collect();
     normalized.sort_by(|a, b| a.0.cmp(&b.0));
     normalized
 }

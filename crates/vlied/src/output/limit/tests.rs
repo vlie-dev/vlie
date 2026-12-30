@@ -176,7 +176,13 @@ fn cut_handles_empty_none_boundaries_and_end_and_module_tie_breakers() {
     let mut long_end = diag("A.java", 12, kind, Severity::Error);
     long_end.diagnostic = Diagnostic::new(kind, rowan::TextRange::new(12.into(), 16.into()));
     let (kept, omitted) = cut_to(vec![long_end, short_end], 1);
-    assert_eq!(omitted, Some(Omitted { diagnostics: 1, files: 1 }));
+    assert_eq!(
+        omitted,
+        Some(Omitted {
+            diagnostics: 1,
+            files: 1
+        })
+    );
     assert_eq!(u32::from(kept[0].diagnostic.range.end()), 13);
 
     // Tie-break by module when path, range, code, and message match.
@@ -185,7 +191,13 @@ fn cut_handles_empty_none_boundaries_and_end_and_module_tie_breakers() {
     let mut mod_a = diag("pom.xml", 0, kind, Severity::Error);
     mod_a.module = Some(":a".to_string());
     let (kept, omitted) = cut_to(vec![mod_b, mod_a], 1);
-    assert_eq!(omitted, Some(Omitted { diagnostics: 1, files: 1 }));
+    assert_eq!(
+        omitted,
+        Some(Omitted {
+            diagnostics: 1,
+            files: 1
+        })
+    );
     assert_eq!(kept[0].module.as_deref(), Some(":a"));
 }
 
@@ -210,15 +222,31 @@ fn cut_property_keeps_exact_top_k_in_original_relative_order() {
         state ^= state << 17;
         state
     };
-    for _ in 0..100 {
+    for case in 0..100 {
         let n = (next() % 25) as usize;
-        let mut all = Vec::with_capacity(n);
-        for _ in 0..n {
-            let path = paths[(next() as usize) % paths.len()];
-            let start = (next() as u32) % 25;
-            let kind = kinds[(next() as usize) % kinds.len()];
-            let severity = severities[(next() as usize) % severities.len()];
-            all.push(diag(path, start, kind, severity));
+        let mut all: Vec<FileDiagnostic> = Vec::with_capacity(n);
+        for i in 0..n {
+            // Make a subset of cases contain exact rank ties (identical path,
+            // start, kind, severity, and module) distinguishable only by
+            // `fixes`, so tie-breaking stability across the cutoff is tested.
+            let mut d = if case % 4 == 0 && i > 0 && (next() % 2 == 0) {
+                let template = &all[0];
+                diag(
+                    template.path.to_str().unwrap(),
+                    u32::from(template.diagnostic.range.start()),
+                    template.diagnostic.kind,
+                    template.severity,
+                )
+            } else {
+                let path = paths[(next() as usize) % paths.len()];
+                let start = (next() as u32) % 25;
+                let kind = kinds[(next() as usize) % kinds.len()];
+                let severity = severities[(next() as usize) % severities.len()];
+                diag(path, start, kind, severity)
+            };
+            d.fixes
+                .push(serde_json::json!({ "id": format!("fix-{i}") }));
+            all.push(d);
         }
         let limit = (next() % 28) as usize;
         let mut expected_ranked: Vec<usize> = (0..n).collect();
@@ -232,11 +260,13 @@ fn cut_property_keeps_exact_top_k_in_original_relative_order() {
 
         let snapshot = |d: &FileDiagnostic| {
             (
+                d.severity,
                 d.path.clone(),
                 u32::from(d.diagnostic.range.start()),
                 d.diagnostic.code(),
                 labelled_message(d),
                 d.module.clone(),
+                d.fixes.clone(),
             )
         };
         let (kept, omitted) = cut_to(all.clone(), limit);
@@ -268,4 +298,33 @@ fn cut_property_keeps_exact_top_k_in_original_relative_order() {
             assert_eq!(actual, expected);
         }
     }
+
+    // Explicit exact-tie regression spanning the cutoff: 4 diagnostics with
+    // identical severity and report_order, distinguishable only by `fixes`.
+    let tied: Vec<FileDiagnostic> = (0..4)
+        .map(|i| {
+            let mut d = diag(
+                "A.java",
+                1,
+                DiagnosticKind::JUnexpectedChar,
+                Severity::Error,
+            );
+            d.fixes
+                .push(serde_json::json!({ "id": format!("tie-{i}") }));
+            d
+        })
+        .collect();
+    let (kept, omitted) = cut_to(tied, 2);
+    assert_eq!(
+        omitted,
+        Some(Omitted {
+            diagnostics: 2,
+            files: 1
+        })
+    );
+    let kept_ids: Vec<&str> = kept
+        .iter()
+        .map(|d| d.fixes[0]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(kept_ids, vec!["tie-0", "tie-1"]);
 }

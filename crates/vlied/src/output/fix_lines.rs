@@ -179,7 +179,11 @@ mod tests {
             }
             let quoted = shell_quote(&word);
             assert!(!quoted.is_empty());
-            assert_eq!(posix_unquote(&quoted), word, "failed for {word:?} -> {quoted:?}");
+            assert_eq!(
+                posix_unquote(&quoted),
+                word,
+                "failed for {word:?} -> {quoted:?}"
+            );
         }
     }
 }

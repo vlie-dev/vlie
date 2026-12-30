@@ -74,7 +74,11 @@ mod tests {
         let msg = labelled_message(&d_early);
 
         let mut baseline = Baseline::new(root, root);
-        baseline.record(Path::new("src/A.java"), d_early.diagnostic.code().to_owned(), &msg);
+        baseline.record(
+            Path::new("src/A.java"),
+            d_early.diagnostic.code().to_owned(),
+            &msg,
+        );
 
         // Input in reverse order: report_order puts d_early before d_late, so
         // count=1 consumes d_early and leaves d_late + d_other.
@@ -92,7 +96,11 @@ mod tests {
         assert_eq!(u32::from(second_run[0].diagnostic.range.start()), 18);
 
         // Recording a second occurrence suppresses both duplicates.
-        baseline.record(Path::new("src/A.java"), d_early.diagnostic.code().to_owned(), &msg);
+        baseline.record(
+            Path::new("src/A.java"),
+            d_early.diagnostic.code().to_owned(),
+            &msg,
+        );
         let mut third_run = vec![d_early, d_late];
         suppress_baseline(&mut third_run, &baseline).unwrap();
         assert!(third_run.is_empty());

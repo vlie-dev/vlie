@@ -10,9 +10,7 @@ use vlie_common::Severity;
 
 use crate::FileDiagnostic;
 
-use super::{
-    Located, locate_all, normalize_text_sources, path_to_json_string, source_record,
-};
+use super::{Located, locate_all, normalize_text_sources, path_to_json_string, source_record};
 
 /// SARIF `level`, per `SPC-0760`'s mapping (`error→error`,
 /// `warning→warning`, `info→note`). SARIF has no fourth level distinct from `note`, so `Hint`

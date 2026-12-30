@@ -522,7 +522,9 @@ fn finish_load(
             }
         }
     } else {
-        let (full_waves, _) = report.files_indexed.as_chunks::<{ Waves::CHECK_SIZE.get() }>();
+        let (full_waves, _) = report
+            .files_indexed
+            .as_chunks::<{ Waves::CHECK_SIZE.get() }>();
         for wave in full_waves {
             let mut parsed_any = false;
             for &id in wave {

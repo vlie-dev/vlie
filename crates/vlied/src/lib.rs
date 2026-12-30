@@ -348,9 +348,7 @@ pub(crate) use check::{
     LoadedCheckContext, check_snapshot, checks_since, ensure_complete_sources, in_working_set,
     in_working_set_with, run_loaded_check, working_set_for_check, working_set_of,
 };
-pub(crate) use diagnostics::{
-    Reporter, compilation_reports_with_class_files, render_merged_files,
-};
+pub(crate) use diagnostics::{Reporter, compilation_reports_with_class_files, render_merged_files};
 pub(crate) use load::{
     BaselineLoad, LoadConfigError, LoadOptions, LoadTimings, Loaded, PrefetchPolicy, Sources,
     analyze_beside_prefetch, is_interruption, load, load_effective_baseline,

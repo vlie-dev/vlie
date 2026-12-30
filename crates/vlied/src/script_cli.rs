@@ -705,12 +705,18 @@ mod tests {
                 reason: "not found".into(),
             }),
         };
-        assert_eq!(report_output(target_miss(), None, base_options), TARGET_MISS);
+        assert_eq!(
+            report_output(target_miss(), None, base_options),
+            TARGET_MISS
+        );
         let json_options = Options {
             format: OutputFormat::Json,
             ..base_options
         };
-        assert_eq!(report_output(target_miss(), None, json_options), TARGET_MISS);
+        assert_eq!(
+            report_output(target_miss(), None, json_options),
+            TARGET_MISS
+        );
 
         let oversized = RunOutput {
             log: String::new(),

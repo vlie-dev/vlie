@@ -170,7 +170,11 @@ mod tests {
             .map(|item| item["fingerprint"].as_str().unwrap())
             .collect();
         let unique: FxHashSet<&str> = fps.iter().copied().collect();
-        assert_eq!(unique.len(), 4, "all 4 fingerprints must be distinct: {fps:?}");
+        assert_eq!(
+            unique.len(),
+            4,
+            "all 4 fingerprints must be distinct: {fps:?}"
+        );
         for fp in &fps {
             assert_eq!(fp.len(), 16);
             assert!(
@@ -191,7 +195,11 @@ mod tests {
         ];
         let doc = document(&[d], &sources);
         let items = doc.as_array().unwrap();
-        assert_eq!(items.len(), 2, "1 diagnostic + 1 deduplicated provenance item");
+        assert_eq!(
+            items.len(),
+            2,
+            "1 diagnostic + 1 deduplicated provenance item"
+        );
         assert_eq!(items[0]["text_source"], "overlay");
         assert_eq!(items[1]["check_name"], "text_source");
         assert_eq!(items[1]["location"]["path"], "src/A.java");

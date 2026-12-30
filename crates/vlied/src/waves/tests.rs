@@ -8,9 +8,9 @@ use vlie_common::DiagnosticKind;
 use vlie_salsa::VlieDatabase;
 
 use super::*;
+use crate::Session;
 use crate::check::toolchain_tests::gate_project;
 use crate::load::{Loaded, load};
-use crate::Session;
 
 #[test]
 fn rebuild_waits_until_usage_exceeds_both_the_ceiling_and_twice_the_baseline() {
@@ -97,8 +97,7 @@ fn cold_start_sweeps_each_full_wave_of_declarations() {
 /// attribution without extracting any item tree twice.
 #[test]
 fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
-    if !in_wave_test_process("a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does")
-    {
+    if !in_wave_test_process("a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does") {
         return;
     }
     // Use.java alone reads Gate, one major version past javac's.
@@ -458,15 +457,8 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
         text: None,
         working_set: &working_set,
     };
-    let result = collect_with_timings_sweeping(
-        &mut db,
-        &vfs,
-        &project_root,
-        &files,
-        config,
-        jobs,
-        &waves,
-    );
+    let result =
+        collect_with_timings_sweeping(&mut db, &vfs, &project_root, &files, config, jobs, &waves);
     drop(db);
     writer.join().unwrap();
     assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));
@@ -483,4 +475,3 @@ fn a_canceled_session_batch_is_an_error_not_a_clean_run() {
     writer.join().unwrap();
     assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));
 }
-

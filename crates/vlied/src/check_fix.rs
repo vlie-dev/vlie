@@ -313,7 +313,7 @@ impl WorkspaceSession {
             crate::strict::validate_files(db, vfs, project_root, &analyzed)?;
         }
         let selecting = started.elapsed();
-        let mut stats = crate::load::source_stats_with(db, &analyzed, Some(jar_stats), false);
+        let stats = crate::load::source_stats_with(db, &analyzed, Some(jar_stats), true);
         let policy = PrefetchPolicy::decide(
             !matches!(scope, CheckScope::WorkingSet),
             stats.bytes as u64,
@@ -459,7 +459,6 @@ impl WorkspaceSession {
                 return Err(err.into());
             }
         };
-        stats.lines = file_timings.iter().map(|t| t.lines).sum();
 
         let mut diff = String::new();
         if options.dry_run {
@@ -631,6 +630,17 @@ mod tests {
             .expect("dry-run succeeds");
         assert_eq!(dry.fixed_count, 1);
         assert!(dry.diff.contains("-import p.Unused;"));
+        let unused_src = "package p;\npublic class Unused {}\n";
+        assert_eq!(
+            dry.check.stats.bytes,
+            original.len() + unused_src.len(),
+            "check --fix stats must reflect the pre-fix source bytes"
+        );
+        assert_eq!(
+            dry.check.stats.lines,
+            original.lines().count() + unused_src.lines().count(),
+            "check --fix stats must reflect the pre-fix source line count, not post-fix timings"
+        );
         let loaded = session.loaded().expect("session remains loaded");
         let file_id = loaded
             .vfs

@@ -10,7 +10,6 @@ use vlie_common::{DiagnosticKind, Severity};
 use super::*;
 use crate::{open_store, version};
 
-
 fn sample_check_timings(jobs: usize) -> CheckTimings {
     use std::time::Duration;
 
@@ -55,7 +54,6 @@ fn file_analysis_parallel_preserves_wall_time() {
         assert_eq!(stats.lines_per_second(timings.file_analysis()), 20.0);
     }
 }
-
 
 #[test]
 fn version_follows_semver() {
@@ -188,8 +186,7 @@ fn run_check_reports_generated_files_errors_and_lints_only_on_request() {
         "package p;\n\npublic class Helper {}\n",
     );
     // The two differ, as byte-identical files are one indexed file.
-    let unused =
-        |class: &str| format!("package q;\n\nimport p.Helper;\n\nclass {class} {{}}\n");
+    let unused = |class: &str| format!("package q;\n\nimport p.Helper;\n\nclass {class} {{}}\n");
     write("src/q/Written.java", &unused("Written"));
     write(
         "target/generated-sources/annotations/q/Emitted.java",
@@ -647,8 +644,6 @@ fn run_check_warns_on_unknown_lint_group_and_succeeds() {
 /// REQ-8884: the join follows the analyzed source volume against the
 /// classpath bytes, and a single-file check never joins.
 
-
-
 #[test]
 fn check_timings_total_and_zero_duration_throughput() {
     let timings = CheckTimings {
@@ -701,7 +696,10 @@ fn check_base_returns_cancelled_when_already_cancelled() {
     };
     let result = session.check_base(request, "HEAD", |_| {});
     assert!(
-        matches!(result, Err(CheckError::Analysis(vlie_analysis::DriverError::Cancelled))),
+        matches!(
+            result,
+            Err(CheckError::Analysis(vlie_analysis::DriverError::Cancelled))
+        ),
         "expected Cancelled error from check_base"
     );
 }

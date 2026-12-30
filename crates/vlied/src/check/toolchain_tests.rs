@@ -213,8 +213,7 @@ fn corpus_legacy_builds_check_levels_against_their_own_compiler() {
             module["compiler"] = compiler;
         }
         std::fs::create_dir(root.join(".vlie")).unwrap();
-        let model =
-            serde_json::json!({"version": 2, "build_system": build, "modules": [module]});
+        let model = serde_json::json!({"version": 2, "build_system": build, "modules": [module]});
         std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
         let outcome = run_check(root, None, Some(1)).unwrap();
         let removed: Vec<_> = outcome
@@ -379,8 +378,7 @@ fn multi_release_imports_use_the_compilations_own_class_files() {
             }));
         }
         std::fs::create_dir(root.join(".vlie")).unwrap();
-        let model =
-            serde_json::json!({"version": 2, "build_system": "maven", "modules": modules});
+        let model = serde_json::json!({"version": 2, "build_system": "maven", "modules": modules});
         std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
         let outcome = run_check(root, None, Some(1)).unwrap();
         assert_eq!(outcome.files_indexed, 2, "case {case}");
@@ -589,4 +587,3 @@ Object[][] getContents() {
         "expected zero errors in isolated patched OpenJDK-like modules"
     );
 }
-

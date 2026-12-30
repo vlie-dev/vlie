@@ -253,7 +253,12 @@ mod tests {
             }),
             "int"
         );
-        assert_eq!(text(&Row::Type { ty: "String".into() }), "String");
+        assert_eq!(
+            text(&Row::Type {
+                ty: "String".into()
+            }),
+            "String"
+        );
     }
 
     #[test]

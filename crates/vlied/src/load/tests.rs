@@ -7,7 +7,9 @@ use std::sync::Arc;
 use vlie::cli::OutputFormat;
 
 use super::*;
-use crate::{Measure, Session, WatchError, WatchOptions, WatchScope, run_check_scoped, run_check_watch};
+use crate::{
+    Measure, Session, WatchError, WatchOptions, WatchScope, run_check_scoped, run_check_watch,
+};
 
 fn project_missing_an_archive() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -183,9 +185,7 @@ fn the_prefetch_is_joined_first_or_runs_beside_analysis() {
             for archive in already..3 {
                 finished
                     .recv_timeout(Duration::from_secs(30))
-                    .unwrap_or_else(|e| {
-                        panic!("{policy:?}: archive {archive} not warmed: {e}")
-                    });
+                    .unwrap_or_else(|e| panic!("{policy:?}: archive {archive} not warmed: {e}"));
             }
         });
         assert_eq!(waited.is_some(), policy == PrefetchPolicy::Join);
@@ -205,9 +205,14 @@ fn load_effective_baseline_handles_ignore_override_and_missing_file() {
     let config = vlie_project::load(&config_path).expect("load config");
 
     assert!(
-        load_effective_baseline(dir.path(), Some(&config_path), &config, BaselineLoad::Ignore)
-            .expect("ignore")
-            .is_none()
+        load_effective_baseline(
+            dir.path(),
+            Some(&config_path),
+            &config,
+            BaselineLoad::Ignore
+        )
+        .expect("ignore")
+        .is_none()
     );
 
     let empty = Arc::new(vlie_workspace::Baseline::new(dir.path(), dir.path()));
@@ -241,7 +246,10 @@ fn load_until_returns_cancelled_when_already_cancelled() {
     call.cancel();
     let result = load_until(&call, dir.path(), None, &mut |_| {});
     assert!(
-        matches!(result, Err(CheckError::Analysis(vlie_analysis::DriverError::Cancelled))),
+        matches!(
+            result,
+            Err(CheckError::Analysis(vlie_analysis::DriverError::Cancelled))
+        ),
         "expected Cancelled error"
     );
 }

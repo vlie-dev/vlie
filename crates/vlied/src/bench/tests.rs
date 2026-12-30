@@ -47,8 +47,7 @@ fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_dat
     let store_base =
         vlie_def::persist::workspace_store_dir_in(project.path(), &library_cache.join("vlie"));
     let store = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
-    let other_format =
-        store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
+    let other_format = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
     let other_cache = vlie_stubs::default_cache_dir(Some(project.path()));
     for directory in [&store, &other_format, &library_cache, &other_cache] {
         std::fs::create_dir_all(directory).unwrap();
@@ -131,7 +130,10 @@ fn run_workspace_rejects_missing_project_dir_without_creating_cache() {
 fn run_child_rejects_unknown_mode() {
     let dir = tempfile::tempdir().unwrap();
     let err = run_child(dir.path(), "bogus", 10).unwrap_err();
-    assert!(err.to_string().contains("unknown bench mode 'bogus'"), "{err}");
+    assert!(
+        err.to_string().contains("unknown bench mode 'bogus'"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -143,7 +145,10 @@ fn render_report_handles_empty_runs_and_retained_queries() {
         bytes_per_source_kib: 64.0,
     }];
     let report = render_report(&[], Some(&retained));
-    assert!(report.contains("Workspace of 0 file(s), 0 run(s)"), "{report}");
+    assert!(
+        report.contains("Workspace of 0 file(s), 0 run(s)"),
+        "{report}"
+    );
     assert!(
         report.contains("time to FullyParsed, cold  n/a"),
         "{report}"

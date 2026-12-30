@@ -1173,7 +1173,10 @@ fn empty_diagnostics_render_cleanly_across_all_formats() {
     assert_eq!(render(OutputFormat::Gitlab, &[], false, "0.1.0"), "[]");
     let sarif: serde_json::Value =
         serde_json::from_str(&render(OutputFormat::Sarif, &[], false, "0.1.0")).unwrap();
-    assert_eq!(sarif["runs"][0]["tool"]["driver"]["rules"], serde_json::json!([]));
+    assert_eq!(
+        sarif["runs"][0]["tool"]["driver"]["rules"],
+        serde_json::json!([])
+    );
     assert_eq!(sarif["runs"][0]["results"], serde_json::json!([]));
 }
 
@@ -1199,8 +1202,7 @@ fn all_four_severities_map_correctly_in_text_compact_json_and_sarif() {
         assert!(format_compact(slice).contains(&format!(": {plain_word}: J06004: ")));
         let json: serde_json::Value = serde_json::from_str(format_json(slice).trim()).unwrap();
         assert_eq!(json["severity"], plain_word);
-        let sarif: serde_json::Value =
-            serde_json::from_str(&format_sarif(slice, "0.1.0")).unwrap();
+        let sarif: serde_json::Value = serde_json::from_str(&format_sarif(slice, "0.1.0")).unwrap();
         assert_eq!(sarif["runs"][0]["results"][0]["level"], sarif_level);
         // Rule defaultConfiguration reflects the rule's own default severity (`Error` for J06004).
         assert_eq!(
@@ -1274,12 +1276,21 @@ fn compact_sanitizes_multiline_messages_and_pins_compilation_position_to_ones() 
         ["a\r\nb\rc\nd".into()],
     );
     let compact = format_compact(std::slice::from_ref(&multiline));
-    assert_eq!(compact.lines().count(), 1, "must stay one line: {compact:?}");
+    assert_eq!(
+        compact.lines().count(),
+        1,
+        "must stay one line: {compact:?}"
+    );
     assert!(!compact.contains('\r'));
     assert!(compact.contains("a b c d"), "{compact:?}");
 
     // Compilation-level diagnostic with a non-zero range still emits 1:1:1:1.
-    let mut comp = diag("pom.xml", source, DiagnosticKind::WarningsWithWerror, (14, 17));
+    let mut comp = diag(
+        "pom.xml",
+        source,
+        DiagnosticKind::WarningsWithWerror,
+        (14, 17),
+    );
     comp.module = Some(":app".to_string());
     let comp_out = format_compact(std::slice::from_ref(&comp));
     assert!(
@@ -1372,7 +1383,11 @@ fn duplicate_and_conflicting_text_sources_are_deduplicated_keeping_last() {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        assert_eq!(records.len(), 3, "1 diag + 2 deduplicated sources: {rendered}");
+        assert_eq!(
+            records.len(),
+            3,
+            "1 diag + 2 deduplicated sources: {rendered}"
+        );
         assert_eq!(records[0]["text_source"], "overlay");
         assert_eq!(
             records[1],

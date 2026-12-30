@@ -410,9 +410,9 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/nested/wire.rs,
-  crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/load/tests.rs,
-  crates/vlied/src/watch/tests.rs, tests/it/lsp_process.rs,
-  tests/it/smoke.rs, tests/it/sync_cli.rs]
+  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlied/src/load/tests.rs, crates/vlied/src/watch/tests.rs,
+  tests/it/lsp_process.rs, tests/it/smoke.rs, tests/it/sync_cli.rs]
 
 When a dependency is missing or cannot be resolved, `vlie sync` and
 every command that reads the synced model, such as `vlie check`, MUST
