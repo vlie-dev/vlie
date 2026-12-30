@@ -1,7 +1,8 @@
 # Contributing to Vlie
 
 Read the [workflow](WORKFLOW.md), the
-[code of conduct](CODE_OF_CONDUCT.md), and the relevant part of the
+[clean-room policy](CLEAN_ROOM.md), the [AI usage policy](AI_POLICY.md),
+the [code of conduct](CODE_OF_CONDUCT.md), and the relevant part of the
 [project record](project/README.md). Report a suspected vulnerability
 privately, following the [security policy](SECURITY.md), not in a public
 issue.
@@ -29,9 +30,27 @@ package plugin in Python.
 
 Set up [verified commit signing][commit-signing]. Each author also
 certifies the
-[Developer Certificate of Origin](https://developercertificate.org/) by
-adding a sign-off to their own commits. Use `git commit --signoff` with
-signing enabled, or `git commit -S -s`.
+[Developer Certificate of Origin](https://developercertificate.org/) and
+compliance with the [clean-room policy](CLEAN_ROOM.md) and
+[AI usage policy](AI_POLICY.md) by adding a sign-off to their own
+commits. Use `git commit --signoff` with signing enabled, or
+`git commit -S -s`.
+
+## Clean-room development and AI usage
+
+Vlie is an independent, clean-room implementation under Apache-2.0. Base
+contributions on public specifications, publicly documented formats, and
+observable behavior of open-source compilers (`javac`, `kotlinc`) and
+build tools. Public open-source compiler code may be consulted only to
+understand unspecified behavior—never copy, port, or translate compiler
+code into Vlie, and never use proprietary or EULA-restricted tooling
+internals or confidential employer/NDA materials.
+
+AI coding tools are welcome when a human contributor reads, verifies,
+and owns every submitted line. See [CLEAN_ROOM.md](CLEAN_ROOM.md) and
+[AI_POLICY.md](AI_POLICY.md) for the full policies, including guidance
+for contributors with recent access to proprietary Java or Kotlin
+tooling.
 
 ## Work on an issue
 

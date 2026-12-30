@@ -151,7 +151,9 @@ comments or linked check output.
 For each authored commit, use `git commit -S -s` to sign the commit and
 add the [DCO sign-off](https://developercertificate.org/). The signature
 verifies the commit, and the sign-off certifies your right to contribute
-the work. Follow the [SPDX source and attribution rules][spdx-rules].
+the work and compliance with the [clean-room policy](CLEAN_ROOM.md) and
+[AI usage policy](AI_POLICY.md). Follow the [SPDX source and attribution
+rules][spdx-rules].
 
 Use `Refs: #N` for the tracked issue. Add `Closes #N` in the PR
 description and final commit when the PR meets the issue's acceptance
@@ -199,10 +201,11 @@ author DCO sign-off.
 
 Review behavior against the issue and the requirements. Check that the
 change fixes the owning mechanism, exercises the affected paths,
-preserves crate boundaries, and updates the record. Report the first
-failing checks and the number of cases affected. Distinguish blocking
-defects from suggestions and cite the affected file, rule, or
-reproduction.
+preserves crate boundaries, follows the
+[clean-room policy](CLEAN_ROOM.md) and [AI usage policy](AI_POLICY.md),
+and updates the record. Report the first failing checks and the number
+of cases affected. Distinguish blocking defects from suggestions and
+cite the affected file, rule, or reproduction.
 
 ## Releases
 
