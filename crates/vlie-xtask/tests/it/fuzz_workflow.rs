@@ -58,6 +58,16 @@ fn named<'a>(steps: &'a [Value], name: &str) -> Result<(usize, &'a Value)> {
     step(steps, |step| step["name"] == name)
 }
 
+/// The one step that uploads the run artifact `artifact`.
+fn uploading<'a>(steps: &'a [Value], artifact: &str) -> Result<(usize, &'a Value)> {
+    step(steps, |step| {
+        step["with"]["name"] == artifact
+            && step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("actions/upload-artifact@"))
+    })
+}
+
 fn script(step: &Value) -> Result<&str> {
     step["run"].as_str().context("`run:`")
 }
@@ -111,9 +121,7 @@ fn each_target_fuzzes_for_an_hour_and_uploads_its_corpus() -> Result<()> {
     let steps = steps()?;
     let (fuzz_at, fuzz) = named(&steps, "Fuzz for an hour")?;
     let (cmin_at, cmin) = named(&steps, "Minimize the corpus")?;
-    let (upload_at, upload) = step(&steps, |step| {
-        step["with"]["name"] == "fuzz-corpus-${{ matrix.target }}"
-    })?;
+    let (upload_at, upload) = uploading(&steps, "fuzz-corpus-${{ matrix.target }}")?;
     assert!(fuzz_at < cmin_at && cmin_at < upload_at);
     assert!(steps.iter().all(|step| {
         !step["uses"]
@@ -171,9 +179,7 @@ fn only_full_pipeline_raises_the_resident_limit() -> Result<()> {
 fn a_finding_fails_the_job_and_uploads_its_input() -> Result<()> {
     let steps = steps()?;
     let (fuzz_at, _) = named(&steps, "Fuzz for an hour")?;
-    let (upload_at, upload) = step(&steps, |step| {
-        step["with"]["name"] == "fuzz-crash-${{ matrix.target }}"
-    })?;
+    let (upload_at, upload) = uploading(&steps, "fuzz-crash-${{ matrix.target }}")?;
     assert!(fuzz_at < upload_at);
     assert_eq!(upload["if"], "failure() && steps.fuzz.outcome == 'failure'");
     assert_eq!(
