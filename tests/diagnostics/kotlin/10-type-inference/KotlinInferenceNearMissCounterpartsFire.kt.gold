@@ -1,0 +1,169 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=411c337f6472646e NO_VALUE_FOR_PARAMETER@20:7 RETURN_TYPE_MISMATCH@25:45 ARGUMENT_TYPE_MISMATCH@35:18 TYPE_MISMATCH@43:51 ARGUMENT_TYPE_MISMATCH@49:21 CANNOT_INFER_PARAMETER_TYPE@55:14 INITIALIZER_TYPE_MISMATCH@62:19 INITIALIZER_TYPE_MISMATCH@68:34 NONE_APPLICABLE@76:5 UNRESOLVED_REFERENCE_WRONG_RECEIVER@82:9 INAPPLICABLE_CANDIDATE@92:22 INAPPLICABLE_CANDIDATE@93:25 DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH@101:32 INITIALIZER_TYPE_MISMATCH@108:39 UNSAFE_CALL@116:18 UNRESOLVED_REFERENCE_WRONG_RECEIVER@122:7 ARGUMENT_TYPE_MISMATCH@130:20 INAPPLICABLE_CANDIDATE@131:28 NAMED_PARAMETER_NOT_FOUND@137:17 INITIALIZER_TYPE_MISMATCH@143:23
+// Rejected near-miss counterparts for Kotlin inference, overload, callable
+// reference, delegate, and receiver issues: #2790, #2804, #2821, #2881, #2892,
+// #2908, #2919, #2925, #2928, #2930, #2942, #2956, #2972, #3084, #3090, #3093,
+// #3118, #3183, #3188, #3190, #3192, #3194, #3195, #3197, #3199, #3205, #3206,
+// #3207, #3264, #3267.
+
+import java.util.function.Function
+import kotlin.reflect.KProperty
+import kotlin.reflect.KProperty1
+
+// #2790: inherited default argument still rejects missing required arg
+interface BaseDefault {
+    fun fmt(a: Int, b: String = "x"): String
+}
+class SubDefault : BaseDefault {
+    override fun fmt(a: Int, b: String): String = "$a$b"
+}
+fun inheritedDefaultMissingArgFires(s: SubDefault) {
+    s.fmt() //~ K11002
+}
+
+// #2804, #2930, #3183: mapNotNull returns List<String>, incompatible with List<Int>
+fun nullableLambdaResultAssignedToNonNullListFires(xs: List<Int>): List<Int> {
+    val mapped: List<Int> = xs.mapNotNull { if (it > 0) "ok" else null } //~ K08001
+    return mapped
+}
+
+// #2821, #3267, #2956: matcher overload rejects incompatible argument type
+interface Matcher<in T> {
+    fun matches(x: T): Boolean
+}
+fun <T> checkThat(actual: T, matcher: Matcher<T>) {}
+fun matcherWrongTypeFires(m: Matcher<String>) {
+    checkThat(1, m) //~ K10004
+}
+
+// #2881: interface delegation rejects mismatched delegated type
+interface Service {
+    fun run(): Int
+}
+class OtherService
+class BadDelegation(o: OtherService) : Service by o //~ K08001
+
+// #2892: stream-like overload rejects conflicting element types
+class StreamBox<T>
+fun <T> mergeStreams(a: StreamBox<T>, b: StreamBox<T>): StreamBox<T> = a
+fun conflictingStreamTypeFires(a: StreamBox<Int>, b: StreamBox<String>) {
+    mergeStreams(a, b) //~ K10004
+}
+
+// #2908: unconstrained generic call without expected type reports K10003
+fun <T> emptyCarrier(): List<T> = emptyList()
+fun uninferrableCarrierFires() {
+    val xs = emptyCarrier() //~ K10003
+    xs.hashCode()
+}
+
+// #2919, #3264: nullable return type cannot satisfy non-null target
+fun nullableString(): String? = null
+fun nullableReturnNearMissFires(): String {
+    val s: String = nullableString() //~ K12001
+    return s
+}
+
+// #2925: incompatible SAM constructor type arguments
+fun samConstructorMismatchFires() {
+    val f: Function<Int, String> = Function<String, String> { it } //~ K08001
+    f.apply(1)
+}
+
+// #2928, #3194: overload set rejects wrong argument type
+fun pickOverload(x: Int): Int = x
+fun pickOverload(x: String): String = x
+fun overloadWrongArgFires() {
+    pickOverload(true) //~ K11003
+}
+
+// #2942: extension function rejects inapplicable receiver
+fun String.onlyStrings(): Int = length
+fun wrongReceiverExtensionFires() {
+    123.onlyStrings() //~ K06011
+}
+
+// #2972, #3190, #3197: unbound vs bound callable reference mismatch
+class Item(val name: String) {
+    fun addItem(x: Int): Int = x
+}
+fun takesIntFn(f: (Int) -> Int): Int = f(1)
+fun takesStringFn(f: (String) -> Int): Int = f("a")
+fun callableRefNearMissesFire(item: Item) {
+    takesIntFn(Item::addItem) //~ K11003
+    takesStringFn(item::addItem) //~ K11003
+}
+
+// #3084, #3093, #3207: delegate property type mismatch
+class StrDelegate {
+    operator fun getValue(thisRef: Any?, prop: KProperty<*>): String = "s"
+}
+class BadDelegates {
+    val wrongDelegateType: Int by StrDelegate() //~ K16017
+}
+
+// #3090: nested factory rejects mismatched target type
+class Wrapper<T>(val v: T)
+fun <T> wrap(v: T): Wrapper<T> = Wrapper(v)
+fun nestedFactoryMismatchFires() {
+    val bad: Wrapper<Wrapper<String>> = wrap(wrap(1)) //~ K08001
+    bad.hashCode()
+}
+
+// #3118: calling bounded non-null extension inside `apply` on nullable receiver without `?.` fails
+open class Base3118
+fun <T : Base3118> T.handle3118(): Int = 1
+fun <T : Base3118> T?.unsafeApplyFires() {
+    this.apply { handle3118() } //~ K10005
+}
+
+// #3188, #3192: bounded generic extension rejects receiver outside bound
+fun <T : CharSequence> T.charLen(): Int = length
+fun boundedReceiverNearMissFires(n: Int) {
+    n.charLen() //~ K06011
+}
+
+// #3195, #3206: vararg forwarding rejects wrong element / property ref type
+fun acceptStrings(vararg xs: String): Int = xs.size
+fun acceptProps(vararg ps: KProperty1<Item, String>): Int = ps.size
+class OtherItem(val count: Int)
+fun varargNearMissesFire(xs: Array<Int>) {
+    acceptStrings(*xs) //~ K11003
+    acceptProps(OtherItem::count) //~ K11003
+}
+
+// #3199: named/default overload rejects unknown named parameter
+fun namedTarget(a: Int = 1, b: String = "x"): Int = a + b.length
+fun unknownNamedParamFires() {
+    namedTarget(unknown = 2) //~ K11004
+}
+
+// #3205: generic function property return type rejects wrong target
+class GenericFnHolder<T>(val fn: (T) -> Int)
+fun genericFnPropertyMismatchFires(h: GenericFnHolder<String>) {
+    val wrong: String = h.fn("ok") //~ K08001
+    wrong.length
+}
+
+## Diagnostics
+  (count: 20)
+K11002    KInvalidArgumentCount                'fmt' expects a value for parameter 'a', but none was supplied. Add or remove arguments to match 'fmt'.  20:5..20:12   "s.fmt()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'List<Int>', actual 'List<String>'. Convert the value, or change the declared type.  25:29..25:73  "xs.mapNotNull { if (it > 0) "ok" else null }"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  35:5..35:20   "checkThat(1, m)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Service', actual 'OtherService'. Convert the value, or change the declared type.  43:51..43:52  "o"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  49:5..49:23   "mergeStreams(a, b)"
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  55:14..55:28  "emptyCarrier()"
+K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  62:21..62:37  "nullableString()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Function<Int, String>', actual 'Function<String, String>'. Convert the value, or change the declared type.  68:36..68:67  "Function<String, String> { it }"
+K11003    KInapplicableCandidate               None of the candidates for 'pickOverload' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  76:5..76:23   "pickOverload(true)"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'onlyStrings' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  82:5..82:22   "123.onlyStrings()"
+K11003    KInapplicableCandidate               None of the candidates for 'takesIntFn' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  92:5..92:30   "takesIntFn(Item::addItem)"
+K11003    KInapplicableCandidate               None of the candidates for 'takesStringFn' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  93:5..93:33   "takesStringFn(item::addItem)"
+K16017    KDelegatedPropertyMemberOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this class-level property returns 'String', but the property's type is 'Int'. Change one of the two types.  101:35..101:48  "StrDelegate()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Wrapper<Wrapper<String>>', actual 'Wrapper<Wrapper<Int>>'. Convert the value, or change the declared type.  108:41..108:54  "wrap(wrap(1))"
+K10005    KInferredTypeViolatesBounds          The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.  116:18..116:30  "handle3118()"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'charLen' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  122:5..122:16  "n.charLen()"
+K11003    KInapplicableCandidate               None of the candidates for 'acceptStrings' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  130:5..130:23  "acceptStrings(*xs)"
+K11003    KInapplicableCandidate               None of the candidates for 'acceptProps' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  131:5..131:34  "acceptProps(OtherItem::count)"
+K11004    KUnknownNamedArgument                No parameter named 'unknown' found on 'namedTarget'. Use the correct parameter name, or a positional argument.  137:27..137:28  "2"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  143:25..143:35  "h.fn("ok")"

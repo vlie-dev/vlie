@@ -320,7 +320,11 @@ impl<'a, 'db> Search<'a, 'db> {
                 .args
                 .iter()
                 .zip(self.call.arg_tys)
-                .any(|(expr, arg)| is_unknown(ctx.db, arg) && !ctx.nested_calls.contains_key(expr))
+                .any(|(expr, arg)| {
+                    is_unknown(ctx.db, arg)
+                        && !ctx.nested_calls.contains_key(expr)
+                        && !super::kotlin_call::has_nested_branch_call(ctx, *expr)
+                })
         {
             return Selection::Unknown;
         }
@@ -375,10 +379,21 @@ impl<'a, 'db> Search<'a, 'db> {
         let takes =
             |name: &ResolvedName<'db>| self.takes(name) && self.extension_takes_arguments(name);
         let applies = |name: &ResolvedName<'db>| self.extension_applies(name, receiver);
-        if !missed.plain
-            && !self.extensions(receiver, &takes).is_empty()
-            && self.extensions(receiver, &applies).is_empty()
-        {
+        let taking = self.extensions(receiver, &takes);
+        if !missed.plain && !taking.is_empty() && self.extensions(receiver, &applies).is_empty() {
+            if let [single] = taking.as_slice()
+                && let Some((candidate, true)) = self.extension_candidate(single)
+                && candidate.type_params.as_ref().is_some_and(|tp| {
+                    vlie_hir::class_type_params(ctx.db, ctx.view, tp.owner)
+                        .iter()
+                        .any(|p| p.is_only_input_types)
+                })
+            {
+                return Selection::Unique(Box::new(Selected::Extension {
+                    candidate,
+                    receiver,
+                }));
+            }
             return Selection::Unknown;
         }
         Selection::Absent(self.miss(receiver, missed))

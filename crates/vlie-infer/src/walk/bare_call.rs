@@ -245,7 +245,7 @@ fn nearer_extensions<'db>(
     }
     receivers.into_iter().find_map(|receiver| {
         let names = in_scope(ctx, expr, name, &|name| {
-            is_extension(name) && fits_receiver(ctx, name, receiver) && applies(name)
+            is_extension(name) && fits_receiver(ctx, expr, name, receiver) && applies(name)
         });
         (!names.is_empty()).then_some(Callees {
             names,
@@ -504,7 +504,7 @@ pub(super) fn implicit_receiver_of<'db>(
         .then(|| {
             super::receivers::implicit_receivers(ctx, expr)
                 .into_iter()
-                .find(|receiver| fits_receiver(ctx, name, *receiver))
+                .find(|receiver| fits_receiver(ctx, expr, name, *receiver))
         })
         .flatten()
 }
@@ -520,10 +520,11 @@ fn is_receiver_supplied<'db>(
 
 fn fits_receiver<'db>(
     ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
     name: &ResolvedName<'db>,
     receiver: Type<'db>,
 ) -> bool {
-    super::call::takes_receiver(ctx, name, Some(receiver))
+    super::call::takes_receiver_at(ctx, name, Some(receiver), Some(expr))
 }
 
 /// Keeps of one layer's declarations what the call reads: a function without
@@ -547,7 +548,7 @@ fn choose_receiver<'db>(
         receivers.iter().find_map(|&receiver| {
             let names: Names<'db> = extensions
                 .iter()
-                .filter(|name| fits_receiver(ctx, name, receiver))
+                .filter(|name| fits_receiver(ctx, expr, name, receiver))
                 .cloned()
                 .collect();
             names.iter().any(needs).then_some(Callees {
@@ -636,7 +637,7 @@ pub(super) fn extend_navigation_candidates<'db>(
                 && match receiver_type {
                     Some(receiver) => {
                         super::call::is_extension_function(ctx, candidate)
-                            && fits_receiver(ctx, candidate, receiver)
+                            && fits_receiver(ctx, expr, candidate, receiver)
                     }
                     None => is_receiver_supplied(ctx, expr, candidate),
                 }

@@ -81,14 +81,8 @@ impl<'db> KotlinCandidate<'db> {
                 return false;
             }
         }
-        if let Some((owner, _)) = &generics
-            && !self.extension_receiver_has_error
-            && let (Some(ext_recv), Some(called_on)) =
-                (self.extension_receiver, self.signature.called_on)
-            && !called_on.has_error(ctx.db)
-            && ext_recv.mentions_type_param_of(ctx.db, *owner)
-        {
-            open.push((ext_recv, called_on));
+        if !self.check_extension_receiver(ctx, generics.as_ref(), &mut open, &mut rigid) {
+            return false;
         }
         if !deferred_refs.is_empty() {
             let partial_args = if let Some((owner, declared_bounds)) = &generics
@@ -154,7 +148,56 @@ impl<'db> KotlinCandidate<'db> {
                 open.push((param, actual));
             }
         }
-        self.check_open_generics(ctx, generics, open, &joined)
+        self.check_open_generics(ctx, generics, open, &joined, args, expressions)
+    }
+
+    /// Check the candidate's declared extension receiver against `called_on`:
+    /// generic receivers that mention the candidate's own type parameters join
+    /// `open`, while non-generic (or non-parameter-mentioning) receivers are
+    /// subtype-checked directly so mismatched concrete or function receivers
+    /// are rejected (`KProperty<String?>` vs `KProperty<Iterable<String?>>`).
+    fn check_extension_receiver(
+        &mut self,
+        ctx: &InferenceContext<'db>,
+        generics: Option<&(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
+        open: &mut Vec<(Type<'db>, Type<'db>)>,
+        rigid: &mut SubtypeChecker<'db>,
+    ) -> bool {
+        if self.extension_receiver_has_error {
+            return true;
+        }
+        let (Some(ext_recv), Some(called_on)) = (self.extension_receiver, self.signature.called_on)
+        else {
+            return true;
+        };
+        if called_on.has_error(ctx.db) || ext_recv.has_error(ctx.db) {
+            return true;
+        }
+        if let Some((owner, _)) = generics
+            && ext_recv.mentions_type_param_of(ctx.db, *owner)
+        {
+            open.push((ext_recv, called_on));
+            return true;
+        }
+        let mut checker = SubtypeChecker::with_rigid(
+            ctx.db,
+            ctx.view,
+            crate::walk::resolve::rigid_type_param_owners(ctx).clone(),
+        )
+        .with_flexible_platform();
+        let _ = rigid;
+        if checker.is_subtype(called_on, ext_recv) {
+            return true;
+        }
+        if called_on.nullability(ctx.db) == vlie_types::Nullability::Nullable
+            && checker.is_subtype(
+                crate::kotlin_view::non_null(ctx.db, ctx.view, called_on),
+                ext_recv,
+            )
+        {
+            self.nullable_extension_receiver_mismatch = true;
+        }
+        false
     }
 
     fn check_open_generics(
@@ -163,6 +206,8 @@ impl<'db> KotlinCandidate<'db> {
         generics: Option<(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: Vec<(Type<'db>, Type<'db>)>,
         joined: &[solve::Joined<'db>],
+        args: &[Type<'db>],
+        expressions: &[ExprId<'db>],
     ) -> bool {
         let Some((owner, declared_bounds)) = generics else {
             return true;
@@ -188,8 +233,68 @@ impl<'db> KotlinCandidate<'db> {
             self.signature.result.probe(),
         );
         self.violates_declared_bound = sol.inconsistent && sol.violates_declared_bound;
-        !sol.inconsistent
+        if sol.inconsistent {
+            return false;
+        }
+        if let Some(params) = &self.effective_params {
+            let solved: Vec<Type<'db>> = sol
+                .types
+                .iter()
+                .enumerate()
+                .map(|(i, ty)| {
+                    ty.unwrap_or_else(|| {
+                        Type::new(
+                            ctx.db,
+                            TypeKind::TypeParam {
+                                owner,
+                                index: i as u16,
+                            },
+                            vlie_types::Nullability::NotNull,
+                        )
+                    })
+                })
+                .collect();
+            for (index, (&param, &arg)) in params.iter().zip(args).enumerate() {
+                let Some(&expr) = expressions.get(index) else {
+                    continue;
+                };
+                if !arg.has_error(ctx.db)
+                    || !matches!(ctx.bwsm.body.exprs[expr], vlie_hir::Expr::Lambda { .. })
+                {
+                    continue;
+                }
+                let resolved =
+                    crate::walk::call::substitute_type_params(ctx, owner, param, &solved);
+                if !resolved.has_error(ctx.db)
+                    && !resolved.mentions_type_param_of(ctx.db, owner)
+                    && !untyped_lambda_accepts_param(ctx, expr, resolved)
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
+}
+
+/// Whether an untyped Kotlin lambda `expr` can be passed to a resolved formal
+/// parameter type `param` during pre-lambda overload selection.
+fn untyped_lambda_accepts_param<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    param: Type<'db>,
+) -> bool {
+    let vlie_hir::Expr::Lambda { params, .. } = &ctx.bwsm.body.exprs[expr] else {
+        return true;
+    };
+    if crate::kotlin_view::primitive_of(ctx.db, param).is_some()
+        || crate::kotlin_view::array_element(ctx.db, ctx.view, param).is_some()
+        || crate::walk::functional::takes_no_lambda(param, ctx)
+        || crate::walk::functional::is_non_object_class(param, ctx)
+    {
+        return false;
+    }
+    crate::walk::func::literal_meets_function_type(ctx, expr, params.len(), param).unwrap_or(true)
 }
 
 fn substitute_callable_inputs<'db>(
@@ -386,6 +491,54 @@ fn check_concrete_arg<'db>(
             solve::Retry::Never,
         )
         .inconsistent;
+    }
+    if let Some(leaves) = expr.and_then(|e| super::branch_results(ctx, e)) {
+        return leaves.into_iter().all(|(leaf, nullable_target)| {
+            let target = if nullable_target {
+                crate::context::nullable_type(ctx.db, param)
+            } else {
+                param
+            };
+            if let Some(nested) = ctx.nested_calls.get(&leaf) {
+                !solve::solve_joint(
+                    ctx,
+                    &Problem {
+                        owner: nested.owner,
+                        declared_bounds: nested.declared_bounds.clone(),
+                        pairs: nested.pairs.clone(),
+                        return_target: Some((nested.ret, target)),
+                        lower: nested.lower.clone(),
+                        exact: nested.exact.clone(),
+                        mode: crate::infer::CompletionMode::Kotlin(
+                            crate::infer::KotlinCompletionMode::Full,
+                        ),
+                        exceptions: Default::default(),
+                    },
+                    &nested.joined,
+                    solve::Retry::Never,
+                )
+                .inconsistent
+            } else {
+                let leaf_ty = crate::walk::overload::arg_type(ctx, &ctx.expr_ty(leaf));
+                if leaf_ty.has_error(ctx.db) {
+                    true
+                } else {
+                    let checker = if matches!(leaf_ty.kind(ctx.db), TypeKind::TypeParam { .. }) {
+                        &mut *lenient
+                    } else {
+                        &mut *rigid
+                    };
+                    checker.is_assignable(leaf_ty, target)
+                }
+            }
+        });
+    }
+    if let Some(expr) = expr
+        && arg.has_error(ctx.db)
+        && matches!(ctx.bwsm.body.exprs[expr], vlie_hir::Expr::Lambda { .. })
+        && !untyped_lambda_accepts_param(ctx, expr, param)
+    {
+        return false;
     }
     let checker = if matches!(arg.kind(ctx.db), TypeKind::TypeParam { .. }) {
         lenient

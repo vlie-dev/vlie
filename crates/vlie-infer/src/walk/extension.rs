@@ -887,22 +887,10 @@ fn receiver_type_args<'db>(
     receiver: Type<'db>,
 ) -> Option<Box<[Option<Type<'db>>]>> {
     let own = declared_candidate(ctx, name)?.type_params;
-    let (declared, declaring) = super::call::declared_extension_receiver(ctx, name)?;
-    let names: Vec<(&str, u16)> = own
-        .iter()
-        .flat_map(|own| own.names.iter())
-        .zip(0..)
-        .map(|(name, index)| (name.as_str(), index))
-        .collect();
-    let imports = declaring.as_deref().unwrap_or(ctx.fim());
-    let formal = match &own {
-        Some(own) => crate::context::resolve_type_ref_with_type_params(
-            ctx.db, imports, &declared, &names, own.owner, None,
-        ),
-        None => crate::context::resolve_type_ref_impl(ctx.db, imports, &declared),
-    };
+    let formal = super::call::resolve_extension_receiver_type(ctx, name, own.as_ref(), None)?;
+    let count = own.as_ref().map_or(0, |o| o.names.len());
     let type_args = if formal.has_error(ctx.db) {
-        names.iter().map(|_| None).collect()
+        vec![None; count].into_boxed_slice()
     } else {
         super::delegate::solve_receiver(ctx, formal, own.as_ref(), receiver)?
             .into_iter()

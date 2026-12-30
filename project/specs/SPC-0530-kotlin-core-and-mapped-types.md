@@ -382,11 +382,14 @@ Only Java has `int`, `void` and array types.
 `kotlin_view::java_type_for_kotlin` reads such a type as the Kotlin
 class that stands for it, for a value, a parameter, a receiver and a
 type argument alike: `int` and `Integer` as `kotlin.Int`, `void` as
-`kotlin.Unit`, `int[]` as `kotlin.IntArray`, `T[]` as `kotlin.Array<T>`,
-and a mapped class of `java.lang` as its Kotlin name.
-`counter.count.plus(1)` on a Java `int` field therefore resolves against
-`kotlin.Int`. A mapped collection interface keeps its Java name, since
-it stands for the read-only and the mutable interface at once.
+`kotlin.Unit`, `int[]` as `kotlin.IntArray`, reference `T[]` as a
+flexible array type `(kotlin.Array<T!>..kotlin.Array<out T!>?)` (so
+covariant Java array assignments and invariant Kotlin array parameters
+both match without losing element nullability), and a mapped class of
+`java.lang` as its Kotlin name. `counter.count.plus(1)` on a Java `int`
+field therefore resolves against `kotlin.Int`. A mapped collection
+interface keeps its Java name, since it stands for the read-only and the
+mutable interface at once.
 
 ### Java nullability and mutability annotation modes
 

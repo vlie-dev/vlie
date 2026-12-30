@@ -200,6 +200,35 @@ impl KotlincOptions {
         self.plugin(id);
     }
 
+    /// Annotation FQNs configured for the Kotlin `sam-with-receiver` compiler
+    /// plugin (`annotation=<fqn>` and `preset=gradle` ->
+    /// `org.gradle.api.HasImplicitReceiver`).
+    pub fn sam_with_receiver_annotations(&self) -> Vec<SmolStr> {
+        let mut annotations = Vec::new();
+        for plugin in &self.plugins {
+            let id = plugin.id.as_str();
+            if id != "org.jetbrains.kotlin.samWithReceiver"
+                && id != "sam-with-receiver"
+                && !id.ends_with("samWithReceiver")
+            {
+                continue;
+            }
+            for option in &plugin.options {
+                if let Some(fqn) = option.strip_prefix("annotation=") {
+                    if !fqn.is_empty() && !annotations.iter().any(|a: &SmolStr| a.as_str() == fqn) {
+                        annotations.push(SmolStr::new(fqn));
+                    }
+                } else if option.as_str() == "preset=gradle" {
+                    let gradle = "org.gradle.api.HasImplicitReceiver";
+                    if !annotations.iter().any(|a: &SmolStr| a.as_str() == gradle) {
+                        annotations.push(SmolStr::new_static(gradle));
+                    }
+                }
+            }
+        }
+        annotations
+    }
+
     fn plugin(&mut self, id: &str) -> &mut KotlinPluginConfig {
         let i = self
             .plugins
@@ -238,6 +267,14 @@ pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> JavaNullabilit
         Some(options) => options.java_nullability_settings(versions.kotlin),
         None => JavaNullabilitySettings::for_version(versions.kotlin),
     }
+}
+
+/// Annotation FQNs configured for the `sam-with-receiver` compiler plugin on
+/// `file`'s compilation.
+pub fn sam_with_receiver_annotations_of(db: &dyn Db, file: FileId) -> Vec<SmolStr> {
+    kotlinc_options_of(db, file)
+        .map(|options| options.sam_with_receiver_annotations())
+        .unwrap_or_default()
 }
 
 #[salsa::tracked(returns(clone))]

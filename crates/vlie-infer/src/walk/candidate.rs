@@ -214,7 +214,7 @@ pub(super) enum TypeArgFit {
 }
 
 /// The declaration facts used to rank a projected Kotlin candidate.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct KotlinArgumentMapping<'db> {
     /// The number of defaulted parameters the call leaves unbound.
     pub(super) omitted_defaults: usize,

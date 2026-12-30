@@ -272,11 +272,24 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             super::integer_literal::record_contextual_type(ctx, expr);
         }
         PostStep::AssignValue { target, value } => {
-            // The value is in an assignment context (JLS 15.26): it takes the
-            // target's type as its own target.
-            let expected = match ctx.expr_ty(target) {
-                t @ InferTy::Resolved(_) => Some(t),
-                _ => None,
+            // The value is in an assignment context (JLS 15.26 / Kotlin): it
+            // takes the target's declared type as its own expected type. In
+            // Kotlin, prefer `property::assigned_type` for bare locals/properties
+            // (so smart casts on a local never leak into the expected type) and
+            // fall back to the typed member/field expression `ctx.expr_ty(target)`.
+            let expected = if super::flow::is_java(ctx) {
+                match ctx.expr_ty(target) {
+                    t @ InferTy::Resolved(_) => Some(t),
+                    _ => None,
+                }
+            } else {
+                match super::property::assigned_type(ctx, target) {
+                    InferTy::Resolved(t) if !t.has_error(ctx.db) => Some(InferTy::Resolved(t)),
+                    _ => match ctx.expr_ty(target) {
+                        InferTy::Resolved(t) if !t.has_error(ctx.db) => Some(InferTy::Resolved(t)),
+                        _ => None,
+                    },
+                }
             };
             sched_child_with_expected(stack, value, Expected::of_argument(expected));
         }

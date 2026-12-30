@@ -455,6 +455,10 @@ fn adapt_null_marked_children<'db>(
             }
         }
         TypeKind::Array(elem) => TypeKind::Array(adapt_child(*elem)),
+        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+            lower: adapt_null_marked_children(db, *lower, level),
+            upper: adapt_null_marked_children(db, *upper, level),
+        },
         _ => return ty,
     };
     Type::new_with_warning(db, kind, ty.nullability(db), ty.warning_enhancement(db))

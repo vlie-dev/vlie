@@ -35,6 +35,74 @@ fn class_arguments<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<(Box<[TypeArg<
     Some((args, *suspend))
 }
 
+/// Extract `(params, ret, suspend)` from a function value type: either a
+/// native `TypeKind::Function` (with no extension receiver, or including the
+/// receiver as first parameter when `include_receiver` is set) or an applied
+/// Kotlin function/reflection class (`kotlin.FunctionN`,
+/// `kotlin.jvm.functions.FunctionN`, `kotlin.coroutines.SuspendFunctionN`,
+/// `kotlin.reflect.KFunctionN`, `kotlin.reflect.KSuspendFunctionN`).
+pub(crate) fn function_value_signature<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    include_receiver: bool,
+) -> Option<(Vec<Type<'db>>, Type<'db>, bool)> {
+    match ty.kind(db) {
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => {
+            if receiver.is_some() && !include_receiver {
+                return None;
+            }
+            let all_params: Vec<_> = receiver
+                .iter()
+                .filter(|_| include_receiver)
+                .chain(params.iter())
+                .copied()
+                .collect();
+            Some((all_params, *ret, *suspend))
+        }
+        TypeKind::Applied { base, args, .. } => {
+            let fqn = base.fqn_ref(db);
+            let [name] = &*fqn.class_path else {
+                return None;
+            };
+            let name = name.as_str();
+            let (arity_str, suspend) = match fqn.package.as_str() {
+                "kotlin" | "kotlin.jvm.functions" => (name.strip_prefix("Function")?, false),
+                "kotlin.coroutines" => (name.strip_prefix("SuspendFunction")?, true),
+                "kotlin.reflect" => {
+                    if let Some(n) = name.strip_prefix("KFunction") {
+                        (n, false)
+                    } else {
+                        (name.strip_prefix("KSuspendFunction")?, true)
+                    }
+                }
+                _ => return None,
+            };
+            let arity: usize = arity_str.parse().ok()?;
+            if args.len().checked_sub(1) != Some(arity) {
+                return None;
+            }
+            let arg_ty = |arg: &TypeArg<'db>| match arg {
+                TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+                    Some(*t)
+                }
+                TypeArg::Star => None,
+            };
+            let params = args[..arity]
+                .iter()
+                .map(arg_ty)
+                .collect::<Option<Vec<_>>>()?;
+            let ret = arg_ty(args.last()?)?;
+            Some((params, ret, suspend))
+        }
+        _ => None,
+    }
+}
+
 /// Whether `class` is a class a Kotlin function type stands for.
 pub(super) fn is_function_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
     let fqn = class.fqn_ref(db);
@@ -289,5 +357,41 @@ mod tests {
         let other = function(db, None, &[int], char);
         assert!(!checker.is_subtype(other, class));
         assert!(!checker.is_assignable(other, class));
+    }
+
+    #[test]
+    fn function_value_signature_rejects_malformed_and_overflowing_arities() {
+        let db = TestDb::new();
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let int = crate::kotlin_view::value_type(db, view, PrimitiveType::Int);
+        for (name, args) in [
+            ("Function18446744073709551615", vec![]),
+            (
+                "Function18446744073709551615",
+                vec![TypeArg::Invariant(int)],
+            ),
+            ("Function99", vec![TypeArg::Invariant(int)]),
+            ("Function0", vec![]),
+        ] {
+            let tid = vlie_salsa::TypeId::new(
+                db,
+                vlie_salsa::DeclOrigin::Bytecode,
+                vlie_salsa::FqName::from_segments("kotlin", &[name]),
+            );
+            let ty = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: tid,
+                    args: args.into_boxed_slice(),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            assert!(
+                function_value_signature(db, ty, true).is_none(),
+                "malformed {name} must return None without panicking"
+            );
+        }
     }
 }

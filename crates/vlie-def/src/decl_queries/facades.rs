@@ -9,8 +9,10 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 
 use super::file_types::indexed_file_types;
+use super::visibility::compilation_id_distance;
 use super::{
-    ClassViewKey, class_copy_in, classpath_type_id, is_friend_archive, type_decl, type_decl_in,
+    ClassCopy, ClassViewKey, class_copy_in, classpath_type_id, is_friend_archive, type_decl,
+    type_decl_in,
 };
 use crate::queries::item_tree;
 
@@ -82,10 +84,91 @@ pub(crate) fn classpath_facades<'db>(
         .filter_map(move |fqn| {
             let (jvm_package, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn.as_str()));
             let tid = classpath_type_id(db, jvm_package, simple)?;
-            class_copy_in(db, view, tid)?;
+            let copy = class_copy_in(db, view, tid)?;
             let decl = type_decl_in(db, view, tid);
-            (decl.is_kotlin_file_facade(db) && !decl.is_kotlin_multifile_facade(db)).then_some(tid)
+            if !(decl.is_kotlin_file_facade(db) && !decl.is_kotlin_multifile_facade(db)) {
+                return None;
+            }
+            if is_shadowed_by_own_source_facade(db, view, package.text(db).as_str(), tid, &copy) {
+                return None;
+            }
+            Some(tid)
         })
+}
+
+/// Whether `tid`'s selected classpath copy comes from the compiled class
+/// output of a visible workspace source compilation that declares a Kotlin
+/// file with the same package and facade simple name. Independent library
+/// archives are never shadowed even when a workspace source file shares the
+/// same facade name.
+fn is_shadowed_by_own_source_facade<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    tid: TypeId<'db>,
+    copy: &ClassCopy,
+) -> bool {
+    let Some(compilations) = db.file_compilations() else {
+        return false;
+    };
+    let Some(archive_path) = db
+        .classpath()
+        .and_then(|cp| cp.jars(db).get(copy.jar_index as usize))
+        .map(|entry| entry.path.as_path())
+    else {
+        return false;
+    };
+    let table = compilations.compilations(db);
+    let owns_archive = |comp: &vlie_salsa::Compilation| {
+        comp.class_output_dir.as_deref() == Some(archive_path)
+            || comp
+                .kotlinc
+                .as_deref()
+                .is_some_and(|k| kotlinc_output_matches(&k.raw_args, archive_path))
+    };
+    if !table.values().any(owns_archive) {
+        return false;
+    }
+    let fqn = tid.fqn(db);
+    let Some(facade_name) = fqn.class_path.first() else {
+        return false;
+    };
+    let reader_comp = view.compilation(db);
+    crate::source_callables::source_files_for_facade(db, package, facade_name.as_str())
+        .into_iter()
+        .any(|file_id| {
+            let Some(src_comp_id) = compilations.compilation_of(db, file_id) else {
+                return false;
+            };
+            let Some(src_comp) = table.get(&src_comp_id) else {
+                return false;
+            };
+            if !owns_archive(src_comp) {
+                return false;
+            }
+            match reader_comp {
+                Some(reader) => {
+                    *reader == src_comp_id
+                        || compilation_id_distance(db, compilations, reader, file_id).is_some()
+                }
+                None => true,
+            }
+        })
+}
+
+fn kotlinc_output_matches(raw_args: &[String], archive_path: &std::path::Path) -> bool {
+    let mut iter = raw_args.iter().map(String::as_str);
+    let mut last_d: Option<&str> = None;
+    while let Some(arg) = iter.next() {
+        if arg == "-d" {
+            if let Some(val) = iter.next() {
+                last_d = Some(val);
+            }
+        } else if let Some(val) = arg.strip_prefix("-d=") {
+            last_d = Some(val);
+        }
+    }
+    last_d.is_some_and(|d| std::path::Path::new(d) == archive_path)
 }
 
 /// The public static members of the Kotlin file facades `package` holds on

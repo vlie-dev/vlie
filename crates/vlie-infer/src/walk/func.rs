@@ -2948,10 +2948,10 @@ pub(super) fn finish_lambda_body<'db>(
             *expr == lambda && matches!(frame, LambdaFrame::Sam { .. })
         });
     if sam_argument
-        || result_exprs
-            .iter()
-            .flatten()
-            .any(|expr| ctx.nested_calls.contains_key(expr))
+        || result_exprs.iter().flatten().any(|expr| {
+            ctx.nested_calls.contains_key(expr)
+                || super::kotlin_call::has_nested_branch_call(ctx, *expr)
+        })
     {
         ctx.kotlin_joined_lambda_results
             .insert(lambda, result_exprs);
@@ -3438,26 +3438,28 @@ pub(super) fn schedule_lambda<'db>(
             .and_then(|e| extract_function_type(e, ctx))
             .map(|(receiver, params, ret, suspend)| (receiver, params, Some(ret), suspend)),
     };
-    let expected_recv = expected_fn.as_ref().and_then(|(recv, _, _, _)| *recv);
-    let expected_recv = written_recv.or(expected_recv);
     // A lambda is a suspending one where one is expected. An anonymous `fun`
     // never is, so `fun() = 1` mismatches a `suspend () -> Int`, as kotlinc
     // reports.
     let literal = !super::flow::is_java(ctx) && !is_kotlin_local_function(ctx, expr_id);
+    let sam_fn = match (expected_fn.as_ref(), ctx.current_expected()) {
+        (None, Some(&InferTy::Resolved(target))) if literal => function_type(target, ctx),
+        _ => None,
+    };
+    let expected_recv = expected_fn
+        .as_ref()
+        .and_then(|(recv, _, _, _)| *recv)
+        .or_else(|| sam_fn.as_ref().and_then(|f| f.receiver));
+    let expected_recv = written_recv.or(expected_recv);
     let suspend = literal
         && expected_fn
             .as_ref()
             .is_some_and(|(_, _, _, suspend)| *suspend);
-    let sam_taken = match (expected_fn.as_ref(), ctx.current_expected()) {
-        (None, Some(&InferTy::Resolved(target))) if literal => {
-            extract_sam_signature(target, ctx).map(|(taken, _)| taken)
-        }
-        _ => None,
-    };
+    let sam_taken = sam_fn.as_ref().map(|f| f.params.as_slice());
     let taken = expected_fn
         .as_ref()
         .map(|(_, params, _, _)| params.as_slice())
-        .or(sam_taken.as_deref());
+        .or(sam_taken);
 
     // The expected return type this lambda argument was pushed with, if any
     // — read once, up front, for every case below to record a return-
@@ -3560,9 +3562,17 @@ pub(super) fn schedule_lambda<'db>(
     }
 
     // Case B: param types from the expected context.
-    if let Some((_, expected_params, expected_ret, suspend)) = expected_fn
+    if let Some((_, mut expected_params, expected_ret, suspend)) = expected_fn
         && expected_params.len() == params.len()
     {
+        let at = ctx.expr_position(expr_id);
+        for (idx, pty) in expected_params.iter_mut().enumerate() {
+            if let Some(Some(tr)) = param_types.get(idx)
+                && !tr.is_var()
+            {
+                *pty = super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at);
+            }
+        }
         bind_lambda_implicit_scope(
             ctx,
             expr_id,
@@ -3604,9 +3614,20 @@ pub(super) fn schedule_lambda<'db>(
         super::drive::sched_body(stack, body, target);
         return;
     } else if let Some(&InferTy::Resolved(expected_ty)) = ctx.current_expected()
-        && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
-        && sam_params.len() == params.len()
+        && let Some(sam) = function_type(expected_ty, ctx)
+        && sam.params.len() == params.len()
     {
+        let mut sam_params = sam.params;
+        let sam_ret = sam.ret;
+        let expected_recv = expected_recv.or(sam.receiver);
+        let at = ctx.expr_position(expr_id);
+        for (idx, pty) in sam_params.iter_mut().enumerate() {
+            if let Some(Some(tr)) = param_types.get(idx)
+                && !tr.is_var()
+            {
+                *pty = super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at);
+            }
+        }
         bind_lambda_implicit_scope(
             ctx,
             expr_id,
@@ -4349,9 +4370,17 @@ fn extract_function_type<'db>(
     ty: &InferTy<'db>,
     ctx: &InferenceContext<'db>,
 ) -> Option<(Option<Type<'db>>, Vec<Type<'db>>, Type<'db>, bool)> {
-    let &InferTy::Resolved(resolved) = ty else {
+    let &InferTy::Resolved(mut resolved) = ty else {
         return None;
     };
+    let mut depth = 0u8;
+    while let TypeKind::Alias { expansion, .. } = resolved.kind(ctx.db) {
+        if depth >= 16 {
+            break;
+        }
+        depth += 1;
+        resolved = *expansion;
+    }
     match resolved.kind(ctx.db) {
         TypeKind::Function {
             receiver,
@@ -4447,7 +4476,7 @@ pub(super) fn takes_known_args<'db>(
 /// The mapped, arity-compatible candidates of the call `expr_id` to
 /// `method_name`, in the receiver/scope order shared by expected-type
 /// resolution and overload-disagreement detection.
-fn call_candidates<'db>(
+pub(super) fn call_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_ty: Option<&InferTy<'db>>,
@@ -4456,6 +4485,9 @@ fn call_candidates<'db>(
     known_arg_tys: &[Option<Type<'db>>],
 ) -> CallCandidates<'db> {
     // A Kotlin literal is an object of its default type: `1.let { .. }`.
+    // In Kotlin, type parameters, intersections (`T & Any`, smart casts),
+    // arrays, captures, primitives, and `Nothing?` are also valid receivers
+    // for bound members and extensions (`t?.apply { ... }`, `arr.map { ... }`).
     let receiver = receiver_ty
         .and_then(|ty| match ty {
             InferTy::Resolved(t) => Some(*t),
@@ -4524,6 +4556,8 @@ fn call_candidates<'db>(
                     candidate.name,
                     ResolvedName::Member { owner, member_index }
                         if super::resolve::is_instance_member(ctx, owner, member_index)
+                            || (owner != class
+                                && ctx.type_decl(owner).kind(ctx.db).is_interface_like())
                 )
             });
             let applicable = statics
@@ -4634,9 +4668,12 @@ fn receiver_call_candidates<'db>(
         return CallCandidates::Functions(members);
     }
     let recovers = members.is_empty() && inaccessible.iter().any(applies);
-    let has_callback = args
-        .iter()
-        .any(|&arg| super::call::is_callback_argument(ctx, arg));
+    let has_callback = args.iter().any(|&arg| {
+        super::call::is_callback_argument(ctx, arg)
+            || ctx.kotlin_suspended.contains_key(&arg)
+            || ctx.nested_calls.contains_key(&arg)
+            || matches!(ctx.bwsm.body.exprs[arg], Expr::Call { .. })
+    });
     if !super::flow::is_java(ctx) && (has_callback || recovers) {
         let extensions =
             extension_callback_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
@@ -4716,7 +4753,7 @@ pub(super) fn resolve_call_targets<'db>(
         CallCandidates::Functions(candidates) | CallCandidates::Inaccessible(candidates) => {
             let candidates = filter_signature_candidates(ctx, args, known_arg_tys, candidates);
             let candidates = narrow_by_selection(ctx, expr_id, args, known_arg_tys, candidates);
-            expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+            extension_expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
         }
     }
 }
@@ -4834,8 +4871,8 @@ fn extension_expected_from_overloads<'db>(
                     ..
                 } => (*receiver, params.to_vec(), *suspend),
                 _ => {
-                    let (params, _) = extract_sam_signature(*ty, ctx)?;
-                    (None, params, false)
+                    let sam = function_type(*ty, ctx)?;
+                    (sam.receiver, sam.params, false)
                 }
             };
             (!receiver
@@ -5266,16 +5303,41 @@ fn expected_from_overloads<'db>(
         }
         match extract_function_type(&InferTy::Resolved(p), ctx) {
             Some((receiver, params, _, _)) => Some(receiver.into_iter().chain(params).collect()),
-            None => extract_sam_signature(p, ctx).map(|(params, _)| params),
+            None => function_type(p, ctx)
+                .map(|sam| sam.receiver.into_iter().chain(sam.params).collect()),
         }
     };
     let usable = |a: ExprId<'db>, param: Option<&Expected<'db>>| {
-        matches!(param, Some(Expected::Type(InferTy::Resolved(p)))
-        if lambda_params(a, *p).is_some_and(|lambda_params| {
-            !lambda_params
-                .iter()
-                .any(|lp| lp.has_error(ctx.db))
-        }))
+        let Some(Expected::Type(InferTy::Resolved(p))) = param else {
+            return false;
+        };
+        if matches!(ctx.bwsm.body.exprs[a], Expr::MethodRef { .. }) {
+            return lambda_params(a, *p)
+                .is_some_and(|params| !params.iter().any(|lp| lp.has_error(ctx.db)));
+        }
+        let (recv, params) = match extract_function_type(&InferTy::Resolved(*p), ctx) {
+            Some((receiver, params, _, _)) => (receiver, params),
+            None => match function_type(*p, ctx) {
+                Some(sam) => (sam.receiver, sam.params),
+                None => return false,
+            },
+        };
+        if recv.is_some_and(|r| r.has_error(ctx.db)) {
+            return false;
+        }
+        match &ctx.bwsm.body.exprs[a] {
+            Expr::Lambda {
+                param_types,
+                params: written,
+                ..
+            } if !written.is_empty() => params.iter().enumerate().all(|(idx, lp)| {
+                param_types
+                    .get(idx)
+                    .is_some_and(|w| w.as_ref().is_some_and(|t| !t.is_var()))
+                    || !lp.has_error(ctx.db)
+            }),
+            _ => !params.iter().any(|lp| lp.has_error(ctx.db)),
+        }
     };
     let usable_for_lambdas = |params: &[Expected<'db>]| {
         args.iter()
@@ -5302,6 +5364,7 @@ fn expected_from_overloads<'db>(
     };
     let mut fallback = None;
     let mut targetless = !candidates.is_empty();
+    let all_generic = candidates.iter().all(|candidate| candidate.is_generic());
     for candidate in candidates {
         let mut targets = super::kotlin_call::KotlinCandidate::completion_targets(
             ctx,
@@ -5310,7 +5373,7 @@ fn expected_from_overloads<'db>(
             args,
             known_arg_tys,
         );
-        targets.can_suspend &= candidates.len() == 1;
+        targets.can_suspend &= all_generic;
         let params = &targets.types;
         targetless &= (0..)
             .zip(args)
@@ -5328,10 +5391,9 @@ fn expected_from_overloads<'db>(
         fallback.get_or_insert(targets);
     }
     if !args.iter().any(functional)
-        || candidates.len() == 1
-            && (args.iter().filter(|a| functional(a)).count() > 1
-                || (ctx.call_arguments.contains(&expr_id)
-                    && fallback.as_ref().is_some_and(|target| target.can_suspend)))
+        || (candidates.len() == 1 && args.iter().filter(|a| functional(a)).count() > 1)
+        || (ctx.call_arguments.contains(&expr_id)
+            && fallback.as_ref().is_some_and(|target| target.can_suspend))
     {
         return fallback;
     }
@@ -5494,10 +5556,20 @@ pub(super) fn literal_meets_function_type<'db>(
         TypeKind::Function {
             receiver, params, ..
         } => (receiver.is_some(), params.len()),
-        _ => (false, extract_sam_signature(param, ctx)?.0.len()),
+        _ => {
+            let sam = function_type(param, ctx)?;
+            (sam.receiver.is_some(), sam.params.len())
+        }
     };
     let implicit_param = taken == 1 && super::implicit_it::takes_implicit_param(ctx, literal);
-    Some(count == taken || implicit_param || (receiver && count == taken + 1))
+    let is_anonymous_fun = matches!(
+        ctx.bwsm.body.exprs[literal],
+        Expr::Lambda {
+            signature: Some(_),
+            ..
+        }
+    );
+    Some(count == taken || implicit_param || (receiver && is_anonymous_fun && count == taken + 1))
 }
 
 /// Inventory row 28 (§15.12.2.1–2): the argument positions at which the
@@ -6042,18 +6114,46 @@ fn generic_param_types<'db>(
     } else {
         (Vec::new(), Vec::new(), None)
     };
+    // Keep a builder type parameter open as `BuilderReceiver` while another
+    // unattributed builder lambda for that parameter still remains, so calls
+    // with several builder lambdas (`twoBuilders({ add(1) }, { add("x") })`)
+    // collect lower bounds from all of them jointly instead of fixing on the
+    // first lambda alone.
+    let pending_builder_for = |param_index: u16| -> bool {
+        let mut count = 0usize;
+        let mut has_pending = false;
+        for (pt, &a) in placeholder_types.iter().zip(args.iter()) {
+            let Some(pt) = pt else {
+                continue;
+            };
+            if let TypeKind::Function {
+                receiver: Some(recv),
+                ..
+            } = pt.kind(ctx.db)
+                && matches!(ctx.bwsm.body.exprs[a], Expr::Lambda { .. })
+                && recv.mentions_type_param(ctx.db, tp_owner, param_index)
+            {
+                count += 1;
+                if ctx.in_progress.expr_tys.get(a).is_none() {
+                    has_pending = true;
+                }
+            }
+        }
+        count > 1 && has_pending
+    };
     let problem = super::solve::Problem {
         owner: tp_owner,
         declared_bounds,
         pairs,
         return_target,
         lower: (0..own.names.len() as u16)
+            .filter(|&i| !pending_builder_for(i))
             .flat_map(|i| {
                 ctx.postponed_bindings
                     .get(&InferVarId::new(mint_postponed_var_id(expr_id, i)))
                     .into_iter()
                     .flatten()
-                    .map(move |&ty| (i, ty))
+                    .map(move |&(kind, ty)| (i, kind, ty))
             })
             .collect(),
         exact: exact.clone(),
@@ -6198,8 +6298,14 @@ fn partial_instantiation<'db>(
                         .copied()
                         .flat_map(&vars_of)
                         .collect(),
-                    _ => extract_sam_signature(c.param, ctx)
-                        .map(|(params, _)| params.into_iter().flat_map(&vars_of).collect())
+                    _ => function_type(c.param, ctx)
+                        .map(|sam| {
+                            sam.receiver
+                                .into_iter()
+                                .chain(sam.params)
+                                .flat_map(&vars_of)
+                                .collect()
+                        })
                         .unwrap_or_default(),
                 }
             } else {

@@ -473,8 +473,16 @@ pub(super) fn solve_receiver<'db>(
         ty.nullability(ctx.db) == Nullability::Nullable || holds_null(ctx.db, ctx.view, ty)
     };
     // The solver leaves out null: `<T : Any>` can't be a `String?`.
-    let fits = solved.iter().zip(bounds).all(|(&solved, bounds)| {
-        !null(solved) || bounds.iter().all(|&b| b.has_error(ctx.db) || null(b))
+    // Substitute the extension's solved type arguments into each declared bound
+    // so sibling bounds like `<V, V1 : V>` on `Map<String, Any?>.getValue`
+    // evaluate against `V`'s solved type (`Any?`) rather than an opaque
+    // synthetic method type parameter.
+    let fits = solved.iter().zip(bounds).all(|(&solved_ty, bounds)| {
+        !null(solved_ty)
+            || bounds.iter().all(|&b| {
+                let b = super::call::substitute_type_params(ctx, *owner, b, &solved);
+                b.has_error(ctx.db) || null(b)
+            })
     });
     fits.then(|| solved.into_iter().zip(solution.informed).collect())
 }
@@ -681,4 +689,272 @@ pub(super) fn check_delegate_contract<'db>(
     }
 
     get_ty
+}
+
+/// Infer an expected delegate type for `val x: Declared by <expr>` when
+/// `<expr>` calls a delegate factory returning a generic class whose
+/// `getValue` operator returns one of its type parameters (e.g. `lazy { ... }`
+/// returning `Lazy<T>` where `Lazy<T>.getValue` returns `T`), so lambdas and
+/// labeled returns inside the delegate expression receive `Declared` as their
+/// expected return type.
+pub(super) fn expected_delegate_type<'db>(
+    ctx: &InferenceContext<'db>,
+    delegate_expr: ExprId<'db>,
+    declared: Option<&InferTy<'db>>,
+    is_property: bool,
+) -> Option<crate::context::Expected<'db>> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
+    let Some(InferTy::Resolved(decl)) = declared else {
+        return None;
+    };
+    if decl.has_error(ctx.db) {
+        return None;
+    }
+    let vlie_hir::Expr::Call {
+        receiver,
+        method_name,
+        args,
+        ..
+    } = &ctx.bwsm.body.exprs[delegate_expr]
+    else {
+        return None;
+    };
+    let receiver_ty = match *receiver {
+        None => None,
+        Some(recv_expr) => Some(probe_delegate_receiver_ty(ctx, recv_expr)?),
+    };
+    let candidates = match super::func::call_candidates(
+        ctx,
+        delegate_expr,
+        receiver_ty.as_ref(),
+        method_name.as_str(),
+        args,
+        &[],
+    ) {
+        super::func::CallCandidates::Functions(list)
+        | super::func::CallCandidates::Extensions(list) => list,
+        super::func::CallCandidates::SamConstructor(_)
+        | super::func::CallCandidates::Inaccessible(_) => return None,
+    };
+    if candidates.is_empty() {
+        return None;
+    }
+    let matching: Vec<_> = candidates
+        .iter()
+        .filter(|c| c.takes_arity(args.len()))
+        .collect();
+    let pool: Vec<_> = if matching.is_empty() {
+        candidates.iter().collect()
+    } else {
+        matching
+    };
+    let mut return_base: Option<TypeId<'db>> = None;
+    for c in pool {
+        let ret = c.result.probe();
+        let TypeKind::Applied { base, args, .. } = ret.kind(ctx.db) else {
+            return None;
+        };
+        if args.is_empty() {
+            return None;
+        }
+        match return_base {
+            None => return_base = Some(*base),
+            Some(prev) if prev == *base => {}
+            Some(_) => return None,
+        }
+    }
+    let base = return_base?;
+    let param_count = vlie_hir::class_type_params(ctx.db, ctx.view, base).len();
+    if param_count == 0 {
+        return None;
+    }
+    let identity = super::resolve::identity_class_type(ctx, base);
+    let this_ref = is_property
+        .then(|| this_ref_type(ctx))
+        .flatten()
+        .unwrap_or_else(|| Type::new_never(ctx.db, Nullability::Nullable));
+    let property =
+        kproperty_star_type(ctx).unwrap_or_else(|| Type::new_never(ctx.db, Nullability::NotNull));
+    let effective_delegate = match lookup_operator(
+        ctx,
+        delegate_expr,
+        identity,
+        "provideDelegate",
+        &[this_ref, property],
+    ) {
+        OperatorLookup::Found(InferTy::Resolved(provided), _, _) if !provided.has_error(ctx.db) => {
+            provided
+        }
+        _ => identity,
+    };
+    let OperatorLookup::Found(InferTy::Resolved(get_ret), _, _) = lookup_operator(
+        ctx,
+        delegate_expr,
+        effective_delegate,
+        "getValue",
+        &[this_ref, property],
+    ) else {
+        return None;
+    };
+    let mut solved: Vec<Option<Type<'db>>> = vec![None; param_count];
+    extract_delegate_return_args(ctx, base, get_ret, *decl, &mut solved);
+    if solved.iter().all(Option::is_none) {
+        return None;
+    }
+    let type_args: Box<[vlie_types::TypeArg<'db>]> = solved
+        .into_iter()
+        .map(|ty| vlie_types::TypeArg::Invariant(ty.unwrap_or_else(|| Type::new_error(ctx.db))))
+        .collect();
+    let expected = Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base,
+            args: type_args,
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    Some(crate::context::Expected::Type(InferTy::Resolved(expected)))
+}
+
+/// Probe a simple receiver expression (`this`, local variable, or type/object
+/// name) before a qualified delegate factory call is scheduled.
+fn probe_delegate_receiver_ty<'db>(
+    ctx: &InferenceContext<'db>,
+    recv_expr: ExprId<'db>,
+) -> Option<InferTy<'db>> {
+    if let Some(ty) = ctx.in_progress.expr_tys.get(recv_expr) {
+        return Some(ty.clone());
+    }
+    match &ctx.bwsm.body.exprs[recv_expr] {
+        vlie_hir::Expr::LocalRef(binding) => ctx.binding_types.get(binding).cloned(),
+        vlie_hir::Expr::This { qualifier } => {
+            super::receivers::kotlin_this(ctx, recv_expr, qualifier.as_deref())
+                .map(|(_, ty)| InferTy::Resolved(ty))
+        }
+        vlie_hir::Expr::Path(path) => {
+            let name = path.segments.last()?.as_str();
+            let tid =
+                super::resolve::resolve_name_as_type_id(ctx, name, ctx.expr_position(recv_expr))?;
+            Some(InferTy::Resolved(super::resolve::identity_class_type(
+                ctx, tid,
+            )))
+        }
+        _ => None,
+    }
+}
+
+/// `kotlin.reflect.KProperty<*>` when resolvable in the current view.
+fn kproperty_star_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+    let tid = vlie_def::resolve_type_id_in_view(ctx.db, ctx.view, "kotlin.reflect", "KProperty")?;
+    Some(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args: Box::new([vlie_types::TypeArg::Star]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
+}
+
+/// Structurally match `get_ret` (in `base`'s own type parameters) against the
+/// property's declared type `decl` to populate `solved` for direct (`T`, `T?`)
+/// and composite (`List<T>`, `Box<T>`, `Map<K, V>`) delegate return types.
+fn extract_delegate_return_args<'db>(
+    ctx: &InferenceContext<'db>,
+    base: TypeId<'db>,
+    get_ret: Type<'db>,
+    decl: Type<'db>,
+    solved: &mut [Option<Type<'db>>],
+) {
+    if decl.has_error(ctx.db) || get_ret.has_error(ctx.db) {
+        return;
+    }
+    match get_ret.kind(ctx.db) {
+        TypeKind::TypeParam { owner, index } if *owner == base => {
+            let i = usize::from(*index);
+            if i < solved.len() && solved[i].is_none() {
+                let bound = if get_ret.nullability(ctx.db) == Nullability::Nullable {
+                    crate::kotlin_view::non_null(ctx.db, ctx.view, decl)
+                } else {
+                    decl
+                };
+                solved[i] = Some(bound);
+            }
+        }
+        TypeKind::Applied {
+            base: ret_base,
+            args: ret_args,
+            ..
+        } => {
+            let TypeKind::Applied {
+                base: decl_base,
+                args: decl_args,
+                ..
+            } = decl.kind(ctx.db)
+            else {
+                return;
+            };
+            let platform = ctx.view.target_platform(ctx.db);
+            let matches_decl = |b: TypeId<'db>| {
+                b == *decl_base || vlie_def::same_mapped_type(ctx.db, platform, b, *decl_base)
+            };
+            let projected_ret = if matches_decl(*ret_base) {
+                Some(get_ret)
+            } else {
+                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, get_ret)
+                    .iter()
+                    .copied()
+                    .find(|s| {
+                        matches!(s.kind(ctx.db), TypeKind::Applied { base: b, .. } if matches_decl(*b))
+                    })
+            };
+            if let Some(TypeKind::Applied { args: p_args, .. }) =
+                projected_ret.map(|t| t.kind(ctx.db))
+            {
+                for (ra, da) in p_args.iter().zip(decl_args.iter()) {
+                    if let (Some(rt), Some(dt)) = (ra.inner(), da.inner()) {
+                        extract_delegate_return_args(ctx, base, rt, dt, solved);
+                    }
+                }
+            } else if *ret_base == *decl_base {
+                for (ra, da) in ret_args.iter().zip(decl_args.iter()) {
+                    if let (Some(rt), Some(dt)) = (ra.inner(), da.inner()) {
+                        extract_delegate_return_args(ctx, base, rt, dt, solved);
+                    }
+                }
+            }
+        }
+        TypeKind::Array(ret_elem) => {
+            if let TypeKind::Array(decl_elem) = decl.kind(ctx.db) {
+                extract_delegate_return_args(ctx, base, *ret_elem, *decl_elem, solved);
+            }
+        }
+        TypeKind::Function {
+            receiver: r_recv,
+            params: r_params,
+            ret: r_ret,
+            ..
+        } => {
+            if let TypeKind::Function {
+                receiver: d_recv,
+                params: d_params,
+                ret: d_ret,
+                ..
+            } = decl.kind(ctx.db)
+            {
+                if let (Some(rr), Some(dr)) = (*r_recv, *d_recv) {
+                    extract_delegate_return_args(ctx, base, rr, dr, solved);
+                }
+                for (rp, dp) in r_params.iter().zip(d_params.iter()) {
+                    extract_delegate_return_args(ctx, base, *rp, *dp, solved);
+                }
+                extract_delegate_return_args(ctx, base, *r_ret, *d_ret, solved);
+            }
+        }
+        _ => {}
+    }
 }

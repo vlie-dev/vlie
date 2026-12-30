@@ -174,8 +174,8 @@ harness (`harness = false`) that walks `tests/diagnostics/` and
 functions (`REQ-3611`). Both `diagnostics` and `layers` discover
 fixtures through `vlie_gold::layer::discover_fixtures`, which fails the
 run on unreadable directories or entries, misplaced files outside
-`<lang>/` (and `<lang>/<group>/` for diagnostics and pipeline),
-wrong-language fixtures (with
+`<lang>/` (and `<lang>/<group>/` for diagnostics, pipeline, and grouped
+`items` fixtures), wrong-language fixtures (with
 `java/33-compilation/MissingKotlinStdlib.kt` explicitly exempted because
 `J33062` is a Java theme-33 workspace diagnostic requiring a Kotlin
 compilation), orphaned sidecars, and unexpected files (`README.md` at

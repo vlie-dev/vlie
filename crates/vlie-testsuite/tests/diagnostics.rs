@@ -101,20 +101,88 @@ fn edit_target(writer: &GoldWriter, edit: &StatedEdit) -> Result<usize, Failed> 
     }
 }
 
-/// The javac version `tests/oracle/reference.toml` pins verdicts to.
-fn reference_javac(release: Option<vlie_common::JavaVersion>) -> &'static str {
+/// Parsed `tests/oracle/reference.toml` pins.
+fn reference_pins() -> &'static toml::Table {
     static PINS: OnceLock<toml::Table> = OnceLock::new();
-    let table = PINS.get_or_init(|| {
+    PINS.get_or_init(|| {
         let path = workspace_root().join("tests/oracle/reference.toml");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
         toml::from_str(&text).unwrap_or_else(|e| panic!("parsing {}: {e}", path.display()))
-    });
-    let javac = &table["javac"];
+    })
+}
+
+/// The javac version `tests/oracle/reference.toml` pins verdicts to.
+fn reference_javac(release: Option<vlie_common::JavaVersion>) -> &'static str {
+    let javac = &reference_pins()["javac"];
     release
         .and_then(|level| javac.get("releases")?.get(level.0.to_string())?.as_str())
         .or_else(|| javac.get("version")?.as_str())
         .expect("reference.toml gives a javac version")
+}
+
+/// The kotlinc version `tests/oracle/reference.toml` pins verdicts to.
+fn reference_kotlinc() -> &'static str {
+    reference_pins()["kotlinc"]
+        .get("version")
+        .and_then(toml::Value::as_str)
+        .expect("reference.toml gives a kotlinc version")
+}
+
+/// Checks a recorded `//! verdict: kotlinc ...` line for version, source-hash,
+/// and accept-agreement against Vlie's error-level diagnostics.
+fn stale_kotlinc_verdict(
+    whole: &[u8],
+    writer: &GoldWriter,
+    diags: &[vlie_common::Diagnostic],
+    compilation: &[vlie_common::Diagnostic],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(verdict) = &writer.header().verdict else {
+        return out;
+    };
+    if verdict.compiler != "kotlinc" {
+        return out;
+    }
+    let reference = reference_kotlinc();
+    if verdict.version != reference {
+        out.push(format!(
+            "the verdict was captured with kotlinc {}, and the reference is {reference}",
+            verdict.version
+        ));
+    }
+    let hash = fixture_source_hash(whole);
+    if verdict.source_hash != hash {
+        out.push(format!(
+            "the verdict was captured on other source text (h={}, now h={hash})",
+            verdict.source_hash
+        ));
+    }
+    if verdict.accepts {
+        // `kotlinc` only checks Kotlin sources; embedded `.java` files in a
+        // cross-language `.kt` fixture are checked by javac and report `J*`
+        // diagnostics that `kotlinc` does not emit.
+        let errors: Vec<String> = diags
+            .iter()
+            .filter(|d| d.kind.default_severity() == Severity::Error && !d.code().starts_with('J'))
+            .map(|d| format!("{}@{}", d.code(), writer.start_of(d)))
+            .chain(
+                compilation
+                    .iter()
+                    .filter(|d| {
+                        d.kind.default_severity() == Severity::Error && !d.code().starts_with('J')
+                    })
+                    .map(|d| d.code().to_string()),
+            )
+            .collect();
+        if !errors.is_empty() {
+            out.push(format!(
+                "the recorded kotlinc verdict accepts the fixture, but Vlie reports error(s): {}",
+                errors.join(", ")
+            ));
+        }
+    }
+    out
 }
 
 /// Why a Java fixture's recorded verdict can't be trusted, if it can't: it is
@@ -287,6 +355,7 @@ impl<'a> DiagnosticsFixture<'a> {
         {
             problems.push(problem);
         }
+        problems.extend(stale_kotlinc_verdict(whole, writer, &diags, &compilation));
 
         let mut withheld = Vec::new();
         if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some()) {

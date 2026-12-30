@@ -130,14 +130,14 @@ fn eval_one_counted<'db>(
                 );
                 sched_child(stack, *target);
             } else {
-                let expected = super::property::assigned_type(ctx, *target);
-                sched_child_with_expected(stack, *value, Expected::Type(expected));
-                // The receiver runs before the value. An indexed target is a
-                // call of `set`, so it isn't read as one of `get`.
-                // A name is a use of the variable, so its resolution is
-                // recorded for requests that read what a name names.
+                // An indexed target is a call of `set`, so its receiver and
+                // index run standalone before the value. Any other Kotlin
+                // target (local, property, or member property `a.b`) evaluates
+                // first so its type supplies the expected type of `value`.
                 match &hir.body.exprs[*target] {
                     Expr::Index { base, index } => {
+                        let expected = super::property::assigned_type(ctx, *target);
+                        sched_child_with_expected(stack, *value, Expected::Type(expected));
                         super::drive::sched_operand(stack, *index, true);
                         super::drive::sched_operand(stack, *base, true);
                     }
@@ -146,12 +146,23 @@ fn eval_one_counted<'db>(
                         args,
                         ..
                     } if super::call::is_index_call(ctx, *target) => {
+                        let expected = super::property::assigned_type(ctx, *target);
+                        sched_child_with_expected(stack, *value, Expected::Type(expected));
                         for &index in args.iter().rev() {
                             super::drive::sched_operand(stack, index, true);
                         }
                         super::drive::sched_operand(stack, *base, true);
                     }
-                    _ => sched_child(stack, *target),
+                    _ => {
+                        push_post(
+                            stack,
+                            PostStep::AssignValue {
+                                target: *target,
+                                value: *value,
+                            },
+                        );
+                        sched_child(stack, *target);
+                    }
                 }
             }
         }
@@ -389,7 +400,22 @@ fn eval_one_counted<'db>(
                 stack.push(Step::AssumeNull(*lhs_e));
             }
             stack.push(Step::SaveRefinements);
-            sched_child(stack, *lhs_e);
+            // The left-hand side of `a ?: b` may evaluate to `null`, so an
+            // expected non-null type `T` for the Elvis expression expects `T?`
+            // from `a`.
+            if !super::flow::is_java(ctx)
+                && let Expected::Type(InferTy::Resolved(expected)) = ctx.expected()
+                && !expected.has_error(ctx.db)
+            {
+                let nullable = crate::context::nullable_type(ctx.db, *expected);
+                sched_child_with_expected(
+                    stack,
+                    *lhs_e,
+                    Expected::Type(InferTy::Resolved(nullable)),
+                );
+            } else {
+                sched_child(stack, *lhs_e);
+            }
         }
 
         Expr::Try {
@@ -848,6 +874,7 @@ pub(super) fn post_expr<'db>(
                     ctx.table.shallow_resolve(stored.clone()),
                     ctx.table.shallow_resolve(target_ty),
                 ) {
+                    super::call::record_postponed_from_expected(ctx, value, actual, expected, true);
                     crate::java_nullability::check_enhanced_type_mismatch(
                         ctx, value, actual, expected,
                     );

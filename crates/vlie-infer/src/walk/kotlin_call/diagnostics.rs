@@ -201,6 +201,15 @@ fn report_kt_call_application<'db>(
                 return false;
             }
         }
+        // A candidate whose arguments fit and whose only rejection is calling a
+        // non-null extension on a nullable receiver is already owned by K12004
+        // (`KUnsafeCall`); avoid emitting a duplicate K11003 alongside it.
+        if entries
+            .iter()
+            .any(|c| c.nullable_extension_receiver_mismatch)
+        {
+            return false;
+        }
         if !kt_arguments_are_judged(ctx, args, arg_tys) {
             return false;
         }
@@ -748,6 +757,7 @@ pub(in crate::walk) fn kt_arguments_are_judged<'db>(
         matches!(t.kind(ctx.db), TypeKind::Error)
             && !args.get(i).is_some_and(|a| {
                 ctx.nested_calls.contains_key(a)
+                    || super::has_nested_branch_call(ctx, *a)
                     || matches!(ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. })
             })
     }) {
@@ -831,6 +841,7 @@ fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>
                 && matches!(body.exprs[id], vlie_hir::Expr::MethodRef { .. })
                 && crate::walk::callable_ref::is_judgeable(ctx, id);
             if !ctx.nested_calls.contains_key(&id)
+                && !super::has_nested_branch_call(ctx, id)
                 && !is_judgeable_root_method_ref
                 && matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db))
             {

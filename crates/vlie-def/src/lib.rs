@@ -35,6 +35,7 @@
 //! | Kotlin callable availability follows the reader's API version. | pure data structure or algorithm | REQ-2515 | `decl_queries::tests::classpath::classpath_package_members_obey_binary_kotlin_api_availability` |
 //! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `decl_provider::tests::bytecode_jvm_view_excludes_kotlin_only_members` |
 //! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `decl_provider::kotlin_api::tests::annotation_facts_gate_properties_and_preserve_experimental_apis` |
+//! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `kotlin_internal_annotations::tests::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
 
 mod actuals;
 mod api_declarations;
@@ -58,6 +59,10 @@ mod item_tree;
 pub mod jvm_names;
 pub mod jvm_projection;
 mod kotlin_args;
+mod kotlin_internal_annotations;
+pub use kotlin_internal_annotations::{
+    has_low_priority_in_overload_resolution, has_only_input_types,
+};
 mod module_imports;
 mod module_units;
 mod override_visibility;

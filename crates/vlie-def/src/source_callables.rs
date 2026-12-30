@@ -28,7 +28,7 @@ use crate::module_units::{SymbolUnit, symbol_units, unit_files};
 use crate::queries::item_tree;
 use crate::type_aliases::TypeAliasLoc;
 
-use self::file::{FileTopLevel, TopLevelKind, file_top_levels};
+use self::file::{FileTopLevel, TopLevelKind, file_kotlin_facade, file_top_levels};
 
 /// A top-level function or property declared in Kotlin source, as a member
 /// of its file's facade class (ADR-0453).
@@ -252,6 +252,99 @@ pub fn source_package_members<'db>(
         members.sort_by_cached_key(|m| m.facade.fqn(db).class_path.first().cloned());
     }
     members
+}
+
+/// One Kotlin source file entry in a module's tracked facade table.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct FacadeFileEntry {
+    package: Box<str>,
+    facade_name: Box<str>,
+    file: FileId,
+}
+
+/// The Kotlin source files of one module indexed by package and facade class
+/// simple name, built from [`file_kotlin_facade`] so body edits backdate.
+#[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
+struct ModuleKotlinFacades {
+    /// Sorted by `(package, facade_name, file)`.
+    entries: Box<[FacadeFileEntry]>,
+}
+
+/// Per-module table of Kotlin source file facades, built from the tracked
+/// [`file_kotlin_facade`] projection without touching live item trees.
+#[salsa::tracked(returns(ref))]
+fn unit_kotlin_facades<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> ModuleKotlinFacades {
+    let mut entries = Vec::new();
+    for &file in unit_files(db, unit).iter() {
+        let Some(source) = db.lookup_file(file).filter(|s| s.language(db).is_kotlin()) else {
+            continue;
+        };
+        let facade = file_kotlin_facade(db, source);
+        entries.push(FacadeFileEntry {
+            package: facade.package.as_str().into(),
+            facade_name: facade.facade_name.as_str().into(),
+            file,
+        });
+    }
+    entries.sort();
+    ModuleKotlinFacades {
+        entries: entries.into(),
+    }
+}
+
+/// The modules that contain at least one Kotlin source file in each package,
+/// sorted by package so facade lookup probes only modules declaring that package.
+#[salsa::tracked(returns(ref))]
+fn package_facade_units<'db>(db: &'db dyn Db) -> ByName<Box<[SymbolUnit<'db>]>> {
+    let mut units: FxHashMap<Name<'db>, Vec<SymbolUnit<'db>>> = FxHashMap::default();
+    for &unit in symbol_units(db).iter() {
+        let table = unit_kotlin_facades(db, unit);
+        let mut last_pkg: Option<&str> = None;
+        for entry in table.entries.iter() {
+            let pkg = entry.package.as_ref();
+            if last_pkg == Some(pkg) {
+                continue;
+            }
+            last_pkg = Some(pkg);
+            let name = Name::new(db, SmolStr::new(pkg));
+            let declaring = units.entry(name).or_default();
+            if declaring.last() != Some(&unit) {
+                declaring.push(unit);
+            }
+        }
+    }
+    let mut packages: Vec<(Box<str>, Box<[SymbolUnit<'db>]>)> = units
+        .into_iter()
+        .map(|(package, mut units)| {
+            units.sort_by(|a, b| a.module(db).cmp(b.module(db)));
+            (package.text(db).as_str().into(), units.into())
+        })
+        .collect();
+    packages.sort_by(|(a, _), (b, _)| a.cmp(b));
+    packages.into()
+}
+
+/// Workspace Kotlin source files in `package` whose JVM facade simple name is
+/// `facade_name`, probed from the tracked per-module, per-package table.
+pub(crate) fn source_files_for_facade(
+    db: &dyn Db,
+    package: &str,
+    facade_name: &str,
+) -> Vec<FileId> {
+    let mut files = Vec::new();
+    for &unit in named(package_facade_units(db), package).flatten() {
+        let table = unit_kotlin_facades(db, unit);
+        let start = table.entries.partition_point(|entry| {
+            (entry.package.as_ref(), entry.facade_name.as_ref()) < (package, facade_name)
+        });
+        for entry in &table.entries[start..] {
+            if entry.package.as_ref() != package || entry.facade_name.as_ref() != facade_name {
+                break;
+            }
+            files.push(entry.file);
+        }
+    }
+    files
 }
 
 /// The top-level typealiases named `name` that Kotlin source, scripts

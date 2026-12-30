@@ -27,7 +27,29 @@ ItemTree {
                         bounds: [],
                         variance: Invariant,
                         is_reified: true,
-                        annotations: [],
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Ann",
+                                ),
+                                qualifier: None,
+                                arguments: [
+                                    AnnotationArgument {
+                                        name: None,
+                                        class_literal: None,
+                                        enum_constant: None,
+                                        boolean: None,
+                                        number: None,
+                                        string_value: Some(
+                                            "x",
+                                        ),
+                                        elements: None,
+                                        annotation: None,
+                                    },
+                                ],
+                                use_site: None,
+                            },
+                        ],
                     },
                 ],
                 params: [],

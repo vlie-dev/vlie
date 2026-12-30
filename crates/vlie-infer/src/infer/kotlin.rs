@@ -72,6 +72,8 @@ mod glb;
 mod literal;
 mod readiness;
 
+pub(crate) use glb::resolve_upper_glb;
+
 const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
     declaration_site_variance: true,
     strict_wildcard_containment: false,
@@ -171,6 +173,39 @@ impl KotlinPolicy {
             && let TypeKind::Flexible { upper, .. } = c.rhs.kind(db)
         {
             return self.reduce(db, sess, Constraint { rhs: *upper, ..c }, out);
+        }
+
+        // In Kotlin, a nullable type (`Nothing?`, `String?`, `List<Int>?`) is
+        // never a subtype of a concrete non-null type (`Iterable<α>`, `Box<α>`),
+        // and concrete types of opposite nullability are never equal.
+        let is_concrete_kind = |ty: Type<'db>| {
+            !matches!(
+                ty.kind(db),
+                TypeKind::InferVar { .. }
+                    | TypeKind::TypeParam { .. }
+                    | TypeKind::Flexible { .. }
+                    | TypeKind::Captured { .. }
+                    | TypeKind::Intersection(_)
+                    | TypeKind::Error
+            )
+        };
+        if c.rel == Rel::Subtype
+            && c.lhs.nullability(db) == Nullability::Nullable
+            && c.rhs.nullability(db) == Nullability::NotNull
+            && is_concrete_kind(c.rhs)
+        {
+            return false;
+        }
+        if c.rel == Rel::Equal
+            && is_concrete_kind(c.lhs)
+            && is_concrete_kind(c.rhs)
+            && matches!(
+                (c.lhs.nullability(db), c.rhs.nullability(db)),
+                (Nullability::Nullable, Nullability::NotNull)
+                    | (Nullability::NotNull, Nullability::Nullable)
+            )
+        {
+            return false;
         }
 
         if is_ground {
@@ -333,8 +368,10 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
     /// upper bound (such as `Long` for `val x: Long = id(1)`) or its default
     /// (`Int` / `UInt`), preserving `Nothing?` nullability from lower bounds,
     /// and nested ones recursively. Captured types are then approximated to
-    /// their supertype or subtype by position, keeping the captured type when
-    /// approximation would contradict a bound.
+    /// their supertype or subtype by position when resolved from lower or
+    /// upper bounds, keeping equality solutions captured inside the constraint
+    /// system and keeping the captured type when approximation would
+    /// contradict a bound.
     fn approximate(
         &self,
         db: &'db dyn Db,
@@ -343,12 +380,47 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         t: Type<'db>,
     ) -> Type<'db> {
         let t = literal::approximate_integer_literal(db, sess, var, t);
+        if var.capture.is_some() || !preferring_proper(db, sess, &var.bounds.equal).is_empty() {
+            return t;
+        }
         capture::approximate_captured_type(db, sess, var, t)
     }
 
     fn check_solved_bounds(&self, db: &'db dyn Db, sess: &mut InferenceSession<'db>) {
         bounds_check::check_solved_bounds(db, sess);
     }
+}
+
+/// Approximate any [`TypeKind::Captured`] types before a completed Kotlin
+/// call's return type escapes into outer expressions.
+pub(crate) fn approximate_exit_captures<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    capture::approximate_captures(db, view, ty, true)
+}
+
+/// Whether `resolve_kotlin` settled `var` from upper bounds rather than lower
+/// bounds (used to pick contravariant subtype approximation for captures).
+fn resolved_from_upper_bounds<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
+) -> bool {
+    let lowers = preferring_proper(db, sess, &var.bounds.lower);
+    let dir = direction::resolve_direction(db, sess, var.id);
+    if dir == direction::ResolveDirection::ToSupertype {
+        let has_call_upper = var
+            .bounds
+            .upper
+            .iter()
+            .any(|b| b.source != BoundSource::DeclaredBound && sess.is_ground(db, b.ty));
+        if has_call_upper && !preferring_proper(db, sess, &var.bounds.upper).is_empty() {
+            return true;
+        }
+    }
+    lowers.is_empty()
 }
 
 /// Kotlin resolution steps: capture, equality (preferring non-ILT equalities),
@@ -412,7 +484,7 @@ fn resolve_kotlin<'db>(
             if has_call_upper {
                 let uppers = preferring_proper(db, sess, &var.bounds.upper);
                 if !uppers.is_empty() {
-                    return resolve_from_uppers(db, sess, &uppers);
+                    return resolve_from_uppers(db, sess, var, &uppers);
                 }
             }
             if !lowers.is_empty() {
@@ -422,7 +494,7 @@ fn resolve_kotlin<'db>(
         if steps >= StepSet::All {
             let uppers = preferring_proper(db, sess, &var.bounds.upper);
             if !uppers.is_empty() {
-                return resolve_from_uppers(db, sess, &uppers);
+                return resolve_from_uppers(db, sess, var, &uppers);
             }
         }
         return Resolution::NoBound;
@@ -434,7 +506,7 @@ fn resolve_kotlin<'db>(
     if steps >= StepSet::All {
         let uppers = preferring_proper(db, sess, &var.bounds.upper);
         if !uppers.is_empty() {
-            return resolve_from_uppers(db, sess, &uppers);
+            return resolve_from_uppers(db, sess, var, &uppers);
         }
     }
     Resolution::NoBound
@@ -450,18 +522,119 @@ fn resolve_from_lowers<'db>(
     if matches!(lub.kind(db), TypeKind::Error) {
         return Resolution::Failed;
     }
+    if var.only_input_types
+        && !matches!(lub.kind(db), TypeKind::IntegerLiteral(_))
+        && !satisfies_only_input_types(db, sess, var, lub)
+    {
+        return Resolution::Failed;
+    }
     Resolution::Solved(lub)
 }
 
 fn resolve_from_uppers<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
     uppers: &[Type<'db>],
 ) -> Resolution<'db> {
     if uppers.iter().any(|u| matches!(u.kind(db), TypeKind::Error)) {
         return Resolution::Failed;
     }
-    Resolution::Solved(glb::resolve_upper_glb(db, sess.view, uppers))
+    let glb = glb::resolve_upper_glb(db, sess.view, uppers);
+    if var.only_input_types
+        && !matches!(glb.kind(db), TypeKind::IntegerLiteral(_))
+        && !satisfies_only_input_types(db, sess, var, glb)
+    {
+        return Resolution::Failed;
+    }
+    Resolution::Solved(glb)
+}
+
+/// K2 `@kotlin.internal.OnlyInputTypes` check: when a type parameter carries
+/// `@OnlyInputTypes` and receives proper non-declared input bounds, the
+/// resolved type must match (not widen past) at least one proper input type.
+fn satisfies_only_input_types<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
+    resolved: Type<'db>,
+) -> bool {
+    if matches!(resolved.kind(db), TypeKind::Never | TypeKind::Error) {
+        return true;
+    }
+    let unwrap_flexible = |ty: Type<'db>| match ty.kind(db) {
+        TypeKind::Flexible { lower, .. } => *lower,
+        _ => ty,
+    };
+    let lower_inputs: Vec<Type<'db>> = var
+        .bounds
+        .lower
+        .iter()
+        .chain(var.bounds.equal.iter())
+        .filter(|b| b.source != BoundSource::DeclaredBound && sess.is_ground(db, b.ty))
+        .map(|b| unwrap_flexible(b.ty))
+        .filter(|t| {
+            !matches!(
+                t.kind(db),
+                TypeKind::Never | TypeKind::Error | TypeKind::IntegerLiteral(_)
+            )
+        })
+        .collect();
+    let upper_inputs: Vec<Type<'db>> = var
+        .bounds
+        .upper
+        .iter()
+        .filter(|b| b.source != BoundSource::DeclaredBound && sess.is_ground(db, b.ty))
+        .map(|b| unwrap_flexible(b.ty))
+        .filter(|t| !matches!(t.kind(db), TypeKind::Error) && !is_default_upper_bound(db, *t))
+        .collect();
+    if lower_inputs.is_empty() && upper_inputs.is_empty() {
+        return true;
+    }
+    let mut owners = rustc_hash::FxHashSet::default();
+    collect_type_variable_owners(db, resolved, &mut owners);
+    for &t in lower_inputs.iter().chain(upper_inputs.iter()) {
+        collect_type_variable_owners(db, t, &mut owners);
+    }
+    let mut checker = SubtypeChecker::with_distinct_rigid(db, sess.view, owners);
+    let res_nn = kotlin_view::non_null(db, sess.view, unwrap_flexible(resolved));
+    let matches_lower = lower_inputs.iter().any(|&input| {
+        let approx = capture::approximate_captures(db, sess.view, input, true);
+        only_input_components(db, approx).into_iter().any(|comp| {
+            let comp_nn = kotlin_view::non_null(db, sess.view, comp);
+            checker.is_subtype(res_nn, comp_nn)
+        })
+    });
+    matches_lower
+        || upper_inputs.iter().any(|&input| {
+            let approx = capture::approximate_captures(db, sess.view, input, false);
+            only_input_components(db, approx).into_iter().any(|comp| {
+                let comp_nn = kotlin_view::non_null(db, sess.view, comp);
+                checker.is_subtype(comp_nn, res_nn)
+            })
+        })
+}
+
+/// Flatten intersection components for `@OnlyInputTypes` checking so a smart-cast
+/// input (`P & Q`) accepts a result matching any of its components, while
+/// keeping definitely-non-null (`T & Any`) atomic.
+fn only_input_components<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Type<'db>> {
+    if glb::is_definitely_non_null(db, ty) {
+        return vec![ty];
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![ty];
+    while let Some(cur) = stack.pop() {
+        match cur.kind(db) {
+            TypeKind::Intersection(parts) if !glb::is_definitely_non_null(db, cur) => {
+                for &part in parts.iter().rev() {
+                    stack.push(part);
+                }
+            }
+            _ => out.push(cur),
+        }
+    }
+    out
 }
 
 /// Compute the common supertype of the actual lower evidence and, for a
@@ -610,7 +783,13 @@ fn reduce_nullable_variable<'db>(
             return Some(false);
         }
         match sess.var_of(db, c.rhs) {
-            Some(above) => out.push_bound(above, Bound::lower(c.lhs, c.source)),
+            Some(above) => {
+                out.push_bound(above, Bound::lower(c.lhs, c.source));
+                // `Nothing? <: α? <: β` holds for every `α`, so `β` must be
+                // nullable even if `β` fixes before `α` does.
+                let nothing_nullable = Type::new(db, TypeKind::Never, Nullability::Nullable);
+                out.push_bound(above, Bound::lower(nothing_nullable, c.source));
+            }
             None => out.push_bound(var, Bound::upper(c.rhs, c.source)),
         }
         if c.rel == Rel::Equal {
@@ -623,11 +802,23 @@ fn reduce_nullable_variable<'db>(
                 return Some(false);
             }
             match sess.var_of(db, c.lhs) {
-                Some(above) => out.push_bound(above, Bound::lower(c.rhs, c.source)),
+                Some(above) => {
+                    out.push_bound(above, Bound::lower(c.rhs, c.source));
+                    let nothing_nullable = Type::new(db, TypeKind::Never, Nullability::Nullable);
+                    out.push_bound(above, Bound::lower(nothing_nullable, c.source));
+                }
                 None => out.push_bound(var, Bound::upper(c.lhs, c.source)),
             }
+            out.push_bound(var, Bound::lower(non_null(c.lhs), c.source));
+        } else if let Some(below) = sess.var_of(db, c.lhs) {
+            // Keep `β <: α?` as an upper bound on `β` rather than stripping `?`
+            // from the open variable `β`: when `β` receives a nullable lower
+            // bound `S? <: β` or fixes to `S?`, incorporation derives
+            // `S? <: α?` -> `S <: α` instead of leaking `S?` into `α`.
+            out.push_bound(below, Bound::upper(c.rhs, c.source));
+        } else {
+            out.push_bound(var, Bound::lower(non_null(c.lhs), c.source));
         }
-        out.push_bound(var, Bound::lower(non_null(c.lhs), c.source));
     }
     Some(true)
 }
@@ -792,7 +983,8 @@ fn reduce_ground_kotlin<'db>(
     let mut owners = rustc_hash::FxHashSet::default();
     collect_type_variable_owners(db, c.lhs, &mut owners);
     collect_type_variable_owners(db, c.rhs, &mut owners);
-    let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
+    let mut checker =
+        SubtypeChecker::with_distinct_rigid(db, view, owners).with_flexible_platform();
     // A platform type `T!` is any type from `T` to `T?`, so it is a subtype
     // of what its lower bound `T` is one of.
     let lower = |t: Type<'db>| {

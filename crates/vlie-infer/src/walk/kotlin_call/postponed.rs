@@ -85,8 +85,8 @@ fn inputs_ready<'db>(
             TypeKind::Function {
                 receiver, params, ..
             } => (*receiver, params.to_vec()),
-            _ => match super::super::func::extract_sam_signature(*ty, ctx) {
-                Some((params, _)) => (None, params),
+            _ => match super::super::func::function_type(*ty, ctx) {
+                Some(sam) => (sam.receiver, sam.params),
                 None => return false,
             },
         },
@@ -149,6 +149,105 @@ pub(in crate::walk) fn lambda_tail<'db>(
     body
 }
 
+/// Collect the leaf value expressions of a Kotlin branching expression (`if`,
+/// `when`, `try`, `?:`, blocks) together with whether each leaf sits on the
+/// nullable left-hand side of an Elvis (`?:`) operator, regardless of whether
+/// any leaf still remains in `ctx.nested_calls`. Returns `None` when `expr` is
+/// not a branching expression.
+pub(in crate::walk) fn collect_branch_leaves<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<Vec<(ExprId<'db>, bool)>> {
+    if super::super::flow::is_java(ctx) {
+        return None;
+    }
+    let is_branch = |e: ExprId<'db>| {
+        matches!(
+            ctx.bwsm.body.exprs[e],
+            Expr::If {
+                else_branch: Some(_),
+                ..
+            } | Expr::Match { .. }
+                | Expr::Try { .. }
+                | Expr::Elvis { .. }
+                | Expr::Block { tail: Some(_), .. }
+                | Expr::Annotated { .. }
+        )
+    };
+    if !is_branch(expr) {
+        return None;
+    }
+    let mut leaves = Vec::new();
+    let mut stack = vec![(expr, false)];
+    let mut visited = rustc_hash::FxHashSet::default();
+    while let Some((cur, nullable)) = stack.pop() {
+        if !visited.insert(cur) {
+            continue;
+        }
+        match &ctx.bwsm.body.exprs[cur] {
+            Expr::If {
+                then_branch,
+                else_branch: Some(other),
+                ..
+            } => {
+                stack.push((*other, nullable));
+                stack.push((*then_branch, nullable));
+            }
+            Expr::Match { arms, .. } => {
+                for arm in arms.iter().rev() {
+                    stack.push((arm.body, nullable));
+                }
+            }
+            Expr::Try { body, catches, .. } => {
+                for catch in catches.iter().rev() {
+                    stack.push((catch.body, nullable));
+                }
+                stack.push((*body, nullable));
+            }
+            Expr::Elvis { expr, fallback } => {
+                stack.push((*fallback, nullable));
+                stack.push((*expr, true));
+            }
+            Expr::Block { tail: Some(t), .. } => {
+                stack.push((*t, nullable));
+            }
+            Expr::Annotated { expr: inner, .. } => {
+                stack.push((*inner, nullable));
+            }
+            _ => {
+                leaves.push((cur, nullable));
+            }
+        }
+    }
+    (!leaves.is_empty()).then_some(leaves)
+}
+
+/// Collect the leaf value expressions of a Kotlin branching expression (`if`,
+/// `when`, `try`, `?:`, blocks) when at least one leaf still holds a partially
+/// completed nested call in `ctx.nested_calls`.
+pub(in crate::walk) fn branch_results<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<Vec<(ExprId<'db>, bool)>> {
+    if ctx.nested_calls.is_empty() || ctx.nested_calls.contains_key(&expr) {
+        return None;
+    }
+    let leaves = collect_branch_leaves(ctx, expr)?;
+    leaves
+        .iter()
+        .any(|(leaf, _)| ctx.nested_calls.contains_key(leaf))
+        .then_some(leaves)
+}
+
+/// Whether `expr` is a Kotlin branching expression holding at least one
+/// partially completed nested call in `ctx.nested_calls`.
+pub(in crate::walk) fn has_nested_branch_call<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> bool {
+    branch_results(ctx, expr).is_some()
+}
+
 /// The attributed portion of an argument that joins the enclosing candidate's
 /// bound set. Each local lambda result contributes its invocation problem or
 /// its own type, preserving the call's result constraints before a LUB forms.
@@ -157,21 +256,59 @@ pub(in crate::walk) fn joint_argument<'db>(
     arg: ExprId<'db>,
     formal: Type<'db>,
 ) -> Option<super::super::solve::JoinedKind<'db>> {
-    use super::super::solve::{JoinedKind, JoinedLambda, LambdaResult};
+    use super::super::solve::{BranchResult, JoinedKind, JoinedLambda, LambdaResult};
     if let Some(call) = ctx.nested_calls.get(&arg) {
         return Some(JoinedKind::Call(Box::new(call.clone())));
+    }
+    if let Some(leaves) = branch_results(ctx, arg) {
+        let branches = leaves
+            .into_iter()
+            .map(|(leaf, nullable_target)| {
+                let value = match ctx.nested_calls.get(&leaf) {
+                    Some(call) => LambdaResult::Call(Box::new(call.clone())),
+                    None => LambdaResult::Type(super::super::overload::arg_type(
+                        ctx,
+                        &ctx.expr_ty(leaf),
+                    )),
+                };
+                BranchResult {
+                    value,
+                    nullable_target,
+                }
+            })
+            .collect();
+        return Some(JoinedKind::Branches(branches));
     }
     let values = ctx.kotlin_joined_lambda_results.get(&arg)?;
     super::super::call::callback_return_type(ctx, formal)?;
     let results = values
         .iter()
         .map(|value| match value {
-            Some(value) => match ctx.nested_calls.get(value) {
-                Some(call) => LambdaResult::Call(Box::new(call.clone())),
-                None => {
+            Some(value) => {
+                if let Some(call) = ctx.nested_calls.get(value) {
+                    LambdaResult::Call(Box::new(call.clone()))
+                } else if let Some(leaves) = branch_results(ctx, *value) {
+                    let branches: Box<[BranchResult<'db>]> = leaves
+                        .into_iter()
+                        .map(|(leaf, nullable_target)| {
+                            let val = match ctx.nested_calls.get(&leaf) {
+                                Some(call) => LambdaResult::Call(Box::new(call.clone())),
+                                None => LambdaResult::Type(super::super::overload::arg_type(
+                                    ctx,
+                                    &ctx.expr_ty(leaf),
+                                )),
+                            };
+                            BranchResult {
+                                value: val,
+                                nullable_target,
+                            }
+                        })
+                        .collect();
+                    LambdaResult::Branches(branches)
+                } else {
                     LambdaResult::Type(super::super::overload::arg_type(ctx, &ctx.expr_ty(*value)))
                 }
-            },
+            }
             None => LambdaResult::Type(ctx.unit_type()),
         })
         .collect();
@@ -184,11 +321,25 @@ pub(in crate::walk) fn joint_argument<'db>(
             && params.len() == param_types.len()
             && param_types
                 .iter()
-                .all(|ty| ty.as_ref().is_some_and(|ty| !ty.is_var())) =>
+                .any(|ty| ty.as_ref().is_some_and(|ty| !ty.is_var())) =>
         {
             match ctx.expr_ty(arg) {
                 InferTy::Resolved(ty) => match ty.kind(ctx.db) {
-                    TypeKind::Function { params, .. } => Some(params.to_vec()),
+                    TypeKind::Function {
+                        params: fn_params, ..
+                    } if fn_params.len() == param_types.len() => Some(
+                        fn_params
+                            .iter()
+                            .zip(param_types.iter())
+                            .map(|(&p, written)| {
+                                if written.as_ref().is_some_and(|ty| !ty.is_var()) {
+                                    p
+                                } else {
+                                    Type::new_error(ctx.db)
+                                }
+                            })
+                            .collect(),
+                    ),
                     _ => None,
                 },
                 _ => None,
@@ -221,14 +372,14 @@ pub(in crate::walk) fn record_nested<'db>(
             .map(|ty| ty.unwrap_or_else(|| Type::new_error(ctx.db)))
             .collect();
         let raw_ret = super::super::call::substitute_type_params(ctx, call.owner, call.ret, &types);
-        let ret = super::super::resolve::project_invocation_captures(ctx.db, ctx.view, raw_ret);
-        let projected_types: Vec<_> = types
-            .into_iter()
-            .map(|ty| super::super::resolve::project_invocation_captures(ctx.db, ctx.view, ty))
+        let ret = crate::infer::kotlin::approximate_exit_captures(ctx.db, ctx.view, raw_ret);
+        let stored_types: Vec<_> = types
+            .iter()
+            .map(|&t| crate::infer::kotlin::approximate_exit_captures(ctx.db, ctx.view, t))
             .collect();
         ctx.in_progress
             .method_type_args
-            .insert(*expr, (call.owner, projected_types));
+            .insert(*expr, (call.owner, stored_types));
         ctx.in_progress.record_expr(*expr, InferTy::Resolved(ret));
     }
     let hir = Arc::clone(&ctx.bwsm);
@@ -237,21 +388,57 @@ pub(in crate::walk) fn record_nested<'db>(
             Expr::Call { args, .. } => {
                 for &arg in args {
                     refresh_lambda_result(ctx, arg);
+                    refresh_branch_expr(ctx, arg);
                 }
             }
             expr => {
                 if let Some(arg) = crate::walk::convention_argument(expr) {
                     refresh_lambda_result(ctx, arg);
+                    refresh_branch_expr(ctx, arg);
                 }
             }
         }
     }
 }
 
-fn refresh_lambda_result<'db>(ctx: &mut InferenceContext<'db>, lambda: ExprId<'db>) {
-    let Some(values) = ctx.kotlin_joined_lambda_results.get(&lambda) else {
+pub(in crate::walk) fn refresh_branch_expr<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+) {
+    let Some(leaves) = collect_branch_leaves(ctx, expr) else {
         return;
     };
+    let mut ty: Option<Type<'db>> = None;
+    for (leaf, nullable_lhs) in leaves {
+        let leaf_ty = super::super::overload::arg_type(ctx, &ctx.expr_ty(leaf));
+        if leaf_ty.has_error(ctx.db) {
+            continue;
+        }
+        let contrib = if nullable_lhs {
+            crate::kotlin_view::non_null(ctx.db, ctx.view, leaf_ty)
+        } else {
+            leaf_ty
+        };
+        ty = Some(match ty {
+            Some(prev) => {
+                crate::SubtypeChecker::new(ctx.db, ctx.view).common_supertype(prev, contrib)
+            }
+            None => contrib,
+        });
+    }
+    if let Some(resolved) = ty {
+        ctx.in_progress
+            .record_expr(expr, InferTy::Resolved(resolved));
+    }
+}
+
+fn refresh_lambda_result<'db>(ctx: &mut InferenceContext<'db>, lambda: ExprId<'db>) {
+    let Some(values) = ctx.kotlin_joined_lambda_results.get(&lambda).cloned() else {
+        return;
+    };
+    for value in values.iter().flatten() {
+        refresh_branch_expr(ctx, *value);
+    }
     let Some(result) = values
         .iter()
         .map(|value| match value {

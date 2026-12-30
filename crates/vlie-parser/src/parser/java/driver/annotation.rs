@@ -23,7 +23,10 @@ pub(super) enum AnnTask {
     /// Parse `key = value` as `ANNOTATION_ELEM`.
     Elem,
     /// Finish `ANNOTATION_ELEM`.
-    FinishElem { m: Marker, value_only: bool },
+    FinishElem {
+        m: Marker,
+        bare_name_start: Option<usize>,
+    },
     /// Parse one annotation element value (`@Ann`, `{ ... }`, or `Expr`).
     Value,
     /// Loop over `, value` inside an annotation array initializer `{ ... }`.
@@ -60,9 +63,9 @@ impl JavaDriver<'_, '_> {
             AnnTask::Elements => self.step_annotation_elements(),
             AnnTask::ElementsLoop => self.step_annotation_elements_loop(),
             AnnTask::Elem => self.step_annotation_elem(),
-            AnnTask::FinishElem { m, value_only } => {
+            AnnTask::FinishElem { m, bare_name_start } => {
                 m.complete(self.p, SyntaxKind::ANNOTATION_ELEM);
-                if value_only
+                if bare_name_start.is_some_and(|start| self.p.current_pos() == start + 1)
                     && !self.p.at(SyntaxKind::COMMA)
                     && !self.p.at(SyntaxKind::R_PAREN)
                     && !self.p.at_end()
@@ -144,10 +147,8 @@ impl JavaDriver<'_, '_> {
             || is_annotation_value_start(self.p)
         {
             let m = self.p.start();
-            self.push_ann(AnnTask::FinishElem {
-                m,
-                value_only: true,
-            });
+            let bare_name_start = self.p.at(SyntaxKind::IDENT).then(|| self.p.current_pos());
+            self.push_ann(AnnTask::FinishElem { m, bare_name_start });
             self.push_ann(AnnTask::Value);
         } else if expressions::ends_expr(self.p.current()) {
             expressions::missing_expr(self.p, DiagnosticKind::JUnexpectedInAnnotationArg);
@@ -165,7 +166,7 @@ impl JavaDriver<'_, '_> {
             .expect_diagnostic(SyntaxKind::EQ, DiagnosticKind::JExpectedEq);
         self.push_ann(AnnTask::FinishElem {
             m,
-            value_only: false,
+            bare_name_start: None,
         });
         self.push_ann(AnnTask::Value);
     }

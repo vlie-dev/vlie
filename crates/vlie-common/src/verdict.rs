@@ -167,6 +167,7 @@ pub fn is_kotlin_fixture_option(word: &str) -> bool {
         // The assignment compiler plugin's annotations, as `-P` takes them.
         || word == "-P"
         || word.starts_with("plugin:org.jetbrains.kotlin.assignment:annotation=")
+        || word.starts_with("-P=plugin:")
 }
 
 /// The key and value of a fixture's `//! <key>: <value>` header line, both

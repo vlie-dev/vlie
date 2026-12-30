@@ -323,13 +323,22 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
 
 - **Bounded protobuf reader:** `kotlin_proto.rs` checks lengths,
   offsets, indices and wire types for JVM, built-ins and klib metadata
-  (`REQ-3103`). It rejects varints longer than ten bytes and nesting
-  deeper than 64 levels. Each class, package or package fragment can
-  expand at most 65,536 types across its declarations and nested type
-  tables. Repeated references count each time the decoder materializes a
-  type, which bounds expansion even for shallow graphs with shared
-  children. An annotation value with an omitted type tag uses the
-  protobuf default `BYTE`.
+  (`REQ-3103`). When a JVM function omits an explicit
+  `JvmProtoBuf.methodSignature`, `default_method_desc` synthesizes its
+  descriptor from Kotlin parameter and return types: `kotlin.Unit` maps
+  to `V` in return position and `Lkotlin/Unit;` in parameter position,
+  nullable Kotlin primitives map to their `java.lang` boxes, typed
+  `kotlin.Array<T>` maps to `[<elem>`,
+  `kotlin.coroutines.SuspendFunctionN` maps to
+  `Lkotlin/jvm/functions/Function{N+1};`, and `suspend` functions append
+  `Lkotlin/coroutines/Continuation;` with return descriptor
+  `Ljava/lang/Object;`. It rejects varints longer than ten bytes and
+  nesting deeper than 64 levels. Each class, package or package fragment
+  can expand at most 65,536 types across its declarations and nested
+  type tables. Repeated references count each time the decoder
+  materializes a type, which bounds expansion even for shallow graphs
+  with shared children. An annotation value with an omitted type tag
+  uses the protobuf default `BYTE`.
 - **`d1` wire format:** `d1` decodes in two modes selected by its first
   character. UTF-8 mode (Kotlin 2.x) starts with `U+0000`; the marker is
   stripped and each remaining `char` is a byte. 8-to-7 mode (Kotlin 1.x)

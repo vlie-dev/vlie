@@ -252,6 +252,19 @@ impl<'db> Type<'db> {
         site: CaptureSite,
         bounds: &[CaptureBounds<'db>],
     ) -> Vec<Self> {
+        Self::capture_group_with_nullability(db, owner, site, bounds, Nullability::Unknown)
+    }
+
+    /// Like [`Type::capture_group`], creating every capture in the group (and
+    /// every settled sibling substituted into another capture's bounds) with
+    /// `nullability`.
+    pub fn capture_group_with_nullability(
+        db: &'db dyn vlie_salsa::Db,
+        owner: vlie_salsa::TypeId<'db>,
+        site: CaptureSite,
+        bounds: &[CaptureBounds<'db>],
+        nullability: Nullability,
+    ) -> Vec<Self> {
         let bounds = with_cyclic_bounds_unknown(db, owner, bounds);
         let count = bounds.len();
         let names = |bound: &CaptureBounds<'db>, index: u16| {
@@ -310,7 +323,7 @@ impl<'db> Type<'db> {
                 site,
                 own,
                 siblings,
-                Nullability::Unknown,
+                nullability,
             ));
         }
         captures.into_iter().flatten().collect()

@@ -1,0 +1,86 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=6bf10d8c0ea9d9f4 INITIALIZER_TYPE_MISMATCH@21:19 ARGUMENT_TYPE_MISMATCH@22:14 ARGUMENT_TYPE_MISMATCH@23:15 INITIALIZER_TYPE_MISMATCH@24:20 ARGUMENT_TYPE_MISMATCH@25:17 INITIALIZER_TYPE_MISMATCH@26:30 INITIALIZER_TYPE_MISMATCH@46:33 INITIALIZER_TYPE_MISMATCH@47:35 INITIALIZER_TYPE_MISMATCH@48:32 INITIALIZER_TYPE_MISMATCH@49:36 INITIALIZER_TYPE_MISMATCH@50:34 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@60:33 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@61:19 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@62:23 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@63:34 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR@64:36
+// Negative counterpart for #665 (Kotlin captured types), #3329 (star-projection
+// sibling bounds), and #3330 (OnlyInputTypes via library metadata and smart-cast
+// intersection inputs).
+
+fun <T> first(l: MutableList<T>): T = l[0]
+fun <T> addTo(l: MutableList<T>, v: T) {
+    l.add(v)
+}
+fun <T> copyTo(a: MutableList<T>, b: MutableList<T>) {
+    b.add(a[0])
+}
+fun <T> idList(l: MutableList<T>): MutableList<T> = l
+
+fun kotlinCapturesReject(
+    l: MutableList<*>,
+    l2: MutableList<*>,
+    nums: MutableList<out Number>,
+    ints: MutableList<in Int>,
+) {
+    val s: String = first(l) //~ K08001
+    addTo(l, "x") //~ K10004
+    copyTo(l, l2) //~ K10004
+    val s2: String = first(nums) //~ K08001
+    addTo(ints, "x") //~ K10004
+    val m: MutableList<Any?> = idList(l) //~ K08001
+    s.length + s2.length + m.size
+}
+
+class Dep<K, out V : MutableList<K>>(val v: V)
+fun <T : MutableList<*>> pull(d: Dep<*, T>): T = d.v
+
+class DepBound<K : Number, out V : MutableList<K>>(val v: V)
+fun <T : MutableList<*>> pullBound(d: DepBound<*, T>): T = d.v
+
+class SelfBox<T : MutableList<T>>(val v: T)
+fun <T : MutableList<T>> pullSelf(s: SelfBox<T>): T = s.v
+
+fun starSiblingsReject(
+    dStar: Dep<*, *>,
+    dOut: Dep<out Number, *>,
+    dIn: Dep<in Int, *>,
+    db: DepBound<*, *>,
+    sb: SelfBox<*>,
+) {
+    val aBad: MutableList<Any?> = pull(dStar) //~ K08001
+    val bBad: MutableList<Number> = pull(dOut) //~ K08001
+    val cBad: MutableList<Int> = pull(dIn) //~ K08001
+    val dbBad: MutableList<Number> = pullBound(db) //~ K08001
+    val svBad: MutableList<Any?> = pullSelf(sb) //~ K08001
+    aBad.size + bBad.size + cBad.size + dbBad.size + svBad.size
+}
+
+interface P
+interface Q
+class C1 : P
+open class C2 : P
+
+fun onlyInputTypesLibraryMetadataReject(l: List<C1>, y: C2, nums: MutableList<out Number>): Boolean {
+    val badStdlib = listOf("a").contains(1) //~ K10004
+    val badIn = 1 in listOf("a") //~ K10004
+    val badOut = nums.contains("a") //~ K10004
+    val badSmart = if (y is Q) l.contains(y) else false //~ K10004
+    val badInSmart = if (y is Q) y in l else false //~ K10004
+    return badStdlib || badIn || badOut || badSmart || badInSmart
+}
+
+## Diagnostics
+  (count: 16)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Any?'. Convert the value, or change the declared type.  21:21..21:29  "first(l)"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  22:5..22:18   "addTo(l, "x")"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  23:5..23:18   "copyTo(l, l2)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Number'. Convert the value, or change the declared type.  24:22..24:33  "first(nums)"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  25:5..25:21   "addTo(ints, "x")"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'MutableList<Any?>', actual 'MutableList<*>'. Convert the value, or change the declared type.  26:32..26:41  "idList(l)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'MutableList<Any?>', actual 'MutableList<*>'. Convert the value, or change the declared type.  46:35..46:46  "pull(dStar)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'MutableList<Number>', actual 'MutableList<out Number>'. Convert the value, or change the declared type.  47:37..47:47  "pull(dOut)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'MutableList<Int>', actual 'MutableList<in Int>'. Convert the value, or change the declared type.  48:34..48:43  "pull(dIn)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'MutableList<Number>', actual 'MutableList<out Number>'. Convert the value, or change the declared type.  49:38..49:51  "pullBound(db)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'MutableList<Any?>', actual 'MutableList<*>'. Convert the value, or change the declared type.  50:36..50:48  "pullSelf(sb)"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  60:21..60:44  "listOf("a").contains(1)"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  61:17..61:33  "1 in listOf("a")"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  62:18..62:36  "nums.contains("a")"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  63:32..63:45  "l.contains(y)"
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  64:34..64:40  "y in l"

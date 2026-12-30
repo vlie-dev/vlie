@@ -710,7 +710,7 @@ fn hop_to<'a, 'db>(joined: &'a [Joined<'db>], hop: Hop) -> Option<&'a NestedCall
         (JoinedKind::Call(call), None) => Some(call),
         (JoinedKind::Lambda(lambda), Some(r)) => match lambda.results.get(r)? {
             LambdaResult::Call(call) => Some(call),
-            LambdaResult::Type(_) => None,
+            LambdaResult::Type(_) | LambdaResult::Branches(_) => None,
         },
         _ => None,
     }
@@ -722,7 +722,7 @@ fn hop_to_mut<'a, 'db>(joined: &'a mut [Joined<'db>], hop: Hop) -> Option<&'a mu
         (JoinedKind::Call(call), None) => Some(call),
         (JoinedKind::Lambda(lambda), Some(r)) => match lambda.results.get_mut(r)? {
             LambdaResult::Call(call) => Some(call),
-            LambdaResult::Type(_) => None,
+            LambdaResult::Type(_) | LambdaResult::Branches(_) => None,
         },
         _ => None,
     }
@@ -791,7 +791,7 @@ fn collect_nested_waiting<'db>(
                     result: Some(r),
                 })
                 .collect(),
-            JoinedKind::MethodRef(_) => Vec::new(),
+            JoinedKind::MethodRef(_) | JoinedKind::Branches(_) => Vec::new(),
         };
         for hop in hops {
             let Some(call) = hop_to(joined, hop) else {
@@ -1776,7 +1776,7 @@ fn replace_nested_call_in_joined<'db>(
                     }
                 }
             }
-            JoinedKind::MethodRef(_) => {}
+            JoinedKind::MethodRef(_) | JoinedKind::Branches(_) => {}
         }
     }
     replaced

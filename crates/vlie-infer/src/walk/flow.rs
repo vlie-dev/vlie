@@ -1724,13 +1724,23 @@ pub(super) fn eval_stmt_one<'db>(
                 },
             );
             if let Some(i) = initializer {
-                sched_child_with_expected(stack, i, declared_ty.into());
+                sched_child_with_expected(stack, i, declared_ty.clone().into());
             }
             if let Some(d) = delegate {
                 // What `getValue` returns decides the delegate's type
                 // arguments too, which its own typing doesn't see.
-                let expected = ctx.table.fresh_var();
-                sched_child_with_expected(stack, d, Expected::Type(expected));
+                let is_property = matches!(
+                    &ctx.bwsm.body.pats[pat],
+                    vlie_hir::Pat::Bind { binding, .. } if ctx.bwsm.body.is_property(*binding)
+                );
+                let expected = super::delegate::expected_delegate_type(
+                    ctx,
+                    d,
+                    declared_ty.as_ref(),
+                    is_property,
+                )
+                .unwrap_or_else(|| Expected::Type(ctx.table.fresh_var()));
+                sched_child_with_expected(stack, d, expected);
             }
         }
         Stmt::Expr(e) => {
@@ -1789,6 +1799,15 @@ pub(super) fn post_let<'db>(
         InferTy::Resolved(Type::new_error(ctx.db))
     } else {
         let init_ty = initializer.map(|i| ctx.expr_ty(i));
+        if !is_java(ctx)
+            && let (Some(init_expr), Some(InferTy::Resolved(expected)), Some(actual_ty)) =
+                (initializer, declared.as_ref(), init_ty.as_ref())
+        {
+            let actual = ctx
+                .table
+                .resolve_completely(actual_ty.clone(), None, ctx.db);
+            super::call::record_postponed_from_expected(ctx, init_expr, actual, *expected, true);
+        }
         let_binding_type(ctx, Some(pat), initializer, declared, init_ty)
     };
     infer_pat(ctx, pat, binding_ty);

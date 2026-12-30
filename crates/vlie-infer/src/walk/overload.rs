@@ -830,6 +830,30 @@ fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8) ->
             Some(first) => erasure_within(ctx, *first, depth + 1),
             None => super::entry::object_type(ctx.db, ctx.view),
         },
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => {
+            if let Some(class) = crate::subtype_checker::function_class(ctx.db, ctx.view, ty) {
+                erasure_within(ctx, class, depth)
+            } else {
+                Type::new(
+                    ctx.db,
+                    TypeKind::Function {
+                        receiver: receiver.map(|r| erasure_within(ctx, r, depth)),
+                        params: params
+                            .iter()
+                            .map(|p| erasure_within(ctx, *p, depth))
+                            .collect(),
+                        ret: erasure_within(ctx, *ret, depth),
+                        suspend: *suspend,
+                    },
+                    ty.nullability(ctx.db),
+                )
+            }
+        }
         _ => ty,
     }
 }
@@ -2316,14 +2340,21 @@ pub(super) fn lambda_arity_fits<'db>(
     param: Type<'db>,
     arg: Type<'db>,
 ) -> bool {
-    let TypeKind::Function { params: arity, .. } = arg.kind(ctx.db) else {
-        return true;
+    let arity = match arg.kind(ctx.db) {
+        TypeKind::Function { params, .. } => params.len(),
+        TypeKind::Applied { .. } if !super::flow::is_java(ctx) => {
+            match crate::subtype_checker::function_value_signature(ctx.db, arg, true) {
+                Some((params, _, _)) => params.len(),
+                None => return true,
+            }
+        }
+        _ => return true,
     };
     let TypeKind::Applied { base, .. } = param.kind(ctx.db) else {
         return true;
     };
     match super::func::extract_sam_signature(param, ctx) {
-        Some((sam, _)) => sam.len() == arity.len(),
+        Some((sam, _)) => sam.len() == arity,
         // Not a functional interface: a lambda is not potentially compatible
         // with it — `ofAll(() -> …)` names `ofAll(Iterable)`, never the
         // `ofAll(Stream)` sibling. Unless its declaration could not be read at
@@ -2356,7 +2387,8 @@ pub(super) fn candidate_generics<'db>(
 /// a capture is checked as its upper bound unless the parameter is that
 /// capture (javac's `Resolve.MethodResultInfo.U`, `Types.cvarUpperBound`),
 /// so `box(numbers.get(0))` on a `List<? extends Number>` infers
-/// `Box<Number>` (ADR-0610). Kotlin has no capture here.
+/// `Box<Number>` (ADR-0610). Kotlin arguments are captured separately via
+/// `capture_kotlin_type` when entering a Kotlin constraint session.
 pub(super) fn captured_argument<'db>(
     ctx: &InferenceContext<'db>,
     arg: Type<'db>,
@@ -2822,6 +2854,20 @@ fn explicit_lambda_fits<'db>(
         super::solve::LambdaResult::Call(call) => {
             nested_problem_fits(ctx, call, function.ret, phase)
         }
+        super::solve::LambdaResult::Branches(branches) => branches.iter().all(|b| {
+            let target = if b.nullable_target {
+                crate::context::nullable_type(db, function.ret)
+            } else {
+                function.ret
+            };
+            match &b.value {
+                super::solve::LambdaResult::Type(t) => checker.is_assignable(*t, target),
+                super::solve::LambdaResult::Call(call) => {
+                    nested_problem_fits(ctx, call, target, phase)
+                }
+                super::solve::LambdaResult::Branches(_) => true,
+            }
+        }),
     })
 }
 

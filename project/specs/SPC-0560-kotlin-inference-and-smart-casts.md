@@ -154,7 +154,22 @@ return the property's type with receiver arguments substituted.
   function constrains generic calls in its expression body and in values
   returned to it (`SPC-0540`). For example,
   `fun names(): List<String> = listOf()` infers `String` for the element
-  type even though the call has no arguments.
+  type even though the call has no arguments. Kotlin non-indexed
+  assignments (`Expr::Assign`) type the target before the value so the
+  assigned property or local type supplies the value's expected type.
+  Kotlin Elvis (`Expr::Elvis`) propagates `Expected::Type(T?)` into its
+  left-hand operand when the outer expected type is resolved `T`.
+  Interface delegation specifiers (`object : I by delegate()`) lower
+  with the delegated interface as the expected type. Delegated
+  properties with a written type (`val x: D by expr`) derive an expected
+  delegate type from the delegate factory's return class and `getValue`
+  `delegate::expected_delegate_type` (chaining `provideDelegate` into
+  `getValue` when the delegate factory returns a provider) so lambdas,
+  delegate constructor arguments, and labeled returns inside the
+  delegate inherit `D`. Kotlin branching arguments (`if`, `when`, `try`,
+  `?:`, and block tails) propagate argument and lambda-result positions
+  via `add_poly_operands` and join their leaf expressions into the
+  enclosing call's constraint system through `JoinedKind::Branches`.
 - **Implicit property types (`walk/property.rs`)**: A source property
   whose header omits its type takes the type of its initializer or the
   result of its delegate's `getValue`. A getter-only property takes its
@@ -229,9 +244,22 @@ return the property's type with receiver arguments substituted.
   a Kotlin `interface Plain` are type mismatches. A call overload whose
   parameter at a lambda argument is such an interface is not potentially
   applicable (`walk/func.rs` `potentially_applicable`,
-  `walk/overload.rs` `is_never_functional`, `SPC-0550`).
-- **Builder inference / single-call source PCLA (`walk/func.rs`,
-  `walk/call.rs`)**:
+  `walk/overload.rs` `is_never_functional`, `SPC-0550`). When the
+  compilation's Kotlin options configure `sam-with-receiver`
+  (`KotlincOptions::sam_with_receiver_annotations`, supporting both
+  `annotation=<fqn>` and `preset=gradle` for
+  `org.gradle.api.HasImplicitReceiver`), `walk/functional.rs` moves the
+  first parameter of an annotated functional interface (or one
+  inheriting from an annotated interface) into `FunctionType::receiver`
+  so SAM lambdas bind that argument as their implicit receiver. Kotlin
+  `FunctionN` / `KFunctionN` applied values also participate in SAM
+  conversion and arity matching
+  (`subtype_checker::function_value_signature`,
+  `walk/solve.rs::lift_function_arg`), and `extract_function_type`
+  expands function type aliases. In Kotlin views, supertype type
+  arguments canonicalize JVM mapped primitives and boxes
+  (`java.lang.Integer` to `kotlin.Int`) via `canonicalize_type_in_view`.
+- **Builder inference / PCLA (`walk/func.rs`, `walk/call.rs`)**:
 - Builder inference represents postponed builder receiver variables
   directly in the type system (`TypeKind::InferVar` with
   `InferVarFlavour::BuilderReceiver`, `REQ-9311`) rather than
@@ -242,12 +270,14 @@ return the property's type with receiver arguments substituted.
 - `generic_param_types` runs `partial_instantiation` for the candidate's
   remaining postponed atoms. It joins open generic argument calls and
   uses the receiver, expected result, attributed arguments, and recorded
-  builder bounds to determine the next atom's input types (`REQ-8467`).
-  Completion attributes one ready atom at a time, preferring known
-  inputs in source order and recovering in source order if none are
-  ready. A lambda result can inform a later lambda's input or a nested
-  invocation's type argument. The selected candidate completes the
-  joined system (`SPC-0550`).
+  builder bounds to determine the next atom's input types (`REQ-8467`),
+  keeping a builder type parameter open as `BuilderReceiver` across all
+  builder lambdas of the same call (`pending_builder_for`) so several
+  builder lambdas contribute lower bounds jointly. Completion attributes
+  one ready atom at a time, preferring known inputs in source order and
+  recovering in source order if none are ready. A lambda result can
+  inform a later lambda's input or a nested invocation's type argument.
+  The selected candidate completes the joined system (`SPC-0550`).
 - Any remaining type parameter occurring in a lambda's receiver position
   (`Function { receiver: Some(recv), .. }`) or a callback's return
   position is minted as
@@ -262,14 +292,25 @@ return the property's type with receiver arguments substituted.
   callback results. A nullable variable occurrence `α?` contributes the
   non-null part of the actual type as the lower bound for `α`
   (`SPC-0570`, REQ-2412). A bare occurrence retains actual nullability.
+  In the reverse direction, `record_postponed_from_expected` extracts
+  constraints when an expression carrying a `BuilderReceiver` variable
+  meets a concrete non-top expected type in generic or non-generic call
+  arguments, typed locals, assignments, destructuring components, or
+  delegate constructors, marking those constraint-bearing expressions in
+  `ctx.postponed_consumed_args` and deferring statement assignability
+  checks into `ctx.postponed_assignability` so reverse expected-type
+  mismatches report at the inner statement (`K08001`).
   `resolve_generic_method` feeds those bounds as `Problem.lower` into
   `KotlinPolicy` (`REQ-8466`).
-- `resolve_call_targets` resolves same-file top-level functions and
-  receiver/enclosing-class members (not imported or stdlib classpath
-  facades such as `buildList`/`buildMap`). `resolve_generic_method`
-  reads the Kotlin metadata signature for compiled callees. JVM fallback
-  signatures and provisional class-file callback attribution remain
-  conservative for Kotlin-specific inference diagnostics.
+- Both source and complete class-path builders (`buildList`, `buildMap`,
+  `sequence`) run the same K2 builder inference and diagnostics
+  (`K10003`–`K10005`); `resolve_generic_method` skips those diagnostics
+  for erased or incomplete class-file signatures, annotated callbacks
+  whose attribution remains provisional, and already-reported or
+  ill-formed calls. Calls inside a builder lambda enter
+  `KotlinCallMode::PclaPostponedCall` only when their arguments or
+  target carry an enclosing call's postponed variable
+  (`type_contains_outer_postponed`).
 - `InferenceContext::fixup` runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable
@@ -294,14 +335,17 @@ return the property's type with receiver arguments substituted.
   is.
 - **Case B**: Parameter types come from an expected `TypeKind::Function`
   or SAM interface (`REQ-2260`), including the common input types of
-  competing extension overloads (`SPC-0550`). A competing overload whose
-  parameter has a known non-functional descriptor does not veto the
-  functional target of a Kotlin lambda. A shared callback input target
-  binds the parameters and infers the body without an expected result
-  type, in both Cases A and B. Type arguments written at the call
-  (`transform<Int> { x -> .. }`) take the place of the callee's type
-  parameters in that type before the lambda is typed, with no inference
-  (`explicit_witnesses`, `REQ-6955`).
+  competing member and extension overloads (`SPC-0550`). Lambdas with
+  mixed explicit and implicit parameters honor each explicit parameter
+  annotation in both Case B scheduling and `joint_argument` while
+  inferring the remaining parameters from the expected callable type. A
+  competing overload whose parameter has a known non-functional
+  descriptor does not veto the functional target of a Kotlin lambda. A
+  shared callback input target binds the parameters and infers the body
+  without an expected result type, in both Cases A and B. Type arguments
+  written at the call (`transform<Int> { x -> .. }`) take the place of
+  the callee's type parameters in that type before the lambda is typed,
+  with no inference (`explicit_witnesses`, `REQ-6955`).
 - **Case C**: No expected function or SAM type is available; parameters
   get fresh inference variables and the body is deferred to Phase 2 (up
   to two passes via `infer_lambda_deferred`, `REQ-2261`). When Phase 2

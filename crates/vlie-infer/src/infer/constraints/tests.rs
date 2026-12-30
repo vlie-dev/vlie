@@ -204,12 +204,22 @@ fn java_reduces_a_kotlin_declared_variance_argument_to_an_equality() {
 #[test]
 fn a_use_site_or_star_projection_meets_a_promoted_parameter_as_written() {
     // `Producer<out Cat>` is the same type as `Producer<Cat>` under
-    // `out T`, so it also gives `Cat <: α`; `Producer<*>` against
-    // `Producer<α>` needs capture to say anything and records nothing.
+    // `out T`, so it also gives `Cat <: α`. Under Kotlin's star-projection
+    // rule for a covariant parameter `Producer<out T>`, `Producer<*>` projects
+    // to `Producer<out Any?>` (giving `Any? <: α`), whereas an invariant
+    // `Box<*>` against `Box<α>` needs capture and records nothing.
     let mut db = TestDb::new();
     variance_classes(&mut db);
     let db = db.db();
-    let (producer, cat) = (class(db, "Producer"), raw(db, class(db, "Cat")));
+    let (producer, box_ty, cat) = (
+        class(db, "Producer"),
+        class(db, "Box"),
+        raw(db, class(db, "Cat")),
+    );
+    let any_nullable =
+        crate::kotlin_view::kotlin_class(db, vlie_def::ClassViewKey::POOL, "Any", Box::new([]))
+            .expect("kotlin.Any")
+            .or_null(db);
     assert_eq!(
         reduce_against(
             db,
@@ -228,7 +238,246 @@ fn a_use_site_or_star_projection_meets_a_promoted_parameter_as_written() {
             false,
             Rel::Subtype
         ),
+        [(Lower, any_nullable)]
+    );
+    assert_eq!(
+        reduce_against(
+            db,
+            &KotlinPolicy,
+            (box_ty, box_ty, TypeArg::Star),
+            false,
+            Rel::Subtype
+        ),
         []
+    );
+}
+
+#[test]
+fn star_projection_on_multi_bound_and_sibling_dependent_covariant_params() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        "interface A\n\
+         interface B\n\
+         class Wrap<out X>\n\
+         class Multi<out T> where T : A, T : B\n\
+         class Dep<out K, out V : Wrap<K>>\n\
+         class Key",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = vlie_def::ClassViewKey::POOL;
+    let a = raw(db, class(db, "A"));
+    let b = raw(db, class(db, "B"));
+    let key = raw(db, class(db, "Key"));
+    let wrap = class(db, "Wrap");
+    let multi = class(db, "Multi");
+    let dep = class(db, "Dep");
+
+    let multi_bounds = reduce_against(
+        db,
+        &KotlinPolicy,
+        (multi, multi, TypeArg::Star),
+        false,
+        Rel::Subtype,
+    );
+    assert_eq!(multi_bounds.len(), 1);
+    assert_eq!(multi_bounds[0].0, Lower);
+    match multi_bounds[0].1.kind(db) {
+        TypeKind::Intersection(parts) => {
+            assert!(parts.contains(&a) && parts.contains(&b), "got {parts:?}");
+        }
+        other => panic!("expected intersection A & B, got {other:?}"),
+    }
+
+    let mut session = InferenceSession::new(view);
+    let ak = session.new_var(InferVarFlavour::Invocation);
+    let av = session.new_var(InferVarFlavour::Invocation);
+    let lhs = Type::new(
+        db,
+        TypeKind::Applied {
+            base: dep,
+            args: Box::new([TypeArg::Invariant(key), TypeArg::Star]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let rhs = Type::new(
+        db,
+        TypeKind::Applied {
+            base: dep,
+            args: Box::new([
+                TypeArg::Invariant(session.var_type(db, ak)),
+                TypeArg::Invariant(session.var_type(db, av)),
+            ]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    assert!(session.add_constraint(
+        db,
+        &KotlinPolicy,
+        Constraint {
+            lhs,
+            rhs,
+            rel: Rel::Subtype,
+            source: BoundSource::Argument(0),
+        },
+    ));
+    let expected_wrap = Type::new(
+        db,
+        TypeKind::Applied {
+            base: wrap,
+            args: Box::new([TypeArg::Invariant(key)]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let av_bounds: Vec<_> = session
+        .queue
+        .iter()
+        .filter(|(id, _)| *id == av)
+        .map(|(_, bound)| (bound.kind, bound.ty))
+        .collect();
+    assert_eq!(av_bounds, [(Lower, expected_wrap)]);
+}
+
+#[test]
+fn star_projection_preserves_sibling_projections_and_self_bounds() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        "class Box<T>\n\
+         class Contra<in T>\n\
+         class Dep<K, out V : Box<K>>\n\
+         class DepContra<K, out V : Box<in K>>\n\
+         class SelfBox<out T : Box<T>>\n\
+         class SelfContra<out T : Contra<T>>\n\
+         open class Num\n\
+         class Sub : Num()",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = vlie_def::ClassViewKey::POOL;
+    let box_id = class(db, "Box");
+    let contra_id = class(db, "Contra");
+    let dep = class(db, "Dep");
+    let dep_contra = class(db, "DepContra");
+    let self_box = class(db, "SelfBox");
+    let self_contra = class(db, "SelfContra");
+    let num = raw(db, class(db, "Num"));
+    let sub = raw(db, class(db, "Sub"));
+    let any_nullable = crate::kotlin_view::kotlin_class(db, view, "Any", Box::new([]))
+        .expect("kotlin.Any")
+        .or_null(db);
+
+    let reduce_dep = |owner, first| {
+        let mut session = InferenceSession::new(view);
+        let av = session.new_var(InferVarFlavour::Invocation);
+        let lhs = Type::new(
+            db,
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([first, TypeArg::Star]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let rhs = Type::new(
+            db,
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([TypeArg::Star, TypeArg::Invariant(session.var_type(db, av))]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        assert!(session.add_constraint(
+            db,
+            &KotlinPolicy,
+            Constraint {
+                lhs,
+                rhs,
+                rel: Rel::Subtype,
+                source: BoundSource::Argument(0),
+            },
+        ));
+        session
+            .queue
+            .iter()
+            .filter(|(id, _)| *id == av)
+            .map(|(_, b)| (b.kind, b.ty))
+            .collect::<Vec<_>>()
+    };
+
+    let box_of = |arg| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: box_id,
+                args: Box::new([arg]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+
+    // Dep<*, *> -> Box<out Any?> (NOT invariant Box<Any?>)
+    assert_eq!(
+        reduce_dep(dep, TypeArg::Star),
+        [(Lower, box_of(TypeArg::Covariant(any_nullable)))]
+    );
+    // Dep<out Num, *> -> Box<out Num>
+    assert_eq!(
+        reduce_dep(dep, TypeArg::Covariant(num)),
+        [(Lower, box_of(TypeArg::Covariant(num)))]
+    );
+    // Dep<in Sub, *> -> Box<in Sub>
+    assert_eq!(
+        reduce_dep(dep, TypeArg::Contravariant(sub)),
+        [(Lower, box_of(TypeArg::Contravariant(sub)))]
+    );
+    // DepContra<*, *> -> Box<*>, DepContra<in Sub, *> -> Box<in Sub>, DepContra<out Num, *> -> Box<*>
+    assert_eq!(
+        reduce_dep(dep_contra, TypeArg::Star),
+        [(Lower, box_of(TypeArg::Star))]
+    );
+    assert_eq!(
+        reduce_dep(dep_contra, TypeArg::Contravariant(sub)),
+        [(Lower, box_of(TypeArg::Contravariant(sub)))]
+    );
+    assert_eq!(
+        reduce_dep(dep_contra, TypeArg::Covariant(num)),
+        [(Lower, box_of(TypeArg::Star))]
+    );
+
+    // SelfBox<*> -> Box<out Any?>; SelfContra<*> -> Contra<*>
+    assert_eq!(
+        reduce_against(
+            db,
+            &KotlinPolicy,
+            (self_box, self_box, TypeArg::Star),
+            false,
+            Rel::Subtype
+        ),
+        [(Lower, box_of(TypeArg::Covariant(any_nullable)))]
+    );
+    let contra_star = Type::new(
+        db,
+        TypeKind::Applied {
+            base: contra_id,
+            args: Box::new([TypeArg::Star]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    assert_eq!(
+        reduce_against(
+            db,
+            &KotlinPolicy,
+            (self_contra, self_contra, TypeArg::Star),
+            false,
+            Rel::Subtype
+        ),
+        [(Lower, contra_star)]
     );
 }
 
