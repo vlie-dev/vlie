@@ -373,3 +373,149 @@ fn prepare_classpath_skips_kotlin_library_producer_that_compiles_sources() {
     );
     assert!(warnings.is_empty(), "{warnings:?}");
 }
+
+/// An Android source generator whose tool or inputs come from another
+/// project's compile task must still run during `vlieGenerate`.
+#[test]
+fn android_generator_depending_on_another_project_compile_still_runs() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("sdk/platforms/android-36")).unwrap();
+    std::fs::write(root.join("sdk/platforms/android-36/android.jar"), "").unwrap();
+    std::fs::create_dir_all(root.join("codegen/src/main/java/codegen")).unwrap();
+    std::fs::write(
+        root.join("codegen/src/main/java/codegen/Tool.java"),
+        "package codegen;\npublic class Tool {}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("codegen/build.gradle"), "plugins { id 'java' }\n").unwrap();
+    std::fs::create_dir_all(root.join("src/main/java/example")).unwrap();
+    std::fs::write(
+        root.join("src/main/java/example/App.java"),
+        "package example;\npublic class App {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'android-codegen'\ninclude 'codegen'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.gradle"),
+        r#"
+        evaluationDependsOn(':codegen')
+        def javaMain = new Expando(name: 'main', java: new Expando(srcDirs: [file('src/main/java')]))
+        extensions.add('android', new Expando(
+            sourceSets: [javaMain],
+            compileSdk: 36,
+            sdkDirectory: file('sdk'),
+            bootClasspath: [],
+        ))
+        def gen = tasks.register('generateDebugProto') {
+            dependsOn project(':codegen').tasks.named('compileJava')
+            def out = file('build/generated/source/proto/debug/java')
+            outputs.dir(out)
+            doLast {
+                out.mkdirs()
+                new File(out, 'Generated.java').text = 'package example; public class Generated {}'
+            }
+        }
+        tasks.register('compileDebugJavaWithJavac', JavaCompile) {
+            dependsOn gen
+            source = fileTree('src/main/java')
+            source(gen)
+            classpath = files()
+            destinationDirectory = layout.buildDirectory.dir('intermediates/javac/debug/classes')
+        }
+        "#,
+    )
+    .unwrap();
+    let (config, warnings) = sync_with_warnings(&root);
+    assert!(
+        root.join("build/generated/source/proto/debug/java/Generated.java")
+            .is_file(),
+        "Android generator depending on :codegen:compileJava must run"
+    );
+    assert!(
+        config.is_complete(),
+        "sync must be complete: {:?} (warnings: {warnings:?})",
+        config.failed_builds
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// A broken transitive dependency on one Android compile prerequisite must
+/// report a generator warning, mark the compilation incomplete, and still
+/// run working sibling generators.
+#[test]
+fn android_broken_prerequisite_reports_warning_and_keeps_working_generator() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("sdk/platforms/android-36")).unwrap();
+    std::fs::write(root.join("sdk/platforms/android-36/android.jar"), "").unwrap();
+    std::fs::create_dir_all(root.join("src/main/java/example")).unwrap();
+    std::fs::write(
+        root.join("src/main/java/example/App.java"),
+        "package example;\npublic class App {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'android-broken-dep'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.gradle"),
+        r#"
+        def javaMain = new Expando(name: 'main', java: new Expando(srcDirs: [file('src/main/java')]))
+        extensions.add('android', new Expando(
+            sourceSets: [javaMain],
+            compileSdk: 36,
+            sdkDirectory: file('sdk'),
+            bootClasspath: [],
+        ))
+        def brokenLeaf = tasks.register('brokenLeaf') {
+            throw new GradleException('broken transitive generator')
+        }
+        def brokenWrapper = tasks.register('brokenWrapper') {
+            dependsOn brokenLeaf
+        }
+        def workingGen = tasks.register('generateDebugRFile') {
+            def out = file('build/generated/r/R.txt')
+            outputs.file(out)
+            doLast {
+                out.parentFile.mkdirs()
+                out.text = 'ok'
+            }
+        }
+        tasks.register('compileDebugJavaWithJavac', JavaCompile) {
+            dependsOn brokenWrapper, workingGen
+            source = fileTree('src/main/java')
+            classpath = files()
+            destinationDirectory = layout.buildDirectory.dir('intermediates/javac/debug/classes')
+        }
+        "#,
+    )
+    .unwrap();
+    let (config, warnings) = sync_with_warnings(&root);
+    assert!(
+        root.join("build/generated/r/R.txt").is_file(),
+        "working sibling generator must still run when another prerequisite has a broken transitive dep"
+    );
+    assert!(
+        !config.is_complete(),
+        "broken prerequisite must mark the model incomplete"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("prerequisites of the main source set's Java compile task")),
+        "{warnings:?}"
+    );
+}

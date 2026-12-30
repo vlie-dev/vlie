@@ -288,7 +288,9 @@ pub(super) fn read_model_output(
             return Err(report::no_model(output, root, options));
         }
     };
-    let failure = (!output.status.success()).then(|| {
+    let failure = (!output.status.success()
+        && !generation::is_only_user_compile_failure(output))
+    .then(|| {
         // Visible, not silent: a model salvaged from a failed build may be
         // missing whatever the failing part would have contributed, and the
         // unresolved-reference rate in a corpus report is where that shows up.
