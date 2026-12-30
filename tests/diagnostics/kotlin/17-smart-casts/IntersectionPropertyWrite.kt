@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 reject h=c5cd876409b2b076 ARGUMENT_TYPE_MISMATCH@26:21 VAL_REASSIGNMENT@32:11
+//! verdict: kotlinc 2.5.0 reject h=f11708e173756724 ARGUMENT_TYPE_MISMATCH@26:21 VAL_REASSIGNMENT@32:11
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
@@ -29,6 +29,6 @@ fun test(a: A) {
 
 fun readOnly(a: A) {
     if (a is C) {
-        a.foo = "" //~ K21002 val-reassignment
+        a.foo = "" //~ K21002 member-val
     }
 }
