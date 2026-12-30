@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Type Inference requirements
@@ -1068,7 +1068,7 @@ K10004), by where the contradiction arose.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-generic-nullable-result.kt,
@@ -1079,6 +1079,7 @@ K10004), by where the contradiction arose.
   tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt,
   tests/diagnostics/kotlin/12-nullability/NestedResultInSequenceMapNotNull.kt,
   tests/diagnostics/kotlin/12-nullability/NullableCallbackOccurrenceBounds.kt,
+  crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 Under the Kotlin policy, reduction MUST keep nullability and apply no

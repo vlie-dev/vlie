@@ -3352,6 +3352,71 @@ fn extract_postponed_bindings_direct_match_records_binding() {
 }
 
 #[test]
+fn extract_postponed_bindings_preserves_nested_nullability() {
+    for (language, (mut db, sf)) in [
+        (
+            vlie_common::Language::Kotlin,
+            TestDb::single_kotlin("fun f() {}"),
+        ),
+        (
+            vlie_common::Language::Java,
+            TestDb::single_java("class Test { void f() {} }"),
+        ),
+    ] {
+        db.seal_workspace();
+        let ctx = ctx_for(db.db(), sf);
+        let db = db.db();
+        let id = InferVarId::new(7);
+        let variable = Type::new(
+            db,
+            TypeKind::InferVar {
+                id,
+                flavour: InferVarFlavour::BuilderReceiver,
+            },
+            Nullability::NotNull,
+        );
+        let element = concrete_type(db, "String").with_top_nullability(db, Nullability::Nullable);
+        let non_null_box = Type::new(
+            db,
+            TypeKind::Applied {
+                base: TypeId::new(
+                    db,
+                    DeclOrigin::Error,
+                    FqName::from_segments("test", &["Box"]),
+                ),
+                args: Box::new([TypeArg::Invariant(element)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let nullable_box = non_null_box.with_top_nullability(db, Nullability::Nullable);
+        let nullable_bound = if language == vlie_common::Language::Kotlin {
+            non_null_box
+        } else {
+            nullable_box
+        };
+
+        for (param, actual, expected) in [
+            (variable, nullable_box, nullable_box),
+            (
+                variable.with_top_nullability(db, Nullability::Nullable),
+                nullable_box,
+                nullable_bound,
+            ),
+            (
+                variable.with_top_nullability(db, Nullability::Nullable),
+                non_null_box,
+                non_null_box,
+            ),
+        ] {
+            let mut out = Vec::new();
+            extract_postponed_bindings(&ctx, param, actual, &mut out);
+            assert_eq!(out, vec![(id, expected)], "{language:?} bound reduction");
+        }
+    }
+}
+
+#[test]
 fn extract_postponed_bindings_nested_applied_match_records_binding() {
     // `Box<Postponed>` vs `Box<String>` — same base, one level of `Applied`
     // nesting — must extract the binding from the type-argument position.
