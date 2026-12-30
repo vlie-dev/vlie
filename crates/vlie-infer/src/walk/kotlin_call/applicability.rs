@@ -91,6 +91,7 @@ impl<'db> KotlinCandidate<'db> {
                 let sol = solve::solve_for_kotlin_applicability(
                     ctx,
                     &Problem {
+                        call: None,
                         owner: *owner,
                         declared_bounds: declared_bounds.clone(),
                         pairs: open.clone(),
@@ -218,6 +219,7 @@ impl<'db> KotlinCandidate<'db> {
         let sol = solve::solve_for_kotlin_applicability(
             ctx,
             &Problem {
+                call: None,
                 owner,
                 declared_bounds,
                 pairs: open,
@@ -476,6 +478,7 @@ fn check_concrete_arg<'db>(
         return !solve::solve_joint(
             ctx,
             &Problem {
+                call: Some(nested.call),
                 owner: nested.owner,
                 declared_bounds: nested.declared_bounds.clone(),
                 pairs: nested.pairs.clone(),
@@ -503,6 +506,7 @@ fn check_concrete_arg<'db>(
                 !solve::solve_joint(
                     ctx,
                     &Problem {
+                        call: Some(nested.call),
                         owner: nested.owner,
                         declared_bounds: nested.declared_bounds.clone(),
                         pairs: nested.pairs.clone(),

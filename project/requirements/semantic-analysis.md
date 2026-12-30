@@ -1213,7 +1213,9 @@ MUST constrain their types jointly.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-infer/src/walk/tests.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/types/kotlin/PclaExpectedBuilderBody.kt]
 
 Kotlin builder inference MUST solve a builder's type parameter from the
 expected type, as in `val xs: List<String> = buildWith { }`, even when

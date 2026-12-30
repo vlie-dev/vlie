@@ -223,6 +223,7 @@ fn match_aligned<'db>(
         let sol = super::super::solve::solve(
             ctx,
             &super::super::solve::Problem {
+                call: None,
                 owner: own.owner,
                 declared_bounds: own.bounds.clone(),
                 pairs,

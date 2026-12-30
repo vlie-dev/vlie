@@ -304,6 +304,7 @@ pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
             !solve::solve_as_subtyping(
                 ctx,
                 &Problem {
+                    call: None,
                     owner: own.owner,
                     declared_bounds: own.bounds.clone(),
                     pairs: open,

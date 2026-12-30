@@ -131,6 +131,7 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-types-report-no-missing-information.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBuildeeSupertypeInPropertiesIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesUninformed.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathEmptyBuilderFires.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaClasspathMultiLambdaAndNestedBuildersIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/RdDelegatedCollectionConstructors.kt,
@@ -297,14 +298,12 @@ K10007 restriction is no longer emitted in supported language versions.
 
 When a postponed builder value is passed to another call or returned
 from the builder lambda, type inference MUST use the ordinary constraint
-solver to determine whether the call is valid. A postponed variable
-used as an explicit receiver MUST report K10008 at the receiver
-expression if the candidate's receiver check still sees an unfixed
-variable with an original type parameter. A flexible lower bound,
-definitely non-null type, or intersection can expose that variable.
-Delegate operators are exempt from the receiver check. K10008 MUST
-NOT report an argument or return value merely because its type is
-still open.
+solver to determine whether the call is valid. K10008 MUST remain
+reserved until the explicit-receiver check can match K2. The check concerns a still-unfixed original type parameter at an
+explicit receiver, including a variable exposed through a flexible
+lower bound, a definitely non-null type or an intersection. Delegate
+operators are exempt. Passing or returning an open builder value is
+not a K10008 trigger.
 
 ## REQ-6059
 

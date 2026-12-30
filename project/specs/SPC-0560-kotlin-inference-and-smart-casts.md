@@ -281,7 +281,8 @@ return the property's type with receiver arguments substituted.
 - Builder inference represents postponed builder receiver variables
   directly in the type system (`TypeKind::InferVar` with
   `InferVarFlavour::BuilderReceiver`, `REQ-9311`). The inference context
-  collects their body bounds using these variable identities. A lambda
+  stores pending body constraints in `walk::pcla::Pcla`, whose base is
+  an `InferenceSession` keyed by those identities. A lambda
   literal's `vlie_hir::Expr::Lambda` carries no receiver because the
   expected function type is known only during inference after HIR
   lowering.
@@ -313,7 +314,7 @@ return the property's type with receiver arguments substituted.
   equality, and a contravariant one an upper bound. What the extension's
   own type parameters are solved to is a lower bound, unless the call
   writes them. A lower bound that an integer literal gives
-  (`BuilderBound::from_literal`) contradicts no other integer type, so
+  (`BoundSource::BuilderLiteral`) contradicts no other integer type, so
   `put(1)` leaves the builder open to `sendLong()`. A variable that is
   equal to a type is that type for the rest of the lambda, whose
   receivers take it (`record_postponed_bindings`), so
@@ -324,12 +325,13 @@ return the property's type with receiver arguments substituted.
   uses the same extraction for callback results. A nullable variable
   occurrence `α?` contributes the non-null part of the actual type as
   the bound for `α` (`SPC-0570`, REQ-2412). A bare occurrence retains
-  actual nullability. The bounds go to `ctx.postponed_bindings` (and the
-  arguments to `ctx.postponed_consumed_args` for the no-information
-  check).
-- In the reverse direction, `record_postponed_from_expected` extracts
-  constraints when an expression carrying a `BuilderReceiver` variable
-  meets a concrete non-top expected type in generic or non-generic call
+  actual nullability. Body bounds enter the common inference-session
+  storage with their expression identities; the arguments enter
+  `ctx.postponed_consumed_args` for the no-information check.
+- In an expected-type context, `record_postponed_from_expected` extracts
+  upper bounds from open actual types and lower bounds from open expected
+  types. An expression carrying a `BuilderReceiver` variable may meet a
+  concrete non-top expected type in generic or non-generic call
   arguments, typed locals, assignments, destructuring components, or
   delegate constructors, marking those constraint-bearing expressions in
   `ctx.postponed_consumed_args` and deferring statement assignability
@@ -337,12 +339,15 @@ return the property's type with receiver arguments substituted.
   mismatches report at the inner statement (`K08001`).
   `record_builder_bounds` records the same way what a plain parameter
   says about an argument that carries a variable. The bounds of both
-  directions meet in one list: `resolve_generic_method` feeds them as
-  `Problem.recorded` into `KotlinPolicy` (`REQ-8466`). Relations between
-  postponed variables of that call are imported with both identities
-  intact, so an upper or lower bound on one can inform the other.
-  Completion solves once more without the upper bounds when they
-  contradict the others.
+  directions enter the body constraint storage. `resolve_generic_method`
+  imports them through `Problem.recorded` (`REQ-8466`), mapping stable
+  identities to candidate variables and importing the connected component
+  of open variables from other calls. A generic PCLA call contributes
+  its trial's reduced constraints when selected, before completing its
+  variables. Candidates solve in their own systems. Explicit member
+  access semi-fixes a bare builder variable from a consistent copy of its
+  connected component when a proper type resolves it. Completion solves
+  once more without the upper bounds when they contradict the others.
 - Both source and complete class-path builders (`buildList`, `buildMap`,
   `sequence`) run the same K2 builder inference and diagnostics
   (`K10003`–`K10005`); `resolve_generic_method` skips those diagnostics
@@ -352,9 +357,9 @@ return the property's type with receiver arguments substituted.
   `KotlinCallMode::PclaPostponedCall` only when their arguments or
   target carry an enclosing call's postponed variable
   (`type_contains_outer_postponed`).
-- `InferenceContext::fixup` takes the completed invocation's
-  substitution and solves outstanding deferred callback bounds through
-  the inference engine. It runs `substitute_solved_infer_vars`
+- `InferenceContext::fixup` takes completed invocation substitutions,
+  including the connected body variables decided by the outer candidate.
+  It runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable
   becomes `TypeKind::Error` and never escapes into `InferenceResult`

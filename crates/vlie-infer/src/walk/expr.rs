@@ -726,6 +726,7 @@ pub(super) fn post_expr<'db>(
             super::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
                 super::extension_property::takes_receiver(ctx, expr_id, name, declared)
             });
+            super::pcla::semi_fix_receiver(ctx, receiver);
             let recv_ty = ctx.access_receiver_ty(expr_id, receiver);
             super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             // K46001: a property access on a Java platform-type receiver

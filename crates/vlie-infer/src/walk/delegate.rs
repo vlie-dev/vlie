@@ -434,6 +434,7 @@ fn receiver_constraint<'db>(
     super::solve::solve(
         ctx,
         &super::solve::Problem {
+            call: None,
             owner: own.owner,
             declared_bounds: own.bounds.clone(),
             pairs: vec![(formal, receiver)],

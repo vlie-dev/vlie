@@ -15,7 +15,6 @@ use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_types::{InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
-use crate::infer::Bound;
 pub(crate) use crate::platform_reading::canonicalize_type_in_view;
 use crate::refinements::TypeRefinementMap;
 use crate::table::InferenceTable;
@@ -547,15 +546,6 @@ impl<'db> SmartcastDemand<'db> {
     }
 }
 
-/// What a call in a builder lambda says about the builder's type variable.
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct BuilderBound<'db> {
-    pub(crate) bound: Bound<'db>,
-    /// Whether an integer literal can give the bound, whose type is then any
-    /// integer type that the literal is still free to take.
-    pub(crate) from_literal: bool,
-}
-
 /// In-progress mutable accumulator for the inference walk.
 pub(crate) struct InProgressResult<'db> {
     /// Inferred `InferTy` per expression, filled during the walk.
@@ -951,12 +941,8 @@ pub(crate) struct InferenceContext<'db> {
     /// The inference stage determines which lexical ancestor results may be
     /// read without creating a query dependency back into this pass.
     pub(crate) stage: crate::InferenceStage,
-    /// Body-driven reduced bounds for postponed inference variables, keyed by
-    /// the variable's identity, each with how it bounds the variable: a call
-    /// on the builder bounds it from below or makes it equal to a type, and an
-    /// expected type also bounds it from above. A nullable Kotlin occurrence
-    /// contributes the non-null part of the actual type.
-    pub(crate) postponed_bindings: FxHashMap<InferVarId, Vec<BuilderBound<'db>>>,
+    /// Constraint storage for calls attributed inside postponed bodies.
+    pub(crate) pcla: crate::walk::Pcla<'db>,
     /// Deferred Kotlin assignability checks recorded when a local initializer
     /// or assignment's actual type still carried a postponed PCLA variable.
     /// Replayed once the owning builder call solves its type parameters so a
@@ -1022,15 +1008,9 @@ pub(crate) struct InferenceContext<'db> {
     /// receiver that property. A condition is analyzed for its facts after the
     /// casts its operands were read under are gone.
     pub(crate) property_receivers: FxHashMap<ExprId<'db>, vlie_hir::PropertyReceiver<'db>>,
-    /// Argument expressions recorded into `postponed_bindings` as a
-    /// legitimate call back into a postponed receiver's own member set (a
-    /// `TypeKind::Postponed` value consumed exactly the way builder
-    /// inference expects). Populated alongside `postponed_bindings`
-    /// (`type_selected_member`); consulted by
-    /// the no-information check to tell that legitimate
-    /// use apart from a postponed value escaping the lambda (passed to an
-    /// unrelated call, or returned from the lambda) — anything containing
-    /// `Postponed` that is *not* in this set is an escape.
+    /// Argument expressions whose uses contribute to the PCLA constraint
+    /// system. The no-information check uses these to distinguish contributing
+    /// expressions from postponed arguments of unresolved calls.
     pub(crate) postponed_consumed_args: FxHashSet<ExprId<'db>>,
     /// The inference problem of each generic call in argument or lambda-result
     /// position whose target is not yet proper (Java JLS 18.5.2; Kotlin K2
@@ -1520,7 +1500,7 @@ impl<'db> InferenceContext<'db> {
             enclosing_has_captures: false,
             assignment_values: FxHashMap::default(),
             stage: crate::InferenceStage::Types,
-            postponed_bindings: FxHashMap::default(),
+            pcla: crate::walk::Pcla::new(view),
             postponed_assignability: FxHashMap::default(),
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_its: FxHashMap::default(),
