@@ -11,7 +11,7 @@ states: [REQ-5951]
 ## Status
 
 - **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with
-  `Counterpart::Kotlinc`, and 74 gold fixtures under
+  `Counterpart::Kotlinc`, and 75 gold fixtures under
   `tests/diagnostics/kotlin/08-type-compatibility/`, 52 of which fire
   `K08001`.
 - **Reserved cards:** 0.
@@ -257,6 +257,7 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `branch-common-supertype-commutative`               | fires     | Both branch orders produce the same common supertype and initializer mismatch.                              |
 | `K08001` | `annotation-array-elements`                         | near-miss | The Java enum constants fit the expected Kotlin annotation array component.                                 |
 | `K08001` | `annotation-array-element-mismatch`                 | fires     | A different enum type cannot initialize the declared annotation array.                                      |
+| `K08001` | `replaced-equals`                                   | fires     | Equality through a replaced `equals` gives no smart cast.                                                   |
 
 `K08001` has no evident automatic repair because the intended type or
 conversion depends on the initializer's purpose.

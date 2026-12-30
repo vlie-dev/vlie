@@ -141,7 +141,7 @@ pub use platform_reading::canonicalize_identities_in_view;
 pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };
-pub use refinements::type_excludes_null;
+pub use refinements::{checker_for, type_excludes_null};
 pub use schema_properties::schema_properties;
 pub use subtype_checker::is_kotlin_function_type;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};

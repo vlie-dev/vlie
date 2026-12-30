@@ -343,6 +343,7 @@ unreachable statement as an error.
 - tests:
   [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenBinaryEnumSubject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenStatementOverFiniteSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_declared_subject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt]
 
 When a Kotlin `when` statement over an enum, sealed, or Boolean subject

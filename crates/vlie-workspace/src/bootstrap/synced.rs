@@ -199,6 +199,10 @@ pub(super) fn synced_modules(
                         .map(|args| {
                             let mut options = vlie_salsa::KotlincOptions::parse(args);
                             if let Some(base) = compiler {
+                                options.compiler_version = base
+                                    .kotlin_version
+                                    .as_deref()
+                                    .and_then(vlie_common::KotlinCompilerVersion::of_release);
                                 for id in &base.kotlin_plugin_ids {
                                     options.activate_plugin(id);
                                 }

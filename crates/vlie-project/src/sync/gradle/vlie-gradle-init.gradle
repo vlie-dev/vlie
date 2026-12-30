@@ -3442,6 +3442,18 @@ allprojects {
                     // The plugin version also selects the metadata visibility rule.
                     def metadataVisibility = null
                     def experimentalMetadataResolution = false
+                    // `kotlin { compilerVersion }` replaces the compiler, and its
+                    // default is the plugin's own version. Each is read apart, as
+                    // the other can fail to load, and a compiler that can't be
+                    // read stays unknown.
+                    def compilerIsKnown = true
+                    try {
+                        def compiler = vlieReadOptional(kotlin, 'compilerVersion')
+                        if (compiler) module.compiler.kotlin_version = compiler.toString()
+                    } catch (Exception | LinkageError failure) {
+                        compilerIsKnown = false
+                        vlieNoteResolutionError(proj.path, 'kotlin', 'Kotlin compiler version', failure)
+                    }
                     try {
                         def version = readKotlin(kotlin,'kotlinPluginVersion')
                         if (!version) {
@@ -3452,7 +3464,9 @@ allprojects {
                             }
                         }
                         if (version) {
-                            module.compiler.kotlin_version = version.toString()
+                            if (compilerIsKnown && !module.compiler.kotlin_version) {
+                                module.compiler.kotlin_version = version.toString()
+                            }
                             // SourceSetVisibilityProvider ignores omitted platforms through
                             // 2.3.10 in standard resolution. The experimental interlibrary
                             // scheme introduced in 2.2 requires every platform; 2.3.20

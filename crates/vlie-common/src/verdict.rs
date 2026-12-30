@@ -134,7 +134,7 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
 
 /// The header keys whose lines change how the reference compiler runs on a
 /// fixture, so a verdict captured before one of them changed is stale.
-const VERDICT_INPUT_KEYS: [&str; 12] = [
+const VERDICT_INPUT_KEYS: [&str; 13] = [
     "release",
     "source",
     "preview",
@@ -147,6 +147,7 @@ const VERDICT_INPUT_KEYS: [&str; 12] = [
     "class-output",
     "processors",
     "api-version",
+    "kotlin-compiler",
 ];
 
 /// Whether a fixture's compiler option is consumed by Kotlin. The header
@@ -324,8 +325,8 @@ impl<'a> FixtureHeaderSplit<'a> {
 /// bytes, in hex, of the xxh3-128 hash of the header lines that change how
 /// the compiler runs (`release:`, `source:`, `preview:`, `xlint:`,
 /// `language-version:`, `options:`, `module-options:`, `kotlin-module-name:`,
-/// `module-source-path:`, `class-output:`, `processors:` and
-/// `api-version:`), in order, followed by the text after the leading run of `//!` header
+/// `module-source-path:`, `class-output:`, `processors:`, `api-version:` and
+/// `kotlin-compiler:`), in order, followed by the text after the leading run of `//!` header
 /// lines. Rewriting any other header line, such as the verdict itself, leaves
 /// it unchanged; a fixture with no input line hashes its body alone.
 ///
@@ -477,6 +478,7 @@ mod tests {
             "//! processors: lombok\n",
             "//! module-options: :app -nowarn\n",
             "//! kotlin-module-name: core-lib\n",
+            "//! kotlin-compiler: 2.4.20\n",
         ] {
             assert_ne!(
                 fixture_source_hash(body.as_bytes()),

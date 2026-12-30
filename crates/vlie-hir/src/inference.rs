@@ -231,6 +231,10 @@ pub struct InferenceExtras<'db> {
     /// by the `when`: the types its tests excluded and the values it
     /// compared unequal to before the first entry.
     pub ruled_out: SparseMap<ExprId<'db>, Box<[crate::Narrowing<'db>]>>,
+    /// The subjects of Kotlin `when`s whose value has a captured type, as the
+    /// result of a member of a `Box<out Mode>` does. Their recorded type is
+    /// the bound that approximates it.
+    pub captured_subjects: SparseSet<ExprId<'db>>,
     /// The function each Kotlin operator calls whose result isn't the
     /// expression's type: the `compareTo` of a comparison, the `inc` or `dec`
     /// of an increment or a decrement, the function a compound assignment
@@ -370,6 +374,7 @@ impl<'db> InferenceExtras<'db> {
             && self.capture_in_place_closures.is_empty()
             && !self.has_capture_candidates
             && self.ruled_out.is_empty()
+            && self.captured_subjects.is_empty()
             && self.operator_resolutions.is_empty()
             && self.update_setters.is_empty()
             && self.java_property_calls.is_empty()
@@ -772,6 +777,15 @@ impl<'db> InferenceResult<'db> {
             .as_deref()
             .and_then(|extras| extras.ruled_out.get(expr))
             .map_or(&[], |facts| facts.as_ref())
+    }
+
+    /// Whether the recorded type of the `when` subject `subject` approximates
+    /// a captured type (see [`InferenceExtras::captured_subjects`]).
+    #[inline]
+    pub fn is_captured_subject(&self, subject: ExprId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|extras| extras.captured_subjects.contains(subject))
     }
 
     /// Whether the Kotlin lambda `lambda` gives no value (see

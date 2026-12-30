@@ -87,6 +87,9 @@ The fixture can also open with `//!` header lines:
 - `//! release:` sets the Java release, `//! language-version:` the
   Kotlin language version, and `//! api-version:` the Kotlin API version
   the fixture is analyzed at.
+- `//! kotlin-compiler:` names the kotlinc release that builds the
+  fixture, such as `2.4.20`, and that release judges it. Without it the
+  Kotlin compiler is unknown.
 - `//! verdict:` holds javac's verdict on the fixture, which
   `cargo xtask verdict` records with the JDK
   `tests/oracle/reference.toml` pins: accept or reject, a hash of the

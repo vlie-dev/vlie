@@ -1129,7 +1129,7 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
     // Java converts a lambda to any interface with one abstract method (JLS
     // 9.8) that isn't sealed; Kotlin only to a `fun interface` or a Java
     // interface, as kotlinc rejects `val p: Plain = { }` for a Kotlin
-    // `interface Plain`, and from 2.2 on to no sealed one.
+    // `interface Plain`, and from kotlinc 2.5.0 on to no sealed one.
     let mut db = TestDb::new();
     let (_sf, kotlin) = db.add_kotlin(
         "interface Plain { fun run() }\n\
@@ -1176,13 +1176,13 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
         (kotlin, "JavaBackedTask", SamRule::Kotlin, true),
         (java, "Job", SamRule::Java, true),
         (java, "Job", SamRule::Kotlin, true),
-        (java, "Job", SamRule::Kotlin2_2, true),
+        (java, "Job", SamRule::KotlinUnsealed, true),
         (java, "Shape", SamRule::Java, false),
         (java, "Shape", SamRule::Kotlin, true),
-        (java, "Shape", SamRule::Kotlin2_2, false),
-        (java, "Open", SamRule::Kotlin2_2, true),
-        (kotlin, "Plain", SamRule::Kotlin2_2, false),
-        (kotlin, "Task", SamRule::Kotlin2_2, true),
+        (java, "Shape", SamRule::KotlinUnsealed, false),
+        (java, "Open", SamRule::KotlinUnsealed, true),
+        (kotlin, "Plain", SamRule::KotlinUnsealed, false),
+        (kotlin, "Task", SamRule::KotlinUnsealed, true),
     ];
     for (file, name, rule, converts) in cases {
         let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL).with_sam_rule(rule);
@@ -1201,6 +1201,33 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
             functional_shape(db.db(), ClassViewKey::POOL, *base, rule),
         );
     }
+}
+
+#[test]
+fn the_compiler_version_selects_the_kotlin_sam_rule() {
+    use vlie_common::{KotlinCompilerVersion, KotlinVersion, Language, TargetVersions};
+    let rule = |language, kotlin, compiler| {
+        let versions = TargetVersions {
+            kotlin,
+            kotlin_compiler: compiler,
+            ..TargetVersions::default()
+        };
+        SamRule::of(language, &versions)
+    };
+    let v2_2 = KotlinVersion::V2_2;
+    let older = Some(KotlinCompilerVersion::new(2, 4, 21));
+    let newer = Some(KotlinCompilerVersion::new(2, 5, 0));
+    assert_eq!(rule(Language::Kotlin, v2_2, older), SamRule::Kotlin);
+    assert_eq!(rule(Language::Kotlin, v2_2, newer), SamRule::KotlinUnsealed);
+    assert_eq!(
+        rule(Language::KotlinScript, v2_2, None),
+        SamRule::KotlinUnsealed
+    );
+    assert_eq!(
+        rule(Language::Kotlin, KotlinVersion::V2_1, None),
+        SamRule::Kotlin
+    );
+    assert_eq!(rule(Language::Java, v2_2, older), SamRule::Java);
 }
 
 #[test]

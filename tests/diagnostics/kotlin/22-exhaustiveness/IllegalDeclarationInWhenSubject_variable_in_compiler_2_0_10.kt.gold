@@ -1,0 +1,12 @@
+## Source
+//! language-version: 2.0
+//! kotlin-compiler: 2.0.10
+//! tests: K22005 variable-subject
+//! verdict: kotlinc 2.0.10 reject h=1f050099830680ab ILLEGAL_DECLARATION_IN_WHEN_SUBJECT@5:36
+fun first(value: Int): Int = when (var x = value) { //~ K22005 variable-subject
+    else -> 0
+}
+
+## Diagnostics
+  (count: 1)
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  5:36..5:39    "var"

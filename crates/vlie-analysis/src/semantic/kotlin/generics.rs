@@ -10,7 +10,7 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, KotlincChange, SyntaxKind};
 use vlie_def::{TypeRef, Variance};
 use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
@@ -155,6 +155,44 @@ fn applied_segments(user_type: &SyntaxNode) -> Vec<(TypeRef, SyntaxNode)> {
         .collect();
     segments.reverse();
     segments
+}
+
+/// Whether the type `node` is part of the type that a declaration states for
+/// itself or its value, or of a supertype. The type of a receiver, a bound or
+/// a getter and a type that an expression names are none.
+fn is_in_declared_type(node: &SyntaxNode) -> bool {
+    let in_function_type = |part: &SyntaxNode| {
+        matches!(
+            part.kind(),
+            SyntaxKind::KT_PARAM | SyntaxKind::KT_PARAM_LIST
+        ) && part
+            .ancestors()
+            .skip(1)
+            .take(2)
+            .any(|parent| parent.kind() == SyntaxKind::KT_FUNCTION_TYPE)
+    };
+    let owner = node.ancestors().skip(1).find(|part| {
+        !(super::resolution::is_type_node(part.kind())
+            || matches!(
+                part.kind(),
+                SyntaxKind::KT_TYPE_ARG_LIST | SyntaxKind::KT_TYPE_PROJECTION
+            )
+            || in_function_type(part))
+    });
+    owner.is_some_and(|owner| {
+        !matches!(
+            owner.kind(),
+            SyntaxKind::KT_AS_EXPR
+                | SyntaxKind::KT_IS_EXPR
+                | SyntaxKind::KT_WHEN_CONDITION
+                | SyntaxKind::KT_CALL_EXPR
+                | SyntaxKind::KT_CALLABLE_REF
+                | SyntaxKind::KT_RECEIVER_TYPE
+                | SyntaxKind::KT_TYPE_PARAM
+                | SyntaxKind::KT_TYPE_CONSTRAINT
+                | SyntaxKind::KT_GETTER
+        )
+    })
 }
 
 /// Number of complete argument entries in a written list.
@@ -440,6 +478,7 @@ impl SemanticCheck for KotlinProjectionConflictCheck {
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
         Box::new(KotlinProjectionConflictVisitor {
             redundant_enabled: None,
+            redundant_in_any_type: None,
         })
     }
 }
@@ -448,6 +487,9 @@ struct KotlinProjectionConflictVisitor {
     /// Whether configuration leaves `KRedundantProjection` on, asked once per
     /// file at the first projection that needs the answer (REQ-3915).
     redundant_enabled: Option<bool>,
+    /// Whether the compiler checks every written type for a redundant
+    /// projection, asked where the answer is needed too.
+    redundant_in_any_type: Option<bool>,
 }
 
 impl SemanticVisitor for KotlinProjectionConflictVisitor {
@@ -518,7 +560,11 @@ impl KotlinProjectionConflictVisitor {
                 let enabled = *self
                     .redundant_enabled
                     .get_or_insert_with(|| cx.check_enabled(DiagnosticKind::KRedundantProjection));
-                if !enabled {
+                let in_any_type = *self.redundant_in_any_type.get_or_insert_with(|| {
+                    vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()))
+                        .kotlinc_has(KotlincChange::RedundantProjectionInAnyType)
+                });
+                if !enabled || (!in_any_type && !is_in_declared_type(node)) {
                     continue;
                 }
                 vlie_common::counters::record_check(DiagnosticKind::KRedundantProjection);

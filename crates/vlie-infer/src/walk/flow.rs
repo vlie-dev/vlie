@@ -1097,6 +1097,7 @@ pub(super) fn post_match_scrutinee<'db>(
         super::unstable_smartcast::take_declared(ctx, scrutinee);
         super::unstable_smartcast::settle_in_any_value(ctx, scrutinee);
         record_ruled_out(ctx, expr_id, scrutinee);
+        ctx.condition_writes.remove(&expr_id);
     }
     if arms.is_empty() {
         // An empty when or switch falls through without taking any arm.
@@ -1125,7 +1126,9 @@ fn record_ruled_out<'db>(
 ) {
     ctx.ruled_out.remove(&when_expr);
     ctx.ruled_out_locals.remove(&when_expr);
-    if is_synthetic(ctx, subject) || !super::narrow_places::is_stable_sink(ctx, subject) {
+    if super::when_facts::is_subjectless(ctx, subject)
+        || !super::narrow_places::is_stable_sink(ctx, subject)
+    {
         return;
     }
     let read = crate::refinements::place_read(&ctx.bwsm.body, subject);
@@ -1247,10 +1250,13 @@ pub(super) fn post_match_arm<'db>(
             if matches!(hir.body.pats[typed.pat], Pat::Wild) {
                 ctx.refinements.mark_unreachable();
             }
-            let facts = super::when_facts::of_entry(ctx, *scrutinee, typed.pat);
+            let facts = super::when_facts::of_entry(ctx, expr_id, *scrutinee, typed.pat);
             for (target, fact) in facts.failed {
                 ctx.refinements.narrow_target(target, fact);
             }
+        }
+        if !is_java(ctx) {
+            super::when_facts::record_writes(ctx, expr_id, typed.pat, typed.guard);
         }
     }
     super::unstable_smartcast::take_declared(ctx, typed.body);
@@ -1306,7 +1312,7 @@ fn schedule_match_arm<'db>(
     let scrutinee_ty = ctx.expr_ty(scrutinee);
     infer_pat(ctx, arm.pat, scrutinee_ty);
     if !is_java(ctx) {
-        let facts = super::when_facts::of_entry(ctx, scrutinee, arm.pat);
+        let facts = super::when_facts::of_entry(ctx, expr_id, scrutinee, arm.pat);
         for (target, fact) in facts.matched {
             ctx.refinements.narrow_target(target, fact);
         }

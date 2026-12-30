@@ -330,6 +330,21 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
             }
             continue;
         }
+        // The parse can't know the compiler that builds the file.
+        let change = match error.kind {
+            DiagnosticKind::KDuplicateSuspendModifier => {
+                Some(vlie_common::KotlincChange::RepeatedSuspendInType)
+            }
+            DiagnosticKind::KNullableTypeMultiple => {
+                Some(vlie_common::KotlincChange::RedundantNullable)
+            }
+            _ => None,
+        };
+        if change.is_some_and(|change| {
+            !vlie_salsa::resolve_target_versions(db, file.file_id(db)).kotlinc_has(change)
+        }) {
+            continue;
+        }
         if error.kind == DiagnosticKind::KNullableTypeMultiple {
             let report = *redundant_nullable.get_or_insert_with(|| {
                 vlie_salsa::check_enabled(

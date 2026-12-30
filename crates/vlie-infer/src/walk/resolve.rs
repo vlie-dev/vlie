@@ -2159,28 +2159,30 @@ fn member_is_open<'db>(
 /// Whether no subclass can override a property read through `ty`, so that an
 /// `open` or interface property read through it keeps a smart cast.
 fn has_final_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
-    use vlie_def::{DeclKind, Modifiers};
     super::receivers::member_classes(ctx, ty)
         .into_iter()
         .any(|class| {
-            let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
-                return false;
-            };
-            let decl = ctx.type_decl(base);
-            let modifiers = decl.modifiers(ctx.db);
-            match decl.kind(ctx.db) {
-                DeclKind::Object | DeclKind::CompanionObject => true,
-                DeclKind::Class | DeclKind::Enum | DeclKind::ValueClass => {
-                    // A Java class is open unless it says `final`.
-                    modifiers.contains(Modifiers::FINAL)
-                        || is_kotlin_source(ctx, base)
-                            && ![Modifiers::OPEN, Modifiers::ABSTRACT, Modifiers::SEALED]
-                                .into_iter()
-                                .any(|modifier| modifiers.contains(modifier))
-                }
-                _ => false,
-            }
+            matches!(class.kind(ctx.db), &TypeKind::Applied { base, .. } if is_final_class(ctx, base))
         })
+}
+
+/// Whether no class can extend `class`.
+pub(super) fn is_final_class<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> bool {
+    use vlie_def::{DeclKind, Modifiers};
+    let decl = ctx.type_decl(class);
+    let modifiers = decl.modifiers(ctx.db);
+    match decl.kind(ctx.db) {
+        DeclKind::Object | DeclKind::CompanionObject => true,
+        DeclKind::Class | DeclKind::Enum | DeclKind::ValueClass => {
+            // A Java class is open unless it says `final`.
+            modifiers.contains(Modifiers::FINAL)
+                || is_kotlin_source(ctx, class)
+                    && ![Modifiers::OPEN, Modifiers::ABSTRACT, Modifiers::SEALED]
+                        .into_iter()
+                        .any(|modifier| modifiers.contains(modifier))
+        }
+        _ => false,
+    }
 }
 
 /// Whether Kotlin source declares the class `tid`, which is final unless it
@@ -6721,19 +6723,21 @@ pub(super) fn resolve_when_shorthand<'db>(
         Some(inferred)
     };
 
-    let scrutinee_name = scrutinee_tid
-        .fqn(ctx.db)
-        .class_path
-        .last()
-        .map(|s| SmolStr::new(s.as_str()))
-        .unwrap_or_else(|| SmolStr::new("?"));
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KContextSensitiveResolutionAmbiguity,
-            ctx.expr_diagnostic_range(expr_id),
-            [scrutinee_name, name],
-        ));
+    if ctx.kotlinc_has(vlie_common::KotlincChange::ContextSensitiveAmbiguity) {
+        let scrutinee_name = scrutinee_tid
+            .fqn(ctx.db)
+            .class_path
+            .last()
+            .map(|s| SmolStr::new(s.as_str()))
+            .unwrap_or_else(|| SmolStr::new("?"));
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KContextSensitiveResolutionAmbiguity,
+                ctx.expr_diagnostic_range(expr_id),
+                [scrutinee_name, name],
+            ));
+    }
     Some(ordinary.unwrap_or_else(|| ctx.error_ty()))
 }
 

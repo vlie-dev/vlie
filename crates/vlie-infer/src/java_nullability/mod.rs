@@ -22,7 +22,7 @@ mod source_scopes;
 
 use smol_str::SmolStr;
 use vlie_common::{
-    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings,
+    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, KotlincChange,
     is_known_jsr305_qualifier_fqn,
 };
 use vlie_def::{Annotation, JavaNullabilityAnnotation, MemberItem, MemberNullability, TypeRef};
@@ -254,7 +254,9 @@ pub(crate) fn enhance_java_field_type<'db>(
 /// rule to explicit type arguments of a Java generic call: before Kotlin 2.4
 /// (or when the feature is disabled), an explicit nullable type argument `T?`
 /// is made flexible (`T!`) with an [`WarningEnhancementOrigin::ExplicitTypeArgument`]
-/// enhancement carrying `T?` so downstream mismatches report `K12016`.
+/// enhancement carrying `T?` so downstream mismatches report `K12016`. A
+/// compiler without [`KotlincChange::ExplicitNullableJavaTypeArgument`] warns
+/// about none of them.
 pub(crate) fn adapt_explicit_java_type_args<'db>(
     ctx: &InferenceContext<'db>,
     callee_is_java: bool,
@@ -270,17 +272,20 @@ pub(crate) fn adapt_explicit_java_type_args<'db>(
     witnesses
         .iter()
         .map(|&w| {
-            if w.nullability(ctx.db) == Nullability::Nullable {
-                w.without_warning_enhancement(ctx.db)
-                    .with_top_nullability(ctx.db, Nullability::Unknown)
-                    .with_warning_enhancement(
-                        ctx.db,
-                        w,
-                        WarningEnhancementOrigin::ExplicitTypeArgument,
-                    )
-            } else {
-                w
+            if w.nullability(ctx.db) != Nullability::Nullable {
+                return w;
             }
+            let flexible = w
+                .without_warning_enhancement(ctx.db)
+                .with_top_nullability(ctx.db, Nullability::Unknown);
+            if !versions.kotlinc_has(KotlincChange::ExplicitNullableJavaTypeArgument) {
+                return flexible;
+            }
+            flexible.with_warning_enhancement(
+                ctx.db,
+                w,
+                WarningEnhancementOrigin::ExplicitTypeArgument,
+            )
         })
         .collect()
 }

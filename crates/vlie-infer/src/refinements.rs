@@ -17,15 +17,15 @@ pub(crate) use vlie_hir::{NarrowTarget, Narrowing};
 use vlie_salsa::Db;
 use vlie_types::{Type, TypeKind};
 
-use crate::subtype_checker::SubtypeChecker;
-
 pub(crate) use self::conditions::{
     equality_non_null_subject, expr_never_completes, extract_narrowings,
+    is_non_null_equality_literal, null_comparison_subject,
 };
 pub(crate) use self::facts::{
     NarrowingVec, bool_literal, elvis_non_null_facts, excludes_null, is_non_null_bool,
     non_null_facts, place_read, resolve_local, type_facts,
 };
+pub use self::join::checker_for;
 pub(crate) use self::join::common_facts;
 pub(crate) use self::writes::{
     CaptureValueSnapshot, CapturedLocals, LocalRead, collect_assigned_targets,
@@ -796,10 +796,7 @@ fn apply_narrowing<'db>(
             } else {
                 ty
             };
-            let mut owners = FxHashSet::default();
-            crate::infer::constraints::collect_type_variable_owners(db, ty, &mut owners);
-            crate::infer::constraints::collect_type_variable_owners(db, *narrow_ty, &mut owners);
-            let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
+            let mut checker = checker_for(db, view, [ty, *narrow_ty]);
             if checker.is_subtype(*narrow_ty, ty) {
                 *narrow_ty
             } else {

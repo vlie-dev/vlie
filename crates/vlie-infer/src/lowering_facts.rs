@@ -281,7 +281,8 @@ pub(crate) struct LoweringFactsInput<'a, 'db> {
     pub(crate) db: &'db dyn Db,
     pub(crate) file: FileId,
     pub(crate) view: vlie_def::ClassViewKey<'db>,
-    pub(crate) is_java: bool,
+    /// The conversion rule of the body's language and compiler.
+    pub(crate) sam_rule: SamRule,
     pub(crate) body: &'a vlie_hir::Body<'db>,
     pub(crate) expr_types: &'a [Option<Type<'db>>],
     pub(crate) solved_postponed: &'a FxHashMap<InferVarId, Type<'db>>,
@@ -319,7 +320,7 @@ pub(crate) fn extract_lowering_facts<'db>(
         db,
         file,
         view,
-        is_java,
+        sam_rule,
         body,
         expr_types,
         solved_postponed,
@@ -348,11 +349,7 @@ pub(crate) fn extract_lowering_facts<'db>(
         discarded_lambda_values,
     } = input;
 
-    let sam_rule = if is_java {
-        SamRule::Java
-    } else {
-        SamRule::Kotlin
-    };
+    let is_java = !sam_rule.is_kotlin();
     let unit_ty = if is_java {
         Type::new_unit(db)
     } else {
@@ -610,7 +607,7 @@ pub(crate) fn extract_lowering_facts<'db>(
             classify_value_coercions(
                 db,
                 view,
-                is_java,
+                sam_rule,
                 from,
                 target,
                 conv.constant_narrowing,
@@ -626,7 +623,7 @@ pub(crate) fn extract_lowering_facts<'db>(
             let target = ground_opt(target, "a call argument target");
             if let Some(from) = expr_type_at(arg_expr) {
                 per_expr.clear();
-                classify_value_coercions(db, view, is_java, from, target, false, &mut per_expr);
+                classify_value_coercions(db, view, sam_rule, from, target, false, &mut per_expr);
                 for c in per_expr.drain(..) {
                     coercion_entries.push((arg_expr, c));
                 }
@@ -637,7 +634,7 @@ pub(crate) fn extract_lowering_facts<'db>(
         let target = ground_opt(target, "an operator operand target");
         if let Some(from) = expr_type_at(operand_expr) {
             per_expr.clear();
-            classify_value_coercions(db, view, is_java, from, target, false, &mut per_expr);
+            classify_value_coercions(db, view, sam_rule, from, target, false, &mut per_expr);
             for c in per_expr.drain(..) {
                 coercion_entries.push((operand_expr, c));
             }
@@ -840,7 +837,7 @@ pub(crate) fn is_coercion_error<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
 pub(crate) fn classify_value_coercions<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    is_java: bool,
+    sam_rule: SamRule,
     from: Type<'db>,
     to: Type<'db>,
     constant_narrowing: bool,
@@ -857,10 +854,10 @@ pub(crate) fn classify_value_coercions<'db>(
         return;
     }
 
-    if is_java {
-        classify_java_coercions(db, view, from, to, constant_narrowing, out);
+    if sam_rule.is_kotlin() {
+        classify_kotlin_coercions(db, view, sam_rule, from, to, out);
     } else {
-        classify_kotlin_coercions(db, view, from, to, out);
+        classify_java_coercions(db, view, from, to, constant_narrowing, out);
     }
 }
 
@@ -987,11 +984,12 @@ fn classify_java_coercions<'db>(
 fn classify_kotlin_coercions<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
+    sam_rule: SamRule,
     from: Type<'db>,
     to: Type<'db>,
     out: &mut Vec<Coercion<'db>>,
 ) {
-    let mut checker = SubtypeChecker::new(db, view).with_sam_rule(SamRule::Kotlin);
+    let mut checker = SubtypeChecker::new(db, view).with_sam_rule(sam_rule);
     let kotlin_prim = |ty: Type<'db>| {
         crate::kotlin_view::primitive_of(db, ty)
             .or_else(|| crate::kotlin_view::primitive_of_kotlin_class(db, ty))
@@ -1019,7 +1017,7 @@ fn classify_kotlin_coercions<'db>(
         )
     );
     let sam_conversion = matches!(from.kind(db), TypeKind::Function { .. })
-        && is_valid_sam_target(db, view, to, SamRule::Kotlin);
+        && is_valid_sam_target(db, view, to, sam_rule);
 
     if !same_prim_platform_unbox
         && !suspend_conversion

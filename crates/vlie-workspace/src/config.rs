@@ -46,6 +46,7 @@ pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
         java_release: default.java_release,
         java_compiler: detected.max(java),
         kotlin_features: default.kotlin_features,
+        kotlin_compiler: default.kotlin_compiler,
     };
     db.set_language_versions(
         LanguageVersions::builder(overrides, default)

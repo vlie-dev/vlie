@@ -170,6 +170,7 @@ inapplicable.
 | `K46001` | `unresolved-value`            | `unknown`    | An unresolved expression supplies no platform type fact.                                                                                 |
 | `K46001` | `warning-enhancement`         | `near-miss`  | Java warning enhancement defers to the compiler-parity nullability warnings.                                                             |
 | `K46001` | `when-platform-branches`      | `fires`      | A when with subject binding joins platform branches at return, expression body, initializer and assignment sites.                        |
+| `K46001` | `platform-type`               | `fires`      | A compiler that ignores the Java annotation leaves a platform type.                                                                      |
 
 ## Failure paths
 

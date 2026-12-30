@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_common::{FileId, JavaNullabilitySettings, KotlinFeatures, KotlinVersion, TargetPlatform};
+use vlie_common::{
+    FileId, JavaNullabilitySettings, KotlinCompilerVersion, KotlinFeatures, KotlinVersion,
+    KotlincChange, TargetPlatform,
+};
 
 use crate::Db;
 
@@ -23,6 +26,10 @@ pub struct KotlinPluginConfig {
 /// The effective invocation captured by the build for one source set.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct KotlincOptions {
+    /// The version of the compiler the build runs, which no argument states:
+    /// the Kotlin Gradle or Maven plugin's, or `None` where the build gives
+    /// none.
+    pub compiler_version: Option<KotlinCompilerVersion>,
     /// Kotlin language version.
     pub language_version: Option<KotlinVersion>,
     /// Available Kotlin API version.
@@ -263,9 +270,14 @@ pub fn kotlin_api_version(db: &dyn Db, file: FileId) -> KotlinVersion {
 /// Effective Java nullability annotation settings for `file`'s compilation.
 pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> JavaNullabilitySettings {
     let versions = crate::resolve_target_versions(db, file);
-    match kotlinc_options_of(db, file) {
+    let settings = match kotlinc_options_of(db, file) {
         Some(options) => options.java_nullability_settings(versions.kotlin),
         None => JavaNullabilitySettings::for_version(versions.kotlin),
+    };
+    JavaNullabilitySettings {
+        mutability_annotations: versions.kotlinc_has(KotlincChange::JavaMutabilityAnnotations),
+        jakarta_annotations: versions.kotlinc_has(KotlincChange::JakartaAnnotations),
+        ..settings
     }
 }
 
@@ -399,6 +411,54 @@ mod tests {
             .set_compilations(fixture.db_mut())
             .to(invocation(&["-Xcontext-parameters".into()]));
         assert!(enabled(fixture.db()));
+    }
+
+    #[test]
+    fn a_compilation_carries_its_compiler_version() {
+        use std::collections::BTreeMap;
+        use vlie_common::{KotlinCompilerVersion, KotlincChange};
+        let mut fixture = crate::TestDb::new();
+        let (_, file) = fixture.add_kotlin("fun read() = 1");
+        fixture.seal_workspace();
+        let id = crate::CompilationId {
+            module: "app".into(),
+            name: "main".into(),
+        };
+        let mut compile = |release: Option<&str>| {
+            let options = KotlincOptions {
+                compiler_version: release.and_then(KotlinCompilerVersion::of_release),
+                ..KotlincOptions::parse(&["-language-version".into(), "2.2".into()])
+            };
+            let table = crate::FileCompilations::new(
+                fixture.db(),
+                BTreeMap::from([(file, id.clone())]),
+                BTreeMap::from([(
+                    id.clone(),
+                    crate::Compilation {
+                        kotlinc: Some(Arc::new(options)),
+                        ..Default::default()
+                    },
+                )]),
+            );
+            fixture.db_mut().set_file_compilations(table);
+            let versions = crate::resolve_target_versions(fixture.db(), file);
+            assert_eq!(versions.kotlin, KotlinVersion::V2_2);
+            let settings = java_nullability_settings_of(fixture.db(), file);
+            assert_eq!(
+                settings.mutability_annotations,
+                versions.kotlinc_has(KotlincChange::JavaMutabilityAnnotations)
+            );
+            (versions.kotlin_compiler, settings.mutability_annotations)
+        };
+        assert_eq!(
+            compile(Some("2.2.21")),
+            (Some(KotlinCompilerVersion::new(2, 2, 21)), false)
+        );
+        assert_eq!(
+            compile(Some("2.4.0")),
+            (Some(KotlinCompilerVersion::new(2, 4, 0)), true)
+        );
+        assert_eq!(compile(None), (None, true));
     }
 
     #[test]

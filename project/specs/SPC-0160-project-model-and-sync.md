@@ -18,6 +18,7 @@ states:
     REQ-1130,
     REQ-1131,
     REQ-1132,
+    REQ-1176,
     REQ-9775,
     REQ-9504,
     REQ-9506,
@@ -1112,23 +1113,34 @@ A missing required platform is reported against each affected
 compilation and marks its classpath incomplete. An installed SDK for a
 different API level cannot satisfy that platform requirement.
 
+`kotlin_version` is the version of the Kotlin compiler that builds the
+module, with its patch number: in Gradle the `compilerVersion` of the
+`kotlin` extension where the build sets one, else the version of the
+Kotlin Gradle plugin, and in Maven the version of `kotlin-maven-plugin`.
+The two are read apart, so a plugin whose version can't be read leaves a
+stated `compilerVersion` in place. It stays absent where the build
+states neither, or states a `compilerVersion` that can't be read.
+Bootstrap reads it into the Kotlin options of each compilation of the
+module (`KotlincOptions::compiler_version`), where an absent or
+unreadable version is an unknown compiler (SPC-0180, REQ-1176).
+
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
-compiler versions, arguments, JVM target, plugins and plugin options and
-checks for KAPT executions. Source directories declared on
-`kotlin-maven-plugin` executions are classified per execution by the
-execution's goals and unioned by compilation role: main compilation and
-processing goals (`compile`, `kapt`, `js`, `metadata`) contribute to the
-main compilation, `test-*` goals (`test-compile`, `test-kapt`,
-`test-js`, `test-metadata`) contribute to the test compilation, and
-non-compilation utility goals such as `script` or executions without
-`<goals>` contribute to neither. An execution with `<sourceDirs>`
-contributes those directories, while an execution without `<sourceDirs>`
-(or a role with no matching executions) contributes the role's default
-roots (`src/main/kotlin` or `src/test/kotlin` plus existing Java roots
-of that role), so a `kapt` or `test-kapt` execution with `<sourceDirs>`
-never drops the default Kotlin root of a `compile` or `test-compile`
-execution without `<sourceDirs>`. Kotlin source directories under the
-module's build directory are marked `generated: true`. Maven applies the
+arguments, JVM target, plugins and plugin options and checks for KAPT
+executions. Source directories declared on `kotlin-maven-plugin`
+executions are classified per execution by the execution's goals and
+unioned by compilation role: main compilation and processing goals
+(`compile`, `kapt`, `js`, `metadata`) contribute to the main
+compilation, `test-*` goals (`test-compile`, `test-kapt`, `test-js`,
+`test-metadata`) contribute to the test compilation, and non-compilation
+utility goals such as `script` or executions without `<goals>`
+contribute to neither. An execution with `<sourceDirs>` contributes
+those directories, while an execution without `<sourceDirs>` (or a role
+with no matching executions) contributes the role's default roots
+(`src/main/kotlin` or `src/test/kotlin` plus existing Java roots of that
+role), so a `kapt` or `test-kapt` execution with `<sourceDirs>` never
+drops the default Kotlin root of a `compile` or `test-compile` execution
+without `<sourceDirs>`. Kotlin source directories under the module's
+build directory are marked `generated: true`. Maven applies the
 effective execution arguments once, resolves generated KAPT directories
 relative to each module and grants test compilations friend access to
 main. The plugin's `languageVersion` and `apiVersion` default to the

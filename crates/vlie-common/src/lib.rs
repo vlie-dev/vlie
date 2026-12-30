@@ -75,6 +75,7 @@ mod jvm_string;
 pub mod kmp;
 mod kotlin_features;
 pub mod kotlin_testdata;
+mod kotlinc_changes;
 mod language;
 pub mod memory;
 mod path;
@@ -133,6 +134,7 @@ pub use kotlin_testdata::{
     KotlinTestSectionKind, parse_kotlin_testdata, split_kotlin_testdata_sections,
     strip_kotlin_diagnostic_markers,
 };
+pub use kotlinc_changes::{KotlinCompilerVersion, KotlincChange};
 pub use language::{Language, is_java_module_info_path};
 pub use path::{
     Backslash, RootSpelling, below_logical_root, configured_user_cache_dir, join_path,

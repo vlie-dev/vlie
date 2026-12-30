@@ -10,6 +10,7 @@ mod branches;
 mod call;
 mod callable_ref;
 mod candidate;
+mod captured_type;
 mod checked;
 mod class_facts;
 mod class_ref;
@@ -23,6 +24,7 @@ mod deprecation;
 mod drive;
 mod dsl_scope;
 mod entry;
+mod equality;
 mod expr;
 mod extension;
 mod extension_property;
@@ -69,10 +71,12 @@ mod tests;
 pub(crate) use call::substitute_solved_infer_vars;
 pub(crate) use call::{DiamondSelection, extensions_in_scope, owner_is_java};
 pub(crate) use candidate::Candidate;
+pub(crate) use captured_type::captured_subjects;
 pub(crate) use checked::check_exceptions;
 pub(crate) use deprecation::check_deprecated_uses;
 pub(crate) use dsl_scope::check_dsl_scopes;
 pub(crate) use entry::walk_body;
+pub(crate) use equality::{Equality, equal_type_facts};
 pub use extension::{
     ExtensionKind, ExtensionOverload, ImplicitReceivers, callables_applicable_to_call,
     extension_overloads, extensions_accepting, implicit_receivers_at,

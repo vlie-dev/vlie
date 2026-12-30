@@ -798,6 +798,13 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) serializable_functions: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceResult::compound_assign_operator`].
     pub(crate) compound_assign_operators: FxHashMap<ExprId<'db>, vlie_hir::CompoundAssignOperator>,
+    /// The result of each Kotlin call whose own type arguments hold a
+    /// captured type, before the published type approximates it.
+    pub(crate) captured_results: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// The places that the conditions of the entries typed so far wrote, by
+    /// the `when` whose subject they test.
+    pub(crate) condition_writes:
+        FxHashMap<ExprId<'db>, FxHashSet<crate::refinements::NarrowTarget<'db>>>,
     /// See [`vlie_hir::InferenceExtras::ruled_out`].
     pub(crate) ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir::Narrowing<'db>]>>,
     /// The `when`s of `ruled_out` whose subject is a local that a closure
@@ -1182,8 +1189,13 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn sam_rule(&self) -> crate::subtype_checker::SamRule {
         crate::subtype_checker::SamRule::of(
             self.file_import_map.language,
-            vlie_salsa::resolve_target_versions(self.db, self.file).kotlin,
+            &vlie_salsa::resolve_target_versions(self.db, self.file),
         )
+    }
+
+    /// Whether the kotlinc that builds this body's file has `change`.
+    pub(crate) fn kotlinc_has(&self, change: vlie_common::KotlincChange) -> bool {
+        vlie_salsa::resolve_target_versions(self.db, self.file).kotlinc_has(change)
     }
 
     /// The modifiers of the method at `member_index` of `owner`, read from
@@ -1467,6 +1479,8 @@ impl<'db> InferenceContext<'db> {
             functional_targets: FxHashMap::default(),
             serializable_functions: FxHashSet::default(),
             compound_assign_operators: FxHashMap::default(),
+            captured_results: FxHashMap::default(),
+            condition_writes: FxHashMap::default(),
             ruled_out: FxHashMap::default(),
             ruled_out_locals: FxHashMap::default(),
             operator_resolutions: FxHashMap::default(),
@@ -2122,6 +2136,11 @@ impl<'db> InferenceContext<'db> {
         let db = self.db;
         let view = self.view;
         let kotlin = self.file_import_map.language.is_kotlin();
+        let captured_subjects = if kotlin {
+            crate::walk::captured_subjects(&self)
+        } else {
+            Vec::new()
+        };
         // A callback may use its enclosing invocation's capture throughout
         // attribution. Project that capture only when publishing the body's
         // types, after the call and its callback have been checked together.
@@ -2232,6 +2251,7 @@ impl<'db> InferenceContext<'db> {
         );
 
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
+        let sam_rule = self.sam_rule();
 
         for (when, (owner, binding, read)) in std::mem::take(&mut self.ruled_out_locals) {
             if self.local_read_unstable(owner, binding, &read, |lambda| {
@@ -2619,7 +2639,7 @@ impl<'db> InferenceContext<'db> {
                     db,
                     file: self.file,
                     view: self.view,
-                    is_java: self.file_import_map.language == vlie_common::Language::Java,
+                    sam_rule,
                     body: &self.bwsm.body,
                     expr_types: &expr_types,
                     solved_postponed: &solved_postponed,
@@ -2739,6 +2759,7 @@ impl<'db> InferenceContext<'db> {
                 self.implicit_return_calls.into_iter().collect(),
             ),
             ruled_out: SparseMap::from_entries(self.ruled_out.into_iter().collect()),
+            captured_subjects: SparseSet::from_keys(captured_subjects),
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),
             ),

@@ -9,7 +9,7 @@ use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
 use vlie_types::Type;
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
-use crate::walk::resolve_narrow_target;
+use crate::walk::{Equality, resolve_narrow_target};
 
 use super::{
     NarrowTarget, Narrowing, NarrowingVec, bool_literal, collect_assigned_targets, common_facts,
@@ -255,6 +255,34 @@ fn boolean_comparison<'db>(
     }
 }
 
+/// The operand that a comparison tests for `null`: the other one is the
+/// literal or, in Kotlin, has the type `Nothing?`.
+pub(crate) fn null_comparison_subject<'db>(
+    ctx: &InferenceContext<'db>,
+    lhs: ExprId<'db>,
+    rhs: ExprId<'db>,
+) -> Option<ExprId<'db>> {
+    let exprs = &ctx.bwsm.body.exprs;
+    if is_null_expr(lhs, exprs) {
+        return Some(rhs);
+    }
+    if is_null_expr(rhs, exprs) {
+        return Some(lhs);
+    }
+    let is_null = |operand| {
+        ctx.fim().language != Language::Java
+            && ctx
+                .table
+                .peek_resolved(&ctx.expr_ty(operand), ctx.db)
+                .is_some_and(|ty| ty.is_nullable_nothing(ctx.db))
+    };
+    if is_null(lhs) {
+        Some(rhs)
+    } else {
+        is_null(rhs).then_some(lhs)
+    }
+}
+
 /// The operand proved non-null on the equal outcome of a comparison.
 /// A non-null literal proves the other operand independently of its type.
 /// For two non-literals, Kotlin requires exactly one non-null typed operand.
@@ -286,7 +314,10 @@ pub(crate) fn equality_non_null_subject<'db>(
 /// Kotlin lowers both strings and templates as concatenations. Only the
 /// synthetic string parts are literal text; interpolated expressions have
 /// their own source ranges, even when they are literals themselves.
-fn is_non_null_equality_literal<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db>) -> bool {
+pub(crate) fn is_non_null_equality_literal<'db>(
+    ctx: &InferenceContext<'db>,
+    operand: ExprId<'db>,
+) -> bool {
     match &ctx.bwsm.body.exprs[operand] {
         Expr::Literal(lit) => !matches!(lit.kind, vlie_hir::LiteralKind::Null),
         Expr::StringConcat(parts) => parts.iter().all(|part| {
@@ -406,14 +437,7 @@ fn atomic_facts<'db>(
             op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
         } => {
             let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
-            let subject = if is_null_expr(*lhs, &body.exprs) {
-                Some(*rhs)
-            } else if is_null_expr(*rhs, &body.exprs) {
-                Some(*lhs)
-            } else {
-                None
-            };
-            if let Some(subject) = subject {
+            if let Some(subject) = null_comparison_subject(ctx, *lhs, *rhs) {
                 facts.outcome(!equal).extend(non_null_facts(ctx, subject));
                 if let Some(target) = resolve_narrow_target(ctx, subject) {
                     if let NarrowTarget::Local(local) = target
@@ -428,6 +452,10 @@ fn atomic_facts<'db>(
                         .outcome(equal)
                         .extend(contract.on_null.iter().cloned());
                 }
+                // The right operand can assign the place the left one read.
+                if subject == *lhs {
+                    facts.clear_written(&collect_assigned_targets(ctx, *rhs));
+                }
             } else {
                 if let Some(subject) = equality_non_null_subject(ctx, lhs, rhs) {
                     facts.outcome(equal).extend(non_null_facts(ctx, subject));
@@ -435,6 +463,13 @@ fn atomic_facts<'db>(
                         facts.clear_written(&collect_assigned_targets(ctx, *rhs));
                     }
                 }
+                let equality = match op {
+                    BinaryOp::RefEq | BinaryOp::RefNe => Equality::Identity,
+                    _ => Equality::Structural,
+                };
+                let (of_left, of_right) = crate::walk::equal_type_facts(ctx, *lhs, *rhs, equality);
+                facts.outcome(equal).extend(of_left);
+                facts.outcome(equal).extend(of_right);
                 // Where the operands compared unequal, each place among them
                 // is not the value of the other.
                 if ctx.fim().language != Language::Java {

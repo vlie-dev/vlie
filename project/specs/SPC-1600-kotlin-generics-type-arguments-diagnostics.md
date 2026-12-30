@@ -430,6 +430,9 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
   variance of a non-invariant type parameter. A star projection has no
   variance. (REQ-6041)
 - Level: `Warning`, `DiagnosticTag::Unnecessary`.
+- Compiler release: a compiler before 2.0.20 checks the types that
+  declarations state for themselves, and not a type that an expression,
+  a `when` condition, a receiver, a bound or a getter names (SPC-0180).
 - Message:
   `"Projection '{0}' is redundant: type parameter '{1}' is already declared '{0}'. Remove the projection."`
 - Emission: semantic analysis
@@ -640,6 +643,7 @@ coverage (`REQ-9433`).
 | `K09018` | `unannotated-expression`                                           | fires      | The warning on an unannotated expression survives a neighboring suppression.                      |
 | `K09018` | `unsuppressed-sibling`                                             | fires      | A sibling outside the suppression scope still reports.                                            |
 | `K09018` | `vlie-code-remains-case-sensitive`                                 | fires      | A differently cased Vlie code does not suppress the warning.                                      |
+| `K09018` | `declared-type`                                                    | fires      | A compiler before 2.0.20 reports it in the types that declarations state.                         |
 
 ## Failure paths
 

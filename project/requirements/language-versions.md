@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: language-versions
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Language Versions requirements
@@ -81,6 +81,69 @@ libraries Vlie reads. Class files, `@Metadata` annotations and
 `.kotlin_module` files written by any Kotlin release from 1.0 on MUST be
 read, and no reader may refuse or skip metadata because its version is
 old.
+
+## REQ-1176
+
+- class: functional
+- status: approved
+- revised: 2026-12-30
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
+  crates/vlie-project/src/sync/maven/compilation_tests.rs,
+  crates/vlie-project/src/sync/maven/pom_tests.rs,
+  crates/vlie-salsa/src/kotlinc_options.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs]
+
+The project model MUST record the version of the Kotlin compiler that
+builds each module of a Gradle or Maven project, from the Kotlin plugin
+of the build or the compiler version the build sets, and each Kotlin
+compilation MUST carry it. Where the build doesn't state it, the version
+MUST be unknown.
+
+## REQ-1177
+
+- class: functional
+- status: approved
+- revised: 2026-12-30
+- verification: behavioural
+- tests: [crates/vlie-common/src/java_nullability.rs,
+  crates/vlie-common/src/kotlinc_changes.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConflictingModifiers_inline_value_before_compiler_2_1_20.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/DuplicateSuspendModifier_type_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_update_before_compiler_2_0_10.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_before_compiler_2_3.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_lambda_to_sealed_java_interface_before_compiler_2_5.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_types_of_declarations_in_compiler_2_0_10.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_types_of_expressions_before_compiler_2_0_20.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMultiple_before_compiler_2_3.kt,
+  tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_before_compiler_2_3_20.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jakarta_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_returned_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchWhenFlexibilityChanges_sam_constructor_before_compiler_2_0_20.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_inherited_default_before_compiler_2_1_20.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_before_compiler_2_4.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_inlined_default_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_called_before_compiler_2_2.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_called_in_compiler_2_2.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject_destructuring_before_compiler_2_0_20.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject_variable_in_compiler_2_0_10.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/InitializerRequiredForDestructuringDeclaration_when_subject_in_compiler_2_0_10.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_approximated_statement_in_compiler_2_1_10.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_captured_statement_before_compiler_2_1_20.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_captured_statement_in_compiler_2_1_20.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_compound_statement_at_language_version_2_0.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_narrowed_class_statement_in_compiler_2_1_10.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_expression_in_compiler_2_1_10.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_statement_before_compiler_2_1_20.kt]
+
+A diagnostic that kotlinc reports from one of its releases on, at an
+unchanged language version, MUST be withheld from a compilation with an
+older compiler. It MUST be reported for that release and a newer one,
+and for an unknown compiler unless every compiler that accepts the
+language version is older.
 
 ## REQ-1980
 

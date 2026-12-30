@@ -199,6 +199,9 @@ Every code in this theme has `Error` severity and is non-configurable.
   `private`, `protected` or package-private access, in source or in a
   class file, may hide it (`REQ-9971`). Where the getter is hidden too,
   the write reports `K04002` for it and no `K04003`.
+- **Compiler release**: The write of a compound assignment, `++` or `--`
+  is reported for a compiler from 2.0.10 on, and `=` for every one
+  (SPC-0180).
 - **Message**:
   `"Cannot assign to '{0}': its setter is {1} in '{2}'. Widen the setter visibility, or assign where the setter is visible."`
 - **Emission**: Type inference (`vlie-infer`).

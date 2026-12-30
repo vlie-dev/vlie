@@ -614,7 +614,7 @@ diagnostics! {
     KUnsafeCallableReference = "K12011" => kotlinc["UNSAFE_CALLABLE_REFERENCE"], "Bound callable reference on a nullable receiver of type '{0}'. Assert non-null, or guard before '::'.";
     /// A Java nullability or mutability annotation in warning mode rejects an
     /// expression's type where the flexible Java type still fits.
-    KTypeMismatchBasedOnJavaAnnotations = "K12013" => kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"], "Java type mismatch: inferred type is '{0}', but '{1}' was expected.",
+    KTypeMismatchBasedOnJavaAnnotations = "K12013" => kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS", "NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"], "Java type mismatch: inferred type is '{0}', but '{1}' was expected.",
         level = Warning;
     /// A member or extension call targets a flexible Java receiver whose
     /// warning-mode Java nullability annotation marks it nullable.

@@ -7,7 +7,7 @@
 //! See `project/specs/SPC-0180-target-language-versions.md` for the version
 //! catalog and the rationale behind the floor each type enforces.
 
-use crate::KotlinFeatures;
+use crate::{KotlinCompilerVersion, KotlinFeatures, KotlincChange};
 
 /// A Java language version (e.g. `8`, `11`, `17`, `21`).
 ///
@@ -511,18 +511,13 @@ impl KotlinVersion {
     /// `"2.1.20"`, `"1.9.0-RC"` or `"2.0"`: its major and minor numbers.
     /// Accepts two or three numeric components and an optional release suffix.
     pub fn of_release(s: &str) -> Option<Self> {
-        let version = s.split_once('-').map_or(s, |(version, _)| version);
-        let mut parts = version.split('.');
-        let major = parts.next()?;
-        let minor = parts.next()?;
-        if let Some(patch) = parts.next()
-            && (patch.is_empty()
-                || !patch.bytes().all(|b| b.is_ascii_digit())
-                || parts.next().is_some())
-        {
-            return None;
-        }
-        Some(Self::new(major.parse().ok()?, minor.parse().ok()?))
+        KotlinCompilerVersion::of_release(s).map(KotlinCompilerVersion::language_version)
+    }
+
+    /// The first kotlinc release that refuses this language version, if one
+    /// does: 2.5.0 accepts none before 2.2.
+    pub fn refused_from(self) -> Option<KotlinCompilerVersion> {
+        (self < Self::V2_2).then_some(KotlinCompilerVersion::new(2, 5, 0))
     }
 
     /// The language version kotlinc's arguments `args` select through
@@ -579,9 +574,25 @@ pub struct TargetVersions {
     /// or off by name, which decide the level of a diagnostic whose level
     /// depends on one (REQ-3418).
     pub kotlin_features: KotlinFeatures,
+    /// The version of the kotlinc that builds the code, or `None` where the
+    /// build doesn't state it. It decides which changes kotlinc made at an
+    /// unchanged language version apply ([`Self::kotlinc_has`]).
+    pub kotlin_compiler: Option<KotlinCompilerVersion>,
 }
 
 impl TargetVersions {
+    /// Whether the kotlinc that builds the code has `change`. An unknown
+    /// compiler counts as the newest one that accepts the language version.
+    pub fn kotlinc_has(&self, change: KotlincChange) -> bool {
+        match self.kotlin_compiler {
+            Some(compiler) => compiler >= change.since(),
+            None => self
+                .kotlin
+                .refused_from()
+                .is_none_or(|refusing| change.since() < refusing),
+        }
+    }
+
     /// Whether the Kotlin language feature `feature` is enabled for code
     /// compiled under these versions.
     pub fn kotlin_feature_enabled(&self, feature: &str) -> bool {

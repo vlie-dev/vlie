@@ -194,6 +194,16 @@ fn kotlin_module_name_is_an_explicit_compilation_input() {
 }
 
 #[test]
+fn kotlin_compiler_names_one_release() {
+    let header = FixtureHeader::parse("//! kotlin-compiler: 2.4.20\n").unwrap();
+    assert_eq!(header.kotlin_compiler.as_deref(), Some("2.4.20"));
+    assert!(FixtureHeader::parse("//! kotlin-compiler: newest\n").is_err());
+    assert!(
+        FixtureHeader::parse("//! kotlin-compiler: 2.4.20\n//! kotlin-compiler: 2.4.21\n").is_err()
+    );
+}
+
+#[test]
 fn wextra_is_a_kotlin_argument() {
     let header = FixtureHeader::parse("//! options: -Wextra -nowarn\n").unwrap();
     assert_eq!(header.options, ["-nowarn"]);
