@@ -10,6 +10,7 @@ mod branches;
 mod call;
 mod callable_ref;
 mod candidate;
+mod captured_type;
 mod checked;
 mod class_facts;
 mod class_ref;
@@ -23,6 +24,7 @@ mod deprecation;
 mod drive;
 mod dsl_scope;
 mod entry;
+mod equality;
 mod expr;
 mod extension;
 mod extension_property;
@@ -51,6 +53,7 @@ mod operator_call;
 mod operator_report;
 mod operator_selection;
 mod overload;
+mod pcla;
 mod processor_facts;
 mod property;
 mod receiver_bounds;
@@ -69,10 +72,12 @@ mod tests;
 pub(crate) use call::substitute_solved_infer_vars;
 pub(crate) use call::{DiamondSelection, extensions_in_scope, owner_is_java};
 pub(crate) use candidate::Candidate;
+pub(crate) use captured_type::captured_subjects;
 pub(crate) use checked::check_exceptions;
 pub(crate) use deprecation::check_deprecated_uses;
 pub(crate) use dsl_scope::check_dsl_scopes;
 pub(crate) use entry::walk_body;
+pub(crate) use equality::{Equality, equal_type_facts};
 pub use extension::{
     ExtensionKind, ExtensionOverload, ImplicitReceivers, callables_applicable_to_call,
     extension_overloads, extensions_accepting, implicit_receivers_at,
@@ -92,6 +97,7 @@ pub(crate) use named_arguments::nameable_parameters;
 pub(crate) use narrow_places::resolve_narrow_target;
 pub(crate) use operator_call::convention_argument;
 pub(crate) use overload::{ReceiverSelection, explicit_type_arg_types};
+pub(crate) use pcla::{Pcla, complete_body_variables};
 pub(crate) use property::typing_body;
 pub(crate) use receivers::Reached;
 pub(crate) use serial_access::check_serializable_access;
@@ -111,4 +117,9 @@ pub(crate) fn capture_at_expression<'db>(
         ty,
         vlie_types::CaptureSite::Expression(id.into_raw().into_u32()),
     )
+}
+
+/// Stable identity of a postponed call parameter for publication diagnostics.
+pub(crate) fn postponed_id(call: vlie_hir::ExprId<'_>, index: u16) -> vlie_types::InferVarId {
+    vlie_types::InferVarId::new(call::mint_postponed_var_id(call, index))
 }

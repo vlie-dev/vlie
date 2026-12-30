@@ -33,6 +33,27 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
 
+/// The workflows of the repository that `name` calls, directly or through
+/// another one.
+fn called_workflows(name: &str) -> Result<BTreeSet<String>> {
+    let mut called = BTreeSet::new();
+    let mut pending = vec![name.to_owned()];
+    while let Some(name) = pending.pop() {
+        let workflow = jobs(&format!(".github/workflows/{name}.yml"))?;
+        for job in workflow.as_object().context("workflow jobs")?.values() {
+            let callee = text(job, "uses")
+                .strip_prefix("./.github/workflows/")
+                .and_then(|file| file.strip_suffix(".yml"));
+            if let Some(callee) = callee
+                && called.insert(callee.to_owned())
+            {
+                pending.push(callee.to_owned());
+            }
+        }
+    }
+    Ok(called)
+}
+
 /// The one step of `job` whose script contains `part`.
 fn running<'a>(job: &'a Value, part: &str) -> Result<&'a Value> {
     let mut found = steps(job)?
@@ -97,12 +118,14 @@ fn each_crate_job_downloads_the_archive_of_its_crate() -> Result<()> {
     let plan = running(build, "test-jobs \"${arguments[@]}\"")?;
     let run = text(plan, "run");
     assert!(
-        run.contains(r#"--archives "$RUNNER_TEMP/archives""#),
+        run.contains(r#"$RUNNER_TEMP/exact-build/archives/nextest-$crate.tar.zst"#),
         "{run}"
     );
     assert!(run.contains(r#"if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi"#));
-    // A pipe would hide a plan that failed.
-    assert!(!run.contains(" | "), "{run}");
+    // The plan must succeed before its selected archives are staged.
+    assert_eq!(plan["shell"], "bash");
+    assert!(run.contains(r#" > "$jobs/outputs""#));
+    assert!(!run.contains("--archives"));
     assert_eq!(plan["env"]["FULL"], "${{ inputs.full }}");
     let planned = position(&|step| step == plan);
     let uploaded = position(&|step| text(step, "uses") == format!("./{UPLOAD}"));
@@ -276,5 +299,265 @@ fn the_required_check_fails_with_any_test_job() -> Result<()> {
         ("binaries", "failure"),
         ("build-and-test", "skipped")
     ])?);
+    Ok(())
+}
+
+#[test]
+fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
+    let binaries = jobs(BINARIES)?;
+    let debug = &binaries["debug"];
+    assert_eq!(debug["env"]["CARGO_INCREMENTAL"], "0");
+    assert_eq!(debug["env"]["SCCACHE_CACHE_SIZE"], "2G");
+    assert_eq!(debug["env"]["SCCACHE_CACHE_PROC_MACROS"], "1");
+    let all = steps(debug)?;
+    let position = |prefix: &str| {
+        all.iter()
+            .position(|step| text(step, "uses").starts_with(prefix))
+    };
+    let restore_at = position("actions/cache/restore@").context("compiler restore")?;
+    let save_at = position("actions/cache/save@").context("compiler save")?;
+    let build_at = all
+        .iter()
+        .position(|step| text(step, "run").contains("cargo nextest list"))
+        .context("test build")?;
+    assert!(restore_at < build_at && build_at < save_at);
+    assert!(text(&all[build_at], "if").contains("steps.exact-build.outputs.hit != 'true'"));
+    assert_eq!(
+        all[restore_at]["with"]["path"],
+        all[save_at]["with"]["path"]
+    );
+    assert_eq!(
+        all[save_at]["with"]["key"],
+        "${{ steps.compiler-cache.outputs.cache-primary-key }}"
+    );
+    assert!(text(&all[save_at], "if").contains("github.ref == 'refs/heads/main'"));
+    assert!(text(running(debug, "--show-stats")?, "run").contains("GITHUB_STEP_SUMMARY"));
+    assert!(
+        steps(&binaries["release"])?
+            .iter()
+            .all(|step| !text(step, "uses").contains("cache"))
+    );
+
+    let ci = jobs(".github/workflows/ci.yml")?;
+    let warm = &ci["warm-compiler-cache"];
+    assert!(text(warm, "if").contains("github.event_name == 'push'"));
+    assert_eq!(warm["with"]["tests"], true);
+    assert_eq!(warm["with"]["cache-only"], true);
+    assert!(
+        !ci["ci"]["needs"]
+            .as_array()
+            .context("required jobs")?
+            .contains(&Value::from("warm-compiler-cache"))
+    );
+    let retire = &ci["retire-compiler-caches"];
+    assert!(text(retire, "if").contains("github.event_name == 'push'"));
+    let cleanup = text(running(retire, "actions/caches/$id")?, "run");
+    assert!(cleanup.contains(r#"startswith("debug-sccache-v1-")"#));
+    assert!(cleanup.contains(r#"if [ -z "$current" ]; then exit 0; fi"#));
+    assert!(cleanup.contains("GITHUB_STEP_SUMMARY"));
+    Ok(())
+}
+
+#[test]
+fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
+    let mut uncached = called_workflows("nightly")?;
+    for shared in called_workflows("ci")? {
+        uncached.remove(&shared);
+    }
+    assert!(uncached.contains("corpus"), "{uncached:?}");
+    uncached.extend(["release-build", "release-publish", "release-verify"].map(str::to_owned));
+    for name in uncached {
+        let workflow = jobs(&format!(".github/workflows/{name}.yml"))?;
+        for (job, value) in workflow.as_object().context("workflow jobs")? {
+            for step in value["steps"].as_array().into_iter().flatten() {
+                let uses = text(step, "uses");
+                assert!(
+                    !uses.starts_with("actions/cache") && !uses.starts_with("Swatinem/rust-cache"),
+                    "{name}/{job}: {uses}"
+                );
+                if uses.starts_with("jdx/mise-action") {
+                    assert_eq!(step["with"]["cache"], false, "{name}/{job}");
+                }
+                if uses.starts_with("actions/setup-node") {
+                    assert_eq!(step["with"]["package-manager-cache"], false, "{name}/{job}");
+                }
+            }
+        }
+    }
+    for name in ["editor-vscode", "editor-neovim"] {
+        let workflow = jobs(&format!(".github/workflows/{name}.yml"))?;
+        for step in steps(&workflow["end-to-end"])? {
+            let uses = text(step, "uses");
+            if uses.starts_with("actions/cache") || uses.starts_with("Swatinem/rust-cache") {
+                assert!(
+                    text(step, "if").contains("matrix.system == 'Linux'"),
+                    "{name}: {uses}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_build_skips_compilation_but_reselects_tests() -> Result<()> {
+    let binaries = jobs(BINARIES)?;
+    let debug = &binaries["debug"];
+    let find = text(running(debug, "actions/artifacts?name=")?, "run");
+    for input in [
+        "HEAD^{tree}",
+        "rustc -vV",
+        "GITHUB_REF",
+        "ImageVersion",
+        "RUSTFLAGS",
+        "TESTS",
+        "head_repository_id",
+        "head_sha",
+    ] {
+        assert!(find.contains(input), "missing exact build input {input}");
+    }
+    let restore = text(running(debug, "Workspace crate compilations: 0")?, "run");
+    assert!(restore.contains("archive-names"));
+    assert!(restore.contains("chmod +x"));
+    assert!(restore.contains("hit=true"));
+    let miss = "steps.exact-build.outputs.hit != 'true'";
+    for command in [
+        "cargo test --locked --workspace --no-run",
+        "cargo nextest list",
+        "--archives \"$RUNNER_TEMP/exact-build/archives\"",
+    ] {
+        assert!(
+            text(running(debug, command)?, "if").contains(miss),
+            "{command}"
+        );
+    }
+    let stage = running(debug, "test-jobs \"${arguments[@]}\"")?;
+    assert_eq!(stage["if"], "inputs.tests && !inputs.cache-only");
+    assert!(text(stage, "run").contains("--base"));
+    assert!(text(stage, "run").contains("nextest-$crate.tar.zst"));
+    let publish = steps(debug)?
+        .iter()
+        .find(|step| step["name"] == "Publish exact build")
+        .context("exact artifact")?;
+    assert_eq!(publish["with"]["retention-days"], 1);
+    assert_eq!(publish["with"]["path"], "${{ runner.temp }}/exact-build/");
+    assert!(text(publish, "if").contains(miss));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn exact_build_restore_preserves_executables_and_rejects_wrong_mode() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let binaries = jobs(BINARIES)?;
+    let restore = text(
+        running(&binaries["debug"], "Workspace crate compilations: 0")?,
+        "run",
+    );
+    // The staged binaries-only sibling must not be mistaken for a full
+    // workspace test build.
+    for (tests, full, expected) in [
+        ("false", false, "true"),
+        ("true", false, "false"),
+        ("true", true, "true"),
+    ] {
+        let runner = tempfile::tempdir()?;
+        let download = runner.path().join("exact-download");
+        fs::create_dir_all(download.join("binaries"))?;
+        for name in ["vlie", "vlied", "xtask"] {
+            let file = download.join("binaries").join(name);
+            fs::write(&file, b"binary")?;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
+        }
+        fs::write(download.join("key"), "debug-build-v1-test\n")?;
+        if full {
+            for name in ["vlie-corpus", "layers", "diagnostics"] {
+                fs::write(download.join("binaries").join(name), b"binary")?;
+            }
+            fs::write(download.join("tests.json"), "{}")?;
+            fs::create_dir(download.join("archives"))?;
+            fs::write(download.join("archive-names"), "nextest-vlie.tar.zst\n")?;
+            fs::write(download.join("archives/nextest-vlie.tar.zst"), b"archive")?;
+        }
+        let output = runner.path().join("output");
+        let summary = runner.path().join("summary");
+        assert!(
+            Command::new("bash")
+                .args(["-eo", "pipefail", "-c", restore])
+                .env("RUNNER_TEMP", runner.path())
+                .env("GITHUB_OUTPUT", &output)
+                .env("GITHUB_STEP_SUMMARY", &summary)
+                .env("DOWNLOADED", "success")
+                .env("EXACT_NAME", "debug-build-v1-test")
+                .env("TESTS", tests)
+                .status()?
+                .success()
+        );
+        assert_eq!(
+            fs::read_to_string(output)?.trim(),
+            format!("hit={expected}")
+        );
+        let restored = runner.path().join("exact-build/binaries/vlie");
+        if expected == "true" {
+            assert_ne!(fs::metadata(restored)?.permissions().mode() & 0o111, 0);
+            assert!(fs::read_to_string(summary)?.contains("Workspace crate compilations: 0"));
+        } else {
+            assert!(!restored.exists());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn exact_build_lookup_rejects_artifacts_from_another_event() -> Result<()> {
+    let binaries = jobs(BINARIES)?;
+    let lookup = text(
+        running(&binaries["debug"], "actions/artifacts?name=")?,
+        "run",
+    );
+    let dir = tempfile::tempdir()?;
+    vlie_test_support::write_executable(
+        dir.path().join("gh"),
+        r#"#!/bin/bash
+case "$*" in
+  *actions/artifacts*)
+    echo '{"id": 10, "created_at":"2026-12-30T12:00:00Z", "expired":false,"workflow_run":{"id":20,"head_repository_id":42,"head_branch":"main","head_sha":"sha"}}'
+    echo '{"id": 11, "created_at":"2026-12-30T11:00:00Z", "expired":false,"workflow_run":{"id":21,"head_repository_id":42,"head_branch":"main","head_sha":"sha"}}'
+    ;;
+  *actions/runs/20*) echo pull_request ;;
+  *actions/runs/21*) echo push ;;
+  *) exit 1 ;;
+esac
+"#,
+    )?;
+    let output = dir.path().join("output");
+    assert!(
+        Command::new("bash")
+            .args(["-eo", "pipefail", "-c", lookup])
+            .current_dir(repo_root()?)
+            .env("PATH", crate::support::prepend_path(dir.path())?)
+            .env("GITHUB_OUTPUT", &output)
+            .env("GITHUB_REPOSITORY", "example/repo")
+            .env("GITHUB_RUN_ID", "99")
+            .env("GITHUB_SHA", "sha")
+            .env("GITHUB_REF", "refs/heads/main")
+            .env("GITHUB_EVENT_NAME", "push")
+            .env("GITHUB_WORKSPACE", repo_root()?)
+            .env("HEAD_REPO", "42")
+            .env("HEAD_BRANCH", "main")
+            .env("HEAD_SHA", "sha")
+            .env("ImageOS", "ubuntu24")
+            .env("ImageVersion", "test")
+            .env("RUSTFLAGS", "-D warnings")
+            .env("CARGO_INCREMENTAL", "0")
+            .env("TESTS", "true")
+            .status()?
+            .success()
+    );
+    let output = fs::read_to_string(output)?;
+    assert!(output.contains("artifact=11\nrun=21\n"), "{output}");
+    assert!(!output.contains("artifact=10"));
     Ok(())
 }

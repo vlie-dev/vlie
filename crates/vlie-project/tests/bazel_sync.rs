@@ -326,6 +326,9 @@ fn real_bazel_sync_matches_aquery_and_supports_offline_resync() {
     if let Ok(repo_cache) = std::env::var("VLIE_TEST_BAZEL_REPO_CACHE") {
         bazelrc.push_str(&format!("common --repository_cache={repo_cache}\n"));
     }
+    if let Ok(disk_cache) = std::env::var("VLIE_TEST_BAZEL_DISK_CACHE") {
+        bazelrc.push_str(&format!("build --disk_cache={disk_cache}\n"));
+    }
     write_file(&root.join(".bazelrc"), &bazelrc);
 
     // //lib:lib
@@ -834,6 +837,9 @@ fn real_android_bazel_sync_matches_compiler_actions() {
     }
     if let Ok(repo_cache) = std::env::var("VLIE_TEST_BAZEL_REPO_CACHE") {
         bazelrc.push_str(&format!("common --repository_cache={repo_cache}\n"));
+    }
+    if let Ok(disk_cache) = std::env::var("VLIE_TEST_BAZEL_DISK_CACHE") {
+        bazelrc.push_str(&format!("build --disk_cache={disk_cache}\n"));
     }
     write_file(&root.join(".bazelrc"), &bazelrc);
     let options = SyncOptions::new(root.to_path_buf())

@@ -215,12 +215,12 @@ fn a_failed_request_for_a_plugin_never_fails_the_compile() {
             jdk: PathBuf::new(),
         };
         let mut gradle = std::process::Command::new("gradle");
+        super::configure_test_gradle_command(&mut gradle, &root);
         gradle
-            .args(["--offline", "--no-daemon", "--init-script"])
+            .args(["--offline", "--init-script"])
             .arg(script.path())
             .arg("vlieGenerate")
-            .current_dir(&root)
-            .env("GRADLE_USER_HOME", root.join(".gradle-home"));
+            .current_dir(&root);
         kit.apply(&mut gradle);
         let _ = std::fs::remove_dir_all(root.join("build"));
         let output = std::thread::scope(|scope| {

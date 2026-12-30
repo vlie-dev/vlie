@@ -2571,6 +2571,7 @@ pub(super) fn is_applicable<'db>(
             !super::solve::solve_for_applicability(
                 ctx,
                 &super::solve::Problem {
+                    call: None,
                     owner,
                     declared_bounds,
                     pairs: open,
@@ -2922,6 +2923,7 @@ fn nested_problem_fits<'db>(
     !super::solve::solve_for_applicability(
         ctx,
         &super::solve::Problem {
+            call: None,
             owner,
             declared_bounds: Vec::new(),
             pairs: vec![(formal, Type::new_error(ctx.db))],
@@ -3068,6 +3070,7 @@ fn more_specific<'db>(
             !super::solve::solve_as_subtyping(
                 ctx,
                 &super::solve::Problem {
+                    call: None,
                     owner,
                     declared_bounds,
                     pairs: open,

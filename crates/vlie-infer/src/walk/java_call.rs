@@ -1033,6 +1033,7 @@ pub(super) fn infer_generic_invocation<'db>(
                    mode: crate::infer::CompletionMode,
                    exceptions: super::solve::Exceptions<'db>| {
         super::solve::Problem {
+            call: None,
             owner,
             declared_bounds: declared_bounds.clone(),
             pairs: arguments.pairs.clone(),
@@ -1093,6 +1094,7 @@ pub(super) fn infer_generic_invocation<'db>(
             let throws = candidate.throws.clone();
             attribute_in_order(ctx, owner, count, &mut arguments, &|arguments| {
                 super::solve::Problem {
+                    call: None,
                     owner,
                     declared_bounds: declared_bounds.clone(),
                     pairs: arguments.pairs.clone(),
@@ -1113,6 +1115,7 @@ pub(super) fn infer_generic_invocation<'db>(
             sol = super::solve::solve_joint(
                 ctx,
                 &super::solve::Problem {
+                    call: None,
                     owner,
                     declared_bounds: declared_bounds.clone(),
                     pairs: arguments.pairs.clone(),
@@ -1136,6 +1139,7 @@ pub(super) fn infer_generic_invocation<'db>(
                 sol = super::solve::solve_joint(
                     ctx,
                     &super::solve::Problem {
+                        call: None,
                         owner,
                         declared_bounds: declared_bounds.clone(),
                         pairs: arguments.pairs.clone(),

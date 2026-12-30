@@ -233,6 +233,62 @@ jobs:
       tests: ${{ needs.changes.outputs.rust == 'true' }}
       full: ${{ needs.changes.outputs.full == 'true' }}
 
+  # A verified merge group cannot publish a cache that later PRs can read.
+  # Warm main after landing without repeating verification or test job artifacts.
+  warm-compiler-cache:
+    name: Warm main compiler cache
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.rust == 'false'
+    uses: ./.github/workflows/binaries.yml
+    with:
+      tests: true
+      cache-only: true
+
+  # Cache keys are immutable. Retire older compiler archives after a new
+  # main archive is available, so revisions do not consume the shared quota.
+  # Retire keys whose workflows no longer restore them as well.
+  retire-compiler-caches:
+    name: Retire obsolete caches
+    needs: [binaries, warm-compiler-cache]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      (needs.binaries.result == 'success' || needs.warm-compiler-cache.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$main" != "$GITHUB_SHA" ]; then exit 0; fi
+          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=debug-sccache-v1-&per_page=100" \
+            --jq '.actions_caches[] | select(.ref == "refs/heads/main" and (.key | startswith("debug-sccache-v1-")))' | jq -s .)
+          current=$(jq -r --arg sha "$GITHUB_SHA" '[.[] | select(.key | endswith($sha))] | map(.created_at) | max // empty' <<< "$caches")
+          if [ -z "$current" ]; then exit 0; fi
+          jq -r --arg created "$current" --arg sha "$GITHUB_SHA" '.[] | select(.created_at < $created and (.key | endswith($sha) | not)) | .id' <<< "$caches" |
+            while read -r id; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
+            done
+          # These are the retired shared-key and job-key families, and
+          # the implicit tool/download caches replaced by explicit ones.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
+            --jq '.actions_caches[] | select(.ref == "refs/heads/main") | select(.key | test("^(v0-rust-(ci-build|ci-release|bench|references|keystroke|build)-|v0-rust-editor-e2e-(Darwin|Windows_NT)-|editor-e2e-maven-v1-(macOS|Windows)-|fuzz-corpus-|mise-v1-|mise-bin-|node-cache-)")) | .id' |
+            while read -r id; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
+            done
+          # The total includes all cache families and ref scopes, including
+          # the Android fixture. GitHub reports compressed archive bytes.
+          bytes=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
+            --jq '.actions_caches[].size_in_bytes' | jq -s 'add // 0')
+          echo "Repository cache usage: $bytes bytes (budget: 10000000000 bytes)." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$bytes" -gt 10000000000 ]; then
+            echo "::warning::Repository caches exceed the 10 GB budget"
+          fi
+
   build-and-test:
     name: Build and test
     needs: [changes, binaries]

@@ -1,5 +1,6 @@
 ## Source
 //! tests: K11003 extension-invoke-of-a-function-value
+//! verdict: kotlinc 2.5.0 reject h=cb300c9c5ebcde75 ARGUMENT_TYPE_MISMATCH@12:18 ARGUMENT_TYPE_MISMATCH@18:18 ARGUMENT_TYPE_MISMATCH@19:18 ARGUMENT_TYPE_MISMATCH@25:18 ARGUMENT_TYPE_MISMATCH@26:18 NONE_APPLICABLE@27:11
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
@@ -29,9 +30,9 @@ fun nested(plain: () -> Int) {
 
 ## Diagnostics
   (count: 6)
-K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  11:5..11:20   "plain.invoke(1)"
-K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  17:5..17:24   "plain.invoke("", 1)"
-K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  18:5..18:20   "plain.invoke(1)"
-K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  24:5..24:20   "plain.invoke(1)"
-K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  25:5..25:23   "plain.invoke(1, 2)"
-K11002    KInvalidArgumentCount                'invoke' expects 0 arguments, but 3 were supplied. Add or remove arguments to match 'invoke'.  26:5..26:26   "plain.invoke(1, 2, 3)"
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  12:5..12:20   "plain.invoke(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  18:5..18:24   "plain.invoke("", 1)"
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  19:5..19:20   "plain.invoke(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  25:5..25:20   "plain.invoke(1)"
+K11003    KInapplicableCandidate               None of the candidates for 'invoke' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  26:5..26:23   "plain.invoke(1, 2)"
+K11002    KInvalidArgumentCount                'invoke' expects 0 arguments, but 3 were supplied. Add or remove arguments to match 'invoke'.  27:5..27:26   "plain.invoke(1, 2, 3)"

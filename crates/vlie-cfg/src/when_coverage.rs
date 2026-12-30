@@ -4,6 +4,7 @@
 //! How far the branches of a Kotlin `when` cover its subject, which flow
 //! analysis reads and K22006 reports.
 
+use vlie_common::{KotlinVersion, KotlincChange, TargetVersions};
 use vlie_hir::{
     Body, BodyWithSourceMap, DefKind, Expr, ExprId, InferenceResult, MemberId, Narrowing, Pat,
     TypeRefSource, WhenCase,
@@ -29,6 +30,35 @@ pub(crate) enum WhenCoverage {
     Unknown,
 }
 
+/// Where a component of a subject's type comes from, from the one that every
+/// compiler reads to the one that none does. It decides whether a `when`
+/// statement has to cover the component's cases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Origin {
+    /// The subject's own class.
+    Own,
+    /// One of several types of an intersection, or the bound of a captured
+    /// type.
+    Part,
+    /// The bound of a type parameter.
+    Bound,
+    /// A supertype of another part of the same intersection, which kotlinc
+    /// drops from it.
+    Implied,
+}
+
+/// The last origin whose cases the compiler of `versions` requires a `when`
+/// statement to cover.
+fn required_origin(versions: &TargetVersions) -> Origin {
+    if !versions.kotlinc_has(KotlincChange::WhenOverCompoundType) {
+        Origin::Own
+    } else if versions.kotlin < KotlinVersion::V2_1 {
+        Origin::Part
+    } else {
+        Origin::Bound
+    }
+}
+
 /// The coverage of each `when` of `bwsm` that has a subject and no `else`.
 pub(crate) fn kotlin_when_coverage<'db>(
     db: &'db dyn Db,
@@ -37,6 +67,7 @@ pub(crate) fn kotlin_when_coverage<'db>(
     infer: &InferenceResult<'db>,
 ) -> Vec<(ExprId<'db>, WhenCoverage)> {
     let mut checker = SubtypeChecker::new(db, vlie_def::ClassViewKey::of_file(db, from));
+    let required = required_origin(&vlie_salsa::resolve_target_versions(db, from));
     bwsm.body
         .exprs
         .iter()
@@ -53,8 +84,12 @@ pub(crate) fn kotlin_when_coverage<'db>(
             {
                 return None;
             }
-            // The implicit true of a subjectless when is not a Boolean subject.
-            bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
+            // The implicit true of a subjectless when is not a Boolean
+            // subject. The read of a subject that the `when` declares has no
+            // source either.
+            if !matches!(bwsm.body.exprs[*scrutinee], Expr::LocalRef(_)) {
+                bwsm.source_map.expr_source(*scrutinee)?.as_ref()?;
+            }
             let ty = infer.expr_types.get(*scrutinee)?;
             let mut patterns: Vec<_> = arms
                 .iter()
@@ -102,11 +137,18 @@ pub(crate) fn kotlin_when_coverage<'db>(
                     Narrowing::IsType(_) | Narrowing::NotNull | Narrowing::Null => {}
                 }
             }
-            let subject = subject_components(db, checker.view(), ty);
-            let coverage = match when_coverage(db, from, &mut checker, subject, &conditions) {
-                WhenCoverage::Missing { .. } if unresolved => WhenCoverage::Unknown,
-                coverage => coverage,
+            // A captured type is recorded as the bound that approximates it.
+            let origin = if infer.is_captured_subject(*scrutinee) {
+                Origin::Part
+            } else {
+                Origin::Own
             };
+            let subject = subject_components(db, checker.view(), ty, origin);
+            let coverage =
+                match when_coverage(db, from, &mut checker, subject, required, &conditions) {
+                    WhenCoverage::Missing { .. } if unresolved => WhenCoverage::Unknown,
+                    coverage => coverage,
+                };
             Some((id, coverage))
         })
         .collect()
@@ -114,17 +156,19 @@ pub(crate) fn kotlin_when_coverage<'db>(
 
 /// Expand a compound subject without recursing through cyclic bounds. Each
 /// bound keeps its own nullability. An actual non-null intersection, such
-/// as `T & Any`, makes its components and their bounds non-null.
+/// as `T & Any`, makes its components and their bounds non-null. `origin` is
+/// that of the whole type.
 fn subject_components<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     subject: Type<'db>,
-) -> Vec<Type<'db>> {
-    let mut pending = vec![(subject, false)];
+    origin: Origin,
+) -> Vec<(Type<'db>, Origin)> {
+    let mut pending = vec![(subject, false, origin)];
     let mut seen = rustc_hash::FxHashSet::default();
     let mut components = Vec::new();
-    while let Some((ty, nonnull)) = pending.pop() {
-        if !seen.insert((ty, nonnull)) {
+    while let Some((ty, nonnull, origin)) = pending.pop() {
+        if !seen.insert((ty, nonnull, origin)) {
             continue;
         }
         let component = if nonnull {
@@ -138,26 +182,63 @@ fn subject_components<'db>(
                     || parts
                         .iter()
                         .any(|&part| vlie_infer::type_excludes_null(db, view, part));
-                pending.extend(parts.iter().map(|&part| (part, nonnull)));
+                let implied = implied_parts(db, view, parts, nonnull);
+                let own = implied.iter().filter(|&&implied| !implied).count() == 1;
+                pending.extend(parts.iter().zip(implied).map(|(&part, implied)| {
+                    let part_origin = match (implied, own) {
+                        (true, _) => Origin::Implied,
+                        (false, true) => origin,
+                        (false, false) => origin.max(Origin::Part),
+                    };
+                    (part, nonnull, part_origin)
+                }));
             }
-            TypeKind::Flexible { lower, .. } => pending.push((*lower, nonnull)),
+            TypeKind::Flexible { lower, .. } => pending.push((*lower, nonnull, origin)),
             TypeKind::Captured { .. } => {
-                pending.extend(ty.captured_upper(db).map(|bound| (bound, nonnull)));
+                let origin = origin.max(Origin::Part);
+                pending.extend(ty.captured_upper(db).map(|bound| (bound, nonnull, origin)));
             }
-            TypeKind::Alias { expansion, .. } => pending.push((*expansion, nonnull)),
+            TypeKind::Alias { expansion, .. } => pending.push((*expansion, nonnull, origin)),
             TypeKind::TypeParam { owner, index } => {
-                components.push(component);
+                components.push((component, origin));
                 pending.extend(
                     vlie_infer::type_parameter_upper_bounds(db, view, *owner, *index)
                         .into_iter()
-                        .map(|bound| (bound, nonnull)),
+                        .map(|bound| (bound, nonnull, origin.max(Origin::Bound))),
                 );
             }
-            _ if !ty.has_error(db) => components.push(component),
+            _ if !ty.has_error(db) => components.push((component, origin)),
             _ => {}
         }
     }
     components
+}
+
+/// Whether each of an intersection's `parts` is a supertype of another one.
+/// Of parts that are subtypes of each other the first isn't.
+fn implied_parts<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    parts: &[Type<'db>],
+    nonnull: bool,
+) -> Vec<bool> {
+    let parts: Vec<_> = parts
+        .iter()
+        .map(|part| match nonnull {
+            true => part.with_top_nullability(db, Nullability::NotNull),
+            false => *part,
+        })
+        .collect();
+    let mut checker = vlie_infer::checker_for(db, view, parts.iter().copied());
+    let mut implied = Vec::with_capacity(parts.len());
+    for (index, &part) in parts.iter().enumerate() {
+        implied.push(parts.iter().enumerate().any(|(other, &sub)| {
+            other != index
+                && checker.is_subtype(sub, part)
+                && (other < index || !checker.is_subtype(part, sub))
+        }));
+    }
+    implied
 }
 
 #[derive(Clone, Copy)]
@@ -175,18 +256,20 @@ enum WhenDomain<'db> {
     Unreadable,
 }
 
-/// A subject is covered when one of its components is.
+/// A subject is covered when one of its components is. A statement has to cover
+/// the cases of a component up to the origin `required`.
 fn when_coverage<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::FileId,
     checker: &mut SubtypeChecker<'db>,
-    subject: Vec<Type<'db>>,
+    subject: Vec<(Type<'db>, Origin)>,
+    required: Origin,
     conditions: &[WhenCondition<'db>],
 ) -> WhenCoverage {
     // A subject whose type didn't resolve has no component.
     let mut unknown = subject.is_empty();
     let mut finite = false;
-    for component in subject {
+    for (component, origin) in subject {
         let nonnull = component.with_top_nullability(db, Nullability::NotNull);
         // No branch covers an `expect` type, whose actual declaration can
         // add cases, whatever its own hierarchy lists.
@@ -196,13 +279,14 @@ fn when_coverage<'db>(
             let decl = vlie_def::type_decl_in(db, checker.view(), base);
             let modifiers = decl.modifiers(db);
             if modifiers.contains(vlie_def::Modifiers::EXPECT) {
-                finite |= modifiers.contains(vlie_def::Modifiers::SEALED)
-                    || decl.kind(db) == vlie_def::DeclKind::Enum;
+                finite |= origin <= required
+                    && (modifiers.contains(vlie_def::Modifiers::SEALED)
+                        || decl.kind(db) == vlie_def::DeclKind::Enum);
                 continue;
             }
         }
         let domain = when_cases(db, from, nonnull);
-        finite |= matches!(domain, WhenDomain::Cases(_));
+        finite |= origin <= required && matches!(domain, WhenDomain::Cases(_));
         // No branch but a `null` one covers `null`.
         if component.nullability(db) == Nullability::Nullable
             && !conditions
@@ -354,6 +438,14 @@ fn when_literal_case<'db>(
     infer: &InferenceResult<'db>,
     expr: ExprId<'db>,
 ) -> Option<WhenCase<'db>> {
+    // Any expression of the type `Nothing?` names `null`.
+    if infer
+        .expr_types
+        .get(expr)
+        .is_some_and(|ty| ty.is_nullable_nothing(db))
+    {
+        return Some(WhenCase::Null);
+    }
     let resolution = infer
         .path_resolutions
         .get(expr)

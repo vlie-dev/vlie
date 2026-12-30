@@ -2,7 +2,7 @@
 id: SPC-1530
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-5651,
@@ -118,6 +118,8 @@ Every code in this theme has `Error` severity and is non-configurable.
 | `K02008` | `ValVarNotAllowedInCatchParam` | `val` or `var` before a `catch` parameter name (`expressions/08_try_expression.rs`) (`REQ-5658`)                                                                                                                           | `"Catch-clause parameters do not take 'val' or 'var'. Remove the keyword: 'catch (e: Exception)'."`                                              |
 | `K02024` | `ConcreteFunctionWithoutBody`  | In diet and full mode, `parse_fun_decl` finishes a named function that lacks a required body. Abstract, external, and expect functions and functions in an interface, expect, or external context are exempt (`REQ-5674`). | `"Add a function body '{ … }' or '= expr', or mark the function 'abstract' or 'external'."`                                                      |
 
+`K02001` is reported for a compiler from 2.2.0 on (SPC-0180).
+
 `K02024` corresponds to `kotlinc`'s `NON_ABSTRACT_FUNCTION_WITH_NO_BODY`
 for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 
@@ -142,9 +144,9 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
     `open`, `final`, `sealed`, except `abstract` with `open` or
     `sealed`; `data` with `open`, `inner`, `abstract`, `sealed`,
     `inline`, `value` or `expect`; `inline` + `value` below language
-    version 2.5; `const` with `abstract`, `open` or `override`;
-    `private` + `override`; `crossinline` + `noinline`; `sealed` +
-    `inner`; `expect` + `actual`.
+    version 2.5 for a compiler from 2.1.20 on (SPC-0180); `const` with
+    `abstract`, `open` or `override`; `private` + `override`;
+    `crossinline` + `noinline`; `sealed` + `inner`; `expect` + `actual`.
   - `private` with `open` or `abstract` is `K02010` except on a class,
     interface or object.
   - A list inside an `ERROR` node modifies no declaration and gets none

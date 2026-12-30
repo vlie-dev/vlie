@@ -6,7 +6,9 @@
 use std::cell::RefCell;
 
 use rustc_hash::FxHashSet;
-use vlie_common::{JavaFeature, JavaVersion, KotlinVersion, SyntaxKind, TargetVersions};
+use vlie_common::{
+    JavaFeature, JavaVersion, KotlinVersion, KotlincChange, SyntaxKind, TargetVersions,
+};
 
 use super::java;
 use crate::parser::SyntaxNode;
@@ -61,9 +63,29 @@ fn labeled_target(node: &SyntaxNode) -> Option<JumpTarget> {
     Some(JumpTarget::Labeled { label, is_loop })
 }
 
+/// Whether the Kotlin lambda `node` is an argument of a call, inside the
+/// parentheses or after them, and not what is called.
+fn is_call_argument(node: &SyntaxNode) -> bool {
+    let mut argument = node.clone();
+    while let Some(parent) = argument.parent() {
+        match parent.kind() {
+            SyntaxKind::KT_ANNOTATED_EXPR | SyntaxKind::KT_LABELED_EXPR => argument = parent,
+            SyntaxKind::KT_VALUE_ARG => return true,
+            SyntaxKind::KT_CALL_EXPR => {
+                return parent.children().next().as_ref() != Some(&argument);
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 #[derive(Copy, Clone, Debug, Default)]
 struct KotlinJumpFrame {
     return_allowed: bool,
+    /// Whether the frame is a parameter's, whose default value a lambda in it
+    /// belongs to.
+    parameter: bool,
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -244,15 +266,37 @@ impl SyntaxContext {
             | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
                 self.kotlin_jump_stack.push(KotlinJumpFrame {
                     return_allowed: true,
+                    ..KotlinJumpFrame::default()
                 });
                 KotlinJumpAction::Pushed
             }
             // No `return` leaves a class body or a parameter's default value.
             SyntaxKind::KT_CLASS_DECL
             | SyntaxKind::KT_OBJECT_DECL
-            | SyntaxKind::KT_OBJECT_LITERAL
-            | SyntaxKind::KT_PARAM => {
+            | SyntaxKind::KT_OBJECT_LITERAL => {
                 self.kotlin_jump_stack.push(KotlinJumpFrame::default());
+                KotlinJumpAction::Pushed
+            }
+            SyntaxKind::KT_PARAM | SyntaxKind::KT_CLASS_PARAM => {
+                self.kotlin_jump_stack.push(KotlinJumpFrame {
+                    parameter: true,
+                    ..KotlinJumpFrame::default()
+                });
+                KotlinJumpAction::Pushed
+            }
+            // An older compiler doesn't check a lambda it may inline. The
+            // syntax can't tell whether the called function is `inline`.
+            SyntaxKind::KT_LAMBDA_EXPR
+                if self.current_kotlin_jump().parameter
+                    && is_call_argument(node)
+                    && !self
+                        .target_versions
+                        .kotlinc_has(KotlincChange::ReturnInInlinedDefault) =>
+            {
+                self.kotlin_jump_stack.push(KotlinJumpFrame {
+                    return_allowed: true,
+                    ..KotlinJumpFrame::default()
+                });
                 KotlinJumpAction::Pushed
             }
             _ => KotlinJumpAction::None,

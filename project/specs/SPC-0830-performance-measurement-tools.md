@@ -867,12 +867,14 @@ flowchart LR
 - **`bench keystroke`:** Measures `TokenCache::edit` followed by
   `vlie_parser::incremental_reparse`, as one keystroke runs them, for
   both `ParseMode::Full` and `ParseMode::Diet` over `--keystrokes`
-  (default `200`, at least `1`) space-insert/delete edits inside body
-  lines, comparing minimum, p50 and p95 against whole parses and
-  counting declined reparses. Defaults to generated 5,000-line Java and
-  Kotlin files with method bodies. `--file` accepts `.java`, `.kt`, and
-  `.kts` (dispatched through `parse_kotlin_script` and
-  `Language::KotlinScript`) and rejects other extensions; `--java` and
+  (default `200`, at least `1`) space-insert/delete edits on body lines
+  selected by the shared midpoint-outward incremental-reparse selector
+  (built on `vlie_parser::parse_text` and `Language::from_extension` and
+  shared with `bench lsp`), comparing minimum, p50 and p95 against whole
+  parses and counting declined reparses. Defaults to generated
+  5,000-line Java and Kotlin files with method bodies. `--file` accepts
+  `.java`, `.kt`, and `.kts` via `Language::from_extension` and
+  `vlie_parser::parse_text` and rejects other extensions; `--java` and
   `--kotlin` select custom corpus inputs. Inputs whose byte length plus
   one inserted byte exceeds `u32::MAX` are rejected before parsing.
   `--check` fails when any file and mode has a minimum reparse time
@@ -1006,19 +1008,27 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   `textDocument/hover` (within the warm target only under 50 ms,
   `REQ-1478`; within the hard limit up to and including 100 ms,
   `REQ-1365`), and 10 keystroke `didChange` + `foldingRange` round-trips
-  (5 ms budget). Documented `prepareRename` refusals for non-renamable
-  declarations count as valid timed responses. Unexpected error replies
-  are excluded from latency measurements and counted per method. The
-  first error per method is printed to standard error, and the report
-  gives the count with no verdict when no request succeeded. The default
-  invocation reports figures. Before sampling, the measured document and
-  any separate short formatting document each wait for a successful
-  diagnostic pull. A `-32802 ServerCancelled` response triggers another
-  pull within the same 600-second readiness deadline per document. If
-  the readiness deadline expires after a cancellation, the failure
-  includes the last cancellation response. Other error responses fail
-  the session and report the server's error. The nightly gate described
-  below enforces the budgets. Deterministic cold-start responsiveness
+  (5 ms budget) measured before closing any secondary short formatting
+  document so close-time sweeps and usage collection do not overlap
+  keystroke 0. Before timing those 10 keystrokes, `bench lsp` warms the
+  measured document with one untimed `foldingRange` request and selects
+  the line inside a method or function body nearest the middle of the
+  file where inserting and deleting a leading space reparses
+  incrementally in both full and diet modes (falling back to the
+  midpoint only when the file has no reparseable body). Documented
+  `prepareRename` refusals for non-renamable declarations count as valid
+  timed responses. Unexpected error replies are excluded from latency
+  measurements and counted per method. The first error per method is
+  printed to standard error, and the report gives the count with no
+  verdict when no request succeeded. The default invocation reports
+  figures. Before sampling, the measured document and any separate short
+  formatting document each wait for a successful diagnostic pull. A
+  `-32802 ServerCancelled` response triggers another pull within the
+  same 600-second readiness deadline per document. If the readiness
+  deadline expires after a cancellation, the failure includes the last
+  cancellation response. Other error responses fail the session and
+  report the server's error. The nightly gate described below enforces
+  the budgets. Deterministic cold-start responsiveness
   (`crates/vlie-lsp/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
   `REQ-9894`) and Salsa invalidation
   (`crates/vlie-lsp/tests/it/invalidation.rs`, `REQ-9880`) are enforced
@@ -1098,9 +1108,10 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
 ### Nightly LSP budget gate
 
 `.github/workflows/lsp-budgets.yml` runs nightly and on manual dispatch.
-Two independent jobs on the fixed `ubuntu-24.04` runner class prepare
-the pinned Java `hikaricp` and Kotlin `kittinunf-result` corpus projects
-and measure the release binary with
+Its jobs build the tools without restoring or saving Actions caches. Two
+independent jobs on the fixed `ubuntu-24.04` runner class prepare the
+pinned Java `hikaricp` and Kotlin `kittinunf-result` corpus projects and
+measure the release binary with
 `bench lsp --project <name> --runs 1 --gate`. Each job checks the
 thresholds in `crates/vlie-bench/src/bench/budgets.rs` against the
 measured p95, including cold full and cached delta semantic-token
@@ -1156,11 +1167,12 @@ result-delivery phase times and counts.
 
 `.github/workflows/kotlin-probes.yml` runs nightly (called from
 `.github/workflows/nightly.yml`) and on manual dispatch, never on a pull
-request or in the merge queue. A build job compiles `vlie`, `vlied`,
-`vlie-bench`, and `vlie-corpus` once in the `release` profile on
-`ubuntu-24.04`. A matrix job over `hamkrest` (Kotlin), `ktlint`
-(Kotlin), and `retrofit` (mixed) prepares each pinned corpus project and
-runs `vlie-bench bench check --project <name> --runs 3` and
+request or in the merge queue. Its jobs neither restore nor save Actions
+caches. A build job compiles `vlie`, `vlied`, `vlie-bench`, and
+`vlie-corpus` once in the `release` profile on `ubuntu-24.04`. A matrix
+job over `hamkrest` (Kotlin), `ktlint` (Kotlin), and `retrofit` (mixed)
+prepares each pinned corpus project and runs
+`vlie-bench bench check --project <name> --runs 3` and
 `vlie-bench bench edit --project <name> --runs 3`, uploading the
 resulting `target/bench/` JSON records (each naming the project's
 language) as workflow artifacts.
@@ -1335,7 +1347,11 @@ start of installation, including installation completion, trust
 completion, sync acceptance, start and completion, first syntax
 diagnostic and first correct semantic diagnostic. The JSON report
 records each run separately with the version, machine load and any
-error. Syntax must arrive before sync ends in each trial. The cached
-trial must reach the correct semantic diagnostic within 60 seconds.
-Nightly and release acceptance upload the JSON report and fail on
-violations.
+error. When a sync ends incomplete, the report and error message include
+the reason from `.vlie/project.json` `failed_builds` or the server's
+incomplete-model warning; when a sync fails, they include the server's
+error message from `window/showMessageRequest`, `window/showMessage`, or
+`window/logMessage`. Syntax must arrive before sync ends in each trial.
+The cached trial must reach the correct semantic diagnostic within 60
+seconds. Nightly and release acceptance upload the JSON report and fail
+on violations.

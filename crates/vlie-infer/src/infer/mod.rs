@@ -383,6 +383,13 @@ struct Stuck<'db> {
     constraints: Vec<Constraint<'db>>,
 }
 
+/// A checkpoint of the append-only pending storage of a body session.
+#[derive(Copy, Clone)]
+pub(crate) struct PendingCheckpoint {
+    variables: usize,
+    bounds: usize,
+}
+
 /// The variables, bounds and postponed atoms of one invocation.
 ///
 /// A nested invocation in argument position joins its **parent** session rather
@@ -397,6 +404,8 @@ struct Stuck<'db> {
 pub(crate) struct InferenceSession<'db> {
     vars: Vec<InferVar<'db>>,
     index_of: FxHashMap<InferVarId, usize>,
+    /// Stable postponed call variables and their identities in this trial.
+    postponed_aliases: FxHashMap<InferVarId, InferVarId>,
     /// Pending incorporation work — javac's `IncorporationAction` queue.
     queue: Vec<(InferVarId, Bound<'db>)>,
     /// Memo of queued `(variable, kind, type, attribution_class)` bounds so
@@ -488,9 +497,22 @@ fn bound_source_class(source: BoundSource) -> u8 {
         BoundSource::Argument(_)
         | BoundSource::ExpectedType
         | BoundSource::Receiver
+        | BoundSource::BuilderBody(_)
         | BoundSource::Explicit
         | BoundSource::Incorporated => 2,
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static INFERENCE_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Returns the number of incorporation steps on this test thread and resets
+/// the counter. This measures solver work independently of wall time.
+#[cfg(test)]
+pub(crate) fn take_inference_steps() -> usize {
+    INFERENCE_STEPS.replace(0)
 }
 
 impl<'db> InferenceSession<'db> {
@@ -499,6 +521,7 @@ impl<'db> InferenceSession<'db> {
             view,
             vars: Vec::new(),
             index_of: FxHashMap::default(),
+            postponed_aliases: FxHashMap::default(),
             queue: Vec::new(),
             seen: rustc_hash::FxHashSet::default(),
             inconsistent: false,
@@ -537,11 +560,48 @@ impl<'db> InferenceSession<'db> {
 
     /// Mint a fresh inference variable.
     pub(crate) fn new_var(&mut self, flavour: InferVarFlavour) -> InferVarId {
+        while self
+            .index_of
+            .contains_key(&InferVarId::new(self.next_raw_id))
+        {
+            self.next_raw_id += 1;
+        }
         let id = InferVarId::new(self.next_raw_id);
         self.next_raw_id += 1;
+        self.register_var(id, flavour);
+        id
+    }
+
+    /// Register a variable whose identity outlives this inference session.
+    /// Its stable identity lets a postponed body join a candidate's system.
+    pub(crate) fn register_var(&mut self, id: InferVarId, flavour: InferVarFlavour) {
+        if self.index_of.contains_key(&id) {
+            return;
+        }
         self.index_of.insert(id, self.vars.len());
         self.vars.push(InferVar::new(id, flavour));
-        id
+    }
+
+    /// Allocate or recover the candidate's variable for an open body variable.
+    pub(crate) fn postponed_alias(&mut self, external: InferVarId) -> InferVarId {
+        if let Some(&id) = self.postponed_aliases.get(&external) {
+            return id;
+        }
+        let local = self.new_var(InferVarFlavour::Invocation);
+        self.postponed_aliases.insert(external, local);
+        local
+    }
+
+    /// Look up the candidate's variable without allocating a new one.
+    pub(crate) fn known_postponed_alias(&self, external: InferVarId) -> Option<InferVarId> {
+        self.postponed_aliases.get(&external).copied()
+    }
+
+    /// Stable identities of the body variables participating in this trial.
+    pub(crate) fn postponed_aliases(&self) -> impl Iterator<Item = (InferVarId, InferVarId)> + '_ {
+        self.postponed_aliases
+            .iter()
+            .map(|(&external, &local)| (external, local))
     }
 
     pub(crate) fn var(&self, id: InferVarId) -> Option<&InferVar<'db>> {
@@ -634,6 +694,32 @@ impl<'db> InferenceSession<'db> {
             .iter()
             .filter(move |(var_id, _)| *var_id == id)
             .map(|(_, bound)| *bound)
+    }
+
+    /// Pending constraints of a session, in insertion order. A body can
+    /// contribute these constraints to a candidate before incorporation.
+    pub(crate) fn pending_bounds(&self) -> impl Iterator<Item = (InferVarId, Bound<'db>)> + '_ {
+        self.queue.iter().copied()
+    }
+
+    /// Snapshot a body session before appending variables and pending bounds.
+    pub(crate) fn pending_checkpoint(&self) -> PendingCheckpoint {
+        PendingCheckpoint {
+            variables: self.vars.len(),
+            bounds: self.queue.len(),
+        }
+    }
+
+    /// Undo appends to a pending body session. Its constraints are only
+    /// incorporated in candidate copies, so existing variables are untouched.
+    pub(crate) fn restore_pending(&mut self, checkpoint: PendingCheckpoint) {
+        for (id, bound) in self.queue.drain(checkpoint.bounds..) {
+            self.seen
+                .remove(&(id, bound.kind, bound.ty, bound_source_class(bound.source)));
+        }
+        for var in self.vars.drain(checkpoint.variables..) {
+            self.index_of.remove(&var.id);
+        }
     }
 
     /// Records the capture bound on `id` (JLS 18.1.3).
@@ -784,6 +870,8 @@ impl<'db> InferenceSession<'db> {
         {
             salsa::Database::unwind_if_revision_cancelled(db);
             steps += 1;
+            #[cfg(test)]
+            INFERENCE_STEPS.set(INFERENCE_STEPS.get() + 1);
             if steps > MAX_STEPS {
                 self.unsettled = true;
                 self.queue.clear();
@@ -1110,6 +1198,7 @@ impl<'db> InferenceSession<'db> {
                         BoundSource::Argument(_)
                             | BoundSource::ExpectedType
                             | BoundSource::Receiver
+                            | BoundSource::BuilderBody(_)
                             | BoundSource::Explicit
                             | BoundSource::Incorporated
                             | BoundSource::IncorporatedFromDeclaredBound
@@ -1764,6 +1853,7 @@ impl<'db> InferenceSession<'db> {
                             BoundSource::Argument(_)
                                 | BoundSource::ExpectedType
                                 | BoundSource::Receiver
+                                | BoundSource::BuilderBody(_)
                                 | BoundSource::Explicit
                                 | BoundSource::Incorporated
                                 | BoundSource::IncorporatedFromDeclaredBound

@@ -35,9 +35,20 @@ jobs:
         with:
           # This job runs without mise and repeats its Node.js pin.
           node-version: 26.14.0
-          cache: npm
-          cache-dependency-path: editors/vscode/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm downloads
+        id: npm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-v1-${{ hashFiles('editors/vscode/package-lock.json') }}
       - run: npm ci
+      - name: Save npm downloads
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
       - name: format
         run: npm exec -- prettier --check .
       - name: lint
@@ -74,7 +85,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: matrix.system == 'Linux'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: editor-e2e
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -82,13 +94,15 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       # mise asks the GitHub API for releases, and its anonymous rate limit is
       # shared by every job on the runner's address.
       - name: Install the build and editor tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: mise install java maven gradle node github:EmbarkStudios/cargo-about
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: matrix.system == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository
         with:
           path: ~/.m2/repository
@@ -97,6 +111,12 @@ jobs:
         env:
           VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
         run: mise exec java maven -- cargo xtask editor-test prepare-e2e
+      - name: Save offline dependency repository
+        if: matrix.system == 'Linux' && github.ref == 'refs/heads/main' && steps.repository.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.repository.outputs.cache-primary-key }}
       # The local packager generates license notices offline from the lockfile.
       - run: cargo fetch --locked
       - name: Download the binaries

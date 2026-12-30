@@ -217,10 +217,15 @@ moving a trailing lambda inside parentheses, or restructuring
   or a direct judgeable `Expr::MethodRef` is still judged unless one of
   its own child expressions contains an `Error` expression. This check
   includes initializers of referenced immutable locals with inferred
-  types. When the only mapping-compatible candidate is a source generic
-  declaration, inference handles contradictory constraints through
-  `K10004` or `K10005`. Candidates rejected by argument mapping do not
-  affect that decision. Generic candidates with platform type parameter
+  types. When the only mapping-compatible candidate is a generic
+  declaration needing inference, contradictory constraints are handled
+  through `K10004` or `K10005`. If the call writes resolved type
+  arguments matching the declaration's type-parameter count, its
+  effective parameter types already carry those arguments and
+  applicability reports `K11003` for incompatible value arguments.
+  Invocation inference checks the written type arguments against their
+  declared bounds. Candidates rejected by argument mapping do not affect
+  that decision. Generic candidates with platform type parameter
   occurrences use flexible bounds (SPC-0570), so a nullable fallback
   does not make an otherwise compatible Java overload inapplicable.
   Receiver type arguments substituted into unannotated Java member
@@ -235,6 +240,9 @@ moving a trailing lambda inside parentheses, or restructuring
   non-null effective parameter or vararg element is diagnosed as
   `K12002` (`NULL_FOR_NONNULL_TYPE`) at the literal (SPC-1630).
   (REQ-6103)
+- The applicability diagnostic covers the call. Several incompatible
+  arguments to one candidate, including multiple `vararg` elements,
+  produce one `K11003` at that call.
 - A written receiver call whose member lookup falls back after no
   applicable member or extension uses this same applicability diagnosis
   on its selected type's candidates. The receiver hierarchy must resolve
@@ -419,13 +427,13 @@ coverage (`REQ-9433`).
 | `K11002` | `default-call-with-unknown-initializer`                       | unknown    | Default Call With Unknown Initializer.                                                                                                                                            |
 | `K11002` | `default-param-omitted`                                       | near-miss  | Default Param Omitted.                                                                                                                                                            |
 | `K11002` | `default-parameter-changes-are`                               | near-miss  | Default Parameter Changes Are.                                                                                                                                                    |
-| `K11002` | `explicit-type-argument-recovery-and-mapping`                 | recovery   | Explicit Type Argument Recovery And Mapping.                                                                                                                                      |
+| `K11002` | `explicit-type-argument-recovery-and-mapping`                 | recovery   | Recovery keeps the candidate with the matching type-parameter count and diagnoses its incompatible value arguments or wrong arity.                                                |
 | `K11002` | `extension-over-member-of-another-arity`                      | near-miss  | Extension Over Member Of Another Arity.                                                                                                                                           |
 | `K11002` | `factory-function-beside-interface-arity`                     | fires      | Factory Function Beside Interface Arity.                                                                                                                                          |
-| `K11002` | `function-value-invoke-over-unfit-extension`                  | fires      | a call that the `invoke` of a function value refuses, beside an extension `invoke` on another type                                                                                |
+| `K11002` | `function-value-invoke-over-unfit-extension`                  | fires      | A function value refuses the argument count despite an unrelated extension `invoke`; a malformed receiver call has one argument-mapping report.                                   |
 | `K11002` | `generic-companion-call-overloaded-reference`                 | near-miss  | A generic companion invoke accepts mapped callback arguments with explicit type arguments.                                                                                        |
 | `K11002` | `generic-constructor-infers-arguments`                        | near-miss  | Generic Constructor Infers Arguments.                                                                                                                                             |
-| `K11002` | `generic-library-call-with-one-arity-match`                   | binary     | Generic Library Call With One Arity Match.                                                                                                                                        |
+| `K11002` | `generic-library-call-with-one-arity-match`                   | binary     | An explicitly instantiated library vararg accepts the argument count; incompatible element types are a call-application error.                                                    |
 | `K11002` | `hidden-receiver-property-getter-near-miss`                   | fires      | Hidden Receiver Property Getter Near Miss.                                                                                                                                        |
 | `K11002` | `hidden-receiver-property-getter-sibling-near-miss`           | fires      | Hidden Receiver Property Getter Sibling Near Miss.                                                                                                                                |
 | `K11002` | `implicit-and-local-constructors-are`                         | near-miss  | Implicit And Local Constructors Are.                                                                                                                                              |
@@ -508,8 +516,11 @@ coverage (`REQ-9433`).
 | `K11003` | `constructor-spread-of-non-array`                             | fires      | spreading a non-array expression into a `vararg` constructor parameter                                                                                                            |
 | `K11003` | `contains`                                                    | fires      | an inapplicable `contains` operator in an `in` check                                                                                                                              |
 | `K11003` | `explicit-empty-parameter-list-takes-no-parameter`            | near-miss  | Explicit Empty Parameter List Takes No Parameter.                                                                                                                                 |
+| `K11003` | `explicit-library-type-argument-mismatch`                     | binary     | A library vararg candidate accepts the argument count, but its written type argument excludes the supplied element types.                                                         |
+| `K11003` | `explicit-member-type-argument-mismatch`                      | fires      | A source member's written type argument fixes the formal type before its supplied argument is checked.                                                                            |
 | `K11003` | `explicit-receiver`                                           | fires      | A written member call through an explicit receiver or super has an incompatible argument type.                                                                                    |
 | `K11003` | `explicit-type-argument-callback-targeting`                   | near-miss  | Explicit Type Argument Callback Targeting.                                                                                                                                        |
+| `K11003` | `explicit-type-argument-recovery`                             | recovery   | An overloaded call recovers through the declaration whose type-parameter count fits, reporting its incompatible value argument.                                                   |
 | `K11003` | `explicit-type-argument-selects-generic-overload`             | near-miss  | Explicit Type Argument Selects Generic Overload.                                                                                                                                  |
 | `K11003` | `explicit-type-arguments-type-a-lambda`                       | near-miss  | Explicit Type Arguments Type A Lambda.                                                                                                                                            |
 | `K11003` | `extension-invoke-of-a-function-value`                        | fires      | an extension `invoke` takes the function value and not the arguments, whose number the value refuses                                                                              |
@@ -613,6 +624,7 @@ coverage (`REQ-9433`).
 | `K11003` | `forkhandles-fold`                                            | near-miss  | A generic fold of a covariant result type accepts a callable reference and a lambda appending to the smart-cast successful value.                                                 |
 | `K11003` | `generic-java-callable-map-result`                            | near-miss  | A Java generic Callable built from a Kotlin callback preserves its result type through a mapped Future read.                                                                      |
 | `K11003` | `nullable-takeif-list-concatenation`                          | near-miss  | A nullable takeIf result passed to listOfNotNull and mapped non-null elements give compatible list concatenation.                                                                 |
+| `K11003` | `untrusted-equals`                                            | fires      | Equality with a left operand whose `equals` a class can replace gives no smart cast.                                                                                              |
 | `K11004` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                             |
 | `K11004` | `constructor-unknown-named-arg`                               | unknown    | a constructor call with a named argument matching no parameter                                                                                                                    |
 | `K11004` | `known-named-argument`                                        | near-miss  | Known Named Argument.                                                                                                                                                             |

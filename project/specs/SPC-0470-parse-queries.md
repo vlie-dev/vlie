@@ -2,7 +2,7 @@
 id: SPC-0470
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-1830,
@@ -276,6 +276,12 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
 - Filters `KNullableTypeMultiple` (`K12012`) against
   `vlie_salsa::check_enabled` (`REQ-3915`) so `full_cst` stays
   configuration-independent.
+- Drops `KDuplicateSuspendModifier` (`K02001`) and
+  `KNullableTypeMultiple` (`K12012`) where the file's compiler doesn't
+  have the change that reports them,
+  `KotlincChange::RepeatedSuspendInType` and
+  `KotlincChange::RedundantNullable` (`TargetVersions::kotlinc_has`,
+  SPC-0180). The parse reports both, since it can't know the compiler.
 - Stamps any Java diagnostic without an explicit stage with
   `JavacStage::{Lexer, Syntax, Attribution}`.
 - Sorts by `(range.start, code)` (`REQ-1835`) and retains every
@@ -286,7 +292,8 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   three equal leaves the memoized result reused without re-execution
   (`REQ-8153`, `REQ-1830`). The configuration and target-version inputs
   it reads when rewriting `JExtraneousSemicolon` or gating
-  `KNullableTypeMultiple` still re-run it when they change.
+  `KDuplicateSuspendModifier` and `KNullableTypeMultiple` still re-run
+  it when they change.
 - **Caller-side open-file gating and consumer contract (`REQ-1837`,
   `REQ-1838`)**: Diagnostics live outside `vlie-service` (`SPC-0220`),
   and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks

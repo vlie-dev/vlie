@@ -5,7 +5,7 @@
 //! collection mutability helpers for Kotlin callers of Java declarations.
 
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind};
+use vlie_common::{Diagnostic, DiagnosticKind, KotlincChange};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
@@ -151,7 +151,7 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
     // 1. Receiver nullability mismatch (`K12014` or `K12016`).
     // Safe calls (`?.`) handle receiver nullability, so only skip nullability
     // checks for safe calls (mutability is still checked below).
-    if !ctx.safe_call_inner.contains(&access_expr)
+    if !ctx.safe_call_inner.contains_key(&access_expr)
         && actual.nullability(db) != Nullability::Nullable
         && enhanced.nullability(db) == Nullability::Nullable
         && !selected_target_accepts_nullable_receiver(ctx, access_expr, enhanced, target)
@@ -396,7 +396,9 @@ pub(crate) fn check_call_arguments_for_warning_mismatch<'db>(
 /// type for warning-mode Java annotation mismatches (`K12013` / `K12016`).
 pub(crate) fn check_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
     let db = ctx.db;
-    if ctx.file_import_map.language == vlie_common::Language::Java || ctx.lambda_targets.is_empty()
+    if ctx.file_import_map.language == vlie_common::Language::Java
+        || ctx.lambda_targets.is_empty()
+        || !ctx.kotlinc_has(KotlincChange::JavaNullabilityOfReturnedValue)
     {
         return;
     }

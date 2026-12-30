@@ -113,7 +113,31 @@ large solver dependency into the hottest analysis path.
   projection preserves nullability within the actual type's arguments.
   Callback result and builder receiver argument collection both use
   `walk/call.rs::extract_postponed_bindings` for this reduction
-  (REQ-2412).
+  (REQ-2412). `walk/pcla.rs` stores pending body bounds in an inference
+  session keyed by the postponed variable's call and parameter identity.
+  A candidate allocates local aliases for those identities, translates
+  relations between variables and imports connected body bounds. Joined
+  invocations attribute imported bounds to their enclosing argument.
+  Compound error types contribute no bounds. A selected PCLA call
+  exports direct reduced bounds before fixation, so later incorporation
+  derives the consequences again with the enclosing constraints. Integer
+  literal types remain unapproximated in these bounds. At outer
+  completion every committed descendant call contributes its variables
+  and bounds, including components independent of the builder. The
+  partial solve that types a call's next lambda reads the same bounds.
+  Source ranges tell a descendant call from an enclosing one, and the
+  selector of a safe call has the range of that safe call.
+- An argument or lambda result without a proper target completes as
+  `AutoPartial` when none of its own arguments or recorded bounds names
+  a variable of another call. A target that is open only through the
+  enclosing call's variables leaves it to that call's joint solve.
+- At body publication, `complete_body_variables` reads instantiations of
+  completed invocations and the informed body variables resolved by
+  their candidates. Deferred no-information checks use these same
+  substitutions, and deferred statement checks replay with the complete
+  substitution map. Only proper resolved types reach the substitution
+  applied at publication, including calls whose expected types alone
+  determined their parameters.
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
   `solve_joint` (joins
   `JoinedKind::{Call(Box<NestedCall>), Branches(Vec<BranchResult>), Lambda(JoinedLambda), MethodRef(JoinedReference)}`
@@ -994,9 +1018,11 @@ nested in either side unchanged.
       session.
     - `PclaPostponedCall`: commits fork points and fixes ready variables
       with proper call-site constraints for calls inside a builder
-      lambda interacting with a `BuilderReceiver` variable, leaving
-      unconstrained or declared-bound-only variables open instead of
-      pinning them to `Error`.
+      lambda interacting with a `BuilderReceiver` variable. The selected
+      call commits direct reduced bounds to the body system. It can use
+      a proper independent instantiation immediately, while variables
+      connected to another call or lacking information stay open until
+      enclosing completion.
 
     For an argument-position Kotlin call without a proper expected type,
     `compute_completion_mode` walks the return type with effective

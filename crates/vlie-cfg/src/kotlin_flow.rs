@@ -135,10 +135,12 @@ fn lambda_results<'db>(bwsm: &BodyWithSourceMap<'db>) -> FxHashSet<ExprId<'db>> 
 /// it may not read a local its surroundings assign later. A property is
 /// checked only where its own body reads it, because other code runs once the
 /// instance exists, and a local function may call itself. A parameter's
-/// default value can't read that parameter or a later one.
+/// default value can't read that parameter or a later one. Calling a local
+/// reads it where `called_local_is_read`, which depends on the compiler.
 fn uninitialized_reads<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     cfg: &Cfg<'db>,
+    called_local_is_read: bool,
 ) -> Vec<crate::UseBeforeAssignment<'db>> {
     let functions: rustc_hash::FxHashSet<BindingId<'db>> = bwsm
         .body
@@ -165,6 +167,10 @@ fn uninitialized_reads<'db>(
     let mut reads: Vec<_> = crate::definite_assignment_with_lambdas(cfg)
         .errors
         .into_iter()
+        // A read whose expression is a call is that of the called local.
+        .filter(|e| {
+            called_local_is_read || !matches!(bwsm.body.exprs[e.use_expr], Expr::Call { .. })
+        })
         .filter(|e| {
             own.contains(&e.use_expr)
                 || !(bwsm.body.is_property(e.binding) || functions.contains(&e.binding))
@@ -286,7 +292,9 @@ pub(crate) fn collect<'db>(
         .iter()
         .filter_map(|(call, _)| expr_range(&bwsm.source_map, *call))
         .collect();
-    for err in uninitialized_reads(bwsm, &cfg) {
+    let called_local_is_read = vlie_salsa::resolve_target_versions(db, func.file(db))
+        .kotlinc_has(vlie_common::KotlincChange::CalledLocalIsRead);
+    for err in uninitialized_reads(bwsm, &cfg, called_local_is_read) {
         if is_destructuring_component(&bwsm.source_map, err.binding)
             || bwsm.body.lateinit_locals.contains(&err.binding)
         {

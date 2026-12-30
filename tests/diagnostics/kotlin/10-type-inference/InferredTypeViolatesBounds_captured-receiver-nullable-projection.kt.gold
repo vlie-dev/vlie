@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.5.0 accept h=ed23769c03e869b2
 //! expect: none
 //! tests: K10005 captured-receiver-nullable-projection
 fun <T : Any> Array<out T?>.filterNonNullSource(): List<T> = emptyList()

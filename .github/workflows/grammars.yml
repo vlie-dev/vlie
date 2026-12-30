@@ -49,6 +49,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       - name: Install the grammars' tools
         run: mise install node java kotlin
       - name: Install the npm tools

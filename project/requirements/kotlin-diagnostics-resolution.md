@@ -121,6 +121,10 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-object-argument-missing-member.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsRejectWrongMembers.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesRejectWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/StoredExtensionReferenceIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
@@ -145,7 +149,11 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_function_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_array_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt]
+  tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaAssignmentRejectsWrongMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateRejectsWrongMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
 
 When a Kotlin callee, bare name, qualifier segment, member access, or
 callable reference resolves to no candidate in a complete resolution
@@ -282,8 +290,8 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_call_tower_review_cascade.kt,
   tests/diagnostics/kotlin/06-resolution/UnsignedRangeEndpointToStringIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ValueClassOverrideIsOneMember.kt,
-  tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_sum-of-callback-inputs.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_generic-companion-call-overloaded-reference.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
   tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,

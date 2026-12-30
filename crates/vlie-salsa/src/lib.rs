@@ -683,6 +683,7 @@ pub fn resolve_target_versions(db: &dyn Db, file: FileId) -> vlie_common::Target
     if let Some(options) = kotlinc_options_of(db, file) {
         versions.kotlin = options.language_version.unwrap_or(versions.kotlin);
         versions.kotlin_features = options.language_features;
+        versions.kotlin_compiler = options.compiler_version;
     }
     versions
 }

@@ -864,8 +864,23 @@ impl GoldWriter {
         let kotlinc = (header.kotlin_module_name.is_some()
             || vlie_common::kotlinc_extra_warnings(&kotlin_args)
             || vlie_common::kotlinc_experimental_checkers(&kotlin_args)
+            || header.kotlin_compiler.is_some()
             || !kotlin_args.is_empty())
-        .then(|| std::sync::Arc::new(vlie_salsa::KotlincOptions::parse(&kotlin_args)));
+        .then(|| {
+            let mut options = vlie_salsa::KotlincOptions::parse(&kotlin_args);
+            options.compiler_version = header
+                .kotlin_compiler
+                .as_deref()
+                .and_then(vlie_common::KotlinCompilerVersion::of_release);
+            // A compiler applies its own language version where nothing
+            // states another.
+            if options.language_version.is_none() && header.language_version.is_none() {
+                options.language_version = options
+                    .compiler_version
+                    .map(|version| version.language_version());
+            }
+            std::sync::Arc::new(options)
+        });
         let options = vlie_salsa::CompilerOptions::new(
             db.db(),
             by_module,
@@ -1436,6 +1451,29 @@ class B
                 assert_eq!(versions.java, target, "{verdict}");
                 assert_eq!(versions.java_compiler, compiler, "{verdict}");
             }
+        }
+    }
+
+    #[test]
+    fn a_kotlin_compiler_selects_its_language_version() {
+        use vlie_common::{KotlinCompilerVersion, KotlinVersion};
+        for (header, language) in [
+            ("//! kotlin-compiler: 2.1.21\n", KotlinVersion::V2_1),
+            (
+                "//! kotlin-compiler: 2.1.21\n//! language-version: 2.0\n",
+                KotlinVersion::V2_0,
+            ),
+        ] {
+            let fixture = format!("{header}class K\n");
+            let writer = GoldWriter::try_new(&fixture, "K.kt", Language::Kotlin).unwrap();
+            let db = writer.test_db().db();
+            let file = writer.source_file(0).file_id(db);
+            let versions = vlie_salsa::resolve_target_versions(db, file);
+            assert_eq!(versions.kotlin, language, "{header}");
+            assert_eq!(
+                versions.kotlin_compiler,
+                Some(KotlinCompilerVersion::new(2, 1, 21))
+            );
         }
     }
 

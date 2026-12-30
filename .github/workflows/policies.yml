@@ -109,6 +109,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       # A workflow that doesn't parse fails only where it runs, and the nightly
       # and release workflows don't run on a pull request.
       - name: Install the workflow lint
@@ -152,6 +153,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       - run: mise install github:EmbarkStudios/cargo-deny github:EmbarkStudios/cargo-about
       - run: mise run deny
       - name: Generate third-party notices for each release target

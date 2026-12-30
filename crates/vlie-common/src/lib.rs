@@ -18,6 +18,7 @@
 //! | Concurrent writers publish whole files. | concurrency or cancellation | REQ-8627 | `fs::tests::atomic_concurrent_writers_publish_whole_files` |
 //! | Batch and background saturation leaves an interactive worker free. | concurrency or cancellation | REQ-1300 | `scheduler::tests::saturated_lanes_leave_an_interactive_worker` |
 //! | Every session shares the fixed workers and batch permits. | concurrency or cancellation | REQ-6222 | `scheduler::tests::sessions_share_fixed_workers_and_batch_admission` |
+//! | Interactive work does not purge the allocator, and batch and background work does. | concurrency or cancellation | REQ-9883 | `tests/scheduler.rs::interactive_work_does_not_purge_allocator` |
 //! | The end of a session cancels its detached tasks on a shared runtime. | concurrency or cancellation | REQ-9959 | `context::tests::ending_a_session_cancels_only_its_detached_tasks` |
 //! | Every compiler-input header line is part of a verdict's hash | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_covers_the_compiler_input_header_lines` |
 //! | Editing a compiler input changes the hash, and editing an origin does not | pure algorithm | REQ-9425 | `verdict::tests::editing_a_compiler_input_line_changes_the_source_hash` |
@@ -74,6 +75,7 @@ mod jvm_string;
 pub mod kmp;
 mod kotlin_features;
 pub mod kotlin_testdata;
+mod kotlinc_changes;
 mod language;
 pub mod memory;
 mod path;
@@ -132,6 +134,7 @@ pub use kotlin_testdata::{
     KotlinTestSectionKind, parse_kotlin_testdata, split_kotlin_testdata_sections,
     strip_kotlin_diagnostic_markers,
 };
+pub use kotlinc_changes::{KotlinCompilerVersion, KotlincChange};
 pub use language::{Language, is_java_module_info_path};
 pub use path::{
     Backslash, RootSpelling, below_logical_root, configured_user_cache_dir, join_path,

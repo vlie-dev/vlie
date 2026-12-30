@@ -122,7 +122,11 @@ fn stale_verdict(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Option<St
     let compiler = if java {
         FixtureCompiler::Javac(header.release.or(header.source))
     } else {
-        FixtureCompiler::kotlinc(header.language_version, header.api_version)
+        FixtureCompiler::kotlinc(
+            header.kotlin_compiler.as_deref(),
+            header.language_version,
+            header.api_version,
+        )
     };
     let rerun = format!("run `cargo xtask verdict {}`", trial_name(fixture));
     let Some(verdict) = &header.verdict else {

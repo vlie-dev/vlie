@@ -186,6 +186,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K03002` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
 | `K03002` | `classpath-package`                             | `binary`     | a named import targets a bare JDK/classpath package (`java.util`)                                              |
 | `K03002` | `continues-after-package-import`                | `recovery`   | the bare-package import is reported once and subsequent valid imports and declarations still analyze           |
+| `K03002` | `alias-only-package`                            | `fires`      | A package that declares only type aliases is imported by name.                                                 |
 | `K03003` | `instance-function`                             | `fires`      | a named import targets an instance function of a non-`object` class                                            |
 | `K03003` | `instance-property`                             | `fires`      | a named import targets an instance property of a non-`object` class                                            |
 | `K03003` | `class-member-beside-valid-imports`             | `fires`      | an instance-member import is flagged beside valid companion, nested, object, and enum imports                  |

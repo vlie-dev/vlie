@@ -14,8 +14,9 @@ fun h() = listOf<
 }
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
 K06004    KUnresolvedReference                 Unresolved reference 'g'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:5..8:12     "g<\n        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,\n        Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,\n    >(body)"
+K11003    KInapplicableCandidate               None of the candidates for 'listOf' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  10:11..12:11  "listOf<\n    String\n>(1, 2, 3)"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

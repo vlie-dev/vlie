@@ -430,6 +430,9 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
   variance of a non-invariant type parameter. A star projection has no
   variance. (REQ-6041)
 - Level: `Warning`, `DiagnosticTag::Unnecessary`.
+- Compiler release: a compiler before 2.0.20 checks the types that
+  declarations state for themselves, and not a type that an expression,
+  a `when` condition, a receiver, a bound or a getter names (SPC-0180).
 - Message:
   `"Projection '{0}' is redundant: type parameter '{1}' is already declared '{0}'. Remove the projection."`
 - Emission: semantic analysis
@@ -512,7 +515,7 @@ coverage (`REQ-9433`).
 | `K09007` | `in-param-out-use`                                                 | fires      | Projection Conflict In Param Out Use.                                                             |
 | `K09007` | `out-param-in-use`                                                 | fires      | Projection Conflict Out Param In Use.                                                             |
 | `K09007` | `projection-on-invariant-param`                                    | near-miss  | Projection On Invariant Param.                                                                    |
-| `K09007` | `star-projection`                                                  | near-miss  | `in` on the star projection of a declared-`out` parameter.                                        |
+| `K09007` | `star-projection`                                                  | near-miss  | A plain star projection has no variance; `in *` is reported as K02011.                            |
 | `K09007` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
 | `K09007` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
 | `K09008` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
@@ -615,7 +618,7 @@ coverage (`REQ-9433`).
 | `K09018` | `in-param-in-use`                                                  | fires      | Redundant Projection In Param In Use.                                                             |
 | `K09018` | `invariant-parameter`                                              | near-miss  | An invariant parameter permits a use-site projection.                                             |
 | `K09018` | `invariant-projection`                                             | near-miss  | Projection is useful on an invariant type parameter.                                              |
-| `K09018` | `star-projection`                                                  | near-miss  | `in` on the star projection of a declared-`in` parameter.                                         |
+| `K09018` | `star-projection`                                                  | near-miss  | A plain star projection has no variance; `in *` is reported as K02011.                            |
 | `K09018` | `kotlinc-name-for-file`                                            | suppressed | Redundant Projection Kotlinc Name For File.                                                       |
 | `K09018` | `kotlinc-name-on-accessors`                                        | suppressed | Redundant Projection Kotlinc Name On Accessors.                                                   |
 | `K09018` | `kotlinc-name-on-declaration`                                      | suppressed | Redundant Projection Kotlinc Name On Declaration.                                                 |
@@ -640,6 +643,7 @@ coverage (`REQ-9433`).
 | `K09018` | `unannotated-expression`                                           | fires      | The warning on an unannotated expression survives a neighboring suppression.                      |
 | `K09018` | `unsuppressed-sibling`                                             | fires      | A sibling outside the suppression scope still reports.                                            |
 | `K09018` | `vlie-code-remains-case-sensitive`                                 | fires      | A differently cased Vlie code does not suppress the warning.                                      |
+| `K09018` | `declared-type`                                                    | fires      | A compiler before 2.0.20 reports it in the types that declarations state.                         |
 
 ## Failure paths
 

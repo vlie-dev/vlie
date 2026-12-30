@@ -145,3 +145,227 @@ esac
     assert!(!status.success());
     Ok(())
 }
+
+#[test]
+fn first_use_incomplete_sync_reports_server_reason() -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let project = canonical_path(scratch.path())?;
+    let app = project.join("src/main/java/example/App.java");
+    fs::create_dir_all(app.parent().context("app parent")?)?;
+    fs::write(&app, "package example;\nclass App {}\n")?;
+    let root_uri = uri(&project)?;
+    let reason =
+        "module :: 1 unresolved or skipped dependency: Android SDK android-36 unavailable (main)";
+    let warning = json!({
+        "jsonrpc": "2.0",
+        "method": "window/showMessage",
+        "params": {
+            "type": 2,
+            "message": format!("Project sync of {} wrote an incomplete model. Failed builds:\n.: {reason}", project.display())
+        }
+    });
+    let status = json!({
+        "jsonrpc": "2.0",
+        "method": "vlie/syncStatus",
+        "params": {
+            "folderUri": root_uri,
+            "status": "incomplete"
+        }
+    });
+    let init_reply = json!({"jsonrpc": "2.0", "id": 1, "result": {}});
+    let script = scratch.path().join("fake-lsp.sh");
+    let frame = |value: &Value| {
+        let body = value.to_string();
+        format!("Content-Length: {}\r\n\r\n{}", body.len(), body)
+    };
+    let payload = format!(
+        "{}{}{}",
+        frame(&init_reply),
+        frame(&warning),
+        frame(&status)
+    );
+    let payload_path = scratch.path().join("payload.bin");
+    fs::write(&payload_path, payload)?;
+    vlie_test_support::write_executable(
+        &script,
+        format!(
+            "#!/bin/sh\ncat '{}'\ncat >/dev/null\n",
+            payload_path.display()
+        ),
+    )?;
+    let mut command = Command::new(&script);
+    command.process_group(0);
+    let mut server = JsonRpcServer::spawn_command(&mut command, Framing::ContentLength, TIMEOUT)?;
+    let mut report = json!({});
+    let result = session(
+        &mut server,
+        &project,
+        Instant::now(),
+        &mut report,
+        Duration::from_secs(5),
+    );
+    server.stop_group();
+    let error = result.unwrap_err().to_string();
+    assert!(
+        error.contains("Android SDK android-36 unavailable")
+            || report
+                .to_string()
+                .contains("Android SDK android-36 unavailable"),
+        "incomplete sync report must include the server's reason; error={error}; report={report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn first_use_incomplete_sync_reads_failed_builds_from_project_model() -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let project = canonical_path(scratch.path())?;
+    let app = project.join("src/main/java/example/App.java");
+    fs::create_dir_all(app.parent().context("app parent")?)?;
+    fs::write(&app, "package example;\nclass App {}\n")?;
+    fs::create_dir_all(project.join(".vlie"))?;
+    fs::write(
+        project.join(".vlie/project.json"),
+        json!({
+            "version": 2,
+            "modules": [],
+            "failed_builds": [{
+                "path": ".",
+                "error": "module :: 1 unresolved or skipped dependency: Android SDK android-36 unavailable (main)"
+            }]
+        })
+        .to_string(),
+    )?;
+    let root_uri = uri(&project)?;
+    let init_reply = json!({"jsonrpc": "2.0", "id": 1, "result": {}});
+    let status = json!({
+        "jsonrpc": "2.0",
+        "method": "vlie/syncStatus",
+        "params": {
+            "folderUri": root_uri,
+            "status": "incomplete"
+        }
+    });
+    let frame = |value: &Value| {
+        let body = value.to_string();
+        format!("Content-Length: {}\r\n\r\n{}", body.len(), body)
+    };
+    let payload_path = scratch.path().join("payload.bin");
+    fs::write(
+        &payload_path,
+        format!("{}{}", frame(&init_reply), frame(&status)),
+    )?;
+    let script = scratch.path().join("fake-lsp.sh");
+    vlie_test_support::write_executable(
+        &script,
+        format!(
+            "#!/bin/sh\ncat '{}'\ncat >/dev/null\n",
+            payload_path.display()
+        ),
+    )?;
+    let mut command = Command::new(&script);
+    command.process_group(0);
+    let mut server = JsonRpcServer::spawn_command(&mut command, Framing::ContentLength, TIMEOUT)?;
+    let mut report = json!({});
+    let result = session(
+        &mut server,
+        &project,
+        Instant::now(),
+        &mut report,
+        Duration::from_secs(5),
+    );
+    server.stop_group();
+    let error = result.unwrap_err().to_string();
+    assert!(
+        error.contains("Android SDK android-36 unavailable"),
+        "error={error}; report={report}"
+    );
+    assert!(
+        report["sync_reason"]
+            .as_str()
+            .is_some_and(|s| s.contains("Android SDK android-36 unavailable")),
+        "report={report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn first_use_failed_sync_reports_show_message_request_reason() -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let project = canonical_path(scratch.path())?;
+    let app = project.join("src/main/java/example/App.java");
+    fs::create_dir_all(app.parent().context("app parent")?)?;
+    fs::write(&app, "package example;\nclass App {}\n")?;
+    let root_uri = uri(&project)?;
+    let init_reply = json!({"jsonrpc": "2.0", "id": 1, "result": {}});
+    let unrelated_warning = json!({
+        "jsonrpc": "2.0",
+        "method": "window/logMessage",
+        "params": {"type": 2, "message": "unrelated warning"}
+    });
+    let status = json!({
+        "jsonrpc": "2.0",
+        "method": "vlie/syncStatus",
+        "params": {"folderUri": root_uri, "status": "failed"}
+    });
+    let failure_prompt = json!({
+        "jsonrpc": "2.0",
+        "id": 99,
+        "method": "window/showMessageRequest",
+        "params": {
+            "type": 1,
+            "message": "Gradle failed: could not resolve plugin",
+            "actions": [{"title": "Show Log"}, {"title": "Retry"}]
+        }
+    });
+    let frame = |value: &Value| {
+        let body = value.to_string();
+        format!("Content-Length: {}\r\n\r\n{}", body.len(), body)
+    };
+    let payload_path = scratch.path().join("payload.bin");
+    // Send the error showMessageRequest after vlie/syncStatus to mirror show_failure's spawned task.
+    fs::write(
+        &payload_path,
+        format!(
+            "{}{}{}{}",
+            frame(&init_reply),
+            frame(&unrelated_warning),
+            frame(&status),
+            frame(&failure_prompt)
+        ),
+    )?;
+    let script = scratch.path().join("fake-lsp.sh");
+    vlie_test_support::write_executable(
+        &script,
+        format!(
+            "#!/bin/sh\ncat '{}'\ncat >/dev/null\n",
+            payload_path.display()
+        ),
+    )?;
+    let mut command = Command::new(&script);
+    command.process_group(0);
+    let mut server = JsonRpcServer::spawn_command(&mut command, Framing::ContentLength, TIMEOUT)?;
+    let mut report = json!({});
+    let result = session(
+        &mut server,
+        &project,
+        Instant::now(),
+        &mut report,
+        Duration::from_secs(5),
+    );
+    server.stop_group();
+    let error = result.unwrap_err().to_string();
+    assert!(
+        error.contains("Gradle failed: could not resolve plugin"),
+        "error={error}; report={report}"
+    );
+    assert!(
+        !error.contains("unrelated warning"),
+        "failed sync must not report an unrelated warning: error={error}; report={report}"
+    );
+    assert_eq!(
+        report["sync_reason"],
+        json!("Gradle failed: could not resolve plugin")
+    );
+    Ok(())
+}

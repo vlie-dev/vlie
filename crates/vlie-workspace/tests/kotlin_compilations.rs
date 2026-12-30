@@ -62,6 +62,51 @@ fn shared_source_has_transitive_views_and_directed_friends() {
     );
 }
 
+/// A compilation carries the version of the compiler its module records, and
+/// none where the module records none.
+#[test]
+fn a_compilation_knows_the_kotlin_compiler_of_its_module() {
+    use vlie_common::KotlinCompilerVersion;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join(".vlie")).unwrap();
+    let mut modules = Vec::new();
+    for (id, version) in [("stated", Some("2.4.20")), ("unstated", None)] {
+        let path = format!("{id}/src");
+        let source = root.join(&path);
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("A.kt"), "class A").unwrap();
+        let mut compiler = serde_json::json!({"kotlin_language_version": "2.2"});
+        if let Some(version) = version {
+            compiler["kotlin_version"] = version.into();
+        }
+        modules.push(
+            serde_json::json!({"id": id, "path": id, "compiler": compiler,
+            "source_roots": [{"path": path, "kind": "source", "language": "kotlin"}],
+            "compilations": [{"name": "main", "target_platform": "jvm",
+                "source_roots": [path], "scopes": ["compile"]}]}),
+        );
+    }
+    let model = serde_json::json!({"version": 4, "build_system": "gradle", "modules": modules});
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    let mut db = VlieDatabase::default();
+    vlie_workspace::bootstrap_workspace(&mut db, &mut Vfs::new(), &root);
+    let table = db.file_compilations().unwrap();
+    let versions = |module: &str| {
+        let by_file = table.by_file(&db);
+        let (&file, _) = by_file.iter().find(|(_, id)| id.module == module).unwrap();
+        vlie_salsa::resolve_target_versions(&db, file)
+    };
+    let stated = versions("stated");
+    assert_eq!(
+        stated.kotlin_compiler,
+        Some(KotlinCompilerVersion::new(2, 4, 20))
+    );
+    assert_eq!(stated.kotlin, vlie_common::KotlinVersion::V2_2);
+    assert_eq!(versions("unstated").kotlin_compiler, None);
+}
+
 /// The common test compilation uses both components of its selected test
 /// metadata dependency under the Kotlin 2.1 visibility rule. Native and JVM
 /// resolve the root module; JS and Wasm resolve separate test modules.

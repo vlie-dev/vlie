@@ -124,17 +124,21 @@ these builder shapes.
   or not, member or extension, with its parameters substituted through
   the receiver's type arguments. `extract_postponed_bindings` and, for
   an extension of the builder, `extract_invariant_bindings` record the
-  bounds into `InferenceContext::postponed_bindings`, with their
-  direction (`SPC-0560`). A nullable Kotlin variable occurrence `α?`
-  takes the non-null part of the actual type as its bound for `α`
-  (`SPC-0570`, REQ-2412). Reverse expected-type contexts (typed locals,
-  assignments, destructuring components, and the parameters of typed
-  calls) record directional bounds via `record_postponed_from_expected`
-  (`BoundKind::Upper` in covariant positions, `BoundKind::Lower` in
-  contravariant positions, and `BoundKind::Equal` in invariant
-  positions) and defer statement assignability checks into
-  `InferenceContext::postponed_assignability` so reverse expected-type
-  mismatches report at the inner statement (`K08001`).
+  bounds into the body's PCLA inference-session storage, with their
+  direction and expression identity (`SPC-0560`). Selected generic PCLA
+  calls also contribute their reduced candidate constraints. A nullable
+  Kotlin variable occurrence `α?` takes the non-null part of the actual
+  type as its bound for `α` (`SPC-0570`, REQ-2412). Reverse
+  expected-type contexts (typed locals, assignments, destructuring
+  components, and the parameters of typed calls) record directional
+  bounds via `record_postponed_from_expected` (`BoundKind::Upper` in
+  covariant positions, `BoundKind::Lower` in contravariant positions,
+  and `BoundKind::Equal` in invariant positions) and defer statement
+  assignability checks into `InferenceContext::postponed_assignability`
+  so reverse expected-type mismatches report at the inner statement
+  (`K08001`, `K12001`). Completion checks all settled body variables,
+  including variables of nested generic calls. Committed calls defer
+  `K10003` until their final substitutions are known.
   `resolve_generic_method` passes the bounds of both directions into
   `walk::solve::solve_kotlin_call` and enforces
   `@kotlin.internal.OnlyInputTypes` via `K10004`.
@@ -145,9 +149,11 @@ these builder shapes.
 - Expected-context gate: `resolve_generic_method` checks no-information
   failures after accounting for the expected-type frame. Typed
   initializers, expression bodies and `return` values with a declared
-  target give their calls a frame. Uninformed variables of an open
-  nested call are diagnosed after the enclosing completion can inform
-  them.
+  target give their calls a frame. A written block body of a named,
+  local, or anonymous function gives no expected type to its final
+  statement. Lambda literals and value blocks retain their result
+  target. Uninformed variables of an open nested call are diagnosed
+  after the enclosing completion can inform them.
 - Reversal conditions: revisit the `BuilderReceiver` `InferVar` model if
   a fixture or corpus case shows a `BuilderReceiver` variable leaking
   unsolved past fixup or diverging from `kotlinc`'s builder-inference
@@ -407,7 +413,11 @@ set, and anonymous object arguments when the ordinary constraint system
 can solve the call. Vlie applies the same constraint solver and reports
 `K10003` through `K10006` for actual inference failures (REQ-6057,
 REQ-6058, REQ-6059). Codes `K10007`, `K10008`, and `K10009` remain
-reserved for compatibility.
+reserved for compatibility. The `K10008` descriptor maps
+`BUILDER_INFERENCE_STUB_RECEIVER`, K2's explicit-receiver diagnostic,
+whose position is the receiver expression with an unfixed original type
+parameter. The ordinary solver handles open argument and return values;
+`K10008` is not emitted (REQ-6058).
 
 ### Conditions
 
@@ -494,6 +504,8 @@ coverage (`REQ-9433`).
 | `K10003` | `common-supertype-of-branches`                                    | near-miss | Common Supertype Of Branches.                                                                                                                                                                                                                                                        |
 | `K10003` | `contextual-integer-script`                                       | near-miss | Contextual Integer Script.                                                                                                                                                                                                                                                           |
 | `K10003` | `declared-result-expected`                                        | near-miss | Declared Result Expected.                                                                                                                                                                                                                                                            |
+| `K10003` | `discarded-builder-call-informed`                                 | near-miss | A discarded builder call receives a bound from the lambda body; explicit returns, expression bodies and value-returning lambdas retain their result targets.                                                                                                                         |
+| `K10003` | `discarded-unconstrained-builder-call`                            | fires     | A single unconstrained builder call is discarded in a function block, including its final statement and a local function body.                                                                                                                                                       |
 | `K10003` | `expected-type-constrains-type-parameter`                         | near-miss | Expected Type Constrains Type Parameter.                                                                                                                                                                                                                                             |
 | `K10003` | `explicit-backing-field`                                          | near-miss | Explicit Backing Field.                                                                                                                                                                                                                                                              |
 | `K10003` | `explicit-call-type-arguments-are-flagged`                        | near-miss | Explicit Call Type Arguments Are Flagged.                                                                                                                                                                                                                                            |
@@ -534,6 +546,7 @@ coverage (`REQ-9433`).
 | `K10003` | `nullable-argument-of-a-type-variable`                            | near-miss | Nullable Argument Of A Type Variable.                                                                                                                                                                                                                                                |
 | `K10003` | `one-uninformed-variable`                                         | fires     | One of two type parameters remains unconstrained.                                                                                                                                                                                                                                    |
 | `K10003` | `operator-results-are-typed-from-their-functions`                 | near-miss | Operator Results Are Typed From Their Functions.                                                                                                                                                                                                                                     |
+| `K10003` | `ordinary-lambda-receiver-unconstrained`                          | fires     | An ordinary receiverless lambda supplies no constraint for the unused type parameter.                                                                                                                                                                                                |
 | `K10003` | `partial-completion-nested-call`                                  | near-miss | Partial Completion Nested Call.                                                                                                                                                                                                                                                      |
 | `K10003` | `pending-arguments-take-the-chosen-candidate`                     | near-miss | Pending Arguments Take The Chosen Candidate.                                                                                                                                                                                                                                         |
 | `K10003` | `postponed-atom-failed-suspension`                                | fires     | Postponed Atom Failed Suspension.                                                                                                                                                                                                                                                    |
@@ -673,7 +686,7 @@ coverage (`REQ-9433`).
 | `K10006` | `member-receiver-function-types-the-lambda-parameter`             | fires     | Member Receiver Function Types The Lambda Parameter.                                                                                                                                                                                                                                 |
 | `K10006` | `operator-callbacks-take-operator-targets`                        | near-miss | Operator Callbacks Take Operator Targets.                                                                                                                                                                                                                                            |
 | `K10006` | `ordinary-extension-lambda-receiver`                              | near-miss | Ordinary Extension Lambda Receiver.                                                                                                                                                                                                                                                  |
-| `K10006` | `ordinary-lambda-receiver-binding`                                | near-miss | Ordinary Lambda Receiver Binding.                                                                                                                                                                                                                                                    |
+| `K10006` | `ordinary-lambda-receiver-binding`                                | near-miss | An ordinary lambda with a written type argument resolves its bare call in lexical scope.                                                                                                                                                                                             |
 | `K10006` | `postponed-atom-receiver-missing-member`                          | unknown   | Postponed Atom Receiver Missing Member.                                                                                                                                                                                                                                              |
 | `K10006` | `qualified-generic-constructor-lambda`                            | near-miss | Qualified Generic Constructor Lambda.                                                                                                                                                                                                                                                |
 | `K10006` | `recovery`                                                        | recovery  | A later independent initializer is checked after the reported error.                                                                                                                                                                                                                 |

@@ -3311,6 +3311,256 @@ fn kotlin_call_without_context_params_is_unaffected() {
     );
 }
 
+/// A completed invocation may have been informed by its expected type alone.
+#[test]
+fn completed_builder_without_body_bounds_publishes_its_type_arguments() {
+    let (mut db, sf) = TestDb::single_kotlin("fun f() { make {} }");
+    db.seal_workspace();
+    let mut ctx = ctx_for(db.db(), sf);
+    let call = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::Call { .. }).then_some(id))
+        .expect("make call");
+    let ty = Type::new_unit(ctx.db);
+    let owner = TypeId::new(
+        ctx.db,
+        DeclOrigin::Error,
+        FqName::from_segments("test", &["make"]),
+    );
+    ctx.in_progress
+        .method_type_args
+        .insert(call, (owner, vec![ty]));
+    let id = InferVarId::new(mint_postponed_var_id(call, 0));
+    assert!(ctx.pcla.is_empty());
+    assert_eq!(super::complete_body_variables(&ctx).get(&id), Some(&ty));
+}
+
+/// A rejected speculative attribution undoes pending bounds and every
+/// body-side effect, including a nested trial that committed to it.
+#[test]
+fn rejected_pcla_trial_restores_body_state() {
+    let (mut db, sf) = TestDb::single_kotlin("fun f() { make {} }");
+    db.seal_workspace();
+    let mut ctx = ctx_for(db.db(), sf);
+    let (call, lambda) = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            vlie_hir::Expr::Call { args, .. } => Some((id, args[0])),
+            _ => None,
+        })
+        .expect("make call");
+    let vlie_hir::Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+        panic!("lambda")
+    };
+    let scope = ctx
+        .bwsm
+        .scopes
+        .expr_scopes
+        .get(&body)
+        .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next())
+        .expect("lambda scope");
+    let id = InferVarId::new(mint_postponed_var_id(call, 0));
+    let new_id = InferVarId::new(mint_postponed_var_id(call, 1));
+    let unit = Type::new_unit(ctx.db);
+    let never = Type::new(ctx.db, TypeKind::Never, Nullability::NotNull);
+    let bound = Bound::lower(unit, BoundSource::Receiver);
+    let check = crate::context::DeferredAssignability {
+        expr: call,
+        actual: unit,
+        expected: unit,
+    };
+    ctx.pcla.record(ctx.db, id, bound, call);
+    ctx.pcla.complete(&[(id, unit)]);
+    super::pcla::defer_check(&mut ctx, id, check);
+    super::pcla::bind_receiver(
+        &mut ctx,
+        scope,
+        crate::context::LambdaReceiver { lambda, ty: unit },
+    );
+    ctx.pcla.begin_trial();
+    ctx.pcla
+        .commit_candidate(ctx.db, call, &[lambda], 2, &[(new_id, bound)]);
+    ctx.pcla.complete(&[(id, never)]);
+    super::pcla::consume(&mut ctx, lambda);
+    assert!(super::pcla::take_checks(&mut ctx, id).is_some());
+    ctx.pcla.begin_trial();
+    super::pcla::bind_receiver(
+        &mut ctx,
+        scope,
+        crate::context::LambdaReceiver { lambda, ty: never },
+    );
+    super::pcla::finish_trial(&mut ctx, true);
+    super::pcla::finish_trial(&mut ctx, false);
+    assert_eq!(ctx.pcla.bounds(id).count(), 1);
+    assert_eq!(ctx.pcla.bounds(new_id).count(), 0);
+    assert!(!ctx.pcla.committed(call));
+    assert_eq!(super::complete_body_variables(&ctx).get(&id), Some(&unit));
+    assert_eq!(ctx.postponed_assignability.get(&id).map(Vec::len), Some(1));
+    assert!(!ctx.postponed_consumed_args.contains(&lambda));
+    assert_eq!(
+        ctx.lambda_receiver_scopes
+            .get(&scope)
+            .map(|receiver| receiver.ty),
+        Some(unit)
+    );
+}
+
+/// A joined body's bounds must retain the enclosing argument attribution,
+/// and a compound error type supplies no constraint.
+#[test]
+fn joined_builder_bounds_preserve_argument_source_and_ignore_error_types() {
+    let (mut db, sf) = TestDb::single_kotlin("fun f() { make {} }");
+    db.seal_workspace();
+    let ctx = ctx_for(db.db(), sf);
+    let mut session = crate::infer::InferenceSession::new(ctx.view);
+    let local = session.new_var(InferVarFlavour::Invocation);
+    let external = InferVarId::new(0);
+    let compound_error = Type::new(
+        ctx.db,
+        TypeKind::Array(Type::new_error(ctx.db)),
+        Nullability::NotNull,
+    );
+    let concrete = Type::new_unit(ctx.db);
+    super::pcla::import_bounds(
+        &ctx,
+        &mut session,
+        &[local],
+        &[
+            (
+                external,
+                Bound::lower(compound_error, BoundSource::Receiver),
+            ),
+            (external, Bound::lower(concrete, BoundSource::Receiver)),
+        ],
+        Some(BoundSource::Argument(2)),
+    );
+    assert_eq!(
+        session.queued_bounds_for(local).collect::<Vec<_>>(),
+        vec![Bound::lower(concrete, BoundSource::Argument(2))]
+    );
+}
+
+/// The Java check phase still determines the substituted return type of a
+/// generic invocation whose lambda is an implicitly typed argument.
+#[test]
+fn java_generic_lambda_publishes_completed_return_type() {
+    let (mut db, sf) = TestDb::single_java(
+        "class Value { int length() { return 1; } }
+         interface Maker<R> { R make(); }
+         class Use {
+             static <R> R make(Maker<R> maker) { return maker.make(); }
+             void f() { var result = make(() -> new Value()); result.length(); }
+         }",
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(
+        db.db(),
+        sf.file_id(db.db()),
+        vlie_def::ItemLoc::top_level(2),
+        1,
+    );
+    let body = vlie_hir::function_body(db.db(), func);
+    let inference = crate::inference(db.db(), func);
+    assert!(
+        inference.diagnostics.is_empty(),
+        "{:?}",
+        inference.diagnostics
+    );
+    let binding = body
+        .body
+        .bindings
+        .iter()
+        .find_map(|(id, binding)| (binding.name.as_str() == "result").then_some(id))
+        .expect("result binding");
+    let ty = inference.binding_types.get(binding).expect("result type");
+    let value_id = vlie_def::workspace_type_index(db.db()).lookup("", "Value")[0];
+    assert!(
+        matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == value_id),
+        "{ty:?}"
+    );
+}
+
+/// Nested builders should contribute bounds without reattributing the inner
+/// builders exponentially many times as the nesting depth grows.
+#[test]
+fn nested_builder_incorporation_steps_grow_polynomially() {
+    fn steps(depth: usize, related: bool) -> usize {
+        let mut expression = "Value()".to_owned();
+        for level in (0..depth).rev() {
+            let link = if related && level > 0 {
+                format!("put(captured{}); ", level - 1)
+            } else {
+                String::new()
+            };
+            let capture = if related && level + 1 < depth {
+                format!("val captured{level} = get(); ")
+            } else {
+                String::new()
+            };
+            let independent = if related {
+                "val independent = second(get(), Value()); independent.length(); "
+            } else {
+                ""
+            };
+            expression = format!("build {{ {link}{capture}{independent}put({expression}) }}");
+        }
+        let source = format!(
+            "class Value {{ fun length(): Int = 1 }}\n\
+             interface Sink<T> {{ fun put(value: T); fun get(): T }}\n\
+             fun <T> build(block: Sink<T>.() -> Unit): T = TODO()\n\
+             fun <A, B> second(a: A, b: B): B = b\n\
+             fun f() {{ val result = {expression}; result.length() }}"
+        );
+        let (mut db, sf) = TestDb::single_kotlin(&source);
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(4),
+            0,
+        );
+        let body = vlie_hir::function_body(db.db(), func);
+        crate::infer::take_inference_steps();
+        let inference = crate::inference(db.db(), func);
+        let count = crate::infer::take_inference_steps();
+        assert!(
+            inference.diagnostics.is_empty(),
+            "{source}: {:?}",
+            inference.diagnostics
+        );
+        let binding = body
+            .body
+            .bindings
+            .iter()
+            .find_map(|(id, binding)| (binding.name.as_str() == "result").then_some(id))
+            .expect("result binding");
+        let ty = inference.binding_types.get(binding).expect("result type");
+        let value_id = vlie_def::workspace_type_index(db.db()).lookup("", "Value")[0];
+        assert!(
+            matches!(ty.kind(db.db()), TypeKind::Applied { base, .. } if *base == value_id),
+            "{source}: {:?}; expected {:?}",
+            ty.kind(db.db()),
+            value_id
+        );
+        assert!(count > 0);
+        count
+    }
+    for related in [false, true] {
+        let small = steps(4, related);
+        let large = steps(8, related);
+        assert!(
+            large <= 8 * small,
+            "related: {related}, four builders: {small}, eight builders: {large}"
+        );
+    }
+}
+
 /// A concrete (non-`Postponed`, non-`Applied`) nominal type, e.g. standing in
 /// for `String`, useful as a leaf binding value in the
 /// `extract_postponed_bindings` tests below.
@@ -3403,7 +3653,7 @@ fn an_incomplete_lambda_result_binds_no_variable() {
         TypeKind::InferVar { id, flavour },
         Nullability::NotNull,
     );
-    let string = concrete_type(db.db(), "String");
+    let string = Type::new_unit(db.db());
     ctx.kotlin_joined_lambda_results
         .insert(lambda, vec![None, Some(result)]);
 
@@ -3425,13 +3675,13 @@ fn an_incomplete_lambda_result_binds_no_variable() {
     };
     ctx.nested_calls.insert(result, incomplete);
     record_lambda_return_postponed_bindings(&mut ctx, lambda, expected, string);
-    assert!(ctx.postponed_bindings.is_empty());
+    assert!(ctx.pcla.is_empty());
 
     ctx.nested_calls.remove(&result);
     record_lambda_return_postponed_bindings(&mut ctx, lambda, expected, string);
-    let bounds = ctx.postponed_bindings.get(&id).map(Vec::as_slice);
+    let bounds: Vec<_> = ctx.pcla.bounds(id).collect();
     assert!(
-        matches!(bounds, Some([only]) if only.bound.ty == string),
+        matches!(bounds.as_slice(), [only] if only.ty == string),
         "{bounds:?}"
     );
 }
@@ -5947,6 +6197,7 @@ fn reified_type_parameters_are_wired_from_source_and_bytecode_into_solver() {
     let sol = super::solve::solve(
         &ctx,
         &super::solve::Problem {
+            call: None,
             owner,
             declared_bounds: vec![vec![], vec![tp0]],
             pairs: vec![(tp0, dog)],
@@ -6066,6 +6317,7 @@ fn derived_declared_bounds_and_informed_fix_mark_kotlin_variables_informed() {
     let sol = super::solve::solve(
         &ctx,
         &super::solve::Problem {
+            call: None,
             owner: o1,
             declared_bounds: vec![vec![], vec![box_of(tp(o1, 0))]],
             pairs: vec![(tp(o1, 1), box_of(foo))],
@@ -6084,6 +6336,7 @@ fn derived_declared_bounds_and_informed_fix_mark_kotlin_variables_informed() {
     let sol = super::solve::solve(
         &ctx,
         &super::solve::Problem {
+            call: None,
             owner: o2,
             declared_bounds: vec![vec![], vec![tp(o2, 0)]],
             pairs: vec![(tp(o2, 0), foo)],
@@ -6102,6 +6355,7 @@ fn derived_declared_bounds_and_informed_fix_mark_kotlin_variables_informed() {
     let sol = super::solve::solve(
         &ctx,
         &super::solve::Problem {
+            call: None,
             owner: o3,
             declared_bounds: vec![vec![foo], vec![tp(o3, 0)]],
             pairs: Vec::new(),
@@ -6156,6 +6410,8 @@ fn kotlin_unsettled_inference_reports_k_internal_error_once() {
         mismatched_argument: None,
         unsettled: true,
         nested: Vec::new(),
+        pcla_bounds: Vec::new(),
+        pcla_substitutions: Vec::new(),
         inputs: vec![None],
         resolutions: vec![None],
         influence: Default::default(),

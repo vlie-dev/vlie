@@ -2,7 +2,7 @@
 id: SPC-1730
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [REQ-6652, REQ-6653, REQ-6654, REQ-6655, REQ-6656, REQ-6657, REQ-7557]
 ---
@@ -111,6 +111,10 @@ lint category, and `Counterpart::Kotlinc` in
   but one named `val` with an `=` initializer: a `var`, a destructuring
   declaration, a delegated property, or a variable with no initializer.
   (REQ-6655)
+- **Compiler release**: A destructuring declaration, a `var` one too, is
+  reported for a compiler from 2.0.20 on, and another variable for every
+  one (SPC-0180). `K02025` reports a destructuring declaration with no
+  initializer at every release.
 - **Stage and range**: syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the
   part that is not allowed: the `var` keyword, the
@@ -144,6 +148,14 @@ lint category, and `Counterpart::Kotlinc` in
   or type that an earlier comparison, type test, `when` branch or
   contract excluded needs no branch, when the subject is a stable smart
   cast sink (`SPC-0560`).
+- **Compiler release**: a `when` statement whose subject is an
+  intersection or a captured type with a `Boolean`, an enum or a sealed
+  type as a part or bound needs every value covered for a compiler from
+  2.1.20 on. One over a type parameter with such a bound does from
+  language version 2.1 on too (SPC-0180). A used `when` does at every
+  version. The result of a member or an extension of a value with a
+  projected type argument, such as `box.value` for a `Box<out Mode>`,
+  has a captured type (SPC-0560).
 - **Stage and range**: syntax analysis without a subject and flow
   analysis with one; anchored on the `when` keyword.
 - **Single-code and severity rationale**: `K22006` is the sole code for
@@ -271,6 +283,7 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 | `K22005` | `no-initializer`              | fires       | A subject variable without an initializer.                                                      |
 | `K22005` | `val-subject`                 | near-miss   | A `val` subject variable with an initializer.                                                   |
 | `K22005` | `mutable-subject`             | `fires`     | A `var` subject, including with a declaration annotation.                                       |
+| `K22005` | `variable-subject`            | `fires`     | A `var` subject for a compiler that takes any destructured one.                                 |
 | `K22005` | `subject-without-initializer` | `fires`     | A bare, typed or annotated subject variable without an initializer.                             |
 | `K22005` | `initialized-subject`         | `near-miss` | Named initialized `val` subjects with and without annotations and ordinary expression subjects. |
 | `K22005` | -                             | unknown     | the rule reads only the syntax tree; no name or type is resolved                                |
@@ -288,6 +301,12 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 | `K22006` | `statement`                   | near-miss   | A `when` statement.                                                                             |
 | `K22006` | `discarded-branch`            | near-miss   | Branches of statements, loop bodies, `finally` blocks and `Unit` lambdas.                       |
 | `K22006` | `recovery`                    | recovery    | A branch type error is still reported.                                                          |
+| `K22006` | `type-parameter-expression`   | fires       | A compiler before 2.1.20 reports a used `when` over a type parameter.                           |
+| `K22006` | `narrowed-class`              | fires       | A smart cast to a subtype gives the statement one enum or sealed class to cover.                |
+| `K22006` | `compound-statement`          | fires       | A statement over an intersection or a captured type at language version 2.0.                    |
+| `K22006` | `captured-statement`          | fires       | A statement over the result of a projected receiver, for a compiler from 2.1.20 on.             |
+| `K22006` | `approximated-statement`      | fires       | A local, a branch, an argument or an operator approximates a captured type for each compiler.   |
+| `K22006` | `declared-subject`            | fires       | A subject that the `when` declares has the type of its declaration to cover.                    |
 | `K22007` | `guard-without-subject`       | fires       | A guard in a subjectless `when`.                                                                |
 | `K22007` | `else-guard-without-subject`  | fires       | An `else if` entry in a subjectless `when`.                                                     |
 | `K22007` | `comma-without-subject`       | fires       | Comma-separated conditions without a subject.                                                   |

@@ -1059,15 +1059,15 @@ gradle.projectsEvaluated {
     }
 }
 
-def vlieIsJavaOrKotlinCompile = { org.gradle.api.Task t ->
-    def name = t?.name
+def vlieIsJavaOrKotlinCompile = { t ->
+    def name = (t != null && t.metaClass.hasProperty(t, 'name')) ? t.name?.toString() : null
     if (!name || !name.startsWith('compile') || name.length() <= 7) {
         return false
     }
     if (!Character.isUpperCase(name.charAt(7))) {
         return false
     }
-    name.contains('Java') || name.contains('Kotlin')
+    name.endsWith('Java') || name.endsWith('JavaWithJavac') || name.contains('Kotlin')
 }
 def vlieIsGeneratingRun = gradle.startParameter.taskNames.any {
     it == 'vlieGenerate' || it.endsWith(':vlieGenerate')
@@ -1113,7 +1113,7 @@ def vlieCompilesNothing = { task ->
             continue
         }
         def next = children.next()
-        if (next instanceof AbstractCompile) return false
+        if (next instanceof AbstractCompile || vlieIsJavaOrKotlinCompile(next)) return false
         if (seen.add(next)) {
             work << next.taskDependencies.getDependencies(next).iterator()
         }
@@ -1304,6 +1304,70 @@ allprojects {
                 logger.warn("Cannot read Kotlin generation targets for ${project.path}: $failure")
             }
             def tasks = []
+            def writesIntoDirs = { task, Set dirs ->
+                if (dirs.isEmpty()) return false
+                try {
+                    return task.outputs.files.files.any { outFile ->
+                        def p = outFile.canonicalPath
+                        dirs.any { dir ->
+                            p == dir ||
+                                p.startsWith(dir + File.separator) ||
+                                dir.startsWith(p + File.separator)
+                        }
+                    }
+                } catch (Exception ignored) {
+                    return false
+                }
+            }
+            def scheduleCompilePrerequisites = { compileTask, String ownerSet, Set sourceDirs ->
+                if (compileTask == null) return
+                def unresolved = { failure ->
+                    System.err.println("vlie-generator-warning: prerequisites of the ${ownerSet} source set's Java compile task in ${project.path} cannot be resolved: $failure".toString().readLines().first())
+                }
+                def sourceProducers = Collections.newSetFromMap(new IdentityHashMap())
+                try {
+                    if (compileTask instanceof AbstractCompile) {
+                        compileTask.source.buildDependencies.getDependencies(null).each {
+                            sourceProducers.add(it)
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                def prerequisite = { task ->
+                    try {
+                        if (task.project != project) {
+                            if (task instanceof AbstractArchiveTask) {
+                                noteGeneratorOwner(task, ownerSet)
+                                tasks << task
+                            }
+                        } else if (!(task instanceof AbstractCompile) &&
+                            !vlieIsJavaOrKotlinCompile(task) &&
+                            (sourceProducers.contains(task) ||
+                                writesIntoDirs(task, sourceDirs) ||
+                                vlieCompilesNothing(task))) {
+                            noteGeneratorOwner(task, ownerSet)
+                            tasks << task
+                        }
+                    } catch (Throwable failure) {
+                        unresolved(failure)
+                    }
+                }
+                try {
+                    compileTask.taskDependencies.getDependencies(null).each(prerequisite)
+                } catch (Throwable failure) {
+                    // One broken prerequisite fails them all, so resolve
+                    // what the build declares with `dependsOn` one at a time.
+                    unresolved(failure)
+                    compileTask.dependsOn?.each { entry ->
+                        try {
+                            project.objects.fileCollection().builtBy(entry)
+                                .buildDependencies.getDependencies(null).each(prerequisite)
+                        } catch (Throwable entryFailure) {
+                            unresolved(entryFailure)
+                        }
+                    }
+                }
+            }
             if (androidExt != null) {
                 try {
                     def variants = []
@@ -1314,21 +1378,30 @@ allprojects {
                     }
                     def chosen = variants.find { it.name == 'debug' } ?:
                         (variants.isEmpty() ? null : variants[0])
-                    def addCompileTaskPreDeps = { compileTask, String ownerSet ->
-                        if (compileTask == null) {
-                            return
-                        }
+                    variantName = chosen?.name ?: variantName
+                    def androidDirsFor = { String ownerSet ->
+                        def dirs = [] as Set
                         try {
-                            compileTask.taskDependencies.getDependencies(null).each { dep ->
-                                if (!(dep instanceof AbstractCompile)) {
-                                    noteGeneratorOwner(dep, ownerSet)
-                                    tasks << dep
-                                }
+                            androidExt.sourceSets.find { it.name == ownerSet }?.java?.srcDirs?.each { d ->
+                                dirs << d.canonicalPath
                             }
                         } catch (Exception ignored) {
                         }
+                        if (ownerSet == 'main') {
+                            [
+                                "generated/source/buildConfig/${variantName}",
+                                "generated/source/aidl/${variantName}",
+                                "generated/ap_generated_sources/${variantName}/out",
+                                "generated/source/proto/${variantName}",
+                            ].each { rel ->
+                                dirs << new File(project.buildDir, rel).canonicalPath
+                            }
+                        }
+                        dirs
                     }
-                    variantName = chosen?.name ?: variantName
+                    def addCompileTaskPreDeps = { compileTask, String ownerSet ->
+                        scheduleCompilePrerequisites(compileTask, ownerSet, androidDirsFor(ownerSet))
+                    }
                     def base = variantName.capitalize()
                     [
                         [variant: base, owner: 'main'],
@@ -1458,52 +1531,13 @@ allprojects {
                     ss.allJava.srcDirs.each { d -> ssDirs << d.canonicalPath }
                 } catch (Exception ignored) {
                 }
-                def writesIntoSourceSet = { task ->
-                    try {
-                        return task.outputs.files.files.any { outFile ->
-                            def p = outFile.canonicalPath
-                            ssDirs.any { dir ->
-                                p == dir ||
-                                    p.startsWith(dir + File.separator) ||
-                                    dir.startsWith(p + File.separator)
-                            }
-                        }
-                    } catch (Exception ignored) {
-                        return false
-                    }
-                }
-                def prerequisite = { task ->
-                    if (task.project != project) {
-                        if (task instanceof AbstractArchiveTask) {
-                            noteGeneratorOwner(task, ss.name)
-                            tasks << task
-                        }
-                    } else if (writesIntoSourceSet(task) ||
-                        vlieCompilesNothing(task)) {
-                        noteGeneratorOwner(task, ss.name)
-                        tasks << task
-                    }
-                }
-                def unresolved = { failure ->
-                    System.err.println("vlie-generator-warning: prerequisites of the ${ss.name} source set's Java compile task in ${project.path} cannot be resolved: $failure".toString().readLines().first())
-                }
                 def compile = null
                 try {
                     compile = project.tasks.getByName(ss.compileJavaTaskName)
-                    compile.taskDependencies.getDependencies(null).each(prerequisite)
                 } catch (Throwable failure) {
-                    // One broken prerequisite fails them all, so resolve
-                    // what the build declares with `dependsOn` one at a time.
-                    unresolved(failure)
-                    compile?.dependsOn?.each { entry ->
-                        try {
-                            project.objects.fileCollection().builtBy(entry)
-                                .buildDependencies.getDependencies(null).each(prerequisite)
-                        } catch (Throwable entryFailure) {
-                            unresolved(entryFailure)
-                        }
-                    }
+                    System.err.println("vlie-generator-warning: prerequisites of the ${ss.name} source set's Java compile task in ${project.path} cannot be resolved: $failure".toString().readLines().first())
                 }
+                scheduleCompilePrerequisites(compile, ss.name, ssDirs)
             }
             tasks
         }
@@ -2042,6 +2076,23 @@ allprojects {
                         }
                     }
                 }
+                def isOwnCompilationArchive = { proj, producer ->
+                    if (producer.project != proj) return false
+                    if (proj.extensions.findByName('android') != null) {
+                        def intermediates = vlieNormalized(new File(proj.buildDir, 'intermediates'))
+                        def outs = producer.outputs.files.files
+                        if (!outs.isEmpty() &&
+                                outs.every { vlieNormalized(it).startsWith(intermediates) } &&
+                                !vlieCompilesNothing(producer)) {
+                            return true
+                        }
+                    }
+                    if (proj.plugins.hasPlugin('java') && proj.hasProperty('sourceSets')) {
+                        def jarTasks = proj.sourceSets.collect { it.jarTaskName } as Set
+                        if (jarTasks.contains(producer.name)) return true
+                    }
+                    false
+                }
                 compiles.each { compile ->
                     def tasks = [] as LinkedHashSet
                     inspect {
@@ -2052,7 +2103,8 @@ allprojects {
                         inspect {
                             if (producer != compile && producer.outputs.hasOutput &&
                                     !(producer instanceof AbstractCompile) &&
-                                    !vlieIsJavaOrKotlinCompile(producer)) {
+                                    !vlieIsJavaOrKotlinCompile(producer) &&
+                                    !isOwnCompilationArchive(p, producer)) {
                                 producers << producer
                             }
                         }
@@ -3390,6 +3442,18 @@ allprojects {
                     // The plugin version also selects the metadata visibility rule.
                     def metadataVisibility = null
                     def experimentalMetadataResolution = false
+                    // `kotlin { compilerVersion }` replaces the compiler, and its
+                    // default is the plugin's own version. Each is read apart, as
+                    // the other can fail to load, and a compiler that can't be
+                    // read stays unknown.
+                    def compilerIsKnown = true
+                    try {
+                        def compiler = vlieReadOptional(kotlin, 'compilerVersion')
+                        if (compiler) module.compiler.kotlin_version = compiler.toString()
+                    } catch (Exception | LinkageError failure) {
+                        compilerIsKnown = false
+                        vlieNoteResolutionError(proj.path, 'kotlin', 'Kotlin compiler version', failure)
+                    }
                     try {
                         def version = readKotlin(kotlin,'kotlinPluginVersion')
                         if (!version) {
@@ -3400,7 +3464,9 @@ allprojects {
                             }
                         }
                         if (version) {
-                            module.compiler.kotlin_version = version.toString()
+                            if (compilerIsKnown && !module.compiler.kotlin_version) {
+                                module.compiler.kotlin_version = version.toString()
+                            }
                             // SourceSetVisibilityProvider ignores omitted platforms through
                             // 2.3.10 in standard resolution. The experimental interlibrary
                             // scheme introduced in 2.2 requires every platform; 2.3.20

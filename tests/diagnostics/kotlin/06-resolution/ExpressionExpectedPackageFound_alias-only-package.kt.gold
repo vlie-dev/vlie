@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=7c354d996acc477b EXPRESSION_EXPECTED_PACKAGE_FOUND@8:19
+// ===== file: p/nested/Alias.kt =====
+package p.nested
+
+typealias Text = String
+// ===== file: main.kt =====
+fun read() {
+    val found = p.nested //~ K06010 alias-only-package
+}
+
+## Diagnostics
+  (count: 1)
+K06010    KExpressionExpectedPackageFound      Expression expected, but a package name was found. Append a member, e.g. 'p.nested.Date'.  8:17..8:25    "p.nested"

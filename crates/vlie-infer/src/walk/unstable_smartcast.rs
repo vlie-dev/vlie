@@ -330,6 +330,15 @@ pub(super) fn settle_receiver<'db>(
     receiver: ExprId<'db>,
     takes: impl FnOnce(&InferenceContext<'db>, Type<'db>) -> bool,
 ) {
+    settle_receiver_smartcast(ctx, receiver, takes);
+    super::pcla::semi_fix_receiver(ctx, receiver);
+}
+
+fn settle_receiver_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    receiver: ExprId<'db>,
+    takes: impl FnOnce(&InferenceContext<'db>, Type<'db>) -> bool,
+) {
     if is_settled(ctx) {
         return;
     }
@@ -363,6 +372,7 @@ pub(super) fn settle_receiver<'db>(
 /// call itself, and reports no unstable smart cast in it. It compiles no
 /// loop that needs a narrower class, so that report stays.
 pub(super) fn settle_iterable<'db>(ctx: &mut InferenceContext<'db>, iterable: ExprId<'db>) {
+    super::pcla::semi_fix_receiver(ctx, iterable);
     if is_settled(ctx) {
         return;
     }

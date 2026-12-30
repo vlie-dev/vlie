@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=fe103cd7aab00742 UNRESOLVED_REFERENCE@4:17
 class Box<T> {
     companion object {
         fun <U> T.extFun(u: U) {}
@@ -8,4 +9,4 @@ class Box<T> {
 
 ## Diagnostics
   (count: 1)
-K09015    KCompanionExtensionReceiverIsTypeParameter  A companion object's extension receiver cannot be the outer class's type parameter 'T'. Use a concrete type.  3:17..3:18    "T"
+K09015    KCompanionExtensionReceiverIsTypeParameter  A companion object's extension receiver cannot be the outer class's type parameter 'T'. Use a concrete type.  4:17..4:18    "T"

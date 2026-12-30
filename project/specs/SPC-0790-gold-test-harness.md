@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-0518,
@@ -201,32 +201,46 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   tests. All of them run prebuilt artifacts and no failure stops another
   job, so a crate's test failure cannot hide the gold verdict
   (`REQ-9446`). The section "Test jobs of a CI run" describes how the
-  jobs are chosen. The Gradle model tests and Kotlin test-data oracle
-  integration test share a nextest group limited to two concurrent JVM
-  tool runs. Tests wait for an available group slot before their
-  per-test timeout starts. Selected-crate verification includes `vlie`
-  and `vlied` when testing the oracle, whose integration test launches
-  both executables. Missing sibling executables fail immediately in CI
-  and relocated test archives. Only a local developer run can build them
-  inside the test. Gradle model tests in `vlie-project` run offline on
-  Gradle 5.5.1 with JDK 11 and on the current Gradle toolchain. The
-  Maven compile capture tests in `vlie-project` sync offline, once.
-  `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
-  downloads the plugins their fixture POM pins, falling back to
-  Central's Google-hosted mirror, and proves that they serve an offline
-  run; the job of each crate that names `maven` runs it before the
-  tests. When the local Maven repository lacks a plugin, those tests
-  skip, and fail on CI. Those jobs restore the repository from a cache,
-  and a run on `main` saves it after the fill succeeds. Bazel sync tests
-  share a content-addressed repository cache, and the Android fixture's
-  dependencies are prepared before the test deadline. The runner's Bazel
-  downloader tries Central's Google-hosted mirror and retains the
-  official repositories as fallback URLs for the same verified
-  artifacts. The `prepare` job restores the reference `kotlin-stdlib`
-  jar and the pinned kotlinx jars from a cache saved on `main`, or
-  downloads them from Maven Central with its Google-hosted mirror as
-  fallback, verifies each SHA-256 checksum, and packs them for every
-  test job, which exports `KOTLIN_STDLIB` (`REQ-7908`).
+  jobs are chosen. The Gradle model tests, the private-network Gradle
+  test, and the Kotlin test-data oracle integration test share a nextest
+  group (`real-jvm`) limited to four concurrent JVM tool runs, matching
+  the four-core CI runners. Tests wait for an available group slot
+  before their per-test timeout starts. Nextest priority overrides start
+  real Bazel builds first (reserving all runner slots), followed by the
+  private-network tests and the real Gradle and Kotlin test-data JVM
+  tests ahead of fast unit tests. Selected-crate verification includes
+  `vlie` and `vlied` when testing the oracle, whose integration test
+  launches both executables. Missing sibling executables fail
+  immediately in CI and relocated test archives. Only a local developer
+  run can build them inside the test. Gradle model tests in
+  `vlie-project` run offline on Gradle 5.5.1 with JDK 11 and on the
+  current Gradle toolchain. Each Gradle test runs with its own writable
+  `GRADLE_USER_HOME` and never reads the user's home or
+  `GRADLE_RO_DEP_CACHE`; before running tests, CI prepares one read-only
+  Gradle store (`xtask gradle-test-store`, exported as
+  `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
+  compiled init-script caches that each test copies into its isolated
+  home. The Maven compile capture tests in `vlie-project` sync offline,
+  once. `cargo xtask maven-test-repository`
+  (`mise run maven-test-repository`) downloads the plugins their fixture
+  POM pins, falling back to Central's Google-hosted mirror, and proves
+  that they serve an offline run; the job of each crate that names
+  `maven` runs it before the tests. When the local Maven repository
+  lacks a plugin, those tests skip, and fail on CI. Those jobs restore
+  the repository from a cache, and a run on `main` saves it after the
+  fill succeeds. Bazel sync tests share a content-addressed repository
+  cache, and the Android fixture's dependencies are prepared before the
+  test deadline in `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk
+  cache (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and
+  `mise.toml` so unchanged runs reuse compiled `rules_android` tool
+  outputs without recompiling them. The runner's Bazel downloader tries
+  Central's Google-hosted mirror and retains the official repositories
+  as fallback URLs for the same verified artifacts. The `prepare` job
+  restores the reference `kotlin-stdlib` jar and the pinned kotlinx jars
+  from a cache saved on `main`, or downloads them from Maven Central
+  with its Google-hosted mirror as fallback, verifies each SHA-256
+  checksum, and packs them for every test job, which exports
+  `KOTLIN_STDLIB` (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
@@ -249,6 +263,25 @@ the jobs of a run and writes a test archive for each crate job.
   unified for the whole workspace, and lists them with
   `cargo nextest list`. Each package with a test that runs by default
   gets one job, so all jobs together run each test once.
+- **Exact build** — `binaries.yml` looks for a one-day build artifact
+  with the same commit, source tree, ref, toolchain, runner image, flags
+  and build mode. It checks the source workflow run before downloading
+  the bundle of staged binaries, test listing and every crate's test
+  archive. On an exact hit it performs no workspace compilation and
+  reports zero workspace crate compilations. Job selection runs anew
+  against the current base and publishes only the selected archives. The
+  bundle occupies workflow artifact storage; it contains no test
+  verdicts.
+- **Compiler cache** — on an exact miss, the debug build uses one local
+  sccache wrapper for the workspace libraries and test build, with
+  incremental compilation disabled, proc-macro caching enabled and a 2
+  GiB disk limit. A main-only cache archive is restored by toolchain and
+  commit, or the latest compatible prefix. Main pushes reusing a merge
+  group verdict warm both build layers without running tests. The
+  summary reports workspace target build requests, executable and
+  test-harness compilations, and compiler hits, misses and non-cacheable
+  calls. On a miss, unit-test harnesses, integration tests, binaries and
+  build scripts compile in full when Cargo needs them.
 - **Archives** — each crate job has a nextest archive of its own,
   `nextest-<crate>.tar.zst`, and downloads no other
   (`crates/vlie-xtask/src/verify/archives.rs`). The archives are cut
@@ -418,6 +451,7 @@ rewrites only `.gold` sidecars and never edits fixture files
 | `preview: true`        | Enables Java preview features (`--enable-preview`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `language-version:`    | Kotlin language version (for example `2.0` or `2.4`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `api-version:`         | Kotlin API version (for example `2.0` or `2.2`). Defaults to `language-version:` when omitted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `kotlin-compiler:`     | The kotlinc release that builds the fixture and judges it (for example `2.4.20`). A fixture without it has an unknown Kotlin compiler and the release its language version selects.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `verdict:`             | Recorded compiler verdict written by `cargo xtask verdict` in `vlie_common::Verdict` grammar (`REQ-9423`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `from:`                | Upstream test identifier a reduced regression fixture came from.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `varies:`              | Nonempty description of what a second fixture for an already-covered condition varies when its other `//!` headers, file layout, or filename suffix do not already state the variation. Leaves the verdict hash unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -482,17 +516,20 @@ language versions are Java 8 and Kotlin 2.0.
   standard library jar. `[kotlinc.releases]` gives each language version
   the default refuses, 2.0 and 2.1, the newest release that accepts it.
   An API version is refused in the same way, so the older of a fixture's
-  `language-version:` and `api-version:` selects its compiler.
+  `language-version:` and `api-version:` selects its compiler. A
+  fixture's `kotlin-compiler:` names another release in place of these,
+  whose own language version applies where the fixture states none.
 - `mise.toml` and CI read the default Kotlin version from the file. The
   JDK pin of `mise.toml` repeats the default javac version.
 
 The verdict tool, the oracle and the diagnostics harness read the pins
 through `vlie_common::ReferencePins`, which selects the compiler of a
-fixture from its `release:`, `source:`, `language-version:` or
-`api-version:` header. The verdict tool and the oracle use an installed
-kotlinc whose `build.txt` names the pinned version (`KOTLIN_HOME`, then
-`PATH`, then `~/.cache/vlie/kotlinc/<version>`), and otherwise download
-that release into the cache, checked against its published SHA-256.
+fixture from its `release:`, `source:`, `kotlin-compiler:`,
+`language-version:` or `api-version:` header. The verdict tool and the
+oracle use an installed kotlinc whose `build.txt` names the pinned
+version (`KOTLIN_HOME`, then `PATH`, then
+`~/.cache/vlie/kotlinc/<version>`), and otherwise download that release
+into the cache, checked against its published SHA-256.
 
 #### Recorded compiler verdicts
 
@@ -523,7 +560,9 @@ fixture's verdict from its reference compiler:
   diagnostic name. A compiler that refuses its arguments gives no
   verdict, and the command fails for the fixture. The compilations run
   through `tools/kotlinc-verdict/KotlinVerdict.java` in JVMs that stay
-  up between fixtures (`crates/vlie-oracle/src/verdict/kotlin.rs`).
+  up between fixtures (`crates/vlie-oracle/src/verdict/kotlin.rs`),
+  which state Java 24 to a kotlinc that refuses the reference JDK's
+  version.
 - Java fixtures with Kotlin files and no module name get no verdict and
   rely on their gold sidecars.
 - Each fixture compiles alone in an isolated scratch directory
@@ -557,16 +596,20 @@ that every fixture where `carries_javac_verdict` holds has a
 names the reference compiler and version of the fixture's level and
 matches `vlie_common::fixture_source_hash` (first 8 bytes of xxh3-128
 over any leading UTF-16 byte order mark, the `release:`, `source:`,
-`preview:`, `language-version:`, `xlint:`, `options:`,
-`module-options:`, `kotlin-module-name:`, `module-source-path:`,
-`class-output:`, `processors:` and `api-version:` header lines in their
-raw on-disk encoding, in order, followed by the raw fixture bytes after
-the `//!` header; a change to any other header line keeps the hash),
-naming `cargo xtask verdict <path>` on failure (`REQ-9423`, `REQ-9425`).
-The full comparison of diagnostics with a verdict applies to javac
-verdicts. For a kotlinc verdict that accepts a fixture whose analyzed
-file is Kotlin, the harness checks that neither that file nor the
-compilation has a Vlie `Error` (`REQ-9424`).
+`preview:`, `language-version:`, `kotlin-compiler:`, `xlint:`,
+`options:`, `module-options:`, `kotlin-module-name:`,
+`module-source-path:`, `class-output:`, `processors:` and `api-version:`
+header lines in their raw on-disk encoding, in order, followed by the
+raw fixture bytes after the `//!` header; a change to any other header
+line keeps the hash), naming `cargo xtask verdict <path>` on failure
+(`REQ-9423`, `REQ-9425`). The full comparison of diagnostics with a
+verdict applies to javac verdicts. For a kotlinc verdict that accepts a
+fixture whose analyzed file is Kotlin, the harness checks that neither
+that file nor the compilation has a Vlie `Error` (`REQ-9424`).
+
+Kotlin diagnostics fixtures also record direct kotlinc runs in the same
+header grammar, with the compiler version, outcome, fixture hash and
+source-positioned diagnostics.
 
 `vlie_gold::compare_with_verdict` (`crates/vlie-gold/src/agreement.rs`)
 compares a recorded verdict with Vlie's diagnostics, each placed in the
@@ -815,18 +858,17 @@ The edit sequence covers:
   under `tests/diagnostics/` for the parsers, both with the language
   selector byte for `full_pipeline`, the classes of the `vlie-stubs`
   test jars for `class_reader`, and `fuzz/seeds/extension_manifest/`.
-  The corpus is restored from the newest Actions cache entry of the
-  target, minimized with `cargo fuzz cmin` after the run, and saved
-  under the run's key, also when the run found a failure. A crash, hang,
-  or out-of-memory input fails the job and is uploaded as the
+  The target starts from the checked-in seeds, minimizes its generated
+  corpus with `cargo fuzz cmin` after the run, and uploads the corpus as
+  a one-day run artifact, also when the run found a failure. A crash,
+  hang, or out-of-memory input fails the job and is uploaded as the
   `fuzz-crash-<target>` artifact. A failed `cargo fuzz cmin` also fails
   the job and leaves the corpus whole.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
   and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
-  and minimization scripts, and checks the time limits, the cache steps,
-  and the artifact upload. A change to a workflow or to
-  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
-  `cargo xtask verify`.
+  and minimization scripts, and checks the time limits and artifact
+  uploads. A change to a workflow or to `fuzz/Cargo.toml` selects the
+  `vlie-xtask` tests in `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding

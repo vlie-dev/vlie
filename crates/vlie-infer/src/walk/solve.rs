@@ -32,6 +32,8 @@ use crate::infer::{
 
 /// One call's inference problem, in terms of the callee's placeholders.
 pub(super) struct Problem<'db> {
+    /// The call identity used when its variables enter a postponed body.
+    pub call: Option<vlie_hir::ExprId<'db>>,
     /// The owner of the callee's type-parameter placeholders.
     pub owner: TypeId<'db>,
     /// Each type parameter's declared bounds, placeholders intact, so an
@@ -44,7 +46,7 @@ pub(super) struct Problem<'db> {
     pub return_target: Option<(Type<'db>, Type<'db>)>,
     /// Further bounds on particular variables: what a Kotlin builder lambda's
     /// body recorded against its receiver (PCLA), each in its direction.
-    pub recorded: Vec<(u16, Bound<'db>)>,
+    pub recorded: Vec<(InferVarId, Bound<'db>)>,
     /// Variables fixed by an explicit type argument (§15.12.2.1), which then
     /// only have to satisfy their declared bounds.
     pub exact: Vec<(u16, Type<'db>)>,
@@ -89,7 +91,7 @@ pub(crate) struct NestedCall<'db> {
     /// 18.5.2.2).
     pub exact: Vec<(u16, Type<'db>)>,
     /// Bounds gathered from attributed Kotlin builder lambdas.
-    pub recorded: Vec<(u16, Bound<'db>)>,
+    pub recorded: Vec<(InferVarId, Bound<'db>)>,
     /// The nested call's implicitly typed lambdas and inexact method
     /// references not attributed yet, each with its pair in `pairs`: their
     /// input variables are resolved in the enclosing invocation's context,
@@ -227,6 +229,11 @@ pub(super) struct Solution<'db> {
     /// solution says nothing, every type unresolved and no contradiction,
     /// and the call reports an internal error.
     pub unsettled: bool,
+    /// Candidate bounds expressed in stable PCLA variable identities, before
+    /// partial completion fixes any variables in the trial.
+    pub pcla_bounds: Vec<(InferVarId, Bound<'db>)>,
+    /// Instantiations of body variables joined from another invocation.
+    pub pcla_substitutions: Vec<(InferVarId, Type<'db>)>,
     /// Each joined nested invocation's variables as the joint solve
     /// resolved them, by the nested invocation, `None` for one it left open;
     /// a capture of an argument stays a capture (JLS 18.5.2.2).
@@ -781,8 +788,13 @@ fn solve_with<'db>(
     }
 
     let ids: Vec<InferVarId> = (0..p.declared_bounds.len())
-        .map(|_| sess.new_var(InferVarFlavour::Invocation))
+        .map(|index| super::pcla::candidate_var(&mut sess, p.call, index))
         .collect();
+    if !super::flow::is_java(ctx)
+        && let Some(call) = p.call
+    {
+        super::pcla::register_body_variables(ctx, &mut sess, call);
+    }
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, p.owner, t, &var_tys);
     // JLS 18.1.3: a type parameter the callee's `throws` clause names gets the
@@ -877,17 +889,27 @@ fn solve_with<'db>(
             continue;
         }
         let declared = to_vars(*param);
-        let param = to_vars(as_function_type(ctx, *param, *arg));
-        // A parameter that mentions no variable can inform none. Whether the
-        // argument fits it is applicability, decided by overload resolution
-        // and reported as an argument mismatch — not an inference failure.
-        if !ids.iter().any(|id| sess.mentions(db, param, *id)) {
+        let mut param = to_vars(as_function_type(ctx, *param, *arg));
+        let outer_pcla_arg = !super::flow::is_java(ctx)
+            && (matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall))
+                || (kotlin_call_mode.is_none()
+                    && p.call.is_some()
+                    && super::call::type_contains_any_postponed(ctx, *arg)));
+        // A candidate whose parameters or arguments mention a body variable
+        // must reduce the relation in the common constraint context.
+        if outer_pcla_arg {
+            param = super::pcla::translate_type(ctx, &mut sess, param);
+        }
+        if !outer_pcla_arg && !ids.iter().any(|id| sess.mentions(db, param, *id)) {
             continue;
         }
-        let outer_pcla_arg = !super::flow::is_java(ctx)
-            && matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall));
-        let unknown = matches!(arg.kind(db), TypeKind::Error)
-            || (!outer_pcla_arg && super::call::type_contains_any_postponed(ctx, *arg));
+        // A variable of an enclosing builder call says nothing yet outside the
+        // common constraint context, but the class or function type around it
+        // does: a `Sink<α>` is no `Holder<T>`. Only the variable is unknown.
+        let erased = (!outer_pcla_arg && arg.has_infer_var(db))
+            .then(|| super::call::replace_infer_vars(db, *arg, &|_, _| Type::new_error(db)));
+        let arg = erased.as_ref().unwrap_or(arg);
+        let unknown = matches!(arg.kind(db), TypeKind::Error);
         // A lambda already typed against the parameter before this solve
         // carries `Error` for each input that named a variable still open,
         // and those inputs are the target's own, which bound nothing (JLS
@@ -955,6 +977,11 @@ fn solve_with<'db>(
         } else {
             *arg
         };
+        let arg = if outer_pcla_arg {
+            super::pcla::translate_type(ctx, &mut sess, arg)
+        } else {
+            arg
+        };
         let arg = lift_function_arg(ctx, param, arg);
         let arg = suspend_converted(ctx, param, arg);
         sess.add_constraint(
@@ -969,20 +996,7 @@ fn solve_with<'db>(
         );
     }
 
-    // PCLA: what a builder lambda's body did to its receiver bounds the
-    // variable in the direction it was recorded in: from below or equal by a
-    // call on the receiver, and from above by an expected type. A recorded
-    // type that is itself unresolved says nothing.
-    for &(i, bound) in &p.recorded {
-        let t = bound.ty;
-        if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
-        {
-            continue;
-        }
-        if let Some(id) = ids.get(usize::from(i)) {
-            sess.push_bound(*id, bound);
-        }
-    }
+    super::pcla::import_bounds(ctx, &mut sess, &ids, &p.recorded, None);
     // JLS §18.5.2.1 / javac `Infer.instantiateMethod`: incorporate argument
     // and declared-bound constraints before deciding whether to incorporate
     // exact check-phase instantiations and the return target. If unchecked
@@ -1030,8 +1044,14 @@ fn solve_with<'db>(
     let mut target_irreducible = false;
     if let Some((ret, target)) = p.return_target.filter(|_| !void_target) {
         let ret = to_vars(ret);
+        let pcla = matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall));
+        let target = if pcla {
+            super::pcla::translate_type(ctx, &mut sess, target)
+        } else {
+            target
+        };
         let unknown = matches!(target.kind(db), TypeKind::Error)
-            || super::call::type_contains_any_postponed(ctx, target);
+            || (!pcla && super::call::type_contains_any_postponed(ctx, target));
         if unknown || target.has_error(ctx.db) {
             mark_blind(&sess, ret);
         }
@@ -1177,11 +1197,21 @@ fn solve_with<'db>(
     // A relation between two open Kotlin variables is not information by
     // itself. Capture the evidence before Full completion can replace one
     // side of that relation with a declared-bound default.
-    let kotlin_evidence = if !super::flow::is_java(ctx) && !joined.is_empty() {
+    let kotlin_evidence = if !super::flow::is_java(ctx)
+        && (!joined.is_empty()
+            || !p.recorded.is_empty()
+            || sess.postponed_aliases().count() > ids.len())
+    {
         sess.incorporate(db, policy);
         Some(kotlin_joint_evidence(ctx, &sess, &ids, &joined_vars))
     } else {
         None
+    };
+    let pcla_bounds = if matches!(kotlin_call_mode, Some(KotlinCallMode::PclaPostponedCall)) {
+        sess.incorporate(db, policy);
+        super::pcla::export_bounds(ctx, &sess)
+    } else {
+        Vec::new()
     };
     sess.solve(db, policy, effective_mode);
     let completed_partially = effective_mode.is_partial();
@@ -1206,6 +1236,8 @@ fn solve_with<'db>(
             mismatched_argument: None,
             unsettled: true,
             nested: Vec::new(),
+            pcla_bounds: Vec::new(),
+            pcla_substitutions: Vec::new(),
             inputs: vec![None; ids.len()],
             resolutions: vec![None; ids.len()],
             influence,
@@ -1265,8 +1297,7 @@ fn solve_with<'db>(
         }
         // What a builder lambda's body recorded is exactly the information a
         // postponed argument could not give yet, so it lifts the blindness.
-        let recorded =
-            var.is_some_and(|v| v.bounds.all().any(|b| b.source == BoundSource::Receiver));
+        let recorded = var.is_some_and(|v| v.bounds.all().any(|b| b.source.is_builder_body()));
         let close_kept = if super::flow::is_java(ctx) {
             &kept_captures
         } else {
@@ -1351,6 +1382,8 @@ fn solve_with<'db>(
         },
         unsettled: false,
         nested,
+        pcla_bounds,
+        pcla_substitutions: super::pcla::substitutions(ctx, &sess, kotlin_evidence.as_ref()),
         influence,
         target_irreducible,
         target_contradicted: false,
@@ -1376,11 +1409,7 @@ fn kotlin_joint_evidence<'db>(
     joined: &JoinedVars<'db>,
 ) -> rustc_hash::FxHashSet<InferVarId> {
     let db = ctx.db;
-    let variables: Vec<_> = roots
-        .iter()
-        .copied()
-        .chain(joined.iter().flat_map(|(_, vars)| vars.iter().copied()))
-        .collect();
+    let variables: Vec<_> = session.vars().iter().map(|var| var.id).collect();
     let mut informed = rustc_hash::FxHashSet::default();
     // An enclosing call can give a nested argument a proper upper bound
     // through its own declared constraint. A direct lower or equality
@@ -1687,6 +1716,7 @@ fn join_argument<'db>(
                         method.owner,
                         &method.declared_bounds,
                         &[],
+                        None,
                     );
                     let to_ref_vars =
                         |t| super::call::substitute_type_params(ctx, method.owner, t, &vars);
@@ -1849,10 +1879,11 @@ fn fresh_vars<'db>(
     owner: TypeId<'db>,
     declared_bounds: &[Vec<Type<'db>>],
     throws: &[u16],
+    call: Option<vlie_hir::ExprId<'db>>,
 ) -> Vec<Type<'db>> {
     let db = ctx.db;
     let ids: Vec<InferVarId> = (0..declared_bounds.len())
-        .map(|_| sess.new_var(InferVarFlavour::Invocation))
+        .map(|index| super::pcla::candidate_var(sess, call, index))
         .collect();
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, owner, t, &var_tys);
@@ -1948,6 +1979,7 @@ fn join_call<'db>(
         call.owner,
         &call.declared_bounds,
         &call.throws,
+        (!super::flow::is_java(ctx)).then_some(call.call),
     );
     let ids: Vec<InferVarId> = var_tys.iter().filter_map(|t| sess.var_of(db, *t)).collect();
     joined_vars.push((call.call, ids.clone()));
@@ -1964,14 +1996,7 @@ fn join_call<'db>(
         }
     }
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, call.owner, t, &var_tys);
-    for &(index, bound) in &call.recorded {
-        if let Some(id) = ids.get(usize::from(index))
-            && !bound.ty.has_error(db)
-            && !super::call::type_contains_any_postponed(ctx, bound.ty)
-        {
-            sess.push_bound(*id, Bound { source, ..bound });
-        }
-    }
+    super::pcla::import_bounds(ctx, sess, &ids, &call.recorded, Some(source));
     let mut own_deferred: Vec<InferVarId> = Vec::new();
     for &(k, _) in &call.pending {
         if let Some((param, _)) = call.pairs.get(k) {

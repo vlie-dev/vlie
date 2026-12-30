@@ -98,21 +98,22 @@ constraint solving and overload applicability policies live in
   satisfy a non-null target in those comparisons, including the
   parameter and return components of a function type.
 - **SAM rule (`subtype_checker/functional.rs`)**:
-  `SamRule::{Java, Kotlin, Kotlin2_2}` names the language whose rule
-  decides which interfaces a lambda or method reference converts to.
-  `SamRule::of(language, kotlin)` gives `Kotlin2_2` for a Kotlin source
-  or script from language version 2.2 on, `Kotlin` for an older one and
-  `Java` otherwise. `functional_shape` and `sam_arity` take the rule.
-  `SamRule::Java` admits every `DeclKind::Interface` and
-  `DeclKind::FunInterface` (JLS 9.8) that Java doesn't declare `sealed`,
-  and `Kotlin2_2` leaves that one out as well. The Kotlin rules select
-  the applicability rule using `vlie_def::declaring_language`. A Kotlin
-  target must have `DeclKind::FunInterface`
-  (`admits_kotlin_fun_interface`). A Java target (Java source, or a
-  class file without `@kotlin.Metadata`) is eligible as an interface
-  (`admits_java_sam`), as is a target of unknown or non-Kotlin origin.
-  The rules share abstract-method classification. Every superinterface
-  that `vlie_resolve::resolved_interfaces_in` gives contributes abstract
+  `SamRule::{Java, Kotlin, KotlinUnsealed}` names the language whose
+  rule decides which interfaces a lambda or method reference converts
+  to. `SamRule::of(language, versions)` gives `KotlinUnsealed` for a
+  Kotlin source or script whose compiler is 2.5.0 or newer (SPC-0180),
+  `Kotlin` for an older one and `Java` otherwise. `functional_shape` and
+  `sam_arity` take the rule. `SamRule::Java` admits every
+  `DeclKind::Interface` and `DeclKind::FunInterface` (JLS 9.8) that Java
+  doesn't declare `sealed`, and `KotlinUnsealed` leaves that one out as
+  well. The Kotlin rules select the applicability rule using
+  `vlie_def::declaring_language`. A Kotlin target must have
+  `DeclKind::FunInterface` (`admits_kotlin_fun_interface`). A Java
+  target (Java source, or a class file without `@kotlin.Metadata`) is
+  eligible as an interface (`admits_java_sam`), as is a target of
+  unknown or non-Kotlin origin. The rules share abstract-method
+  classification. Every superinterface that
+  `vlie_resolve::resolved_interfaces_in` gives contributes abstract
   methods, which for a Kotlin source interface includes the first
   supertype it writes. Member parameter erasure on the JVM maps a Kotlin
   non-null primitive to its JVM primitive, a nullable primitive to its
@@ -345,10 +346,12 @@ and `unify` return `bool` and never panic (REQ-2013).
   expand before the invariant comparison. The rigid type-variable guard
   applies at each invariant position, including nested array elements
   and enclosing types, and rejects every concrete type kind against a
-  rigid variable. Under `distinct_rigid`, distinct rigid variables also
-  fail to match. A `Captured` type is distinct from a rigid `TypeParam`
-  in invariant type-argument positions (`rigid_mismatch`, making
-  `(List<T>) some` on `List<? extends T>` unchecked `J09012`).
+  rigid variable. A platform variable matches a definitely non-null
+  occurrence of that same variable, including in an invariant argument.
+  Under `distinct_rigid`, distinct rigid variables also fail to match. A
+  `Captured` type is distinct from a rigid `TypeParam` in invariant
+  type-argument positions (`rigid_mismatch`, making `(List<T>) some` on
+  `List<? extends T>` unchecked `J09012`).
 
 1. **Arrays (JLS §4.10.3)**: `Array(A) <: Array(B)` iff `A <: B`
    (REQ-2052; distinct primitives are not subtypes, so primitive arrays
@@ -446,13 +449,16 @@ applies recursively, including invariant type arguments in Java member
 signatures read through Kotlin receivers. Java signature enhancement
 first incorporates overridden Kotlin member qualifiers and predefined
 JDK qualifiers (SPC-0530), substituted through the overriding owner's
-supertype arguments. A plain Kotlin type-variable occurrence takes the
-replacement's own nullability, including nullable or platform
-replacements. A non-null inherited return qualifier prevails over a
-nullable qualifier; conflicting parameter and nested qualifiers leave a
-platform type. Explicit Java non-null annotations use a definitely
-non-null intersection. Alpha-renaming one declaration's type parameters
-to another's (`rename_owner_type_params`) preserves each occurrence's
+supertype arguments. A plain type-variable occurrence in an ordinary
+Kotlin declaration leaves an unannotated Java override flexible, even
+with a non-null declared bound. In mapped Kotlin and predefined JDK
+signatures, a plain type variable takes the replacement's own
+nullability, including nullable or platform replacements. A non-null
+inherited return qualifier prevails over a nullable qualifier;
+conflicting parameter and nested qualifiers leave a platform type.
+Explicit Java non-null annotations use a definitely non-null
+intersection. Alpha-renaming one declaration's type parameters to
+another's (`rename_owner_type_params`) preserves each occurrence's
 nullability (`T`, `T?`, and `T!`), warning enhancements, and capture
 self-placeholders.
 

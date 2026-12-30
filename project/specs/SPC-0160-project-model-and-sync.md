@@ -18,6 +18,7 @@ states:
     REQ-1130,
     REQ-1131,
     REQ-1132,
+    REQ-1176,
     REQ-9775,
     REQ-9504,
     REQ-9506,
@@ -1033,7 +1034,8 @@ target resolution failure. Reading a Kotlin compilation task's
 compilation. The model invocation schedules the direct producers of
 task-backed library providers, including native distributions, metadata
 archives, and transformations. Preparation skips configuration and
-artifact-view build dependencies and compiler task prerequisites. A
+artifact-view build dependencies, compiler task prerequisites, and
+same-project compilation archives owned by an analyzed compilation. A
 failed producer never discards already-resolved libraries or aborts
 extraction of `kmp_default_source_set`, `kmp_variants`, or generated
 source roots. Owned outputs become module edges, and intra-module
@@ -1071,11 +1073,17 @@ markers (`vlie-generator-owner`) and skipped native codegen markers
 failed, could not be created or planned, or skipped a missing native
 protoc plugin (even when the fallback retry succeeds or a later model
 retry runs) is marked `generated_sources_incomplete: true` and recorded
-in the root `failed_builds` entry. A Java or Kotlin compile task
-(`compileJava`, `compileKotlin`, and source-set, KMP, or Android
-variants) that fails solely on user source compilation errors (including
-`-Werror`) does not mark its compilation or the build incomplete.
-Non-analyzed language compilers such as `compileGroovy` and
+in the root `failed_builds` entry. Java and Android `vlieGenerate` share
+one compile-task prerequisite filter that keeps cross-project archive
+tasks, source producers of the compile task, tasks writing into the
+source set's directories, and same-project tasks that do not
+transitively reach a Java or Kotlin compile task; per-prerequisite
+resolution failures emit `vlie-generator-warning:` without dropping
+later prerequisites. A Java or Kotlin compile task (`compileJava`,
+`compileKotlin`, and source-set, KMP, or Android variants) that fails
+solely on user source compilation errors (including `-Werror`) does not
+mark its compilation or the build incomplete during generation or model
+extraction. Non-analyzed language compilers such as `compileGroovy` and
 `compileScala` still mark their compilation
 `generated_sources_incomplete: true` when they fail, because their
 compiled bytecode is their only declaration source. Processor-bearing
@@ -1105,23 +1113,34 @@ A missing required platform is reported against each affected
 compilation and marks its classpath incomplete. An installed SDK for a
 different API level cannot satisfy that platform requirement.
 
+`kotlin_version` is the version of the Kotlin compiler that builds the
+module, with its patch number: in Gradle the `compilerVersion` of the
+`kotlin` extension where the build sets one, else the version of the
+Kotlin Gradle plugin, and in Maven the version of `kotlin-maven-plugin`.
+The two are read apart, so a plugin whose version can't be read leaves a
+stated `compilerVersion` in place. It stays absent where the build
+states neither, or states a `compilerVersion` that can't be read.
+Bootstrap reads it into the Kotlin options of each compilation of the
+module (`KotlincOptions::compiler_version`), where an absent or
+unreadable version is an unknown compiler (SPC-0180, REQ-1176).
+
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
-compiler versions, arguments, JVM target, plugins and plugin options and
-checks for KAPT executions. Source directories declared on
-`kotlin-maven-plugin` executions are classified per execution by the
-execution's goals and unioned by compilation role: main compilation and
-processing goals (`compile`, `kapt`, `js`, `metadata`) contribute to the
-main compilation, `test-*` goals (`test-compile`, `test-kapt`,
-`test-js`, `test-metadata`) contribute to the test compilation, and
-non-compilation utility goals such as `script` or executions without
-`<goals>` contribute to neither. An execution with `<sourceDirs>`
-contributes those directories, while an execution without `<sourceDirs>`
-(or a role with no matching executions) contributes the role's default
-roots (`src/main/kotlin` or `src/test/kotlin` plus existing Java roots
-of that role), so a `kapt` or `test-kapt` execution with `<sourceDirs>`
-never drops the default Kotlin root of a `compile` or `test-compile`
-execution without `<sourceDirs>`. Kotlin source directories under the
-module's build directory are marked `generated: true`. Maven applies the
+arguments, JVM target, plugins and plugin options and checks for KAPT
+executions. Source directories declared on `kotlin-maven-plugin`
+executions are classified per execution by the execution's goals and
+unioned by compilation role: main compilation and processing goals
+(`compile`, `kapt`, `js`, `metadata`) contribute to the main
+compilation, `test-*` goals (`test-compile`, `test-kapt`, `test-js`,
+`test-metadata`) contribute to the test compilation, and non-compilation
+utility goals such as `script` or executions without `<goals>`
+contribute to neither. An execution with `<sourceDirs>` contributes
+those directories, while an execution without `<sourceDirs>` (or a role
+with no matching executions) contributes the role's default roots
+(`src/main/kotlin` or `src/test/kotlin` plus existing Java roots of that
+role), so a `kapt` or `test-kapt` execution with `<sourceDirs>` never
+drops the default Kotlin root of a `compile` or `test-compile` execution
+without `<sourceDirs>`. Kotlin source directories under the module's
+build directory are marked `generated: true`. Maven applies the
 effective execution arguments once, resolves generated KAPT directories
 relative to each module and grants test compilations friend access to
 main. The plugin's `languageVersion` and `apiVersion` default to the
@@ -2186,11 +2205,14 @@ generated roots under the build directory
 `generated/ap_generated_sources/debug/out`, and
 `generated/source/proto/debug/*`) as `generated`. When
 `applicationVariants`/`libraryVariants` exist (AGP 7–8), `vlieGenerate`
-wires pre-compile non-`AbstractCompile` dependencies from the debug
-variant's compile providers and `vlieProjectModel` reads each variant's
-`javaCompileProvider` classpath; when those variant collections are
-absent (AGP 9+), `vlieGenerate` and `vlieProjectModel` fall back
-directly to `compileDebugJavaWithJavac`,
+filters pre-compile dependencies from the debug variant's compile
+providers through the shared compile-task prerequisite filter (keeping
+source producers, tasks writing into Android source or generated
+directories, and tasks that do not reach a compile task, and reporting
+per-prerequisite resolution failures via `vlie-generator-warning:`) and
+`vlieProjectModel` reads each variant's `javaCompileProvider` classpath;
+when those variant collections are absent (AGP 9+), `vlieGenerate` and
+`vlieProjectModel` fall back directly to `compileDebugJavaWithJavac`,
 `compileDebugUnitTestJavaWithJavac`, and
 `compileDebugAndroidTestJavaWithJavac` (and lenient
 `debug*CompileClasspath` configurations). Java and Kotlin Android

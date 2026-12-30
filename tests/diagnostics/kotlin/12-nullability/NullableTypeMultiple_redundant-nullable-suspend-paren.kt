@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.5.0 reject h=092de7e2663d3bc1 WRONG_MODIFIER_TARGET@3:10
+//! verdict: kotlinc 2.5.0 accept h=4ec575271edbba04 REDUNDANT_NULLABLE@3:31
 //! tests: K12012 redundant-nullable-suspend-paren
-fun f(a: suspend (Int)??) {}
-//                     ^ K12012
+fun f(a: (suspend () -> Unit)??) {}
+//                            ^ K12012

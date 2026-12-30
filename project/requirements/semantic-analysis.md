@@ -1189,18 +1189,28 @@ report `Dog` as a subtype of `Animal`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesRejectWrongMember.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  crates/vlie-infer/src/walk/tests.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/types/kotlin/PclaRelatedBuilderVariables.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsReject.kt,
+  tests/layers/types/kotlin/PclaCommittedBodyTypes.kt]
 
 Kotlin builder inference MUST infer the type parameters of a builder
 such as `buildList { add("x") }` or `buildMap { put(k, v) }` from the
-calls in the lambda body.
+calls in the lambda body. Relations between multiple type parameters
+MUST constrain their types jointly.
 
 ## REQ-8467
 
@@ -1208,7 +1218,9 @@ calls in the lambda body.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-infer/src/walk/tests.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/types/kotlin/PclaExpectedBuilderBody.kt]
 
 Kotlin builder inference MUST solve a builder's type parameter from the
 expected type, as in `val xs: List<String> = buildWith { }`, even when

@@ -849,9 +849,12 @@ fn proper_completion_target<'db>(ctx: &InferenceContext<'db>, target: &Expected<
 /// more information.
 fn suspend_kotlin_call<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) -> bool {
     let before = ctx.in_progress.diagnostics.len();
+    ctx.pcla.begin_trial();
     post_call_args(ctx, call);
     ctx.in_progress.diagnostics.truncate(before);
-    if ctx.nested_calls.contains_key(&call) {
+    let suspended = ctx.nested_calls.contains_key(&call);
+    crate::walk::pcla::finish_trial(ctx, suspended);
+    if suspended {
         ctx.kotlin_suspended
             .insert(call, ctx.refinements.snapshot_top());
         true

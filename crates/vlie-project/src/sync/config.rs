@@ -1368,6 +1368,9 @@ pub struct CompilerConfig {
     pub java_source: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub java_target: Option<u8>,
+    /// The version of the Kotlin compiler that builds the module, with its
+    /// patch number, such as `2.4.20`: the Kotlin Gradle or Maven plugin's,
+    /// or the one a Gradle build sets in place of its plugin's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kotlin_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

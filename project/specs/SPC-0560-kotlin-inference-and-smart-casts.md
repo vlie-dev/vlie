@@ -233,8 +233,8 @@ return the property's type with receiver arguments substituted.
   `target_descriptor` applies the target declaration's Kotlin
   fun-interface or Java SAM eligibility rule (SPC-0550): a Kotlin lambda
   converts to a Kotlin `fun interface`, to a Java single-abstract-method
-  interface (`Runnable`, `Comparator`, before language version 2.2 also
-  a `sealed` one), and through Kotlin's function-type classes
+  interface (`Runnable`, `Comparator`, for a compiler before 2.5.0 also
+  a `sealed` one, SPC-0180), and through Kotlin's function-type classes
   (`kotlin.jvm.functions.Function1` in a Java signature), and to no
   Kotlin interface declared without `fun` (`REQ-2058`), whether declared
   in source or read from a class file (`kotlin.Comparable`,
@@ -280,11 +280,11 @@ return the property's type with receiver arguments substituted.
 - **Builder inference / PCLA (`walk/func.rs`, `walk/call.rs`)**:
 - Builder inference represents postponed builder receiver variables
   directly in the type system (`TypeKind::InferVar` with
-  `InferVarFlavour::BuilderReceiver`, `REQ-9311`) rather than
-  maintaining out-of-band builder bookkeeping alongside it, and a lambda
-  literal's `vlie_hir::Expr::Lambda` carries no receiver because the
-  expected function type is known only during inference after HIR
-  lowering.
+  `InferVarFlavour::BuilderReceiver`, `REQ-9311`). The inference context
+  stores pending body constraints in `walk::pcla::Pcla`, whose base is
+  an `InferenceSession` keyed by those identities. A lambda literal's
+  `vlie_hir::Expr::Lambda` carries no receiver because the expected
+  function type is known only during inference after HIR lowering.
 - `generic_param_types` runs `partial_instantiation` for the candidate's
   remaining postponed atoms. It joins open generic argument calls and
   uses the receiver, expected result, attributed arguments, and recorded
@@ -312,34 +312,54 @@ return the property's type with receiver arguments substituted.
   direction: an argument is a lower bound, an invariant type argument an
   equality, and a contravariant one an upper bound. What the extension's
   own type parameters are solved to is a lower bound, unless the call
-  writes them. A lower bound that an integer literal gives
-  (`BuilderBound::from_literal`) contradicts no other integer type, so
-  `put(1)` leaves the builder open to `sendLong()`. A variable that is
-  equal to a type is that type for the rest of the lambda, whose
-  receivers take it (`record_postponed_bindings`), so
+  writes them. Untyped integer arguments contribute an `IntegerLiteral`
+  type, which survives incorporation and supports each fitting integer
+  type. `put(1); sorted()` leaves the builder open to `sendLong()`. A
+  variable that is equal to a type is that type for the rest of the
+  lambda, whose receivers take it (`record_postponed_bindings`), so
   `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
   and reports `K06011` there. An extension whose declared receiver
   contradicts the bounds so far doesn't take the builder either
-  (`builder_receiver_fits`). `record_lambda_return_postponed_bindings`
-  uses the same extraction for callback results. A nullable variable
-  occurrence `α?` contributes the non-null part of the actual type as
-  the bound for `α` (`SPC-0570`, REQ-2412). A bare occurrence retains
-  actual nullability. The bounds go to `ctx.postponed_bindings` (and the
-  arguments to `ctx.postponed_consumed_args` for the no-information
-  check).
-- In the reverse direction, `record_postponed_from_expected` extracts
-  constraints when an expression carrying a `BuilderReceiver` variable
-  meets a concrete non-top expected type in generic or non-generic call
-  arguments, typed locals, assignments, destructuring components, or
-  delegate constructors, marking those constraint-bearing expressions in
-  `ctx.postponed_consumed_args` and deferring statement assignability
+  (`builder_receiver_fits`). A solve that doesn't import the body
+  constraints, such as the check of an extension's receiver, still
+  checks the structure around an enclosing builder call's variables: it
+  reads each such variable as an error type, so a `Sink<α>` is no
+  `Holder<T>`, bounded or not, and a `() -> α` is no `Class<T>`, while a
+  bare `α` bounds nothing (`solve_with`). So `Class<T>.kotlin` is no
+  candidate on either receiver, and the name `kotlin` stays a package
+  qualifier there. `record_lambda_return_postponed_bindings` uses the
+  same extraction for callback results. A nullable variable occurrence
+  `α?` contributes the non-null part of the actual type as the bound for
+  `α` (`SPC-0570`, REQ-2412). A bare occurrence retains actual
+  nullability. Body bounds enter the common inference-session storage
+  with their expression identities; the arguments enter
+  `ctx.postponed_consumed_args` for the no-information check.
+- In an expected-type context, `record_postponed_from_expected` extracts
+  upper bounds from open actual types and lower bounds from open
+  expected types. An expression carrying a `BuilderReceiver` variable
+  may meet a concrete non-top expected type in generic or non-generic
+  call arguments, typed locals, assignments, destructuring components,
+  or delegate constructors, marking those constraint-bearing expressions
+  in `ctx.postponed_consumed_args` and deferring statement assignability
   checks into `ctx.postponed_assignability` so reverse expected-type
   mismatches report at the inner statement (`K08001`).
   `record_builder_bounds` records the same way what a plain parameter
   says about an argument that carries a variable. The bounds of both
-  directions meet in one list: `resolve_generic_method` feeds them as
-  `Problem.recorded` into `KotlinPolicy` (`REQ-8466`), and solves once
-  more without the upper bounds when they contradict the others.
+  directions enter the body constraint storage. `resolve_generic_method`
+  imports them through `Problem.recorded` (`REQ-8466`), mapping stable
+  identities to candidate variables and importing the connected
+  component of open variables from other calls. A generic PCLA call
+  contributes its trial's reduced direct constraints when selected. The
+  enclosing completion registers every variable owned by committed body
+  calls, including independent components. Proper independent solutions
+  can be used during body attribution; connected variables remain open.
+  Candidates solve in their own systems. Named calls, properties,
+  operators, indexing, containment and iteration semi-fix an exposed
+  builder variable from its connected component when a proper type
+  resolves it. Completion retries without contradictory body upper
+  bounds, retains declared bounds, and replays deferred assignability
+  checks with the completed substitutions. Missing information in a
+  committed call is reported when the containing body is published.
 - Both source and complete class-path builders (`buildList`, `buildMap`,
   `sequence`) run the same K2 builder inference and diagnostics
   (`K10003`–`K10005`); `resolve_generic_method` skips those diagnostics
@@ -349,7 +369,9 @@ return the property's type with receiver arguments substituted.
   `KotlinCallMode::PclaPostponedCall` only when their arguments or
   target carry an enclosing call's postponed variable
   (`type_contains_outer_postponed`).
-- `InferenceContext::fixup` runs `substitute_solved_infer_vars`
+- `InferenceContext::fixup` takes completed invocation substitutions,
+  including every informed variable of a committed body call decided by
+  the outer candidate. It runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable
   becomes `TypeKind::Error` and never escapes into `InferenceResult`
@@ -1133,6 +1155,46 @@ pub(crate) enum Narrowing<'db> {
   nullability of a safe-call result. Writes in the right operand
   invalidate facts about the left operand's affected places (`REQ-2251`,
   `REQ-2252`).
+- A published type approximates a captured one to its bound.
+  `walk::captured_type` tells for each `when` subject, or the
+  initializer of one that the `when` declares, whether its value has a
+  captured type (`InferenceExtras::captured_subjects`). A member read or
+  called on a value captures the projections of the receiver and of its
+  enclosing types, an index captures those of an `Array`, a `vararg` and
+  a Java array being an `Array<out E>`, and a call whose own type
+  argument solves to a captured type keeps it. The captured type goes on
+  through a chain of members, safe calls and called function values. A
+  local, a branch, `!!`, `?:` and an argument of a type that takes more
+  than the captured one approximate it, and the argument of a parameter
+  declared `out` isn't captured (REQ-1177).
+- A comparison with a Kotlin value of the type `Nothing?`, on either
+  side, or as the subject or a condition of a `when`, is one with `null`
+  (`null_comparison_subject`). It gives the facts that the literal
+  gives, unless the right operand assigns the left one's place
+  (`REQ-2251`).
+- The conditions of a `when` test the value that its subject had when
+  the `when` began (`walk::when_facts`). A condition or a guard that
+  assigns the subject's place, or a place that a fact about the subject
+  names, ends what that condition, the other conditions of its entry and
+  every later entry tell of the place, where they match and where they
+  fail. A condition's own value keeps the facts that a later assignment
+  doesn't reach, and an assignment in an entry's body reaches no other
+  entry. For a compiler before 2.2.0 a condition after the assignment
+  still tells of the subject's own place (SPC-0180) (`REQ-2251`).
+- Equality also gives each Kotlin operand the type of the other
+  (`walk::equal_type_facts`) on the equal outcome of `===`, `==`, their
+  negations and a `when` condition, whose subject is the left operand.
+  `===` always does. `==` does when the `equals` of the left operand
+  accepts no value of another class: its type, or a bound or component
+  of it, is `String`, an enum or a final class whose `equals` is that of
+  `Any`; a function of that name with other parameters or a receiver
+  replaces none. A data, value or `expect` class, a number, `Char`,
+  `Boolean`, an open class and a class that inherits another `equals`
+  don't count. For a compiler before 2.4.0 a left operand of a type
+  parameter's type always counts (SPC-0180). Two operands that are both
+  marked nullable, a right operand that is a literal and an unresolved
+  operand give no type, and a write to the left operand's place in the
+  right operand ends its fact (`REQ-2251`).
 - `non_null_facts` transfers a proven non-null Kotlin expression result
   to the place it reads and through its safe calls and safe casts. Only
   a safe cast applied directly to a place, including a safe-call
@@ -1361,6 +1423,9 @@ pub(crate) enum Narrowing<'db> {
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write
   still invalidates earlier facts.
+- The type expected of a safe call or chain applies to its last selector
+  alone. The receiver and the selectors before it have no expected type,
+  as the receiver of an ordinary member call has none.
 - The selector of a safe call `x?.f(a)`, its arguments and its lambdas
   see the place `x` names as non-null (`drive::sched_safe_chain`,
   `drive::assume_expr_non_null`), so `x?.let { x.length }` is clean, and
@@ -1455,9 +1520,9 @@ pub(crate) enum Narrowing<'db> {
   `return` targeting it (`Unit` for a bare `return`, a numeric literal
   at its default type). A lambda literal or expression-bodied `fun`
   completes with its tail value; a block-bodied `fun` (a `KT_BLOCK`
-  body) completes with `Unit`, so its last statement is never its
-  result. Local returns never unify with the enclosing function's return
-  type.
+  body) completes with `Unit`, so its last statement has no result
+  target and does not participate in deferred result inference. Local
+  returns never unify with the enclosing function's return type.
 - Each match arm contributes to a common exit that includes the path
   where no arm runs. A write in one arm does not affect a mutually
   exclusive sibling. A failed pattern condition, a failed guard, or a

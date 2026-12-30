@@ -52,6 +52,11 @@
 //! | An unknown upper bound leaves the known ones to decide, wherever it stands among them. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::tests::an_unknown_upper_bound_leaves_the_known_ones_to_decide` |
 //! | A definitely non-null variable reduces to bounds of its variable and never equals a nullable type. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::tests::a_definitely_non_null_variable_reduces_to_bounds_of_its_variable` |
 //! | An instantiation bounds the variable that a declared bound of the instantiated one names. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::tests::an_instantiation_bounds_the_variable_that_a_declared_bound_names` |
+//! | Completed builder calls publish type arguments even without body constraints. | pure data structure or algorithm | REQ-8467 | `walk::tests::completed_builder_without_body_bounds_publishes_its_type_arguments` |
+//! | Joined builder constraints retain enclosing argument attribution and omit error types. | pure data structure or algorithm | REQ-8466 | `walk::tests::joined_builder_bounds_preserve_argument_source_and_ignore_error_types` |
+//! | Java generic invocation completion publishes the result of a deferred lambda. | pure data structure or algorithm | REQ-5831 | `walk::tests::java_generic_lambda_publishes_completed_return_type` |
+//! | Rejected PCLA trials restore body state. | pure data structure or algorithm | REQ-8466 | `walk::tests::rejected_pcla_trial_restores_body_state` |
+//! | Nested builders retain related types and incorporation work grows polynomially. | pure data structure or algorithm | REQ-8466, REQ-9311 | `walk::tests::nested_builder_incorporation_steps_grow_polynomially` |
 //! | A nullable parameter binds its postponed variable to the argument's type besides null. | pure data structure or algorithm | REQ-2403, REQ-8499 | `walk::tests::extract_postponed_bindings_leaves_null_to_a_nullable_parameter` |
 //! | A lambda with a result that the enclosing call completes binds no variable of its own. | pure data structure or algorithm | REQ-2403, REQ-8499 | `walk::tests::an_incomplete_lambda_result_binds_no_variable` |
 //! | Kotlin upper-bound GLB produces canonical intersections across bound permutations and normalizes meet nullability. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::glb::tests::upper_glb_is_canonical_across_permutations_and_normalizes_meet_nullability` |
@@ -141,7 +146,7 @@ pub use platform_reading::canonicalize_identities_in_view;
 pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };
-pub use refinements::type_excludes_null;
+pub use refinements::{checker_for, type_excludes_null};
 pub use schema_properties::schema_properties;
 pub use subtype_checker::is_kotlin_function_type;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};

@@ -402,6 +402,51 @@ pub(super) fn extension_probe<'db>(
     }))
 }
 
+/// [`extension_result`] with the captured types that the solution holds,
+/// which the property's published type approximates.
+pub(super) fn captured_extension_result<'db>(
+    ctx: &InferenceContext<'db>,
+    extension: &Candidate<'db>,
+    receiver: Type<'db>,
+) -> Option<Type<'db>> {
+    let own = extension.type_params.as_ref()?;
+    let solution = receiver_constraint(ctx, *extension.params.first()?, own, receiver);
+    let arguments: Vec<_> = solution
+        .types_or_error(ctx.db)
+        .into_iter()
+        .zip(&solution.inputs)
+        .map(|(ty, captured)| captured.unwrap_or(ty))
+        .collect();
+    let result = extension.result.read(ctx);
+    Some(super::call::substitute_type_params(
+        ctx, own.owner, result, &arguments,
+    ))
+}
+
+/// The type parameters `own` of an extension on `formal` as a receiver of
+/// type `receiver` alone solves them.
+fn receiver_constraint<'db>(
+    ctx: &InferenceContext<'db>,
+    formal: Type<'db>,
+    own: &OwnTypeParams<'db>,
+    receiver: Type<'db>,
+) -> super::solve::Solution<'db> {
+    super::solve::solve(
+        ctx,
+        &super::solve::Problem {
+            call: None,
+            owner: own.owner,
+            declared_bounds: own.bounds.clone(),
+            pairs: vec![(formal, receiver)],
+            return_target: None,
+            recorded: Vec::new(),
+            exact: Vec::new(),
+            mode: crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
+            exceptions: Default::default(),
+        },
+    )
+}
+
 /// What a receiver of type `receiver` gives the type parameters of the
 /// extension function `extension`, whose first parameter is its receiver.
 /// `None` when it takes no such receiver.
@@ -441,7 +486,7 @@ pub(super) fn solve_receiver<'db>(
         .with_flexible_platform()
         .is_subtype(receiver, formal)
     };
-    let Some(OwnTypeParams { owner, bounds, .. }) = own else {
+    let Some(own @ OwnTypeParams { owner, bounds, .. }) = own else {
         return conforms().then(Vec::new);
     };
     // Kotlin specification, "Overload resolution -> Call with an explicit
@@ -452,19 +497,7 @@ pub(super) fn solve_receiver<'db>(
     if !formal.mentions_type_param_of(ctx.db, *owner) && !conforms() {
         return None;
     }
-    let solution = super::solve::solve(
-        ctx,
-        &super::solve::Problem {
-            owner: *owner,
-            declared_bounds: bounds.clone(),
-            pairs: vec![(formal, receiver)],
-            return_target: None,
-            recorded: Vec::new(),
-            exact: Vec::new(),
-            mode: crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
-            exceptions: Default::default(),
-        },
-    );
+    let solution = receiver_constraint(ctx, formal, own, receiver);
     if solution.inconsistent {
         return None;
     }

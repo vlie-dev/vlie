@@ -2159,28 +2159,30 @@ fn member_is_open<'db>(
 /// Whether no subclass can override a property read through `ty`, so that an
 /// `open` or interface property read through it keeps a smart cast.
 fn has_final_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
-    use vlie_def::{DeclKind, Modifiers};
     super::receivers::member_classes(ctx, ty)
         .into_iter()
         .any(|class| {
-            let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
-                return false;
-            };
-            let decl = ctx.type_decl(base);
-            let modifiers = decl.modifiers(ctx.db);
-            match decl.kind(ctx.db) {
-                DeclKind::Object | DeclKind::CompanionObject => true,
-                DeclKind::Class | DeclKind::Enum | DeclKind::ValueClass => {
-                    // A Java class is open unless it says `final`.
-                    modifiers.contains(Modifiers::FINAL)
-                        || is_kotlin_source(ctx, base)
-                            && ![Modifiers::OPEN, Modifiers::ABSTRACT, Modifiers::SEALED]
-                                .into_iter()
-                                .any(|modifier| modifiers.contains(modifier))
-                }
-                _ => false,
-            }
+            matches!(class.kind(ctx.db), &TypeKind::Applied { base, .. } if is_final_class(ctx, base))
         })
+}
+
+/// Whether no class can extend `class`.
+pub(super) fn is_final_class<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> bool {
+    use vlie_def::{DeclKind, Modifiers};
+    let decl = ctx.type_decl(class);
+    let modifiers = decl.modifiers(ctx.db);
+    match decl.kind(ctx.db) {
+        DeclKind::Object | DeclKind::CompanionObject => true,
+        DeclKind::Class | DeclKind::Enum | DeclKind::ValueClass => {
+            // A Java class is open unless it says `final`.
+            modifiers.contains(Modifiers::FINAL)
+                || is_kotlin_source(ctx, class)
+                    && ![Modifiers::OPEN, Modifiers::ABSTRACT, Modifiers::SEALED]
+                        .into_iter()
+                        .any(|modifier| modifiers.contains(modifier))
+        }
+        _ => false,
+    }
 }
 
 /// Whether Kotlin source declares the class `tid`, which is final unless it
@@ -4989,7 +4991,16 @@ pub(super) fn qualifier_prefix_package<'db>(
     }
 }
 
-/// Resolves a package-qualified Kotlin source property. A local value or
+/// A top-level property a qualified name selects in a package.
+struct PackageProperty<'db> {
+    /// The facade class that holds the property.
+    owner: TypeId<'db>,
+    index: u32,
+    /// The file that declares it, `None` for a library's.
+    source: Option<vlie_common::FileId>,
+}
+
+/// Resolves a package-qualified Kotlin property. A local value or
 /// classifier with the first segment's name hides the package, as in a call.
 fn package_qualified_property<'db>(
     ctx: &InferenceContext<'db>,
@@ -4997,36 +5008,112 @@ fn package_qualified_property<'db>(
     receiver: ExprId<'db>,
     name: &str,
     use_site: vlie_def::KotlinApiUseSite,
-) -> Option<vlie_def::SourceTopLevel<'db>> {
+) -> Option<PackageProperty<'db>> {
     let package = qualifier_prefix_package(ctx, receiver)?;
-    let property = source_package_property(ctx, &package, name, use_site)?;
+    let property = package_property(ctx, &package, name, use_site)?;
     let head = package.split('.').next()?;
     (!names_a_value_or_type(ctx, expr, head)).then_some(property)
 }
 
-/// The top-level source property `name` of `package` that the file can use.
-fn source_package_property<'db>(
+/// The top-level property `name` of `package`, declared in source or by a
+/// library, that the file can use.
+fn package_property<'db>(
     ctx: &InferenceContext<'db>,
     package: &str,
     name: &str,
     use_site: vlie_def::KotlinApiUseSite,
-) -> Option<vlie_def::SourceTopLevel<'db>> {
+) -> Option<PackageProperty<'db>> {
     let from = ctx.fim().file;
-    vlie_def::source_package_members(ctx.db, from, package, name)
+    let available = |owner, index| {
+        vlie_resolve::is_kotlin_member_available(ctx.db, owner, index, from, use_site)
+    };
+    let source = vlie_def::source_package_members(ctx.db, from, package, name)
         .into_iter()
         .find(|member| {
             !member.is_function
                 && !member.is_extension
                 && (member.visibility != vlie_def::Visibility::Private
                     || vlie_salsa::same_declaring_file(ctx.db, member.file, from))
-                && vlie_resolve::is_kotlin_member_available(
-                    ctx.db,
-                    member.facade,
-                    member.item_index,
-                    from,
-                    use_site,
-                )
+                && available(member.facade, member.item_index)
         })
+        .map(|member| PackageProperty {
+            owner: member.facade,
+            index: member.item_index,
+            source: Some(member.file),
+        });
+    source.or_else(|| {
+        vlie_def::classpath_package_members(ctx.db, ctx.view, package, name)
+            .find(|&(owner, index)| {
+                ctx.type_decl(owner)
+                    .kotlin_member(index)
+                    .and_then(|member| member.property())
+                    .is_some_and(|property| property.receiver.is_none())
+                    && available(owner, index)
+            })
+            .map(|(owner, index)| PackageProperty {
+                owner,
+                index,
+                source: None,
+            })
+    })
+}
+
+/// K06004 for a Kotlin `a.b.name` read where the package `a.b` declares
+/// nothing called `name`. A name another `.` segment follows is the
+/// qualifier walk's to report (`kotlin_classify_qualifier`).
+fn report_missing_package_member<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    name: &str,
+) {
+    let Some(package) = qualifier_prefix_package(ctx, receiver) else {
+        return;
+    };
+    let from = ctx.fim().file;
+    let Some(head) = package.split('.').next() else {
+        return;
+    };
+    if qualifier_walk_reads_past(ctx, receiver, &package)
+        || !vlie_def::package_exists(ctx.db, ctx.fim().language, &package)
+        || vlie_def::package_type_alias(ctx.db, from, &package, name).is_some()
+        || vlie_def::package_exists(ctx.db, ctx.fim().language, &format!("{package}.{name}"))
+        || !vlie_def::source_package_members(ctx.db, from, &package, name).is_empty()
+        || vlie_def::classpath_package_members(ctx.db, ctx.view, &package, name)
+            .next()
+            .is_some()
+        || names_a_value_or_type(ctx, expr_id, head)
+    {
+        return;
+    }
+    let range = ctx.selected_name_range(expr_id);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KUnresolvedReference,
+            range,
+            [SmolStr::new(name)],
+        ));
+}
+
+/// Whether the dotted chain that `receiver`, spelling `package`, starts has a
+/// segment after the one selected from it, which makes the qualifier walk
+/// resolve that selection.
+fn qualifier_walk_reads_past<'db>(
+    ctx: &InferenceContext<'db>,
+    mut receiver: ExprId<'db>,
+    package: &str,
+) -> bool {
+    while let Expr::FieldAccess {
+        receiver: inner, ..
+    } = &ctx.bwsm.body.exprs[receiver]
+    {
+        receiver = *inner;
+    }
+    let selected = package.split('.').count() + 1;
+    ctx.kotlin_sites()
+        .dotted_names_in_body(&receiver)
+        .is_some_and(|names| names.len() > selected)
 }
 
 /// A field a Java lookup met in a supertype, and whether the access may use
@@ -5446,17 +5533,24 @@ pub(super) fn infer_field_access<'db>(
         // Kotlin intersection can report an absent member after extension
         // lookup.
         if matches!(receiver_t.kind(ctx.db), TypeKind::Error) {
-            if ctx.fim().language.is_kotlin()
-                && let Some(property) =
+            if ctx.fim().language.is_kotlin() {
+                if let Some(property) =
                     package_qualified_property(ctx, expr_id, receiver_expr, field_name, use_site)
-            {
-                let owner = property.facade;
-                let member = property.item_index;
-                check_top_level_visible(ctx, property.file, member, expr_id);
-                ctx.in_progress
-                    .field_resolutions
-                    .insert(expr_id, Some((owner, member)));
-                return member_type_from_index(ctx, owner, member);
+                {
+                    let PackageProperty {
+                        owner,
+                        index,
+                        source,
+                    } = property;
+                    if let Some(file) = source {
+                        check_top_level_visible(ctx, file, index, expr_id);
+                    }
+                    ctx.in_progress
+                        .field_resolutions
+                        .insert(expr_id, Some((owner, index)));
+                    return member_type_from_index(ctx, owner, index);
+                }
+                report_missing_package_member(ctx, expr_id, receiver_expr, field_name);
             }
             return ctx.error_ty();
         }
@@ -5784,7 +5878,7 @@ fn qualified_package_type_id<'db>(
         .map(|s| s.as_str())
         .collect::<Vec<_>>()
         .join(".");
-    if !vlie_def::package_exists(ctx.db, &pkg) {
+    if !vlie_def::package_exists(ctx.db, ctx.fim().language, &pkg) {
         return None;
     }
     vlie_resolve::package_class(ctx.db, ctx.fim().file, &pkg, name.as_str())
@@ -6258,7 +6352,7 @@ fn classify_qualifier<'db>(
         } else {
             format!("{pkg}.{seg}")
         };
-        if vlie_def::package_exists(ctx.db, &joined) {
+        if vlie_def::package_exists(ctx.db, ctx.fim().language, &joined) {
             pkg = joined;
             continue;
         }
@@ -6721,19 +6815,21 @@ pub(super) fn resolve_when_shorthand<'db>(
         Some(inferred)
     };
 
-    let scrutinee_name = scrutinee_tid
-        .fqn(ctx.db)
-        .class_path
-        .last()
-        .map(|s| SmolStr::new(s.as_str()))
-        .unwrap_or_else(|| SmolStr::new("?"));
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KContextSensitiveResolutionAmbiguity,
-            ctx.expr_diagnostic_range(expr_id),
-            [scrutinee_name, name],
-        ));
+    if ctx.kotlinc_has(vlie_common::KotlincChange::ContextSensitiveAmbiguity) {
+        let scrutinee_name = scrutinee_tid
+            .fqn(ctx.db)
+            .class_path
+            .last()
+            .map(|s| SmolStr::new(s.as_str()))
+            .unwrap_or_else(|| SmolStr::new("?"));
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KContextSensitiveResolutionAmbiguity,
+                ctx.expr_diagnostic_range(expr_id),
+                [scrutinee_name, name],
+            ));
+    }
     Some(ordinary.unwrap_or_else(|| ctx.error_ty()))
 }
 
@@ -6880,9 +6976,7 @@ fn kotlin_classify_qualifier<'db>(
             // no diagnostic at all.
             report_inaccessible_type(ctx, tid, *range);
             return KtQualifier::Resolved;
-        } else if source_package_property(ctx, &pkg, seg, vlie_def::KotlinApiUseSite::Read)
-            .is_some()
-        {
+        } else if package_property(ctx, &pkg, seg, vlie_def::KotlinApiUseSite::Read).is_some() {
             // The rest of the chain selects members of its value.
             return KtQualifier::Resolved;
         }
@@ -6891,7 +6985,7 @@ fn kotlin_classify_qualifier<'db>(
         } else {
             format!("{pkg}.{seg}")
         };
-        if vlie_def::package_exists(ctx.db, &joined) {
+        if vlie_def::package_exists(ctx.db, ctx.fim().language, &joined) {
             pkg = joined;
             continue;
         }

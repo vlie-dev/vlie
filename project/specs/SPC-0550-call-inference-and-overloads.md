@@ -629,7 +629,10 @@ ambiguous (`K06008`).
   and callback-shape filtering. Recovery typing (`typed_candidate`) and
   call-application diagnostics (`recovery_entries`) prefer matching
   type-parameter-arity candidates when any exist and fall back to
-  wrong-count candidates only when none match.
+  wrong-count candidates only when none match. Incompatible actual
+  arguments to a count-matching candidate with resolved witnesses are
+  diagnosed during applicability (`K11003`); invocation inference
+  verifies declared witness bounds separately (`SPC-1620`).
 - **Varargs in overload selection (`walk/kotlin_call/selection.rs`)**: A
   function with a `vararg` parameter competes with the others, each of
   its arguments checked against the element type. Between two equally
@@ -896,14 +899,22 @@ source function of another file is no candidate.
   inaccessible, and so are a package-private one of another package and
   a `protected` one outside its package and subclasses. A Kotlin
   package-qualified selection can resolve to a non-extension property
-  declared in workspace source. A value or type with the leading
-  segment's name hides the package. Inference records the declaring file
-  facade and member index for the property and uses its type from the
-  declaring file. For a receiver that carries an inferred DataFrame
-  schema, the Kotlin compiler-plugin model supplies the schema's column
-  property at the extension-property stage. The generated property
-  precedes ordinary extensions on that receiver and uses the schema
-  declaration's instantiated member type (`SPC-0540`).
+  declared in workspace source or in a Kotlin library on the classpath,
+  and the qualifier walk accepts such a property as a segment that later
+  names select from. A value or type with the leading segment's name
+  hides the package. Inference records the declaring file facade and
+  member index for the property and uses its declared type. A read that
+  no further `.` segment follows, `?.`, `::` and indexing included, in a
+  package that declares nothing and holds no subpackage of that name,
+  reports `K06004` at the name (`SPC-1570`). A package that Kotlin
+  source gives only functions, properties or type aliases, itself or in
+  a subpackage, is a package to Kotlin code, so it qualifies reads and
+  calls and is imported as one with classes is (`package_exists`, which
+  takes the asking language). For a receiver that carries an inferred
+  DataFrame schema, the Kotlin compiler-plugin model supplies the
+  schema's column property at the extension-property stage. The
+  generated property precedes ordinary extensions on that receiver and
+  uses the schema declaration's instantiated member type (`SPC-0540`).
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for
@@ -1170,16 +1181,16 @@ compatibility (JLS §15.12.2.1):
   functional interface conversion requires a `fun interface`
   declaration. Java SAM conversion in Kotlin accepts a Java interface
   with one effective abstract method without a `fun` modifier, except a
-  `sealed` one from language version 2.2 on. The target's declaration
-  determines eligibility even when its abstract method is inherited from
-  an interface in another language. Both rules share abstract-method
-  classification with assignability and overload checks and use the same
-  signature substitution to extract the function type (REQ-2058).
-  Primitive, boxed, and primitive-array overrides of Java methods use
-  the canonical parameter representations and Kotlin override rules
-  (SPC-0510). Kotlin function-type classes retain their function-type
-  treatment and interfaces of unknown origin remain eligible for
-  structural inspection.
+  `sealed` one for a compiler from 2.5.0 on (SPC-0180). The target's
+  declaration determines eligibility even when its abstract method is
+  inherited from an interface in another language. Both rules share
+  abstract-method classification with assignability and overload checks
+  and use the same signature substitution to extract the function type
+  (REQ-2058). Primitive, boxed, and primitive-array overrides of Java
+  methods use the canonical parameter representations and Kotlin
+  override rules (SPC-0510). Kotlin function-type classes retain their
+  function-type treatment and interfaces of unknown origin remain
+  eligible for structural inspection.
 - **Unreadable-SAM tolerance and non-emptying fallback**: In
   `shape_matches`, when `extract_sam_signature` returns `None`, only
   types known to be non-functional (`is_never_functional`: in Java,

@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.5.0 reject h=fd71c526699d5f2d UNRESOLVED_REFERENCE@8:21
 //! tests: K09015 continues-after-companion-receiver
 @Target(AnnotationTarget.TYPE)
 annotation class Marker

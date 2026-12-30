@@ -24,6 +24,7 @@ pub(crate) mod primitives;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::functional::redeclares_object_method;
 pub(crate) use self::functional::{
     FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
 };
@@ -1343,9 +1344,23 @@ impl<'db> SubtypeChecker<'db> {
         ) || self.distinct_rigid && self.is_rigid_var(t)
     }
 
-    /// Whether `a` and `b` are the same type variable, whatever nullness
-    /// either spells.
+    /// Whether `a` and `b` are the same type variable. A platform variable
+    /// also matches its definitely non-null occurrence, including in an
+    /// invariant signature position.
     fn same_type_variable(&self, a: Type<'db>, b: Type<'db>) -> bool {
+        let db = self.db;
+        let variable = |ty: Type<'db>, other: Type<'db>| {
+            if other.nullability(db) == Nullability::Unknown
+                && let TypeKind::Intersection(parts) = ty.kind(db)
+                && let [variable, any] = parts.as_ref()
+                && any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+            {
+                *variable
+            } else {
+                ty
+            }
+        };
+        let (a, b) = (variable(a, b), variable(b, a));
         matches!(
             (a.kind(self.db), b.kind(self.db)),
             (

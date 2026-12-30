@@ -191,17 +191,25 @@ arguments that the operand cannot determine.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/refinements.rs,
+- tests: [crates/vlie-infer/src/refinements/tests.rs,
+  crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_before_compiler_2_4.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_left_operand.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithMayBeNullValueBeforeLanguageVersion25IsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithMayBeNullValueFromLanguageVersion25.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingAfterAssignment.kt,
+  tests/diagnostics/kotlin/17-smart-casts/EqualityWithNothingIsNullComparison.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityWithTemplateBeforeLanguageVersion25.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_capture_without_smart_cast.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_stable_capture_in_object_member.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_stable_path.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality_java_overload.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastByEquality_replaced_equals.kt,
   tests/diagnostics/kotlin/17-smart-casts/StoredConditionAndSafeCallValNarrowsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/StoredConditionValNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_of_stable_member.kt,
@@ -237,7 +245,8 @@ arguments that the operand cannot determine.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
-  crates/vlie-infer/src/refinements/tests.rs]
+  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WhenSubjectAssignedInCondition_before_compiler_2_2.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
@@ -253,9 +262,10 @@ names, as a non-null value of the receiver itself does. Only a safe cast
 applied directly to a place, including the place a safe-call selector
 reads, MUST refine that place's type, retaining the non-null original
 type and the non-null cast target type. An outer cast of a cast result
-proves only that the inner result is non-null. A smart cast established
-inside a lambda MUST stay local to its body, even when a contract
-guarantees that the lambda runs.
+proves only that the inner result is non-null. Kotlin equality that
+accepts no value of another class MUST narrow each stable operand to the
+type of the other. A smart cast established inside a lambda MUST stay
+local to its body, even when a contract guarantees that the lambda runs.
 
 ## REQ-2252
 
@@ -1460,7 +1470,7 @@ variables.
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
-  tests/diagnostics/kotlin/11-call-application/GenericCompanionCallOverloadedReferenceIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_generic-companion-call-overloaded-reference.kt,
   tests/layers/types/kotlin/FunctionReceiverExtensionOverloads.kt,
   tests/layers/types/kotlin/GenericCompanionCallOverloadedReference.kt,
   tests/layers/types/kotlin/LocalGenericExtensionReferenceResult.kt]
@@ -1527,12 +1537,17 @@ normally MUST contribute the bottom type `Never` as its return, not
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-unconstrained-builder-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-builder-call-informed.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
-A block MUST give its statements no target type, while its tail
-expression keeps the enclosing target.
+A block MUST give its statements no target type, while its
+value-producing tail expression keeps the enclosing target. The last
+statement of a written Kotlin function body MUST also have no target
+type.
 
 ## REQ-2456
 
@@ -2408,9 +2423,16 @@ the code after the guard.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/PclaAssignmentConstrainsBuilder.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaReceiverSemiFixationIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRejectedCandidateIsIsolated.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaRelatedBuilderVariablesAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PclaNullableOpenArgumentsAreClean.kt]
 
 Builder-inference diagnostics MUST NOT flag an ordinary valid builder
 call.
@@ -2421,7 +2443,17 @@ call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/main.rs,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyUnrelatedBuilderReceiverIsSkipped.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionUnrelatedBoundedBuilderReceiverIsSkipped.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadOnUnrelatedBuilderReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageOfTypeAliasesAloneIsStarImported.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageOfTypeAliasesAloneQualifiesACall.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageOfTypeAliasesAloneQualifiesAName.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedFunctionTypeAliasIsNoAbsentMember.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedPropertyOnFunctionTypeBuilderReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedSuspendContextInBuilder.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageShadowedByValueInBuilderLambda.kt]
 
 `vlie check` MUST NOT report an error diagnostic on code that compiles
 cleanly with javac and kotlinc.

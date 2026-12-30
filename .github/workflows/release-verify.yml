@@ -221,6 +221,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       - run: mise install java maven gradle node neovim@0.11.5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}

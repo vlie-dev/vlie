@@ -6,7 +6,7 @@
 //! shared lambda return expression collection.
 
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, KotlinVersion};
+use vlie_common::{Diagnostic, DiagnosticKind, KotlinVersion, KotlincChange};
 use vlie_def::TypeRef;
 use vlie_hir::{Expr, ExprId};
 use vlie_salsa::TypeId;
@@ -89,12 +89,7 @@ pub(crate) fn infer_sam_constructor_call<'db>(
     if ctx.record_lowering_facts
         && let [arg] = args
         && let InferTy::Resolved(sam_ty) = sam_class
-        && crate::lowering_facts::is_valid_sam_target(
-            ctx.db,
-            ctx.view,
-            sam_ty,
-            crate::subtype_checker::SamRule::Kotlin,
-        )
+        && crate::lowering_facts::is_valid_sam_target(ctx.db, ctx.view, sam_ty, ctx.sam_rule())
     {
         ctx.functional_targets.insert(*arg, sam_ty);
         if let InferTy::Resolved(arg_ty) = ctx.expr_ty(*arg) {
@@ -174,7 +169,9 @@ fn check_sam_constructor_flexibility<'db>(
     let prohibit = versions.kotlin_feature_enabled(
         "ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces",
     );
-    let report = prohibit || ctx.check_enabled(DiagnosticKind::KTypeMismatchWhenFlexibilityChanges);
+    let report = prohibit
+        || (versions.kotlinc_has(KotlincChange::SamConstructorResult)
+            && ctx.check_enabled(DiagnosticKind::KTypeMismatchWhenFlexibilityChanges));
     let mut mismatch = false;
     for ret_expr in returned {
         crate::walk::settle_for_target(ctx, ret_expr, platform_ret);

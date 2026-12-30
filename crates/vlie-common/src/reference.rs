@@ -96,27 +96,37 @@ impl CompilerPins {
 /// The compiler a fixture's verdict comes from, with the level its header
 /// states.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum FixtureCompiler {
+pub enum FixtureCompiler<'a> {
     /// javac at the `release:` or `source:` level.
     Javac(Option<JavaVersion>),
     /// kotlinc at the `language-version:` level, or at the older
     /// `api-version:`, as [`FixtureCompiler::kotlinc`] gives it.
     Kotlinc(Option<KotlinVersion>),
+    /// The kotlinc release that `kotlin-compiler:` names.
+    KotlincRelease(&'a str),
 }
 
-impl FixtureCompiler {
-    /// The kotlinc of a fixture that states these `language-version:` and
-    /// `api-version:` levels. A release refuses an API version it no longer
-    /// supports as it does a language version, so the older one selects it.
-    pub fn kotlinc(language: Option<KotlinVersion>, api: Option<KotlinVersion>) -> Self {
-        Self::Kotlinc(language.into_iter().chain(api).min())
+impl<'a> FixtureCompiler<'a> {
+    /// The kotlinc of a fixture that states this `kotlin-compiler:` release
+    /// or, without one, these `language-version:` and `api-version:` levels.
+    /// A release refuses an API version it no longer supports as it does a
+    /// language version, so the older level selects it.
+    pub fn kotlinc(
+        release: Option<&'a str>,
+        language: Option<KotlinVersion>,
+        api: Option<KotlinVersion>,
+    ) -> Self {
+        release.map_or_else(
+            || Self::Kotlinc(language.into_iter().chain(api).min()),
+            Self::KotlincRelease,
+        )
     }
 
     /// The compiler's name, as a verdict records it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Javac(_) => "javac",
-            Self::Kotlinc(_) => "kotlinc",
+            Self::Kotlinc(_) | Self::KotlincRelease(_) => "kotlinc",
         }
     }
 }
@@ -150,7 +160,7 @@ impl ReferencePins {
     }
 
     /// The version that gives `compiler`'s verdicts.
-    pub fn version_for(&self, compiler: FixtureCompiler) -> &str {
+    pub fn version_for<'a>(&'a self, compiler: FixtureCompiler<'a>) -> &'a str {
         match compiler {
             FixtureCompiler::Javac(level) => self
                 .javac
@@ -158,6 +168,7 @@ impl ReferencePins {
             FixtureCompiler::Kotlinc(level) => self
                 .kotlinc
                 .version_for(level.map(|level| level.to_string())),
+            FixtureCompiler::KotlincRelease(release) => release,
         }
     }
 
@@ -166,7 +177,7 @@ impl ReferencePins {
     /// pins give for `compiler`, or it was captured on other source text.
     pub fn stale_verdict(
         &self,
-        compiler: FixtureCompiler,
+        compiler: FixtureCompiler<'_>,
         verdict: &Verdict,
         source: &[u8],
     ) -> Option<String> {
@@ -227,8 +238,10 @@ mod tests {
             (new, None, "2.5.0"),
             (None, None, "2.5.0"),
         ] {
-            let compiler = FixtureCompiler::kotlinc(language, api);
+            let compiler = FixtureCompiler::kotlinc(None, language, api);
             assert_eq!(pins.version_for(compiler), version);
+            let stated = FixtureCompiler::kotlinc(Some("2.4.20"), language, api);
+            assert_eq!(pins.version_for(stated), "2.4.20");
         }
         let javac = FixtureCompiler::Javac(Some(JavaVersion(26)));
         assert_eq!(pins.version_for(javac), "26.0.2.1");
@@ -265,5 +278,11 @@ mod tests {
         );
         assert!(stale(&verdict("javac", "2.4.21", source)).is_some());
         assert!(stale(&verdict("kotlinc", "2.4.21", b"class B\n")).is_some());
+
+        let stated = FixtureCompiler::KotlincRelease("2.4.20");
+        let stale = |v: &Verdict| pins.stale_verdict(stated, v, source);
+        assert_eq!(stale(&verdict("kotlinc", "2.4.20", source)), None);
+        assert!(stale(&verdict("kotlinc", "2.5.0", source)).is_some());
+        assert!(stale(&verdict("javac", "2.4.20", source)).is_some());
     }
 }

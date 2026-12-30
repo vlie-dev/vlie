@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=655cfe798d22370f TYPE_MISMATCH@4:33 TYPE_MISMATCH@5:37 TYPE_MISMATCH@6:58
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 class Mismatched : List<Int> by listOf("") //~ K08001 supertype-delegate
@@ -8,6 +9,6 @@ class Fitting(numbers: MutableList<Int>) : Collection<Number> by numbers
 
 ## Diagnostics
   (count: 3)
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'List<Int>', actual 'List<String>'. Convert the value, or change the declared type.  3:33..3:43    "listOf("")"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'List<Int>', actual 'List<String>'. Convert the value, or change the declared type.  4:37..4:47    "listOf("")"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Comparable<String>', actual 'List<String>'. Convert the value, or change the declared type.  5:58..5:63    "names"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'List<Int>', actual 'List<String>'. Convert the value, or change the declared type.  4:33..4:43    "listOf("")"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'List<Int>', actual 'List<String>'. Convert the value, or change the declared type.  5:37..5:47    "listOf("")"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Comparable<String>', actual 'List<String>'. Convert the value, or change the declared type.  6:58..6:63    "names"

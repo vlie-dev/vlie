@@ -2,7 +2,7 @@
 id: SPC-0580
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-2430,
@@ -751,9 +751,22 @@ Capture conversion is implemented using
   bounds through the same collection path. Each bound respects the
   occurrence of the postponed variable in the formal type: for
   `S <: α?`, the lower bound on `α` is the non-null part of `S`
-  (`SPC-0570`). `resolve_generic_method` applies `K10003`–`K10005`
-  uniformly to source and complete class-path callees. Callback-target
-  discovery (`walk/func.rs::call_candidates` and
+  (`SPC-0570`). The candidate's stable-variable aliases translate
+  relations between postponed variables, including variables of other
+  connected calls, into relations between its solver variables. Selected
+  generic PCLA calls contribute direct reduced bounds to the body's
+  constraint storage. Ready independent solutions can type later body
+  expressions. The outer completion incorporates all committed body
+  variables, including independent components. Speculative suspension
+  checkpoints the pending session's lengths and journals changed
+  receiver bindings, substitutions, deferred checks and consuming
+  expressions. Rejected trials restore those entries and roll back
+  appended bounds. An explicit receiver can be semi-fixed through a
+  consistent solve of the connected component when it has a proper
+  constraint; callback-target discovery also imports enclosing bounds
+  before scheduling inputs. `resolve_generic_method` applies
+  `K10003`–`K10005` uniformly to source and complete class-path callees.
+  Callback-target discovery (`walk/func.rs::call_candidates` and
   `receiver_call_candidates`) resolves bound members and extensions for
   all concrete Kotlin receiver kinds (including type parameters,
   intersections, arrays, and captures) while skipping unresolved error
@@ -774,8 +787,10 @@ and `switch` leaves) propagates its `NestedCall` context via
   (`collect_reachable_return_values` / `collect_reachable_returns`)
   stops at nested `Expr::Lambda` bodies so inner `return` statements do
   not leak into the enclosing lambda. These block-return rules are
-  Java-only; Kotlin lambdas take their result from the block tail
-  expression and labeled `return@` (unlabeled `return` is non-local).
+  Java-only; Kotlin lambda literals take their result from the block
+  tail expression and labeled `return@` (unlabeled `return` is
+  non-local). A written Kotlin local or anonymous function block has no
+  tail result expression.
 - **Bare `return;` and divergence (JLS §15.27.2, §14.21)**: A block
   containing any bare `return;` stays void-compatible (`Unit`) and never
   becomes `Never`, even though `return;` cannot complete normally. A
@@ -803,7 +818,9 @@ and `switch` leaves) propagates its `NestedCall` context via
 
 - **Target framing (Java, JLS §15.12 / §18.5.2.1)**:
 - `Expr::Block` pushes a `None` expected frame for its statements and
-  restores the enclosing frame for its tail (`REQ-2455`).
+  restores the enclosing frame for a value-producing tail. The final
+  statement of a written Kotlin function body also gets `None`
+  (`REQ-2455`).
 - Casts push `None` onto non-poly operands and push the cast type onto
   lambda or method-reference operands (`REQ-2456`, `REQ-2457`).
 - `return` reads its target from the `return_target` stack (carrying the

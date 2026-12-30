@@ -286,15 +286,18 @@ the annotation carried in its class-file signature.
   this warning at that token. The same applies to a nullable
   function-type receiver (`T??.() -> R`, including `suspend` and
   `context(...)` forms), to each `?` past the first after a
-  `suspend (...)` parenthesized type, and to an extension function or
-  property receiver (`fun T??.f()`, `val T??.p`). A fused `?.` reports
-  over its `?` alone. `vlie_parser::queries::syntax_diagnostics`
+  parenthesized type, including a suspend function type, and to an
+  extension function or property receiver (`fun T??.f()`, `val T??.p`).
+  A fused `?.` reports over its `?` alone.
+  `vlie_parser::queries::syntax_diagnostics`
   (`crates/vlie-parser/src/queries.rs`) applies the file's diagnostic
   configuration and suppression gating to `K12012` (`SPC-0250`,
   `SPC-0266`). Emitting a warning rather than a parse error matches
   `kotlinc["REDUNDANT_NULLABLE"]` so valid or generated Kotlin carrying
   `T??` is not rejected; promote `K12012` to an error only if `kotlinc`
   turns `REDUNDANT_NULLABLE` into a hard error. (REQ-6191)
+- **Compiler release:** Reported for a compiler from 2.3.0 on
+  (SPC-0180).
 - **Message:** `"type cannot be nullable more than once"`
 - **Compiler reference:** `kotlinc["REDUNDANT_NULLABLE"]`.
 
@@ -309,13 +312,19 @@ the annotation carried in its class-file signature.
   `WarningEnhancementOrigin::JavaAnnotation` warning enhancements makes
   the actual type not assignable to the expected type (`REQ-8911`,
   `REQ-9721`).
+- **Compiler release:** The value of a `return` statement or a lambda is
+  reported for a compiler from 2.2.0 on. A compiler before 2.2.0 ignores
+  the `jakarta.annotation` annotations, and one before 2.3.20 the
+  mutability annotations, whatever its arguments say (SPC-0180). This
+  holds for `K12014` and `K12015` too.
 - **Message:**
   `"Java type mismatch: inferred type is '{0}', but '{1}' was expected."`
 - **Quick fix:** None. Repair depends on caller intent (handling `null`
   with `?:` or `!!`, widening the expected type to nullable, copying a
   read-only collection, or configuring the Java annotation mode).
 - **Compiler reference:**
-  `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`.
+  `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`, and
+  `NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS` before 2.3.20.
 
 ### K12014 ReceiverNullabilityMismatchBasedOnJavaAnnotations
 
@@ -371,6 +380,8 @@ the annotation carried in its class-file signature.
   `JavaAnnotation` enhancements alone, or any resolved unsafe
   member/property access whose top-level enhancement has origin
   `ExplicitTypeArgument`, emits `K12016` (`REQ-8911`, `REQ-9721`).
+- **Compiler release:** Reported for a compiler from 2.2.0 on
+  (SPC-0180).
 - **Message:**
   `"Java type mismatch because of nullable type argument '{0}', as not-null '{1}' was expected."`
 - **Quick fix:** None. Repair depends on whether the explicit type
@@ -396,6 +407,8 @@ the annotation carried in its class-file signature.
   cannot satisfy a concrete non-null result or a type variable whose
   bounds exclude null, including a definitely non-null variable. When
   the feature is enabled, the same return reports `K12001`.
+- **Compiler release:** Reported for a compiler from 2.0.20 on
+  (SPC-0180).
 - **Message:**
   `"Argument type mismatch: actual type is '{0}', but '{1}' was expected."`
 - **Quick fix:** None. Repair depends on whether the SAM type argument
@@ -444,7 +457,8 @@ coverage (`REQ-9433`).
 | `K12002` | `return-null-for-nullable-return-type`             | near-miss  | Return Null For Nullable Return Type.                                                                                                                                                  |
 | `K12002` | `return-null-from-method`                          | fires      | Return Null From Method.                                                                                                                                                               |
 | `K12002` | `java-mapped-member-nullability`                   | fires      | A mapped Java collection member rejects null for a non-null parameter.                                                                                                                 |
-| `K12002` | `java-overrides-kotlin-generic-nullability`        | fires      | A Java override of a Kotlin generic declaration retains its non-null parameter.                                                                                                        |
+| `K12002` | `java-overrides-kotlin-generic-nullability`        | fires      | A Java override of a Kotlin definitely non-null type-variable parameter rejects null.                                                                                                  |
+| `K12002` | `java-override-plain-type-variable`                | near-miss  | A Java override of a plain Kotlin type-variable parameter accepts null, including with a non-null bound.                                                                               |
 | `K12002` | `java-bytecode-module-null-marked`                 | binary     | A compiled module nullness default prohibits a null argument.                                                                                                                          |
 | `K12002` | `java-bytecode-package-null-marked`                | binary     | A compiled package nullness default prohibits null arguments.                                                                                                                          |
 | `K12002` | `java-source-module-null-marked`                   | fires      | A source module nullness default prohibits a null argument.                                                                                                                            |
@@ -673,8 +687,8 @@ coverage (`REQ-9433`).
 | `K12012` | `redundant-nullable-double`                        | fires      | Redundant Nullable Double.                                                                                                                                                             |
 | `K12012` | `redundant-nullable-extension-receiver`            | fires      | Redundant Nullable Extension Receiver.                                                                                                                                                 |
 | `K12012` | `redundant-nullable-receiver-function-type`        | fires      | Redundant Nullable Receiver Function Type.                                                                                                                                             |
-| `K12012` | `redundant-nullable-single`                        | near-miss  | Redundant Nullable Single.                                                                                                                                                             |
-| `K12012` | `redundant-nullable-suspend-paren`                 | fires      | Redundant Nullable Suspend Paren.                                                                                                                                                      |
+| `K12012` | `redundant-nullable-single`                        | near-miss  | A simple, parenthesized, function, or extension receiver type carries a single nullable marker.                                                                                        |
+| `K12012` | `redundant-nullable-suspend-paren`                 | fires      | A parenthesized suspend function type has two consecutive nullable markers.                                                                                                            |
 | `K12012` | `redundant-nullable-suspend-receiver`              | fires      | Redundant Nullable Suspend Receiver.                                                                                                                                                   |
 | `K12012` | `redundant-nullable-triple`                        | fires      | Redundant Nullable Triple.                                                                                                                                                             |
 | `K12012` | `suppressed`                                       | suppressed | The compiler warning is suppressed by its diagnostic name.                                                                                                                             |
@@ -704,6 +718,7 @@ coverage (`REQ-9433`).
 | `K12013` | `nullability-flag-precedence-warn`                 | gate       | Gate: `-Xnullability-annotations=@jakarta.annotation:warn` lowers the 2.4 default strict mode to `warn`, while exact `@jakarta.annotation.Nullable:ignore` beats the package prefix    |
 | `K12013` | `suppressed-by-kotlinc-name`                       | suppressed | `@Suppress("TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")` silences the annotated declaration while an unsuppressed sibling still warns                                                    |
 | `K12013` | `unknown-type-silent`                              | unknown    | Unknown: passing an unresolved type to a `@ParametersAreNonnullByDefault` parameter reports no `K12013`                                                                                |
+| `K12013` | `returned-value`                                   | fires      | A compiler before 2.2.0 reports an expression body and an initializer, and no `return` or lambda result                                                                                |
 | `K12014` | `android-recently-warn`                            | fires      | Android `@RecentlyNullable` return dereference reports `K12014` by default                                                                                                             |
 | `K12014` | `bytecode-warn`                                    | binary     | Binary: compiled `.class` stub with `@NullMarked` and `@Nullable` return reports `K12014` in `warn` mode                                                                               |
 | `K12014` | `jakarta-lv20-default-warn`                        | gate       | Gate: Kotlin language version `2.0` defaults Jakarta `@Nullable` receiver checks to `K12014`                                                                                           |
@@ -721,6 +736,8 @@ coverage (`REQ-9433`).
 | `K12004` | `equality-with-nullable-bound`                     | fires      | From 2.5, equality with a type parameter that can hold null proves no safe-call receiver non-null                                                                                      |
 | `K12004` | `nullable-local-when-toString`                     | near-miss  | The nullable extension `toString` is callable on a nullable local in the remaining when branch.                                                                                        |
 | `K12004` | `indexed-nullable-mapped-result`                   | fires      | A nullable result of a uniquely selected indexing operator requires a safe call inside a mapNotNull transform. The safe-call control stays accepted.                                   |
+| `K12004` | `assigned-operand`                                 | fires      | A comparison whose right operand assigns the left one's place gives no smart cast.                                                                                                     |
+| `K12004` | `assigned-subject`                                 | fires      | A condition of a `when` that assigns the subject ends its smart casts, there and in later conditions.                                                                                  |
 | `K12014` | `jsr305-unrelated-extension-warn`                  | fires      | Calling `.substring(1)` on `@MyNullable String` still warns even when an unrelated 0-arg `fun String?.substring()` extension is in scope                                               |
 | `K12014` | `mixed-origin-receiver-warn`                       | fires      | Dereferencing a `@MyNullable` generic return carrying nested explicit `<String?>` attributes the receiver warning to `K12014` rather than `K12016`                                     |
 | `K12014` | `nowarn-configured-off`                            | configured | Configured: `-nowarn` silences `K12014`                                                                                                                                                |

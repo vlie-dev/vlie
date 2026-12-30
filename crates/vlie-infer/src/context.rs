@@ -15,10 +15,8 @@ use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_types::{InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
-use crate::infer::{Bound, BoundKind};
 pub(crate) use crate::platform_reading::canonicalize_type_in_view;
 use crate::refinements::TypeRefinementMap;
-use crate::subtype_checker::SubtypeChecker;
 use crate::table::InferenceTable;
 use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 
@@ -548,15 +546,6 @@ impl<'db> SmartcastDemand<'db> {
     }
 }
 
-/// What a call in a builder lambda says about the builder's type variable.
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct BuilderBound<'db> {
-    pub(crate) bound: Bound<'db>,
-    /// Whether an integer literal can give the bound, whose type is then any
-    /// integer type that the literal is still free to take.
-    pub(crate) from_literal: bool,
-}
-
 /// In-progress mutable accumulator for the inference walk.
 pub(crate) struct InProgressResult<'db> {
     /// Inferred `InferTy` per expression, filled during the walk.
@@ -798,6 +787,13 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) serializable_functions: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceResult::compound_assign_operator`].
     pub(crate) compound_assign_operators: FxHashMap<ExprId<'db>, vlie_hir::CompoundAssignOperator>,
+    /// The result of each Kotlin call whose own type arguments hold a
+    /// captured type, before the published type approximates it.
+    pub(crate) captured_results: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// The places that the conditions of the entries typed so far wrote, by
+    /// the `when` whose subject they test.
+    pub(crate) condition_writes:
+        FxHashMap<ExprId<'db>, FxHashSet<crate::refinements::NarrowTarget<'db>>>,
     /// See [`vlie_hir::InferenceExtras::ruled_out`].
     pub(crate) ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir::Narrowing<'db>]>>,
     /// The `when`s of `ruled_out` whose subject is a local that a closure
@@ -883,12 +879,13 @@ pub(crate) struct InferenceContext<'db> {
     /// Implicit Kotlin call-site label (`run`, `let`, `with`, ...) for each
     /// call-argument lambda literal that carries no explicit `label@`.
     pub(crate) implicit_lambda_labels: FxHashMap<ExprId<'db>, smol_str::SmolStr>,
-    /// The set of `Call`/`FieldAccess` expressions that are the inner `call`
-    /// of a `SafeCall` (`receiver?.member`). Inside a safe call the receiver is
-    /// non-null when the member runs, but the inner call node still holds the
-    /// original nullable receiver, so the unsafe-call check (K12004) must skip
-    /// these. Precomputed once from the body.
-    pub(crate) safe_call_inner: FxHashSet<ExprId<'db>>,
+    /// The `Call`/`FieldAccess` expressions that are the inner `call` of a
+    /// `SafeCall` (`receiver?.member`), each with that `SafeCall`. Inside a
+    /// safe call the receiver is non-null when the member runs, but the inner
+    /// call node still holds the original nullable receiver, so the
+    /// unsafe-call check (K12004) must skip these. Precomputed once from the
+    /// body.
+    pub(crate) safe_call_inner: FxHashMap<ExprId<'db>, ExprId<'db>>,
     /// The set of expressions that are the *receiver* of a `Call`
     /// (`recv.m()` → `recv`). Precomputed once from the body.
     ///
@@ -945,16 +942,11 @@ pub(crate) struct InferenceContext<'db> {
     /// The inference stage determines which lexical ancestor results may be
     /// read without creating a query dependency back into this pass.
     pub(crate) stage: crate::InferenceStage,
-    /// Body-driven reduced bounds for postponed inference variables, keyed by
-    /// the variable's identity, each with how it bounds the variable: a call
-    /// on the builder bounds it from below or makes it equal to a type, and an
-    /// expected type also bounds it from above. A nullable Kotlin occurrence
-    /// contributes the non-null part of the actual type.
-    pub(crate) postponed_bindings: FxHashMap<InferVarId, Vec<BuilderBound<'db>>>,
-    /// Deferred Kotlin assignability checks recorded when a local initializer
-    /// or assignment's actual type still carried a postponed PCLA variable.
-    /// Replayed once the owning builder call solves its type parameters so a
-    /// reverse expected-type mismatch reports at the inner statement (`K08001`).
+    /// Constraint storage for calls attributed inside postponed bodies.
+    pub(crate) pcla: crate::walk::Pcla<'db>,
+    /// Deferred Kotlin assignability checks whose actual or expected type
+    /// carries a postponed PCLA variable. Replay with all the substitutions
+    /// from enclosing completion reports mismatches at the inner statement.
     pub(crate) postponed_assignability: FxHashMap<InferVarId, Vec<DeferredAssignability<'db>>>,
     /// Maps a lambda's own scope (`ScopeKind::Lambda`) to the receiver type of the
     /// extension-function-type (`T.() -> R`) parameter it was passed as —
@@ -1016,15 +1008,9 @@ pub(crate) struct InferenceContext<'db> {
     /// receiver that property. A condition is analyzed for its facts after the
     /// casts its operands were read under are gone.
     pub(crate) property_receivers: FxHashMap<ExprId<'db>, vlie_hir::PropertyReceiver<'db>>,
-    /// Argument expressions recorded into `postponed_bindings` as a
-    /// legitimate call back into a postponed receiver's own member set (a
-    /// `TypeKind::Postponed` value consumed exactly the way builder
-    /// inference expects). Populated alongside `postponed_bindings`
-    /// (`type_selected_member`); consulted by
-    /// the no-information check to tell that legitimate
-    /// use apart from a postponed value escaping the lambda (passed to an
-    /// unrelated call, or returned from the lambda) — anything containing
-    /// `Postponed` that is *not* in this set is an escape.
+    /// Argument expressions whose uses contribute to the PCLA constraint
+    /// system. The no-information check uses these to distinguish contributing
+    /// expressions from postponed arguments of unresolved calls.
     pub(crate) postponed_consumed_args: FxHashSet<ExprId<'db>>,
     /// The inference problem of each generic call in argument or lambda-result
     /// position whose target is not yet proper (Java JLS 18.5.2; Kotlin K2
@@ -1182,8 +1168,13 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn sam_rule(&self) -> crate::subtype_checker::SamRule {
         crate::subtype_checker::SamRule::of(
             self.file_import_map.language,
-            vlie_salsa::resolve_target_versions(self.db, self.file).kotlin,
+            &vlie_salsa::resolve_target_versions(self.db, self.file),
         )
+    }
+
+    /// Whether the kotlinc that builds this body's file has `change`.
+    pub(crate) fn kotlinc_has(&self, change: vlie_common::KotlincChange) -> bool {
+        vlie_salsa::resolve_target_versions(self.db, self.file).kotlinc_has(change)
     }
 
     /// The modifiers of the method at `member_index` of `owner`, read from
@@ -1325,8 +1316,8 @@ impl<'db> InferenceContext<'db> {
             .body
             .exprs
             .iter()
-            .filter_map(|(_, e)| match e {
-                vlie_hir::Expr::SafeCall { call, .. } => Some(*call),
+            .filter_map(|(id, e)| match e {
+                vlie_hir::Expr::SafeCall { call, .. } => Some((*call, id)),
                 _ => None,
             })
             .collect();
@@ -1396,7 +1387,7 @@ impl<'db> InferenceContext<'db> {
                 .flatten()
                 .collect()
         };
-        let mut lambda_results = lambda_result_expressions(&bwsm.body, !java);
+        let mut lambda_results = lambda_result_expressions(&bwsm, !java);
         add_poly_operands(&bwsm.body, !java, &mut call_arguments);
         add_poly_operands(&bwsm.body, !java, &mut lambda_results);
         let kotlin_branch_results = if java {
@@ -1467,6 +1458,8 @@ impl<'db> InferenceContext<'db> {
             functional_targets: FxHashMap::default(),
             serializable_functions: FxHashSet::default(),
             compound_assign_operators: FxHashMap::default(),
+            captured_results: FxHashMap::default(),
+            condition_writes: FxHashMap::default(),
             ruled_out: FxHashMap::default(),
             ruled_out_locals: FxHashMap::default(),
             operator_resolutions: FxHashMap::default(),
@@ -1507,7 +1500,7 @@ impl<'db> InferenceContext<'db> {
             enclosing_has_captures: false,
             assignment_values: FxHashMap::default(),
             stage: crate::InferenceStage::Types,
-            postponed_bindings: FxHashMap::default(),
+            pcla: crate::walk::Pcla::new(view),
             postponed_assignability: FxHashMap::default(),
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_its: FxHashMap::default(),
@@ -1754,7 +1747,7 @@ impl<'db> InferenceContext<'db> {
     ) -> InferTy<'db> {
         match self.receiver_ty(receiver) {
             InferTy::Resolved(ty)
-                if self.safe_call_inner.contains(&access)
+                if self.safe_call_inner.contains_key(&access)
                     && matches!(
                         ty.nullability(self.db),
                         Nullability::Nullable | Nullability::Unknown
@@ -1895,6 +1888,15 @@ impl<'db> InferenceContext<'db> {
     /// synthetic expression must use [`Self::expr_diagnostic_range`] instead.
     pub(crate) fn expr_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
         self.bwsm.source_map.expr_range_in_body(expr)
+    }
+
+    /// Whether the source of `outer` holds the source of `inner`. The access
+    /// inside a safe call has no syntax of its own and stands where the safe
+    /// call around it does.
+    pub(crate) fn encloses(&self, outer: ExprId<'db>, inner: ExprId<'db>) -> bool {
+        let written =
+            |expr| self.expr_range(self.safe_call_inner.get(&expr).copied().unwrap_or(expr));
+        written(outer).contains_range(written(inner))
     }
 
     /// Where `expr` starts within its declaring body, the position a type
@@ -2122,6 +2124,11 @@ impl<'db> InferenceContext<'db> {
         let db = self.db;
         let view = self.view;
         let kotlin = self.file_import_map.language.is_kotlin();
+        let captured_subjects = if kotlin {
+            crate::walk::captured_subjects(&self)
+        } else {
+            Vec::new()
+        };
         // A callback may use its enclosing invocation's capture throughout
         // attribution. Project that capture only when publishing the body's
         // types, after the call and its callback have been checked together.
@@ -2132,6 +2139,7 @@ impl<'db> InferenceContext<'db> {
                 ty
             }
         };
+        let solved_postponed = crate::walk::complete_body_variables(&self);
         let mut missing_nested: Vec<_> = std::mem::take(&mut self.kotlin_nested_no_information)
             .into_iter()
             .collect();
@@ -2139,9 +2147,16 @@ impl<'db> InferenceContext<'db> {
         for (expr, missing) in missing_nested {
             let solved = self.in_progress.method_type_args.get(&expr);
             for (index, name) in missing {
-                if solved
-                    .and_then(|(_, types)| types.get(index))
-                    .is_none_or(|ty| ty.has_error(db))
+                let postponed = u8::try_from(index)
+                    .ok()
+                    .map(|index| crate::walk::postponed_id(expr, u16::from(index)));
+                if !postponed.is_some_and(|id| solved_postponed.contains_key(&id))
+                    && solved
+                        .and_then(|(_, types)| types.get(index))
+                        .is_none_or(|ty| {
+                            ty.has_error(db)
+                                || (self.pcla.committed(expr) && ty.has_solver_state(db))
+                        })
                 {
                     self.in_progress
                         .diagnostics
@@ -2154,39 +2169,6 @@ impl<'db> InferenceContext<'db> {
             }
         }
         let mut expr_types: Vec<Option<Type<'db>>> = vec![None; self.bwsm.body.exprs.len()];
-
-        // A deferred lambda's own body (`infer_lambda_deferred`, Phase 2 of
-        // the walk) can solve a return-position `Postponed` variable *after*
-        // the call whose return type embedded it was already recorded —
-        // Phase 1 finishes the whole function body, including that
-        // recording, before Phase 2 (which runs inside `walk_body`, before
-        // `fixup` is ever called) revisits any deferred lambda. A
-        // recorded equality decides an id, and the common supertype of its
-        // lower bounds does otherwise.
-        let solved_postponed: FxHashMap<InferVarId, Type<'db>> = self
-            .postponed_bindings
-            .iter()
-            .filter_map(|(&id, bounds)| {
-                let of = |kind| {
-                    let of_kind = bounds.iter().filter(move |known| known.bound.kind == kind);
-                    of_kind.map(|known| known.bound.ty)
-                };
-                if let Some(ty) = of(BoundKind::Equal).next() {
-                    return Some((id, ty));
-                }
-                let mut lower = of(BoundKind::Lower);
-                let Some(first) = lower.next() else {
-                    let upper: Vec<Type<'db>> = of(BoundKind::Upper).collect();
-                    return (!upper.is_empty()).then(|| {
-                        let glb = crate::infer::kotlin::resolve_upper_glb(db, self.view, &upper);
-                        (id, glb)
-                    });
-                };
-                let mut checker = SubtypeChecker::new(db, self.view);
-                let solved = lower.fold(first, |acc, ty| checker.common_supertype(acc, ty));
-                Some((id, solved))
-            })
-            .collect();
 
         // Resolve all InferTy → Type.
         // Pass None as expected: literals default to Int/Double; expected-type
@@ -2232,6 +2214,7 @@ impl<'db> InferenceContext<'db> {
         );
 
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
+        let sam_rule = self.sam_rule();
 
         for (when, (owner, binding, read)) in std::mem::take(&mut self.ruled_out_locals) {
             if self.local_read_unstable(owner, binding, &read, |lambda| {
@@ -2619,7 +2602,7 @@ impl<'db> InferenceContext<'db> {
                     db,
                     file: self.file,
                     view: self.view,
-                    is_java: self.file_import_map.language == vlie_common::Language::Java,
+                    sam_rule,
                     body: &self.bwsm.body,
                     expr_types: &expr_types,
                     solved_postponed: &solved_postponed,
@@ -2739,6 +2722,7 @@ impl<'db> InferenceContext<'db> {
                 self.implicit_return_calls.into_iter().collect(),
             ),
             ruled_out: SparseMap::from_entries(self.ruled_out.into_iter().collect()),
+            captured_subjects: SparseSet::from_keys(captured_subjects),
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),
             ),
@@ -3343,15 +3327,25 @@ pub(crate) fn switch_results<'db>(
     results
 }
 
+/// A written Kotlin block, distinguished from synthetic blocks that lower
+/// value expressions such as `when (val x = e) { ... }`.
+fn is_written_kotlin_block<'db>(bwsm: &BodyWithSourceMap<'db>, body: ExprId<'db>) -> bool {
+    bwsm.source_map
+        .expr_source(body)
+        .and_then(|p| p.as_ref())
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
+}
+
 /// The result expressions of every lambda in the body, excluding returns
 /// belonging to nested lambdas.
 fn lambda_result_expressions<'db>(
-    body: &vlie_hir::Body<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
     kotlin: bool,
 ) -> FxHashSet<ExprId<'db>> {
     use vlie_hir::{Expr, HirNode, each_child};
+    let body = &bwsm.body;
     let mut results = FxHashSet::default();
-    for (_, e) in body.exprs.iter() {
+    for (lambda, e) in body.exprs.iter() {
         let Expr::Lambda {
             body: lambda_body, ..
         } = e
@@ -3362,7 +3356,9 @@ fn lambda_result_expressions<'db>(
             results.insert(*lambda_body);
             continue;
         }
-        if kotlin {
+        if kotlin
+            && !(bwsm.is_function_expression(lambda) && is_written_kotlin_block(bwsm, *lambda_body))
+        {
             let mut tail = *lambda_body;
             while let Expr::Block {
                 tail: Some(next), ..

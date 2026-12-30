@@ -8,9 +8,9 @@
 //! K22006 — KNoElseInWhen (subjectless when in value position, no else)
 
 use rowan::TextRange;
-use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, KotlincChange, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::ast::kotlin::KtWhenExpr;
 use crate::parser::{AstNode, SyntaxNode};
 
@@ -181,8 +181,19 @@ impl SyntaxCheck for IllegalDeclarationInWhenSubject {
 
     fn visit(
         &self,
+        _node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        _file: FileId,
+        _language: Language,
+        _out: &mut Vec<Diagnostic>,
+    ) {
+    }
+
+    fn visit_with_context(
+        &self,
         node: &SyntaxNode,
         _parent_map: &ParentMap,
+        context: &SyntaxContext,
         _file: FileId,
         _language: Language,
         out: &mut Vec<Diagnostic>,
@@ -198,6 +209,20 @@ impl SyntaxCheck for IllegalDeclarationInWhenSubject {
                     .children()
                     .find(|child| child.kind() == SyntaxKind::KT_PROPERTY_DECL)
             });
+        let destructured = property.as_ref().is_some_and(|property| {
+            property
+                .children()
+                .any(|child| child.kind() == SyntaxKind::KT_DESTRUCTURING_DECL)
+        });
+        // A compiler that takes a destructured subject takes a `var` there too.
+        // One with no initializer is an error of the declaration (K02025).
+        if destructured
+            && !context
+                .target_versions()
+                .kotlinc_has(KotlincChange::DestructuringInWhenSubject)
+        {
+            return;
+        }
         if let Some(illegal) = property.and_then(|property| illegal_subject_part(&property)) {
             out.push(Diagnostic::new(
                 DiagnosticKind::KIllegalDeclarationInWhenSubject,

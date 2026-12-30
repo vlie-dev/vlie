@@ -18,6 +18,10 @@ on:
         description: "Archive the tests of every crate, not only of those picked for the change"
         default: true
         type: boolean
+      cache-only:
+        description: "Warm the build caches without publishing test job artifacts"
+        default: false
+        type: boolean
       release:
         description: "System to build the release binaries for: Linux, macOS, Windows, or all. Empty builds none"
         default: ""
@@ -40,6 +44,14 @@ jobs:
     if: inputs.debug || inputs.tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CARGO_INCREMENTAL: "0"
+      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_GHA_ENABLED: "false"
+      SCCACHE_CACHE_PROC_MACROS: "1"
     steps:
       # The change is what the merge commit adds to its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,25 +59,121 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The exact bundle contains build outputs only. The ref scopes reuse
+      # to main or the same PR/queue entry, and the API verifies its origin.
+      - name: Find exact build
+        id: exact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTS: ${{ inputs.tests }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.id || github.repository_id }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          key=$( { git rev-parse HEAD 'HEAD^{tree}'; rustc -vV; printf '%s\n' "$GITHUB_REF" "$ImageOS" "$ImageVersion" "$GITHUB_WORKSPACE" "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$TESTS"; } | sha256sum | cut -d' ' -f1)
+          name="debug-build-v1-$key"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if ! artifacts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '.artifacts[]'); then exit 0; fi
+          candidates=$(jq -rs --arg repo "$HEAD_REPO" --arg branch "$HEAD_BRANCH" --arg sha "$HEAD_SHA" --arg checkout "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
+            sort_by(.created_at) | reverse | .[] | select(.expired == false)
+            | select((.workflow_run.id | tostring) == $run or
+                ((.workflow_run.head_repository_id | tostring) == $repo and .workflow_run.head_branch == $branch and (.workflow_run.head_sha == $sha or .workflow_run.head_sha == $checkout)))
+            | [.id, .workflow_run.id] | @tsv' <<< "$artifacts")
+          while IFS=$'\t' read -r artifact run; do
+            if [ -z "$artifact" ]; then continue; fi
+            if [ "$run" != "$GITHUB_RUN_ID" ]; then
+              if ! event=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .event); then continue; fi
+              case "$GITHUB_REF:$event" in
+                refs/heads/main:push|refs/heads/main:schedule|refs/heads/main:workflow_dispatch) ;;
+                refs/pull/*:pull_request|refs/heads/gh-readonly-queue/*:merge_group) ;;
+                *) if [ "$event" != "$GITHUB_EVENT_NAME" ] || [ "$event" != workflow_dispatch ]; then continue; fi ;;
+              esac
+            fi
+            echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            break
+          done <<< "$candidates"
+      - name: Download exact build
+        id: download-exact
+        if: steps.exact.outputs.artifact != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          shared-key: ci-build
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          artifact-ids: ${{ steps.exact.outputs.artifact }}
+          run-id: ${{ steps.exact.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exact-download
+      - name: Restore exact build
+        id: exact-build
+        shell: bash
+        env:
+          DOWNLOADED: ${{ steps.download-exact.outcome }}
+          EXACT_NAME: ${{ steps.exact.outputs.name }}
+          TESTS: ${{ inputs.tests }}
+        run: |
+          restored="$RUNNER_TEMP/exact-download"
+          binaries=(vlie vlied xtask)
+          if [ "$TESTS" = true ]; then binaries+=(vlie-corpus layers diagnostics); fi
+          complete=true
+          for name in "${binaries[@]}"; do
+            if [ ! -s "$restored/binaries/$name" ]; then complete=false; fi
+          done
+          if [ "$TESTS" = true ]; then
+            if [ ! -s "$restored/tests.json" ] || [ ! -s "$restored/archive-names" ]; then
+              complete=false
+            else
+              while IFS= read -r name; do
+                if [ ! -s "$restored/archives/$name" ]; then complete=false; fi
+              done < "$restored/archive-names"
+            fi
+          fi
+          if [ "$DOWNLOADED" = success ] && [ "$complete" = true ] &&
+             [ "$(cat "$restored/key")" = "$EXACT_NAME" ]; then
+            # Artifact downloads do not preserve executable permissions.
+            for name in "${binaries[@]}"; do chmod +x "$restored/binaries/$name"; done
+            mv "$restored" "$RUNNER_TEMP/exact-build"
+            echo 'hit=true' >> "$GITHUB_OUTPUT"
+            {
+              echo 'Exact build hits: 1; misses: 0'
+              echo 'Workspace crate compilations: 0 (exact build hit)'
+              echo 'Compiler cache hits: 0; misses: 0 (no compiler calls)'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            mkdir -p "$RUNNER_TEMP/exact-build"
+            echo 'hit=false' >> "$GITHUB_OUTPUT"
+            echo 'Exact build hits: 0; misses: 1' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install the compiler cache
+        if: steps.exact-build.outputs.hit != 'true'
+        run: |
+          version=0.23.0
+          archive="sccache-v$version-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 "https://github.com/mozilla/sccache/releases/download/v$version/$archive.tar.gz" -o "$RUNNER_TEMP/sccache.tar.gz"
+          echo "14a7dbbc66390341a5107c442d01e2c79b384d9730eaa5e480c7fbb75133fecb  $RUNNER_TEMP/sccache.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/sccache.tar.gz" -C "$RUNNER_TEMP"
+          echo "RUSTC_WRAPPER=$RUNNER_TEMP/$archive/sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
+      - name: Restore compiler cache
+        id: compiler-cache
+        if: steps.exact-build.outputs.hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: debug-sccache-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: debug-sccache-v1-${{ hashFiles('rust-toolchain.toml') }}-
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        if: inputs.tests
+        if: inputs.tests && steps.exact-build.outputs.hit != 'true'
         with:
           version: 2026.12.5
           install: false
+          cache: false
       - name: Install nextest
-        if: inputs.tests
+        if: inputs.tests && steps.exact-build.outputs.hit != 'true'
         run: mise install github:nextest-rs/nextest
-      - name: Build and list the workspace's tests
-        if: inputs.tests
-        run: cargo nextest list --locked --workspace --message-format json > "$RUNNER_TEMP/tests.json"
-      # The tests' build made these binaries too, so the same selection of
-      # packages compiles nothing again. `cargo build` would: it unifies the
-      # features without the tests' dependencies.
-      - name: Stage the binaries
+      - name: Build and stage the binaries
+        if: steps.exact-build.outputs.hit != 'true'
+        shell: bash
         env:
           TESTS: ${{ inputs.tests }}
         run: |
@@ -75,42 +183,100 @@ jobs:
             binaries+=(vlie-corpus layers diagnostics)
             build=(cargo test --locked --workspace --no-run)
           fi
-          mkdir -p "$RUNNER_TEMP/binaries"
+          mkdir -p "$RUNNER_TEMP/exact-build/binaries"
           "${build[@]}" --message-format=json > "$RUNNER_TEMP/artifacts.json"
           for name in "${binaries[@]}"; do
-            # A binary's own unit tests are an executable of the same name.
             executable=$(jq -r --arg name "$name" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable != null
               and ((.target.kind | index("test")) or ((.target.kind | index("bin")) and (.profile.test | not)))) | .executable' \
               "$RUNNER_TEMP/artifacts.json" | tail -n 1)
             test -n "$executable" || { echo "::error::the build made no $name"; exit 1; }
-            cp "$executable" "$RUNNER_TEMP/binaries/$name"
+            cp "$executable" "$RUNNER_TEMP/exact-build/binaries/$name"
           done
-      # The jobs of `build-and-test.yml`, and an archive of its crate's tests
-      # for each crate job, cut from the build above.
-      - name: List the test jobs and archive their tests
-        if: inputs.tests
+          cargo metadata --locked --no-deps --format-version 1 > "$RUNNER_TEMP/workspace.json"
+          jq -sr --slurpfile workspace "$RUNNER_TEMP/workspace.json" '
+            [$workspace[0].workspace_members[]] as $members |
+            [.[] | select(.reason == "compiler-artifact" and .fresh == false and (.package_id as $id | $members | index($id)))] as $built |
+            "Workspace target build requests (including sccache hits): \($built | length)",
+            "Workspace executable/test-harness compilations: \([$built[] | select(.profile.test or (.target.kind | any(. == "bin" or . == "custom-build" or . == "test" or . == "example")))] | length)",
+            "", ($built[] | "- \(.target.name) (\(.target.kind | join(", ")))")' "$RUNNER_TEMP/artifacts.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and list the workspace's tests
+        if: inputs.tests && steps.exact-build.outputs.hit != 'true'
+        run: cargo nextest list --locked --workspace --message-format json > "$RUNNER_TEMP/exact-build/tests.json"
+      - name: Archive the complete workspace build
+        if: inputs.tests && steps.exact-build.outputs.hit != 'true'
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/exact-build/binaries/xtask" test-jobs --tests "$RUNNER_TEMP/exact-build/tests.json" \
+            --gold "$RUNNER_TEMP/all-gold" --archives "$RUNNER_TEMP/exact-build/archives" > "$RUNNER_TEMP/all-jobs"
+          sed -n 's/^crates=//p' "$RUNNER_TEMP/all-jobs" | jq -r '.[] | "nextest-\(.crate).tar.zst"' > "$RUNNER_TEMP/exact-build/archive-names"
+      - name: Mark exact build
+        if: steps.exact-build.outputs.hit != 'true'
+        env:
+          EXACT_NAME: ${{ steps.exact.outputs.name }}
+        run: echo "$EXACT_NAME" > "$RUNNER_TEMP/exact-build/key"
+      - name: Publish exact build
+        continue-on-error: true
+        if: steps.exact-build.outputs.hit != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.exact.outputs.name }}
+          path: ${{ runner.temp }}/exact-build/
+          compression-level: 3
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+      - name: Stage per-run binaries
+        if: ${{ !inputs.cache-only }}
+        run: cp -a "$RUNNER_TEMP/exact-build/binaries" "$RUNNER_TEMP/binaries"
+      # Recompute the job selection even on an exact build hit. The base
+      # comparison can change independently of the checked-out build.
+      - name: List the test jobs and stage their archives
+        if: inputs.tests && !inputs.cache-only
+        shell: bash
         run: |
           jobs="$RUNNER_TEMP/binaries/test-jobs"
-          mkdir -p "$jobs"
-          arguments=(--tests "$RUNNER_TEMP/tests.json" --gold "$jobs/gold" --archives "$RUNNER_TEMP/archives")
+          mkdir -p "$jobs" "$RUNNER_TEMP/archives"
+          arguments=(--tests "$RUNNER_TEMP/exact-build/tests.json" --gold "$jobs/gold")
           if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi
           "$RUNNER_TEMP/binaries/xtask" test-jobs "${arguments[@]}" > "$jobs/outputs"
+          selected=$(sed -n 's/^crates=//p' "$jobs/outputs" | jq -r '.[].crate')
+          while IFS= read -r crate; do
+            if [ -n "$crate" ]; then cp "$RUNNER_TEMP/exact-build/archives/nextest-$crate.tar.zst" "$RUNNER_TEMP/archives/"; fi
+          done <<< "$selected"
           cat "$jobs/outputs"
         env:
           FULL: ${{ inputs.full }}
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
       - name: Upload the test archives
-        if: inputs.tests
+        if: inputs.tests && !inputs.cache-only
         uses: ./.github/actions/upload-files
         with:
           directory: ${{ runner.temp }}/archives
       - name: Upload the debug binaries
+        if: ${{ !inputs.cache-only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debug-binaries
+          overwrite: true
           path: ${{ runner.temp }}/binaries/
           if-no-files-found: error
           retention-days: 1
+
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
+        run: |
+          {
+            echo '### Compiler cache (rustc calls)'
+            echo '```'
+            "$RUSTC_WRAPPER" --show-stats
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save compiler cache
+        if: github.ref == 'refs/heads/main' && inputs.tests && steps.exact-build.outputs.hit != 'true' && steps.compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   release:
     name: Release binaries (${{ matrix.system }})
@@ -129,10 +295,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ci-release
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the release binaries
         env:
           BENCH: ${{ inputs.bench }}

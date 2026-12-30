@@ -897,10 +897,13 @@ pub(super) fn post_expr<'db>(
                     .copied()
                     .map_or_else(|| stored.clone(), InferTy::Resolved);
                 ctx.record_assignment_value(expr_id, Some(written));
-                if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (
-                    ctx.table.shallow_resolve(stored.clone()),
-                    ctx.table.shallow_resolve(target_ty),
-                ) {
+                let actual = match ctx.table.shallow_resolve(stored.clone()) {
+                    InferTy::IntLiteral => super::integer_literal::given_type(ctx, value),
+                    actual => actual,
+                };
+                if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) =
+                    (actual, ctx.table.shallow_resolve(target_ty))
+                {
                     super::call::record_postponed_from_expected(ctx, value, actual, expected, true);
                     crate::java_nullability::check_enhanced_type_mismatch(
                         ctx, value, actual, expected,
@@ -1086,7 +1089,12 @@ pub(super) fn post_expr<'db>(
                 // declared return type. Skipped inside lambdas, matching
                 // the K12002 null-return check `eval_one` makes.
                 if ctx.lambda_depth == 0 {
-                    super::entry::maybe_emit_return_platform_coercion(ctx, v, &inferred);
+                    super::entry::maybe_emit_return_platform_coercion(
+                        ctx,
+                        v,
+                        &inferred,
+                        super::entry::ReturnForm::Statement,
+                    );
                 }
                 // A Java `return` value is in an assignment context whose
                 // target is the method's declared return type (JLS 14.17).

@@ -392,7 +392,9 @@ pub(super) fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprI
 /// fact the links before it proved, and the code after the chain keeps the
 /// facts common to the paths that skip a link. The chain has one snapshot
 /// and one join, however long it is, because a snapshot for each link would
-/// copy the facts of all the links before it. Returns `x`.
+/// copy the facts of all the links before it. Only the last selector gives the
+/// chain its value, so the type expected of the chain reaches no receiver
+/// before it. Returns `x`.
 pub(super) fn sched_safe_chain<'db>(
     ctx: &InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
@@ -418,7 +420,11 @@ pub(super) fn sched_safe_chain<'db>(
     }
     for (index, &(link, selector)) in links.iter().enumerate() {
         push_post(stack, PostStep::Expr(link));
-        sched_child(stack, selector);
+        if index == 0 {
+            sched_child(stack, selector);
+        } else {
+            sched_child_with_expected(stack, selector, Expected::Nothing);
+        }
         if let Some(&(_, before)) = links.get(index + 1) {
             stack.push(Step::AssumeNonNull(before));
             stack.push(Step::SkipSafeCallLink);
@@ -426,7 +432,7 @@ pub(super) fn sched_safe_chain<'db>(
     }
     stack.push(Step::AssumeNonNull(receiver));
     stack.push(Step::SaveRefinements);
-    sched_child(stack, receiver);
+    sched_child_with_expected(stack, receiver, Expected::Nothing);
     receiver
 }
 

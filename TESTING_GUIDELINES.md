@@ -54,6 +54,9 @@ either:
 - `//! release:` or `//! language-version:` sets the level. A
   language-level gate gets a fixture at a level that rejects and a near
   miss at one that accepts.
+- `//! kotlin-compiler:` names the kotlinc release that builds a Kotlin
+  fixture, such as `2.4.20`, and whose verdict it records. A check that
+  depends on that release gets a fixture with an older one.
 - `//! verdict:` holds the reference javac or kotlinc verdict, each
   compiler key with its position and a hash of the source.
 - `//! from:` names the upstream test a reduced fixture came from. Copy

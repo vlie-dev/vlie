@@ -583,6 +583,13 @@ impl<'db> Type<'db> {
                 || self.is_bare(db, vlie_salsa::WellKnownType::KotlinNothing))
     }
 
+    /// Whether this is Kotlin's `Nothing?`, whose only value is `null`.
+    pub fn is_nullable_nothing(self, db: &'db dyn vlie_salsa::Db) -> bool {
+        self.nullability(db) == Nullability::Nullable
+            && (matches!(self.kind(db), TypeKind::Never)
+                || self.is_bare(db, vlie_salsa::WellKnownType::KotlinNothing))
+    }
+
     fn is_canonical(kind: &TypeKind<'db>, nullability: Nullability) -> bool {
         match kind {
             TypeKind::Error

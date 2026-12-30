@@ -2,7 +2,7 @@
 id: SPC-1640
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-6201,
@@ -114,7 +114,9 @@ table, with Kotlin qualifiers already substituted through the owner
   stays flexible. Kotlin types also agree on nullability; a Java or
   platform type accepts either. A predefined definitely non-null Java
   signature component remains distinct from a Kotlin type variable whose
-  bounds admit null, including nested generic arguments. Types that
+  bounds admit null, including nested generic arguments. An unannotated
+  Java platform variable matches the definitely non-null occurrence of
+  the same variable so its override inherits that qualifier. Types that
   differ in nullability, a classifier or an argument's classifier make
   two signatures, also when their JVM erasures agree. `<S> set(S)` and
   `<S : Any> set(S)` so are two functions. Upper bounds are read from
@@ -377,6 +379,9 @@ Every descriptor in theme `13` has severity `Error`.
   the last parameters; a named argument can fill any parameter, so a
   call that uses one is reported when it leaves no more parameters out
   than have defaults.
+- **Compiler release**: a default that the called function inherits
+  counts for a compiler from 2.1.20 on, and one it declares itself for
+  every one (SPC-0180).
 - **Message template**:
   `"The 'super' call to '{0}' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly."`
 - **Counterpart**: `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]` in
@@ -604,6 +609,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13012` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13012` | `binary`                                           | binary    | `Random.nextBytes`, chosen among its overloads by argument count                                                                   |
 | `K13012` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
+| `K13012` | `own-default`                                      | fires     | a default the called function declares, for a compiler before 2.1.20                                                               |
 | `K13019` | `no-delegation`                                    | fires     | a secondary constructor with no delegation call                                                                                    |
 | `K13019` | `super-delegation`                                 | fires     | a `super` delegation                                                                                                               |
 | `K13019` | `enum-no-delegation`                               | fires     | an enum constructor with no delegation call                                                                                        |

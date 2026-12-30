@@ -75,9 +75,12 @@ impl Said {
     }
 }
 
-/// This process's environment with `overrides` over it.
+/// This process's environment with `overrides` over it, excluding any host
+/// read-only Gradle dependency cache so tests stay isolated from the user's
+/// `~/.gradle`.
 fn environment(overrides: &[(&str, String)]) -> SyncEnvironment {
     std::env::vars_os()
+        .filter(|(name, _)| name != "GRADLE_RO_DEP_CACHE")
         .chain(
             overrides
                 .iter()

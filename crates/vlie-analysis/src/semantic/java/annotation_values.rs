@@ -966,11 +966,11 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         // last segment is a variable or a type, never a package, so a name
         // of one or two segments is unresolved at its first.
         if segments.len() <= 2 {
-            return (segments.len() == 1 || !vlie_def::package_exists(db, first)).then(|| {
-                Lookup::NoFirst {
-                    at: *first_at,
-                    name: first.clone(),
-                }
+            return (segments.len() == 1
+                || !vlie_def::package_exists(db, vlie_common::Language::Java, first))
+            .then(|| Lookup::NoFirst {
+                at: *first_at,
+                name: first.clone(),
             });
         }
         // A longer one is a type of a package (JLS 6.5.5.2), the segment

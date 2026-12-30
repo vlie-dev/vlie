@@ -29,6 +29,13 @@ pub(super) enum Write {
     Undecided,
 }
 
+impl Write {
+    /// Whether the compiler requires access to the setter for this write.
+    fn needs_setter(self, ctx: &InferenceContext<'_>) -> bool {
+        self == Self::Assign || ctx.kotlinc_has(vlie_common::KotlincChange::UpdateNeedsSetter)
+    }
+}
+
 /// Report K04003 when the setter of the property `target` names is hidden
 /// from the body being typed. A property that is itself hidden is K04002,
 /// which reading its name reports. A write to the property of a Java getter
@@ -147,7 +154,7 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
         Visibility::Private if facade => !vlie_salsa::same_declaring_file(ctx.db, declared, from),
         _ => super::resolve::member_access_denied(ctx, owner, visibility),
     };
-    if hidden(member.visibility) || !hidden(setter) {
+    if hidden(member.visibility) || !hidden(setter) || !write.needs_setter(ctx) {
         return;
     }
     let declaring = if facade {
@@ -274,6 +281,7 @@ fn write_java_property<'db>(
         }
     }
     if !property.is_hidden(ctx)
+        && write.needs_setter(ctx)
         && super::resolve::kotlin_member_denied(ctx, owner, member_index)
         && let Some(setter) = ctx.type_decl(owner).member(ctx.db, member_index)
     {

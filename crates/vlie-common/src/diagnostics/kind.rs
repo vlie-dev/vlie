@@ -614,7 +614,7 @@ diagnostics! {
     KUnsafeCallableReference = "K12011" => kotlinc["UNSAFE_CALLABLE_REFERENCE"], "Bound callable reference on a nullable receiver of type '{0}'. Assert non-null, or guard before '::'.";
     /// A Java nullability or mutability annotation in warning mode rejects an
     /// expression's type where the flexible Java type still fits.
-    KTypeMismatchBasedOnJavaAnnotations = "K12013" => kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"], "Java type mismatch: inferred type is '{0}', but '{1}' was expected.",
+    KTypeMismatchBasedOnJavaAnnotations = "K12013" => kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS", "NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"], "Java type mismatch: inferred type is '{0}', but '{1}' was expected.",
         level = Warning;
     /// A member or extension call targets a flexible Java receiver whose
     /// warning-mode Java nullability annotation marks it nullable.
@@ -684,8 +684,8 @@ diagnostics! {
     KCannotInferParameterType = "K10006" => kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE", "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE"], "Cannot infer a type for parameter '{0}'. Declare it explicitly.";
     /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceMultiLambdaRestriction = "K10007" => kotlinc["BUILDER_INFERENCE_MULTI_LAMBDA_RESTRICTION"], "Builder inference allows only one builder lambda argument per call. Add an explicit type argument, or restructure the call to use a single builder lambda.";
-    /// Reserved identity for a legacy builder-inference restriction.
-    KBuilderInferenceStubReceiverEscapes = "K10008" => kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"], "Builder inference could not complete here: the receiver's type is not yet known at this point. Add an explicit type argument, or restructure the call so this value does not leave the builder lambda.";
+    /// Reserved identity for a builder receiver whose type variable is unfixed.
+    KBuilderInferenceStubReceiverEscapes = "K10008" => kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"], "Builder inference cannot determine the explicit receiver's type here. Add a type argument or constrain the receiver before accessing its members.";
     /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceAnonymousType = "K10009" => kotlinc["AMBIGUOUS_ANONYMOUS_TYPE_INFERRED"], "Builder inference could not complete here: the inferred type is an anonymous object, which has no name to write down. Add an explicit type argument.";
 

@@ -284,15 +284,10 @@ fn assert_gradle_writes_model(mut gradle: Command) {
     .unwrap();
 
     let script = bundled_gradle_init_script().unwrap();
+    super::super::configure_test_gradle_command(&mut gradle, &root);
     let output = gradle
         .current_dir(&root)
-        .args([
-            "--no-daemon",
-            "--offline",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-            "--init-script",
-        ])
+        .args(["--offline", "--init-script"])
         .arg(script.path())
         .arg("vlieProjectModel")
         .output()
@@ -387,7 +382,13 @@ fn gradle_graph_worklists_handle_deep_wide_and_cyclic_inputs() {
     }
     let project = tempfile::tempdir().unwrap();
     let root = project.path().canonicalize().unwrap();
-    std::fs::write(root.join("settings.gradle"), "rootProject.name = 'graph'\n").unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'graph'\n\
+         assert gradle.gradleUserHomeDir.canonicalFile == new File(settingsDir.canonicalFile, '.gradle-home')\n\
+         assert System.getenv('GRADLE_RO_DEP_CACHE') == null\n",
+    )
+    .unwrap();
     let script = bundled_gradle_init_script().unwrap();
     let mut source = std::fs::read_to_string(script.path()).unwrap();
     source.push_str(
@@ -499,19 +500,23 @@ gradle.projectsEvaluated {
     assert vlieCompilesNothing(taskCycle)
     taskCycle.dependencies << gradle.rootProject.tasks.create('probeCompile', JavaCompile)
     assert !vlieCompilesNothing(taskCycle)
+    def kotlinCycle = new VlieProbeTask(dependencies: [
+        gradle.rootProject.tasks.create('compileProbeKotlin')
+    ])
+    assert !vlieCompilesNothing(kotlinCycle)
+    def nativeCpp = new VlieProbeTask(dependencies: [
+        gradle.rootProject.tasks.create('compileJava_pluginExecutableJava_pluginCpp')
+    ])
+    assert vlieCompilesNothing(nativeCpp)
 }
 "#,
     );
     std::fs::write(script.path(), source).unwrap();
-    let output = Command::new(gradle.unwrap())
+    let mut command = Command::new(gradle.unwrap());
+    super::super::configure_test_gradle_command(&mut command, &root);
+    let output = command
         .current_dir(root)
-        .args([
-            "--no-daemon",
-            "--offline",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-            "--init-script",
-        ])
+        .args(["--offline", "--init-script"])
         .arg(script.path())
         .arg("help")
         .output()

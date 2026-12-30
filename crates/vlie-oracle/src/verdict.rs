@@ -211,6 +211,8 @@ struct CompilerInputs {
     kotlin_args: Vec<String>,
     language_version: Option<String>,
     api_version: Option<String>,
+    /// The kotlinc release that judges the fixture in place of the pinned one.
+    kotlin_compiler: Option<String>,
     no_module_source_path: bool,
     no_class_output: bool,
 }
@@ -251,6 +253,13 @@ impl CompilerInputs {
                     let _: vlie_common::KotlinVersion = value.parse()?;
                     if inputs.api_version.replace(value.to_string()).is_some() {
                         bail!("`api-version:` needs one version");
+                    }
+                }
+                "kotlin-compiler" => {
+                    vlie_common::KotlinCompilerVersion::of_release(value)
+                        .context("`kotlin-compiler:` needs a kotlinc release")?;
+                    if inputs.kotlin_compiler.replace(value.to_string()).is_some() {
+                        bail!("`kotlin-compiler:` needs one version");
                     }
                 }
                 "processors" => inputs.processors.extend(list(value)),
@@ -329,6 +338,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         kotlin_args,
         language_version,
         api_version,
+        kotlin_compiler,
         no_module_source_path,
         no_class_output,
     } = CompilerInputs::read(&header)?;
@@ -366,6 +376,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     let [language, api]: [Option<Result<KotlinVersion, _>>; 2] =
         [&language_version, &api_version].map(|v| v.as_deref().map(str::parse));
     let kotlinc_version = tool.pins.version_for(FixtureCompiler::kotlinc(
+        kotlin_compiler.as_deref(),
         language.transpose()?,
         api.transpose()?,
     ));
@@ -1197,6 +1208,7 @@ mod tests {
             ),
             ("language-version", "2.2"),
             ("api-version", "2.0"),
+            ("kotlin-compiler", "2.4.20"),
             ("processors", "lombok"),
             ("module-options", ":app -nowarn"),
             ("kotlin-module-name", "core-lib"),
@@ -1222,6 +1234,7 @@ mod tests {
             ],
             language_version: Some("2.2".into()),
             api_version: Some("2.0".into()),
+            kotlin_compiler: Some("2.4.20".into()),
             no_module_source_path: true,
             no_class_output: true,
         };

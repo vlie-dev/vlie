@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2026-12-29
+revised: 2026-12-30
 ---
 
 # Testing requirements
@@ -690,7 +690,7 @@ kotlinc install to CI.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-common/src/reference.rs,
   crates/vlie-common/src/verdict.rs, crates/vlie-oracle/src/verdict.rs,
@@ -698,8 +698,8 @@ kotlinc install to CI.
 
 When a fixture's recorded verdict was captured from a different source
 or from a compiler version other than the reference version for its
-target or Kotlin language version, CI MUST fail that fixture and name
-the command that re-verifies it.
+target, its Kotlin language version or the Kotlin release it names, CI
+MUST fail that fixture and name the command that re-verifies it.
 
 A verdict is only as current as its last local capture, so this check
 keeps an edited fixture, or a fixture after a compiler upgrade, from
@@ -1069,7 +1069,7 @@ written for that path.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/it/main.rs,
   crates/vlie-xtask/src/verify/archives.rs,
@@ -1077,7 +1077,9 @@ written for that path.
 
 CI MUST run the workspace `nextest` suite and the diagnostics gold suite
 to completion on GitHub-hosted runners in separate jobs, with each job
-reporting its own independent verdict.
+reporting its own independent verdict. The build may reuse compiler
+outputs, but every selected test MUST execute against the build of the
+run's commit, independently of any cache hit.
 
 `nextest`'s default filter excludes the gold test binary and stops at
 its first failure, so running the gold suite sequentially after

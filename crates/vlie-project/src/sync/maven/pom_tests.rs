@@ -632,6 +632,34 @@ fn the_kotlin_properties_give_the_language_and_api_version() {
 }
 
 #[test]
+fn a_module_without_a_kotlin_plugin_version_has_no_compiler_version() {
+    let version = |plugins: &str| {
+        let xml = format!(
+            r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+              <properties>
+                <kotlin.compiler.languageVersion>2.2</kotlin.compiler.languageVersion>
+              </properties>
+              <build>
+                <directory>/r/m/target</directory>
+                <plugins>{plugins}</plugins>
+              </build>
+            </project>"#
+        );
+        parse_reactor(&xml).remove(0).kotlin_options.version
+    };
+    let kotlin = "<artifactId>kotlin-maven-plugin</artifactId>";
+    assert_eq!(version(""), None);
+    assert_eq!(version(&format!("<plugin>{kotlin}</plugin>")), None);
+    assert_eq!(
+        version(&format!(
+            "<plugin>{kotlin}<version>2.4.20</version></plugin>"
+        ))
+        .as_deref(),
+        Some("2.4.20")
+    );
+}
+
+#[test]
 fn a_dependency_tree_appended_to_the_effective_pom_is_not_read() {
     let project = |name: &str| {
         format!(

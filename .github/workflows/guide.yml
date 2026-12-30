@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   # Only for a run by hand: `ci.yml` and `nightly.yml` build them for the whole
@@ -49,6 +50,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       - name: Install the site tools
         run: mise install github:rust-lang/mdBook lychee
       - name: Build the site and check its links

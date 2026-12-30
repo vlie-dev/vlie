@@ -149,7 +149,8 @@ or Maven build file or `.git`, else the file's directory.
   and Dependabot pull requests for changes to `editors/vim/`, this
   specification, `SPC-0880`, `mise.toml`, `ci.yml`, `binaries.yml`,
   `editors.yml`, `editor-vim.yml` or a release workflow, on the full
-  runs and nightly.
+  runs and nightly. Both jobs restore npm downloads from the lockfile
+  cache, which main runs populate.
 - Publishing to npm is off until the repository variable `PUBLISH_NPM`
   is `true`. Until then users build the extension from a checkout and
   add its folder to Vim's `runtimepath`.
