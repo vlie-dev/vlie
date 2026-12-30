@@ -48,6 +48,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   # Only for a run by hand: `ci.yml` and `nightly.yml` build them for the whole

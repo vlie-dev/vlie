@@ -77,6 +77,10 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Server release inputs
 
+Release workflows build and install their pinned tools without restoring
+or saving GitHub Actions caches. Jobs exchange their build outputs
+through artifacts of the same run.
+
 - **Version convention:** `cargo xtask release-version` validates the
   release version, derives its numeric part and stage, and classifies
   suffixed versions as pre-releases. The release workflow checks that

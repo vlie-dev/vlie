@@ -649,7 +649,8 @@ language and the projects (`REQ-7079`). Pull-request `ci.yml` never runs
 corpus downloads or checks (`REQ-9401`).
 
 1. **`build` job:** builds `vlie` and `vlie-corpus` once in `--release`,
-   uploads them, and computes the project matrix from
+   uploads them without reading or writing an Actions cache, and
+   computes the project matrix from
    `vlie-corpus check-corpus --list --language <lang>` (filtering to
    `inputs.projects` or `all`).
 2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per

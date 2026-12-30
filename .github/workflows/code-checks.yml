@@ -144,6 +144,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+          cache: false
       - run: rustup toolchain install nightly-2026-12-23 --profile minimal
       - run: mise install rust cargo:cargo-fuzz
       - name: Fuzz manifest parser for 30 seconds

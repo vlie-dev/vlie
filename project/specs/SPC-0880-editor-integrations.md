@@ -660,7 +660,9 @@ fresh copies of the Maven and Gradle projects in
 and one deliberate Java type mismatch. Maven and Gradle use the mise
 pins and the prepared local Maven repository. The Maven invocation is
 offline during the editor scenarios, and Gradle resolves offline from
-Maven Local.
+Maven Local. Linux jobs restore shared Rust dependency and Maven
+repository caches, which main runs populate. macOS and Windows jobs
+prepare the repository and build their tooling without Actions caches.
 
 VS Code installs a local VSIX that bundles both binaries in an isolated
 extension directory, accepts workspace trust and the first-sync
