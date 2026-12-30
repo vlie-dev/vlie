@@ -1203,7 +1203,8 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-project/src/config.rs,
   crates/vlie-project/src/format/tests.rs, crates/vlie-lsp/src/watch.rs,
-  crates/vlie-lsp/src/workspace.rs]
+  crates/vlie-lsp/src/workspace.rs, crates/vlied/src/rename_cli.rs,
+  crates/vlied/src/workspace_session/script/tests/sharing.rs]
 
 The CLI MUST find its configuration by searching the workspace root,
 then parent directories, then the user configuration file, unless

@@ -12,7 +12,7 @@
 //! `LanguageVersions::overrides` that bootstrap already populated.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use smol_str::SmolStr;
@@ -131,29 +131,76 @@ fn levels<K: Ord + Clone>(
         .collect()
 }
 
+/// The canonical path of the folder `path` names, where an empty path, as the
+/// parent of a bare file name is, names the current one.
+fn canonical_folder(path: &Path) -> PathBuf {
+    if path.as_os_str().is_empty() {
+        Vfs::canonical_path(Path::new("."))
+    } else {
+        Vfs::canonical_path(path)
+    }
+}
+
+/// `config` with the canonical path of its folder. The path it was loaded by
+/// may name that folder differently: through a symbolic link, or on Windows
+/// with and without the verbatim prefix.
+fn canonical_settings(config: &Config) -> Config {
+    Config {
+        folder: config.folder.as_deref().map(canonical_folder),
+        ..config.clone()
+    }
+}
+
+/// Whether `a` and `b` hold the same settings, read from the same folder by
+/// whatever paths.
+pub fn same_settings(a: &Config, b: &Config) -> bool {
+    canonical_settings(a) == canonical_settings(b)
+}
+
+/// The settings a configuration gives one project. Two are equal when an
+/// analysis under one serves the other: the settings and the folder they were
+/// read from are the same, and so is what the path-scoped ones apply to. That
+/// depends on the path the project was named by where the configuration lies
+/// above a symbolic link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectSettings {
+    config: Config,
+    path_lints: PathLints,
+}
+
+impl ProjectSettings {
+    /// The settings `config` gives the project `project_dir` names.
+    pub fn new(config: &Config, project_dir: &Path) -> Self {
+        Self {
+            config: canonical_settings(config),
+            path_lints: path_lints(config, project_dir),
+        }
+    }
+}
+
 /// The path-scoped settings of `config`'s `[lint]` table, with the folder
 /// their globs are relative to: the one that holds the `.vlie.toml`.
 ///
 /// Source files are known by their canonical path. A configuration found above
 /// `project_dir` through a symlink has no such folder above them, so its globs
-/// match the path from its folder to `project_dir`, then the path below it.
+/// match the path from its folder to `project_dir`, then the path below it. The
+/// name of `project_dir` alone decides that path: its nearest ancestor that is
+/// the configuration's folder starts it, by whatever path the configuration
+/// was loaded.
 pub fn path_lints(config: &Config, project_dir: &Path) -> PathLints {
-    let canonical = |path: &Path| {
-        let path = if path.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            path
-        };
-        Vfs::canonical_path(path)
-    };
     let folder = config.folder.as_deref().unwrap_or(project_dir);
-    let (mut root, mut prefix) = (canonical(folder), SmolStr::default());
-    let project = canonical(project_dir);
-    if !project.starts_with(&root)
-        && let Ok(below) = project_dir.strip_prefix(folder)
-    {
-        root = project;
-        prefix = vlie_common::logical_path(below);
+    let (mut root, mut prefix) = (canonical_folder(folder), SmolStr::default());
+    let project = canonical_folder(project_dir);
+    if !project.starts_with(&root) {
+        let named = std::path::absolute(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+        if let Some(above) = named
+            .ancestors()
+            .find(|above| canonical_folder(above) == root)
+            && let Ok(below) = named.strip_prefix(above)
+        {
+            root = project;
+            prefix = vlie_common::logical_path(below);
+        }
     }
     let overrides = config
         .lint
@@ -519,6 +566,81 @@ mod tests {
             std::fs::write(linked.join(".vlie.toml"), text).unwrap();
             check(&linked.join("app"));
         }
+    }
+
+    /// REQ-6222: a configuration above a linked project has the same globs by
+    /// each of its paths, and they match the project's files.
+    #[cfg(unix)]
+    #[test]
+    fn path_lints_find_the_configuration_folder_by_any_of_its_names() {
+        use vlie_common::PathSettings;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let link = |to: &Path, at: &Path| std::os::unix::fs::symlink(to, at).unwrap();
+        let project = tmp.path().join("real/project");
+        let links = tmp.path().join("links");
+        let alias = tmp.path().join("alias");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(links.join("nested")).unwrap();
+        link(&project, &links.join("project"));
+        link(&project, &links.join("nested/project"));
+        link(&links, &alias);
+        let text = "[lint]\nexclude = [\"project/gen/**\", \"nested/project/out/**\"]\n";
+        std::fs::write(links.join(".vlie.toml"), text).unwrap();
+
+        for (below, excluded, checked) in [
+            ("project", "gen/A.java", "out/A.java"),
+            ("nested/project", "out/A.java", "gen/A.java"),
+        ] {
+            let mut given = Vec::new();
+            for named in [&links, &alias] {
+                for loaded in [&links, &alias, &links.canonicalize().unwrap()] {
+                    let config = vlie_project::load(&loaded.join(".vlie.toml")).unwrap();
+                    let project_dir = named.join(below);
+                    let lints = path_lints(&config, &project_dir);
+                    let at = |file: &str| {
+                        let path = Vfs::canonical_path(&project.join(file));
+                        lints.settings_for(&vlie_common::logical_path(&path))
+                    };
+                    assert_eq!(at(excluded), PathSettings::Excluded, "{below} {named:?}");
+                    assert_eq!(at(checked), PathSettings::Unmatched, "{below} {named:?}");
+                    given.push(ProjectSettings::new(&config, &project_dir));
+                }
+            }
+            assert!(given.iter().all(|settings| *settings == given[0]));
+        }
+    }
+
+    /// REQ-6222: two paths of one configuration file give the same settings,
+    /// and equal files of two folders do not, since globs are relative to the
+    /// folder.
+    #[test]
+    fn settings_are_the_same_by_folder_and_not_by_its_spelling() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let load = |folder: &Path| vlie_project::load_from(folder).unwrap();
+        let (app, other) = (tmp.path().join("app"), tmp.path().join("other"));
+        for folder in [&app, &other] {
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(
+                folder.join(".vlie.toml"),
+                "[lint]\nexclude = [\"gen/**\"]\n",
+            )
+            .unwrap();
+        }
+        #[cfg(unix)]
+        let named = {
+            let link = tmp.path().join("link");
+            std::os::unix::fs::symlink(&app, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let named = app.clone();
+        let canonical = load(&app.canonicalize().unwrap());
+        assert_ne!(load(&named), canonical);
+        assert!(same_settings(&load(&named), &canonical));
+        assert!(!same_settings(&load(&other), &canonical));
+        assert!(!same_settings(&Config::default(), &canonical));
+        std::fs::write(app.join(".vlie.toml"), "[lint]\nexclude = []\n").unwrap();
+        assert!(!same_settings(&load(&named), &canonical));
     }
 
     #[test]

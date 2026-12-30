@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-1130,
@@ -121,13 +121,17 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 
 1. **Salsa-free parsing (`crates/vlie-project/src/config.rs`)**:
    `find_config_file` walks upward from a starting directory to the
-   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`). If
-   no ancestor file exists, it selects the user `config.toml` if present
-   (`REQ-8853`). Files are selected as a whole; their settings are never
-   merged. `load_from` parses that file into a plain `Config` struct, or
-   returns `Config::default` (fully permissive, no overrides) when no
-   file is found (`REQ-3301`). `vlie check --config <PATH>` calls
-   `load(path)` directly.
+   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`).
+   `vlie check`, `vlie rename` and the navigation queries start at the
+   workspace as the caller names it, so a file above a symbolic link to
+   the workspace applies. `vlie mcp` and `vlie doctor` start at the
+   canonical path of the workspace. If no ancestor file exists, it
+   selects the user `config.toml` if present (`REQ-8853`). Files are
+   selected as a whole; their settings are never merged. `load_from`
+   parses that file into a plain `Config` struct, or returns
+   `Config::default` (fully permissive, no overrides) when no file is
+   found (`REQ-3301`). `vlie check --config <PATH>` calls `load(path)`
+   directly.
 2. **Salsa application (`crates/vlie-workspace/src/config.rs` &
    `extensions.rs`)**:
 
@@ -345,9 +349,11 @@ pattern.
   `**` crosses directories, `{a,b}` and `[a-z]` are accepted, and
   matching is case-sensitive on every platform. A pattern selects files,
   so a directory needs `/**`. A file outside the folder matches no glob.
-  Where the editor opens a workspace through a symlink and the
-  `.vlie.toml` lies above it, the globs match the path from that folder
-  to the workspace as the editor names it.
+  Where an editor or a command names a workspace through a symlink and
+  the `.vlie.toml` lies above it, the globs match the path from that
+  folder to the workspace as it is named. `path_lints` takes the nearest
+  ancestor in that name that is the folder of the `.vlie.toml`, so the
+  path `--config` names the file by changes nothing.
 - **`[lint.groups]`** maps a built-in diagnostic group name
   (`DiagnosticGroup::parse`, `SPC-0250`, `REQ-6227`) to `"error"`,
   `"warning"`, `"information"`, `"hint"`, or `"off"`. Setting a group to

@@ -87,6 +87,31 @@ fn types(
     Ok((output.result.unwrap().text, warm))
 }
 
+/// REQ-6222: calls that name the root by different paths, as a check and an
+/// agent do on Windows, take turns on one warm session.
+#[test]
+fn a_session_stays_warm_when_a_call_names_its_root_by_another_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("A.java"), "class Saved {}").unwrap();
+    std::fs::write(root.join(".vlie.toml"), "[lint]\nexclude = [\"gen/**\"]\n").unwrap();
+    #[cfg(unix)]
+    let (_links, named) = {
+        let links = tempfile::tempdir().unwrap();
+        let named = links.path().join("link");
+        std::os::unix::fs::symlink(&root, &named).unwrap();
+        (links, named)
+    };
+    #[cfg(not(unix))]
+    let named = dir.path().to_path_buf();
+    assert_ne!(named, root);
+    let mut session = WorkspaceSession::retained();
+    for (path, warm) in [(&named, false), (&root, true), (&named, true)] {
+        let found = types(&mut session, path, &[], false).unwrap();
+        assert_eq!(found, (r#"["Saved"]"#.to_owned(), warm));
+    }
+}
+
 /// A script reads the text it is given in place of the saved one, and the
 /// next call on the session reads the disk again.
 #[test]

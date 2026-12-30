@@ -17,6 +17,7 @@ use super::*;
 use crate::CallCancellation;
 
 mod gate;
+mod sharing;
 
 /// How long an answer may take on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -345,6 +346,67 @@ fn staging_uses_its_selected_verification_on_retained_workspaces() {
     }
     assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
     editor.has_applied(&root, &file, original);
+}
+
+/// REQ-6222: a script reads the workspace of an editor that names the folder
+/// by another path than the canonical one, as every editor on Windows does,
+/// when the folder has a `.vlie.toml`. Nothing on disk changes, so the first
+/// refresh of the workspace settles.
+#[test]
+fn a_script_reads_an_editor_that_names_its_folder_by_another_path() {
+    let (dir, root, _) = folder();
+    #[cfg(unix)]
+    let (_links, named) = {
+        let links = tempfile::tempdir().unwrap();
+        let named = links.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &named).unwrap();
+        (links, named)
+    };
+    #[cfg(not(unix))]
+    let named = dir.path().to_path_buf();
+    assert_ne!(named, root);
+    let editor = Editor::connect(&[&named]);
+    settle(&editor.endpoint, &root);
+
+    let cancelled = AtomicBool::new(false);
+    let script = Script::text(
+        "inline",
+        "[d.name for d in workspace.file('A.java').declarations()]",
+    );
+    let call = ScriptCall {
+        script: &script,
+        arguments: Arguments::Text(&[]),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &cancelled,
+    };
+    let mut sources = Vec::new();
+    let (ended, end) = mpsc::channel::<()>();
+    let output = std::thread::scope(|scope| {
+        // A call that never gets its snapshot ends only when it is cancelled.
+        let cancelled = &cancelled;
+        scope.spawn(move || {
+            if end.recv_timeout(PATIENCE) == Err(mpsc::RecvTimeoutError::Timeout) {
+                cancelled.store(true, Ordering::Release);
+            }
+        });
+        let output = run_script_with_editor(
+            &editor.endpoint,
+            &root,
+            TextSource::Overlay,
+            call,
+            &mut |_| {},
+            &mut |source| sources.push(source),
+        );
+        drop(ended);
+        output
+    });
+    assert!(
+        !cancelled.load(Ordering::Acquire),
+        "the editor's workspace never settled for the script"
+    );
+    assert_eq!(output.unwrap().output.result.unwrap().text, r#"["Saved"]"#);
+    assert_eq!(sources, [RunSource::Editor]);
 }
 
 /// REQ-0665: an edit during a run on the editor's own database restarts it

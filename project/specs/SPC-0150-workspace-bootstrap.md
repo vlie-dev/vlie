@@ -122,9 +122,21 @@ build sync runs beforehand through `vlie_project::ensure_model_current`
 under the workspace trust gate (`SPC-0160`). A daemon session reuses the
 initial bootstrap and reconciles disk changes through the workspace
 change layer until its model or other bootstrap inputs change
-(`SPC-0755`). Both `apply_workspace_scan` and `apply_classpath` merge
-across multiple workspace roots so multi-root LSP workspaces accumulate
-files, modules, compilations, and classpath entries cleanly.
+(`SPC-0755`). `BootstrapFingerprint` holds the inputs of an editor
+workspace and reads them again through the path the folder was named by,
+since the search for `.vlie.toml` goes upward from that path. The inputs
+stay current for a folder named by another path than its canonical one,
+and change when a symbolic link leads to another folder.
+`ProjectSettings` is what a configuration gives one project: its
+settings, the canonical path of its folder, and the path-scoped lint
+settings as they apply to the project. `BootstrapSettings` holds it, so
+two paths of one root or of one configuration file are the same inputs,
+also for a configuration above a linked root, while two links that the
+globs of such a configuration tell apart are not. `same_settings`
+compares two configurations without a project. Both
+`apply_workspace_scan` and `apply_classpath` merge across multiple
+workspace roots so multi-root LSP workspaces accumulate files, modules,
+compilations, and classpath entries cleanly.
 
 ## Behaviour
 

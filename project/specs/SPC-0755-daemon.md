@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-30
 states:
   [
     REQ-0722,
@@ -632,47 +632,55 @@ only if the revision still matches. A source read or discovery failure
 reports the affected path and fails the call. If indexing failed, the
 endpoint closed, or the configuration or trust decision differs, the
 command uses a disk session and reports disk provenance for divergent
-editor buffers. `vlie check --fix` always analyzes and modifies saved
-disk files on a disk session, reports `text_source=disk` provenance for
-unsaved editor buffers under the workspace root, and restores any
-in-memory overlays and content hashes on `--dry-run`, error,
-cancellation, or unwind. Navigation fallback loads are temporary and do
-not retain a duplicate workspace while the editor is attached. A stale
-bootstrap is reloaded before a shared revision becomes available. The
-analysis worker releases the writer between turns and checks snapshots
-in waves. The writer sweeps between waves after outstanding snapshots
-finish. That sweep changes no input and keeps the revision, so a
-background usage collection that holds no snapshot meanwhile goes on
-(`SPC-0260`). A changed revision causes the command to retry. A script's
-semantic gate cancels the snapshots of the commands beside it without
-changing the revision (`SPC-0350`). A command starts again after one
-gate. A second gate that cancels it ends it with exit `2` and an error
-that names the gate. A script's read of its staged edits takes a turn of
-the same kind, and the error then names the staged read. A gate between
-two waves cancels nothing, and the command goes on. Disk or severity
-overrides use an independent revision and restore editor inputs before
-the next turn. The agent hook uses a finite disk check in the retained
-session or a daemon-launched worker and a private earlier-buffer check
-for dependent diagnostic comparison. It requires a trusted workspace
-with a saved model and skips automatic sync (`SPC-0750`). A check that
-needs a build invocation, a watch, a CST dump, a process-wide
-instrumentation run, and commands requiring a separate process use
-worker processes. Matching `run` and `eval` calls first explore the
-script on the interactive lane. A script that needs a semantic workspace
-acquires a batch permit. A `commit` uses a compatible attached editor
-workspace when available, otherwise it loads its own workspace with the
-attached buffers. Other modes load their own workspace. The host
-consumes a returned transform's validated physical transaction within
-that workspace's write turn, publishing the diff or applying the edits
-with the shared atomic writer as `vlie run` requests (`SPC-0750`,
-`SPC-0350`). A relative diff destination belongs to the caller's
-directory. Scripts that need automatic external build synchronization
-use the worker process path. A launch mismatch also uses a worker with
-the client's engine, environment, directory and umask (`REQ-0768`).
-Resource limits and scheduling priority are the daemon's. A sync passes
-its build tools the allowed part of the environment of the process that
-runs it (`SPC-0160`): the client's on the local transport, and the
-daemon's for a call that arrives at an address.
+editor buffers. The configurations are the same when their settings are
+equal and come from the same folder, whatever path names it: an editor
+may open the root through a symbolic link, and on Windows it names the
+root without the verbatim prefix of the canonical path. The same holds
+between `--config` and the configuration of the root (`REQ-6222`). Where
+the configuration lies above two links to one root and its path globs
+tell them apart, an editor on one link doesn't serve a command on the
+other. A command searches for the configuration upward from the root as
+its caller names it, on a disk session too. `vlie check --fix` always
+analyzes and modifies saved disk files on a disk session, reports
+`text_source=disk` provenance for unsaved editor buffers under the
+workspace root, and restores any in-memory overlays and content hashes
+on `--dry-run`, error, cancellation, or unwind. Navigation fallback
+loads are temporary and do not retain a duplicate workspace while the
+editor is attached. A stale bootstrap is reloaded before a shared
+revision becomes available. The analysis worker releases the writer
+between turns and checks snapshots in waves. The writer sweeps between
+waves after outstanding snapshots finish. That sweep changes no input
+and keeps the revision, so a background usage collection that holds no
+snapshot meanwhile goes on (`SPC-0260`). A changed revision causes the
+command to retry. A script's semantic gate cancels the snapshots of the
+commands beside it without changing the revision (`SPC-0350`). A command
+starts again after one gate. A second gate that cancels it ends it with
+exit `2` and an error that names the gate. A script's read of its staged
+edits takes a turn of the same kind, and the error then names the staged
+read. A gate between two waves cancels nothing, and the command goes on.
+Disk or severity overrides use an independent revision and restore
+editor inputs before the next turn. The agent hook uses a finite disk
+check in the retained session or a daemon-launched worker and a private
+earlier-buffer check for dependent diagnostic comparison. It requires a
+trusted workspace with a saved model and skips automatic sync
+(`SPC-0750`). A check that needs a build invocation, a watch, a CST
+dump, a process-wide instrumentation run, and commands requiring a
+separate process use worker processes. Matching `run` and `eval` calls
+first explore the script on the interactive lane. A script that needs a
+semantic workspace acquires a batch permit. A `commit` uses a compatible
+attached editor workspace when available, otherwise it loads its own
+workspace with the attached buffers. Other modes load their own
+workspace. The host consumes a returned transform's validated physical
+transaction within that workspace's write turn, publishing the diff or
+applying the edits with the shared atomic writer as `vlie run` requests
+(`SPC-0750`, `SPC-0350`). A relative diff destination belongs to the
+caller's directory. Scripts that need automatic external build
+synchronization use the worker process path. A launch mismatch also uses
+a worker with the client's engine, environment, directory and umask
+(`REQ-0768`). Resource limits and scheduling priority are the daemon's.
+A sync passes its build tools the allowed part of the environment of the
+process that runs it (`SPC-0160`): the client's on the local transport,
+and the daemon's for a call that arrives at an address.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -691,7 +699,9 @@ reports the path and exits `2`, and a later call rediscovers the
 incomplete layout to pick up restored access. Changes to the project
 model, source-root location, captured compilation record, configuration
 path or applied workspace settings, trust, classpath content
-fingerprints, or extension lock invalidate the bootstrap. Ignored
+fingerprints, or extension lock invalidate the bootstrap. Calls that
+name the root or its configuration by different paths share the warm
+session when the settings apply to the same files (`SPC-0150`). Ignored
 workspace daemon table edits leave the bootstrap warm, and each check
 reports the current warning. Classpath fingerprints include directories
 of classes, archives (even replacements with equal size and modification

@@ -26,22 +26,23 @@ impl WorkspaceSession {
         let project_dir = Vfs::canonical_path(request.project_dir);
         let config_dir = request.project_dir.to_path_buf();
         let config_path = request.config_path.map(Path::to_path_buf);
-        let root = project_dir.clone();
         let source = self.text_source;
         let floor = request.min_severity;
         let format = request.reporting.format;
         let refresh = editor
-            .call(root.clone(), &stop, |state| state.prepare_command_refresh())?
+            .call(project_dir.clone(), &stop, |state| {
+                state.prepare_command_refresh()
+            })?
             .read();
         let (snapshot, config, extension_report) = editor.call(
-            root.clone(),
+            project_dir.clone(),
             &stop,
             move |state| -> Result<_, crate::CheckError> {
                 let config = match config_path {
                     Some(path) => {
                         let explicit = vlie_project::load(&path)?;
                         let default = vlie_project::load_from(&config_dir)?;
-                        if explicit != default {
+                        if !vlie_workspace::same_settings(&explicit, &default) {
                             return Err(SessionError::Configuration.into());
                         }
                         explicit
@@ -49,7 +50,7 @@ impl WorkspaceSession {
                     None => vlie_project::load_from(&config_dir)?,
                 };
                 state.apply_command_refresh(refresh)?;
-                let report = state.validate_command_config(&root, &config)?;
+                let report = state.validate_command_config(&config_dir, &config)?;
                 let snapshot = state.command_snapshot(source, floor, Isolation::Shared)?;
                 Ok((snapshot, config, report))
             },
@@ -228,7 +229,6 @@ impl WorkspaceSession {
         let stop = self.cancellation.clone().unwrap_or_default();
         let config_dir = root.to_path_buf();
         let root = Vfs::canonical_path(root);
-        let request_root = root.clone();
         let file = file.map(Vfs::canonical_path);
         let source = self.text_source;
         let refresh = editor
@@ -238,7 +238,7 @@ impl WorkspaceSession {
             editor.call(root.clone(), &stop, move |state| -> Result<_, QueryError> {
                 let config = vlie_project::load_from(&config_dir)?;
                 state.apply_command_refresh(refresh)?;
-                let report = state.validate_command_config(&request_root, &config)?;
+                let report = state.validate_command_config(&config_dir, &config)?;
                 crate::record_extension_report(report, &mut Vec::new(), &mut |_| {});
                 Ok(state.command_snapshot(source, None, Isolation::Shared)?)
             })??;

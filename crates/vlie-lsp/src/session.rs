@@ -628,7 +628,8 @@ impl ServerState {
     }
 
     /// Verify that the command and editor have the same project settings and
-    /// extension trust decision before they share an analysis revision.
+    /// extension trust decision before they share an analysis revision. `root`
+    /// is the folder as the command names it, which `config` was loaded by.
     ///
     /// # Errors
     /// Returns an error if the root, configuration or trust cannot be shared.
@@ -647,22 +648,25 @@ impl ServerState {
             .iter()
             .find(|folder| Vfs::canonical_path(folder) == canonical)
             .ok_or(SessionError::Closed)?;
-        let trusted = vlie_project::is_workspace_trusted(root);
-        if self
+        let trusted = vlie_project::is_workspace_trusted(&canonical);
+        // The editor and the command may name the folder by different paths.
+        let of_folder = self
             .workspace
             .project_configs
             .iter()
             .find(|(path, _)| Vfs::canonical_path(path) == canonical)
-            .map(|(_, config)| config)
-            != Some(config)
-            || self.project_config() != Some(config)
+            .map(|(path, config)| vlie_workspace::ProjectSettings::new(config, path));
+        if of_folder != Some(vlie_workspace::ProjectSettings::new(config, root))
+            || !self
+                .project_config()
+                .is_some_and(|installed| vlie_workspace::same_settings(installed, config))
             || self.is_folder_trusted(folder) != trusted
         {
             return Err(SessionError::Configuration);
         }
         // Like a warm command-only call, reread the permitted manifests and
         // entry scripts. Avoid a mutation when the structural identities match.
-        let collected = vlie_workspace::collect_extensions(root, trusted.into());
+        let collected = vlie_workspace::collect_extensions(&canonical, trusted.into());
         let active = self.workspace.db.active_extensions().clone();
         if active.extensions.as_ref() != collected.host.extensions() {
             if self

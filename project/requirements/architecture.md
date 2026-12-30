@@ -370,9 +370,14 @@ duplicate import resolution or cyclic optional features.
   crates/vlie-project/tests/confined_discovery.rs,
   crates/vlie-project/tests/path_map.rs,
   crates/vlie-project/src/sync/model_file.rs,
-  crates/vlie-vfs/tests/confined_reader.rs, crates/vlie-lsp/src/uri.rs,
+  crates/vlie-vfs/tests/confined_reader.rs,
+  crates/vlie-workspace/src/config.rs,
+  crates/vlie-workspace/src/freshness.rs, crates/vlie-lsp/src/uri.rs,
   crates/vlied/src/daemon/path_stream.rs,
-  crates/vlied/src/output/path_translation.rs, tests/it/daemon/mcp.rs,
+  crates/vlied/src/output/path_translation.rs,
+  crates/vlied/src/workspace_session/script/tests.rs,
+  crates/vlied/src/workspace_session/script/tests/sharing.rs,
+  crates/vlied/src/workspace_session/tests.rs, tests/it/daemon/mcp.rs,
   tests/it/daemon_e2e.rs]
 
 Vlie MUST ship a thin client executable (`vlie`) and a multiplexed
