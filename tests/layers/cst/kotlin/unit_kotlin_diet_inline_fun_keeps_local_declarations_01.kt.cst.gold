@@ -1,0 +1,145 @@
+## Source
+//! cst: both
+inline fun f() = run {
+    val x = compute(1)
+    x
+}
+fun g() = 1
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_MODIFIER_LIST
+      IDENT "inline"
+    WHITESPACE " "
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "run"
+      KT_LAMBDA_EXPR
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BLOCK
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "x"
+            WHITESPACE " "
+            EQ "="
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "compute"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_LITERAL_EXPR
+                    INT_LITERAL "1"
+                R_PAREN ")"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "x"
+        NEWLINE "\n"
+        R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "g"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_MODIFIER_LIST
+      IDENT "inline"
+    WHITESPACE " "
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "run"
+      KT_LAMBDA_EXPR
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BLOCK
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "x"
+            WHITESPACE " "
+            EQ "="
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "compute"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_LITERAL_EXPR
+                    INT_LITERAL "1"
+                R_PAREN ")"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "x"
+        NEWLINE "\n"
+        R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "g"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

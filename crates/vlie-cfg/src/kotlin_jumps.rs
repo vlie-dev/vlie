@@ -61,10 +61,9 @@ fn has_source_kind(
     test: impl Fn(SyntaxKind) -> bool,
 ) -> bool {
     bwsm.source_map
-        .expr_map_back
-        .get(expr)
+        .expr_source(expr)
         .and_then(|p| p.as_ref())
-        .is_some_and(|ptr| test(ptr.kind))
+        .is_some_and(|ptr| test(ptr.kind()))
 }
 
 /// The property name and written type of the getter whose body `func` is, or
@@ -199,20 +198,12 @@ impl<'a, 'db> Walker<'a, 'db> {
             // A label that no loop has is K19004 or K19005 of the syntax
             // analysis, and lowers to no label.
             Expr::Break { value, .. }
-                if self
-                    .bwsm
-                    .source_map
-                    .unresolved_jump_labels
-                    .contains_key(&expr) =>
+                if self.bwsm.source_map.unresolved_jump_label(&expr).is_some() =>
             {
                 tasks.extend(value.map(Task::Visit));
             }
             Expr::Continue { .. }
-                if self
-                    .bwsm
-                    .source_map
-                    .unresolved_jump_labels
-                    .contains_key(&expr) => {}
+                if self.bwsm.source_map.unresolved_jump_label(&expr).is_some() => {}
             Expr::Break { label, value } => {
                 tasks.push(Task::CheckJump {
                     expr,
@@ -231,13 +222,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 // K19006 check. A return to a lambda's label is local to it.
                 // Resolution handles other labels, including implicit call
                 // labels that this frame-only walk cannot resolve.
-                if target.is_none()
-                    && !self
-                        .bwsm
-                        .source_map
-                        .unresolved_jump_labels
-                        .contains_key(&expr)
-                {
+                if target.is_none() && self.bwsm.source_map.unresolved_jump_label(&expr).is_none() {
                     tasks.push(Task::CheckReturn(expr));
                 }
                 tasks.extend(value.map(Task::Visit));
@@ -461,19 +446,18 @@ impl<'a, 'db> Walker<'a, 'db> {
     fn expr_range(&self, expr: ExprId<'db>) -> Option<rowan::TextRange> {
         self.bwsm
             .source_map
-            .expr_map_back
-            .get(expr)
+            .expr_source(expr)
             .and_then(|p| p.as_ref())
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.range_in_body())
     }
 
     fn value_call_range(&self, call_expr: ExprId<'db>) -> Option<rowan::TextRange> {
         self.bwsm
             .source_map
-            .convention_sites
+            .convention_sites()
             .iter()
             .find(|site| site.expr == call_expr && site.kind == ConventionSiteKind::ValueCall)
-            .map(|site| site.range)
+            .map(|site| site.range_in_body())
             .or_else(|| self.expr_range(call_expr))
     }
 

@@ -225,8 +225,8 @@ on_demand:
 
 ## Resolution
 value -> Local
-System -> <unresolved>
-System.out -> <unresolved>
+System -> Type
+System.out -> Member(#1)
 s -> Local
 
 ## VisibleNames (Value)

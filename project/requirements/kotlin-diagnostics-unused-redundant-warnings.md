@@ -128,6 +128,7 @@ kotlinc reports only under `-Wextra`, so it is off by default.
 - verification: behavioural
 - tests: [crates/vlie-def/src/expanded_type.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_alias_imports_negative.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_unit_typealias.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_alias_scope.kt,
@@ -135,6 +136,7 @@ kotlinc reports only under `-Wextra`, so it is off by default.
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_expression_nullable_or_other.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_needs_extra.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_redundant_unit_return.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_shadowed_unit.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_unresolved_return_type.kt]
 
 When K29005 RedundantReturnUnitType is enabled and a named Kotlin

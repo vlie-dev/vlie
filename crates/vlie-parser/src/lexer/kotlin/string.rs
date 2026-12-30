@@ -4,7 +4,7 @@
 use vlie_common::{DiagnosticKind, SyntaxKind};
 
 use super::super::cursor::Cursor;
-use super::super::shared::{is_ident_continue, is_ident_start};
+use super::super::kotlin_helpers::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 use super::Mode;
 
 enum Interpolation<'a> {
@@ -22,9 +22,9 @@ fn interpolation(rest: &str) -> Option<Interpolation<'_>> {
         return (end > 0 && quoted.as_bytes()[end] == b'`')
             .then(|| Interpolation::Reference(&rest[..end + 2]));
     }
-    if rest.starts_with(is_ident_start) {
+    if rest.starts_with(is_kotlin_identifier_start) {
         let end = rest
-            .find(|ch| ch == '$' || !is_ident_continue(ch))
+            .find(|ch| !is_kotlin_identifier_part(ch))
             .unwrap_or(rest.len());
         return Some(Interpolation::Reference(&rest[..end]));
     }
@@ -208,6 +208,8 @@ fn lex_kotlin_escape(cursor: &mut Cursor, context: EscapeContext) -> Option<Diag
             cursor.eat_while(|c| c.is_ascii_hexdigit());
             Some(DiagnosticKind::KUnsupportedHexEscape)
         }
+        // A line end is no part of the escape: it ends the literal's line.
+        '\n' | '\r' => Some(DiagnosticKind::KInvalidEscape),
         _ => {
             cursor.advance();
             Some(DiagnosticKind::KInvalidEscape)
@@ -226,7 +228,7 @@ pub(super) fn lex_char_literal(cursor: &mut Cursor) -> (SyntaxKind, Option<Diagn
         );
     }
 
-    // Illegal line end: '\n' followed by closing ' → E0061
+    // A line end is the character only when a closing quote follows it.
     if cursor.first() == '\n' || cursor.first() == '\r' {
         let rest = cursor.remaining().as_bytes();
         let nl_len = if rest[0] == b'\r' && rest.get(1) == Some(&b'\n') {
@@ -270,7 +272,7 @@ pub(super) fn lex_char_literal(cursor: &mut Cursor) -> (SyntaxKind, Option<Diagn
         lex_kotlin_escape(cursor, EscapeContext::Char)
     } else {
         let ch = cursor.advance(); // the character
-        // E0062 — supplementary character needs 2 UTF-16 code units; invalid in a char literal
+        // A supplementary character takes two UTF-16 code units, and a `Char` holds one.
         if ch.len_utf16() > 1 {
             Some(DiagnosticKind::KMultipleSurrogates)
         } else {
@@ -300,54 +302,25 @@ pub(super) fn lex_char_literal(cursor: &mut Cursor) -> (SyntaxKind, Option<Diagn
     }
 }
 
+/// Lex from an opening backtick: a quoted identifier when its closing backtick
+/// comes before the line's end, else the backtick alone as an error.
 pub(super) fn lex_backtick_ident(cursor: &mut Cursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+    cursor.advance(); // opening `
     let rest = cursor.remaining();
-    // rest[0] == '`' (opening backtick)
-    let after_backtick = &rest[1..];
-
-    let newline_pos = after_backtick.find(['\n', '\r']);
-    let close_pos = after_backtick.find('`');
-
-    match close_pos {
-        None => {
-            // No closing backtick anywhere
-            cursor.advance(); // consume opening `
-            (
-                SyntaxKind::ERROR,
-                Some(DiagnosticKind::KUnterminatedBacktickIdentifier),
-            )
+    match rest.find(['`', '\n', '\r']) {
+        Some(end) if rest.as_bytes()[end] == b'`' => {
+            cursor.eat_while(|c| c != '`');
+            cursor.advance(); // closing `
+            let diag = (end == 0).then_some(DiagnosticKind::KEmptyBacktickIdentifier);
+            (SyntaxKind::IDENT, diag)
         }
-        Some(close) => {
-            // Newline before the closing backtick → K00032
-            if let Some(nl) = newline_pos
-                && nl < close
-            {
-                cursor.advance(); // consume opening `
-                return (
-                    SyntaxKind::ERROR,
-                    Some(DiagnosticKind::KNewlineInBacktickIdentifier),
-                );
-            }
-
-            // Empty backtick identifier ``
-            if close == 0 {
-                cursor.advance(); // opening `
-                cursor.advance(); // closing `
-                return (
-                    SyntaxKind::IDENT,
-                    Some(DiagnosticKind::KEmptyBacktickIdentifier),
-                );
-            }
-
-            // Normal backtick identifier
-            cursor.advance(); // opening `
-            while !cursor.is_eof() && cursor.first() != '`' {
-                cursor.advance();
-            }
-            if !cursor.is_eof() {
-                cursor.advance(); // closing `
-            }
-            (SyntaxKind::IDENT, None)
-        }
+        Some(end) if rest[end..].contains('`') => (
+            SyntaxKind::ERROR,
+            Some(DiagnosticKind::KNewlineInBacktickIdentifier),
+        ),
+        _ => (
+            SyntaxKind::ERROR,
+            Some(DiagnosticKind::KUnterminatedBacktickIdentifier),
+        ),
     }
 }

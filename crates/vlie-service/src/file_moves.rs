@@ -12,41 +12,36 @@
 //! gains an import when needed. A package-qualified use follows the
 //! declaration to its new package. The editor moves the files.
 
-use rowan::{TextRange, TextSize};
+use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_common::{FileId, Language, SyntaxKind};
-use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_common::{FileId, Language};
 use vlie_salsa::{Db, SourceFile};
 
 use crate::formatting::ImportLayout;
-use crate::imports::{ImportBlock, ImportGroup};
-use crate::references::{Reference, ReferenceKind};
 use crate::rename::{RenameError, rename};
 use crate::structure::SymbolKind;
-use crate::transaction::RefactoringTransaction;
+use crate::transaction::{FileValidator, RefactoringTransaction, TextEdit, TransactionError};
+
+mod package_name;
+mod packages;
+
+type PhysicalEdits = FxHashMap<FileId, Vec<(TextRange, String)>>;
+type RewrittenImports = FxHashMap<FileId, Vec<TextRange>>;
+
+pub use package_name::{PackageName, java_class_name};
 
 /// One file the editor renames or moves.
 #[derive(Clone, PartialEq, Eq)]
 pub struct FileMove {
     /// The file.
     pub file: SourceFile,
-    /// The package its new directory implies, or `None` when the directory
-    /// stays the same.
-    pub package: Option<SmolStr>,
+    /// The checked package of the destination's compilation views, or
+    /// `None` when the directory stays the same.
+    pub package: Option<PackageName>,
     /// Its new file name without the extension, or `None` when the name
     /// stays the same.
     pub stem: Option<SmolStr>,
-}
-
-/// A top-level name a moved file declares.
-struct Moved<'db> {
-    old: SmolStr,
-    new: SmolStr,
-    new_package: SmolStr,
-    file: FileId,
-    symbol: Option<DefKind<'db>>,
 }
 
 /// The edit that follows `moves`, with each edited file's imports ordered
@@ -61,291 +56,127 @@ pub fn moved_files(
     if !crate::semantic(db) {
         return Err(crate::rename::UNANALYZED);
     }
-    let mut transaction = RefactoringTransaction::new("Move files");
     if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
-        return Ok(transaction);
+        return Ok(RefactoringTransaction::new("Move files"));
     }
-    // Each file's edits, by range, before they join the transaction, so an
-    // import rewritten whole drops the rename edit inside it.
-    let mut edits: FxHashMap<FileId, Vec<(TextRange, String)>> = FxHashMap::default();
+    let moves = compilation_moves(db, moves)?;
+    let moves = moves.as_slice();
     let renamed = renamed_types(db, moves)?;
-    let moved_ids: FxHashSet<FileId> = moves.iter().map(|m| m.file.file_id(db)).collect();
-    let mut names: Vec<Moved<'_>> = Vec::new();
-    let mut old_packages: FxHashMap<FileId, SmolStr> = FxHashMap::default();
-    for each in moves {
-        let file = each.file;
-        let id = file.file_id(db);
-        let old_package = package_of(db, file);
-        let Some(new_package) = each.package.as_ref().filter(|p| **p != old_package) else {
-            continue;
-        };
-        let language = file.language(db);
-        if !new_package.is_empty()
-            && !new_package.split('.').all(|part| {
-                crate::rename::is_identifier(part, language)
-                    || (language.is_kotlin() && crate::rename::kotlin_quoted(part).is_some())
-            })
-        {
-            return Err(RenameError::InvalidName(new_package.clone()));
-        }
-        old_packages.insert(id, old_package.clone());
-        if let Some(edit) = package_edit(db, file, new_package) {
-            edits.entry(id).or_default().push(edit);
-        }
-        let facade = vlie_def::source_facade_name(db, file);
-        for (name, symbol) in top_level(db, file) {
-            let new_name = match (&each.stem, symbol.as_ref()) {
-                (Some(stem), Some(DefKind::Type(_))) if facade.as_ref() == Some(&name) => {
-                    crate::rename::renamed_facade(db, file, &format!("{stem}.kt"))
-                        .map_or_else(|| name.clone(), |(_, renamed)| renamed)
-                }
-                (Some(stem), Some(DefKind::Type(_)))
-                    if name == file_stem(db, file).unwrap_or_default() =>
-                {
-                    stem.clone()
-                }
-                _ => name.clone(),
-            };
-            // A package move must not introduce a top-level class with a
-            // name already declared in the destination's compilation view.
-            if matches!(symbol, Some(DefKind::Type(_)))
-                && !vlie_def::ScopedTypeIndex::new(db, id)
-                    .lookup(new_package, &new_name)
-                    .is_empty()
-            {
-                return Err(RenameError::Conflict {
-                    conflicting_with: qualified(file.language(db), new_package, &new_name),
-                });
-            }
-            names.push(Moved {
-                old: qualified(file.language(db), &old_package, &name),
-                new: qualified(file.language(db), new_package, &new_name),
-                new_package: new_package.clone(),
-                file: id,
-                symbol,
-            });
-        }
-    }
-    let new_package_of = |id: FileId| {
-        moves
-            .iter()
-            .find(|m| m.file.file_id(db) == id)
-            .and_then(|m| m.package.clone())
-    };
-    let files: Vec<FileId> = db
-        .workspace()
-        .map(|w| w.files(db).to_vec())
-        .unwrap_or_default();
-    // The imports each file gains, by file.
-    let mut added: FxHashMap<FileId, Vec<SmolStr>> = FxHashMap::default();
-    // A file of a moved name's old package used it unimported, and needs
-    // an import wherever the file now is but the name's new package; so
-    // does a file that imported the old package on demand.
-    for name in &names {
-        let Some(symbol) = &name.symbol else {
-            continue;
-        };
-        let old_package = &old_packages[&name.file];
-        let callable = is_callable(symbol);
-        let references = crate::references::find_references(db, symbol, false);
-        for uses in references.chunk_by(|a, b| a.file == b.file) {
-            let user = uses[0].file;
-            let Some(source) = db.lookup_file(user) else {
-                continue;
-            };
-            let user_package = package_of(db, source);
-            let lands = new_package_of(user).unwrap_or_else(|| user_package.clone());
-            if lands == name.new_package {
-                continue;
-            }
-            let shared = user_package == *old_package
-                || ImportBlock::of(db, source).imports().iter().any(|i| {
-                    i.path == format!("{}.*", package_spelling(source.language(db), old_package))
-                });
-            if (!callable && shared)
-                || (callable
-                    && uses
-                        .iter()
-                        .filter(|r| is_kotlin_use(db, source, r))
-                        .any(|r| {
-                            if package_qualifier(db, source, r, old_package, true).is_some() {
-                                name.new_package.is_empty()
-                            } else {
-                                shared
-                            }
-                        }))
-            {
-                added.entry(user).or_default().push(name.new.clone());
-            }
-        }
-    }
-    // A moved file used the declarations left in its old package unimported.
-    for (&id, old_package) in &old_packages {
-        let Some(moved_file) = db.lookup_file(id) else {
-            continue;
-        };
-        for &other in &files {
-            if moved_ids.contains(&other) {
-                continue;
-            }
-            let Some(source) = db.lookup_file(other) else {
-                continue;
-            };
-            if package_of(db, source) != *old_package {
-                continue;
-            }
-            for (name, symbol) in top_level(db, source) {
-                let Some(symbol) = symbol else {
-                    continue;
-                };
-                let used = crate::references::find_references(db, &symbol, false)
-                    .iter()
-                    .filter(|r| r.file == id)
-                    .any(|r| {
-                        !is_callable(&symbol)
-                            || (is_kotlin_use(db, moved_file, r)
-                                && package_qualifier(db, moved_file, r, old_package, true)
-                                    .is_none())
-                    });
-                if used {
-                    added.entry(id).or_default().push(qualified(
-                        moved_file.language(db),
-                        old_package,
-                        &name,
-                    ));
-                }
-            }
-        }
-    }
-    // Every import of a moved name follows it.
-    let mut rewritten: FxHashMap<FileId, Vec<TextRange>> = FxHashMap::default();
-    for &id in &files {
-        let Some(source) = db.lookup_file(id) else {
-            continue;
-        };
-        let block = ImportBlock::of(db, source);
-        let text = source.content(db);
-        let lands = new_package_of(id).unwrap_or_else(|| package_of(db, source));
-        let mut remove = Vec::new();
-        let add = added.remove(&id).unwrap_or_default();
-        let mut repath = Vec::new();
-        for (index, import) in block.imports().iter().enumerate() {
-            let Some(name) = names
-                .iter()
-                .find(|n| import.path == n.old || import.path.starts_with(&format!("{}.", n.old)))
-            else {
-                continue;
-            };
-            let new_path = format!("{}{}", name.new, &import.path[name.old.len()..]);
-            rewritten.entry(id).or_default().push(import.statement);
-            // An import of the moved type takes its place in the new order
-            // under its new path, keeping its `static`, its alias and its
-            // wildcard, and goes when the type moved into the file's own
-            // package.
-            let into_own_package = import.group == ImportGroup::Type
-                && import.alias.is_none()
-                && !import.path.ends_with(".*")
-                && name.new_package == lands
-                && new_path == name.new.as_str();
-            if into_own_package {
-                remove.push(index);
-            } else {
-                repath.push((index, SmolStr::from(new_path)));
-            }
-        }
-        if remove.is_empty() && add.is_empty() && repath.is_empty() {
-            continue;
-        }
-        // One edit carries the block's removals, additions and new paths,
-        // so none of them overlaps another.
-        if let Some((range, new_text)) =
-            block.edit_repathing(text, &remove, &add, &repath, layout_of(id))
-        {
-            rewritten.entry(id).or_default().push(range);
-            let file_edits = edits.entry(id).or_default();
-            // At this stage the only planned edit in this file is its
-            // package declaration. Put it before imports at a shared anchor.
-            if let Some((package_range, package)) = file_edits.first_mut()
-                && package_range.is_empty()
-                && package_range.start() == range.start()
-            {
-                if !new_text.is_empty() {
-                    *package = format!(
-                        "{}\n\n{}",
-                        package.trim_end_matches('\n'),
-                        new_text.trim_start_matches('\n')
-                    );
-                }
-                *package_range = range;
-            } else {
-                file_edits.push((range, new_text));
-            }
-        }
-    }
-    // A use that names a declaration's old package now names its new one.
-    // The import edit already handles any such uses inside imports.
-    for name in &names {
-        let Some(symbol) = &name.symbol else {
-            continue;
-        };
-        let old_package = &old_packages[&name.file];
-        if old_package.is_empty() {
-            continue;
-        }
-        let callable = is_callable(symbol);
-        for reference in crate::references::find_references(db, symbol, false) {
-            let Some(source) = db.lookup_file(reference.file) else {
-                continue;
-            };
-            if callable && !is_kotlin_use(db, source, &reference) {
-                continue;
-            }
-            let Some(qualifier) = package_qualifier(db, source, &reference, old_package, callable)
-            else {
-                continue;
-            };
-            let (range, replacement) = if name.new_package.is_empty() {
-                (
-                    TextRange::new(qualifier.path.start(), qualifier.dot_end),
-                    String::new(),
-                )
-            } else {
-                (
-                    qualifier.path,
-                    package_spelling(source.language(db), &name.new_package),
-                )
-            };
-            let inside = rewritten
-                .get(&reference.file)
-                .is_some_and(|ranges| ranges.iter().any(|r| r.contains_range(range)));
-            if !inside {
-                edits
-                    .entry(reference.file)
-                    .or_default()
-                    .push((range, replacement));
-            }
-        }
-    }
-    // Rename's edits, but those inside an import already rewritten whole.
+    let (mut edits, rewritten) = packages::package_edits(db, moves, layout_of)?;
+    // A rename's original reference may have been delivered in a different
+    // compilation view from the import change.
     for (file, range, text) in renamed {
-        let inside = rewritten
+        let file = physical_file(db, file);
+        if !rewritten
             .get(&file)
-            .is_some_and(|ranges| ranges.iter().any(|r| r.contains_range(range)));
-        if !inside {
+            .is_some_and(|ranges| ranges.iter().any(|r| r.contains_range(range)))
+        {
             edits
                 .entry(file)
                 .or_default()
                 .push((range, text.to_string()));
         }
     }
-    let mut ordered: Vec<(FileId, Vec<(TextRange, String)>)> = edits.into_iter().collect();
+    physical_transaction(db, edits)
+}
+
+/// Expand a physical move into its compilation views, and reject conflicting
+/// requests before collecting semantic edits.
+fn compilation_moves(db: &dyn Db, moves: &[FileMove]) -> Result<Vec<FileMove>, RenameError> {
+    let mut planned: FxHashMap<FileId, FileMove> = FxHashMap::default();
+    let mut checked = FxHashSet::default();
+    for each in moves {
+        let id = each.file.file_id(db);
+        let primary = physical_file(db, id);
+        if checked.insert(primary) {
+            shared_validator(db, primary)?;
+        }
+        let views = vlie_salsa::physical_views(db, id);
+        for &view in views.iter() {
+            let file = db
+                .lookup_file(view)
+                .ok_or(RenameError::Edit(TransactionError::MissingFile(view)))?;
+            if let Some(package) = &each.package
+                && package.language() != file.language(db)
+            {
+                return Err(RenameError::InvalidName(package.raw().into()));
+            }
+            let movement = FileMove {
+                file,
+                package: each.package.clone(),
+                stem: each.stem.clone(),
+            };
+            if let Some(previous) = planned.insert(view, movement.clone())
+                && previous != movement
+            {
+                return Err(RenameError::Edit(TransactionError::InvalidTarget(
+                    file.path(db).to_string(),
+                )));
+            }
+        }
+    }
+    let mut moves: Vec<_> = planned.into_values().collect();
+    moves.sort_by_key(|each| each.file.file_id(db));
+    Ok(moves)
+}
+
+/// The physical source whose text all the compilation views edit.
+fn physical_file(db: &dyn Db, id: FileId) -> FileId {
+    vlie_salsa::physical_views(db, id)
+        .first()
+        .copied()
+        .unwrap_or(id)
+}
+
+/// Check the common text before interpreting ranges or rendering an edit.
+fn shared_validator(db: &dyn Db, primary: FileId) -> Result<FileValidator<'_>, RenameError> {
+    let validator = FileValidator::new(db, primary).map_err(RenameError::Edit)?;
+    for &view in vlie_salsa::physical_views(db, primary)
+        .iter()
+        .filter(|&&view| view != primary)
+    {
+        let other = FileValidator::new(db, view).map_err(RenameError::Edit)?;
+        if other.content_hash() != validator.content_hash() {
+            return Err(RenameError::Edit(TransactionError::StaleContent(view)));
+        }
+    }
+    Ok(validator)
+}
+
+/// Combine compilation edits using the physical path, retaining one file ID
+/// for protocol conversion. Check the merged edit on all views of the text.
+fn physical_transaction(
+    db: &dyn Db,
+    edits: PhysicalEdits,
+) -> Result<RefactoringTransaction, RenameError> {
+    let mut combined: FxHashMap<FileId, Vec<TextEdit>> = FxHashMap::default();
+    for (id, file_edits) in edits {
+        let primary = physical_file(db, id);
+        combined
+            .entry(primary)
+            .or_default()
+            .extend(file_edits.into_iter().map(|(range, text)| TextEdit {
+                range,
+                new_text: text.into(),
+            }));
+    }
+    let mut ordered: Vec<_> = combined.into_iter().collect();
     ordered.sort_by_key(|(id, _)| *id);
-    for (id, file_edits) in ordered {
-        for (range, text) in file_edits {
-            transaction
-                .edit(db, id, range, text)
+    let mut transaction = RefactoringTransaction::new("Move files");
+    for (id, mut edits) in ordered {
+        let validator = shared_validator(db, id)?;
+        let views = vlie_salsa::physical_views(db, id);
+        for &view in views.iter().filter(|&&view| view != id) {
+            FileValidator::new(db, view)
+                .map_err(RenameError::Edit)?
+                .validate(&mut edits)
                 .map_err(RenameError::Edit)?;
         }
+        transaction.file_edits.push(crate::transaction::FileEdit {
+            file: id,
+            content_hash: validator.content_hash(),
+            edits,
+        });
     }
     transaction.validate(db).map_err(RenameError::Edit)
 }
@@ -373,6 +204,15 @@ fn renamed_types(
             .map(|s| s.selection_range.start());
         match named {
             Some(at) => {
+                if each.file.language(db) == Language::Java {
+                    let release = each.package.as_ref().map_or_else(
+                        || vlie_salsa::resolve_target_versions(db, each.file.file_id(db)).java,
+                        PackageName::release,
+                    );
+                    if !java_class_name(stem, release) {
+                        return Err(RenameError::InvalidName(stem.clone()));
+                    }
+                }
                 let renamed = rename(db, each.file, at, stem)?;
                 for file_edit in renamed.file_edits {
                     edits.extend(
@@ -408,102 +248,6 @@ fn is_type(kind: SymbolKind) -> bool {
     )
 }
 
-fn is_callable(symbol: &DefKind<'_>) -> bool {
-    matches!(symbol, DefKind::Function(_) | DefKind::Property(_))
-}
-
-fn is_kotlin_use(db: &dyn Db, source: SourceFile, reference: &Reference) -> bool {
-    source.language(db).is_kotlin()
-        && matches!(
-            reference.kind,
-            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::Operator
-        )
-}
-
-struct PackageQualifier {
-    path: TextRange,
-    dot_end: TextSize,
-}
-
-fn previous_significant(token: &SyntaxToken) -> Option<SyntaxToken> {
-    std::iter::successors(token.prev_token(), SyntaxToken::prev_token)
-        .find(|token| !token.kind().is_trivia())
-}
-
-/// The package tokens before the reference, with a separate end for the
-/// dot that disappears when a declaration moves into the default package.
-/// An extension receiver can have the same spelling as the package.
-fn package_qualifier(
-    db: &dyn Db,
-    source: SourceFile,
-    reference: &Reference,
-    package: &str,
-    callable: bool,
-) -> Option<PackageQualifier> {
-    if package.is_empty() {
-        return None;
-    }
-    let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
-    let member = crate::navigation::identifier_at(&root, reference.range.start())?;
-    if member.text_range() != reference.range {
-        return None;
-    }
-    let dot = previous_significant(&member).filter(|token| token.kind() == SyntaxKind::DOT)?;
-    let mut segments = package.rsplit('.').peekable();
-    let mut head = previous_significant(&dot)?;
-    let end = head.text_range().end();
-    while let Some(expected) = segments.next() {
-        if head.kind() != SyntaxKind::IDENT || !crate::navigation::names(&head, expected) {
-            return None;
-        }
-        let before = previous_significant(&head);
-        if segments.peek().is_some() {
-            let separator = before.filter(|token| token.kind() == SyntaxKind::DOT)?;
-            head = previous_significant(&separator)?;
-        } else if before
-            .is_some_and(|token| matches!(token.kind(), SyntaxKind::DOT | SyntaxKind::SAFE_DOT))
-        {
-            return None;
-        }
-    }
-    let start = head.text_range().start();
-    if callable
-        && crate::navigation::symbol_at(db, source, start)
-            .is_some_and(|symbol| !matches!(symbol, DefKind::Package(_)))
-    {
-        return None;
-    }
-    Some(PackageQualifier {
-        path: TextRange::new(start, end),
-        dot_end: dot.text_range().end(),
-    })
-}
-
-/// The top-level declarations of `file`, including every overload, and
-/// its Kotlin facade class, which Java names.
-fn top_level(db: &dyn Db, file: SourceFile) -> Vec<(SmolStr, Option<DefKind<'_>>)> {
-    let package = package_of(db, file);
-    let mut names: Vec<(SmolStr, Option<DefKind<'_>>)> =
-        crate::workspace_symbols::file_symbols(db, file)
-            .iter()
-            .filter(|s| s.container == package)
-            .map(|s| {
-                let symbol = crate::navigation::symbol_at(db, file, s.selection_range.start())
-                    .filter(|s| matches!(s, DefKind::Type(_)) || is_callable(s));
-                (s.name.clone(), symbol)
-            })
-            .collect();
-    if let Some(facade) = vlie_def::source_facade(db, file)
-        && let Some(name) = facade.fqn(db).class_path.last().cloned()
-        && !names
-            .iter()
-            .any(|(declared, symbol)| *declared == name && matches!(symbol, Some(DefKind::Type(_))))
-    {
-        names.push((name, Some(DefKind::Type(facade))));
-    }
-    names
-}
-
 /// The package `file` declares, empty for the default package.
 pub fn package_of(db: &dyn Db, file: SourceFile) -> SmolStr {
     vlie_def::queries::item_tree(db, file)
@@ -526,77 +270,319 @@ fn file_stem(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
     Some(name.rsplit_once('.').map_or(name, |(stem, _)| stem).into())
 }
 
-fn qualified(language: Language, package: &str, name: &str) -> SmolStr {
-    let quoted = language
-        .is_kotlin()
-        .then(|| crate::rename::kotlin_quoted(name))
-        .flatten();
-    let name = quoted.as_deref().unwrap_or(name);
-    if package.is_empty() {
-        name.into()
-    } else {
-        format!("{}.{name}", package_spelling(language, package)).into()
-    }
-}
-
-fn package_spelling(language: Language, package: &str) -> String {
-    if !language.is_kotlin() {
-        return package.to_owned();
-    }
-    package
-        .split('.')
-        .map(|part| crate::rename::kotlin_quoted(part).unwrap_or_else(|| part.to_owned()))
-        .collect::<Vec<_>>()
-        .join(".")
-}
-
-/// The edit that makes `file` declare `package`: the name of its package
-/// declaration replaced, keeping the annotations before its keyword; one
-/// inserted after the file's header; or the declaration removed for the
-/// default package.
-fn package_edit(db: &dyn Db, file: SourceFile, package: &str) -> Option<(TextRange, String)> {
-    let package = package_spelling(file.language(db), package);
-    let parse = vlie_parser::queries::full_cst(db, file);
-    let root = SyntaxNode::new_root(parse.green().clone());
-    let terminator = if file.language(db) == Language::Java {
-        ";"
-    } else {
-        ""
-    };
-    let declaration = root.descendants().find(|n| {
-        matches!(
-            n.kind(),
-            SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
-        )
-    });
-    let Some(declaration) = declaration else {
-        if package.is_empty() {
-            return None;
-        }
-        let declared = format!("package {package}{terminator}");
-        return Some(match crate::imports::header_end(&root, file.content(db)) {
-            Some(end) => (TextRange::empty(end), format!("\n\n{declared}")),
-            None => (TextRange::empty(0.into()), format!("{declared}\n\n")),
-        });
-    };
-    if package.is_empty() {
-        return Some((declaration.text_range(), String::new()));
-    }
-    // The name is what follows the keyword, which annotations can precede.
-    let names: Vec<_> = declaration
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| !t.kind().is_trivia())
-        .skip_while(|t| !matches!(t.kind(), SyntaxKind::PACKAGE_KW | SyntaxKind::KT_PACKAGE_KW))
-        .skip(1)
-        .filter(|t| t.kind() != SyntaxKind::SEMICOLON)
-        .collect();
-    let (first, last) = (names.first()?, names.last()?);
-    Some((
-        TextRange::new(first.text_range().start(), last.text_range().end()),
-        package,
-    ))
-}
-
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod physical_tests {
+    use rowan::TextSize;
+    use vlie_salsa::TestDb;
+
+    use super::tests::{applied, moved_texts};
+    use super::*;
+
+    /// REQ-9866: equivalent changes from two compilation views use one physical
+    /// file edit, and duplicate move entries do not duplicate replacements.
+    #[test]
+    fn shared_source_move_coalesces_views() {
+        for (language, path, text) in [
+            (Language::Java, "src/p/A.java", "package p;\nclass A {}\n"),
+            (Language::Kotlin, "src/p/A.kt", "package p\nclass A\n"),
+        ] {
+            let mut db = TestDb::new();
+            let (first, file_id) = db.add_file_at(path, text, language);
+            let (view, view_id) = db.add_file_at(path, text, language);
+            db.seal_workspace();
+            assert_eq!(
+                vlie_salsa::physical_views(db.db(), view_id).as_ref(),
+                [file_id, view_id]
+            );
+            let first = FileMove {
+                file: first,
+                package: PackageName::for_source(db.db(), first, "q"),
+                stem: None,
+            };
+            let second = FileMove {
+                file: view,
+                ..first.clone()
+            };
+            let conflicting = FileMove {
+                package: PackageName::for_source(db.db(), view, "r"),
+                ..second.clone()
+            };
+            assert!(
+                moved_files(db.db(), &[first.clone(), conflicting], &|_| {
+                    ImportLayout::default()
+                })
+                .is_err()
+            );
+            let transaction = moved_files(db.db(), &[first.clone(), first, second], &|_| {
+                ImportLayout::default()
+            })
+            .unwrap();
+            assert_eq!(transaction.file_edits.len(), 1);
+            assert_eq!(transaction.file_edits[0].edits.len(), 1);
+            assert_eq!(transaction.file_edits[0].edits[0].new_text, "q");
+
+            let range = TextRange::new(8.into(), 9.into());
+            let edits = [
+                (file_id, vec![(range, "q".to_owned())]),
+                (view_id, vec![(range, "r".to_owned())]),
+            ]
+            .into_iter()
+            .collect();
+            assert!(matches!(
+                physical_transaction(db.db(), edits),
+                Err(RenameError::Edit(TransactionError::Overlap { .. }))
+            ));
+        }
+    }
+
+    /// Distinct source views contribute imports to one shared package edit,
+    /// including when a package and an import have the same insertion anchor.
+    #[test]
+    fn file_moves_union_compilation_imports() {
+        use std::collections::BTreeMap;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        for (language, refining) in [
+            (Language::Java, false),
+            (Language::Kotlin, false),
+            (Language::Kotlin, true),
+        ] {
+            let mut db = TestDb::new();
+            let (
+                path,
+                text,
+                one_path,
+                one_text,
+                two_path,
+                two_text,
+                user_path,
+                user_text,
+                old_package,
+            ) = if language == Language::Java {
+                (
+                    "shared/p/Shared.java",
+                    "package p;\nclass Shared { One a; Two b; }\n",
+                    "one/p/One.java",
+                    "package p; class One {}",
+                    "two/p/Two.java",
+                    "package p; class Two {}",
+                    "two/p/User.java",
+                    "package p; class User { Shared s; }",
+                    "p.",
+                )
+            } else {
+                (
+                    "shared/Shared.kt",
+                    "class Shared(val a: One, val b: Two)\n",
+                    "one/One.kt",
+                    "class One",
+                    "two/Two.kt",
+                    "class Two",
+                    "two/User.kt",
+                    "class User(val s: Shared)",
+                    "",
+                )
+            };
+            let (primary, primary_id) = db.add_file_at(path, text, language);
+            let (_, secondary_id) = db.add_file_at(path, text, language);
+            let (_, one_id) = db.add_file_at(one_path, one_text, language);
+            let (_, two_id) = db.add_file_at(two_path, two_text, language);
+            let (user, user_id) = db.add_file_at(user_path, user_text, language);
+            db.seal_workspace();
+            let one = CompilationId {
+                module: "app".into(),
+                name: "one".into(),
+            };
+            let two = CompilationId {
+                module: "app".into(),
+                name: "two".into(),
+            };
+            let table = FileCompilations::new(
+                db.db(),
+                BTreeMap::from([
+                    (primary_id, one.clone()),
+                    (one_id, one.clone()),
+                    (secondary_id, two.clone()),
+                    (two_id, if refining { one.clone() } else { two.clone() }),
+                    (user_id, two.clone()),
+                ]),
+                BTreeMap::from([
+                    (one.clone(), Compilation::default()),
+                    (
+                        two,
+                        Compilation {
+                            kmp_depends_on: if refining { vec![one] } else { Vec::new() },
+                            ..Compilation::default()
+                        },
+                    ),
+                ]),
+            );
+            db.db_mut().set_file_compilations(table);
+
+            let moved = moved_files(
+                db.db(),
+                &[FileMove {
+                    file: primary,
+                    package: PackageName::for_source(db.db(), primary, "q"),
+                    stem: None,
+                }],
+                &|_| ImportLayout::default(),
+            )
+            .unwrap();
+            let texts = applied(&db, &moved, &[primary, user]);
+            assert!(texts[0].contains("package q"), "{texts:?}");
+            for name in ["One", "Two"] {
+                assert!(
+                    texts[0].contains(&format!("import {old_package}{name}")),
+                    "{texts:?}"
+                );
+            }
+            assert!(texts[1].contains("import q.Shared"), "{texts:?}");
+            assert_eq!(
+                moved
+                    .file_edits
+                    .iter()
+                    .filter(|edit| edit.file == primary_id)
+                    .count(),
+                1
+            );
+            assert!(
+                !moved
+                    .file_edits
+                    .iter()
+                    .any(|edit| edit.file == secondary_id)
+            );
+        }
+    }
+
+    /// Independent replacements on one physical source combine, while
+    /// offsets from a view of different text must never be applied.
+    #[test]
+    fn file_moves_merge_disjoint_and_refuse_stale_views() {
+        let mut db = TestDb::new();
+        let text = "class A { int x; int y; }";
+        let (source, primary) = db.add_file_at("A.java", text, Language::Java);
+        let (_, secondary) = db.add_file_at("A.java", text, Language::Java);
+        let (_, different) = db.add_file_at("B.java", "class B { int z; }", Language::Java);
+        let (_, stale) = db.add_file_at("B.java", "class B {}", Language::Java);
+        db.seal_workspace();
+        let offset = |name| {
+            let at = TextSize::from(text.find(name).unwrap() as u32);
+            TextRange::at(at, 1.into())
+        };
+        let merged = physical_transaction(
+            db.db(),
+            [
+                (primary, vec![(offset("x"), "first".to_owned())]),
+                (secondary, vec![(offset("y"), "second".to_owned())]),
+            ]
+            .into_iter()
+            .collect(),
+        )
+        .unwrap();
+        assert_eq!(merged.file_edits.len(), 1);
+        assert_eq!(
+            applied(&db, &merged, &[source]),
+            ["class A { int first; int second; }"]
+        );
+        assert!(matches!(physical_transaction(db.db(), [
+            (different, vec![(TextRange::new(6.into(), 7.into()), "C".to_owned())]),
+        ].into_iter().collect()), Err(RenameError::Edit(TransactionError::StaleContent(id))) if id == stale));
+    }
+
+    /// An import added by a Java 8 view must also be spellable in a
+    /// modern view of the same physical consumer.
+    #[test]
+    fn file_moves_refuse_imports_invalid_in_another_view() {
+        use std::collections::BTreeMap;
+        use vlie_common::{JavaVersion, TargetVersions};
+        use vlie_salsa::LanguageVersions;
+
+        let mut db = TestDb::new();
+        let (source, _) =
+            db.add_file_at("p/A.java", "package p; public class A {}", Language::Java);
+        let (_, primary) =
+            db.add_file_at("p/U.java", "package p; class U { A a; }", Language::Java);
+        let (_, secondary) =
+            db.add_file_at("p/U.java", "package p; class U { A a; }", Language::Java);
+        let levels = LanguageVersions::new(
+            db.db(),
+            BTreeMap::from([
+                (
+                    primary,
+                    TargetVersions {
+                        java: JavaVersion::MIN,
+                        ..TargetVersions::default()
+                    },
+                ),
+                (
+                    secondary,
+                    TargetVersions {
+                        java: JavaVersion::LATEST,
+                        ..TargetVersions::default()
+                    },
+                ),
+            ]),
+            TargetVersions::default(),
+        );
+        db.db_mut().set_language_versions(levels);
+        db.seal_workspace();
+        let package = PackageName::parse("_", Language::Java, JavaVersion::MIN).unwrap();
+        let result = moved_files(
+            db.db(),
+            &[FileMove {
+                file: source,
+                package: Some(package),
+                stem: None,
+            }],
+            &|_| ImportLayout::default(),
+        );
+        assert!(matches!(result, Err(RenameError::InvalidName(name)) if name.as_str() == "_"));
+    }
+
+    /// REQ-9866: Java and Kotlin consumers use their own spelling of a moved
+    /// Kotlin type's package.
+    #[test]
+    fn moved_package_spelling_follows_the_consumer_language() {
+        let texts = moved_texts(
+            Language::Kotlin,
+            &[
+                ("src/p/A.kt", "package p\nclass A\n"),
+                (
+                    "src/q/U.java",
+                    "package q;\nimport p.A;\nclass U { A a; }\n",
+                ),
+                ("src/q/V.kt", "package q\nimport p.A\nclass V(val a: A)\n"),
+            ],
+            &[(0, Some("when"), None)],
+        );
+        assert!(texts[0].contains("package `when`"));
+        assert!(texts[1].contains("import when.A;"));
+        assert!(texts[2].contains("import `when`.A"));
+    }
+
+    /// A destination can admit a package name that the original compilation
+    /// would reject. The checked package retains the destination's level.
+    #[test]
+    fn moved_package_spelling_follows_the_consumer_language_level() {
+        let mut db = TestDb::new();
+        let (source, _) = db.add_file_at("src/p/A.java", "package p; class A {}", Language::Java);
+        db.seal_workspace();
+        let package =
+            PackageName::parse("_", Language::Java, vlie_common::JavaVersion::MIN).unwrap();
+        let moved = moved_files(
+            db.db(),
+            &[FileMove {
+                file: source,
+                package: Some(package),
+                stem: None,
+            }],
+            &|_| ImportLayout::default(),
+        )
+        .unwrap();
+        assert_eq!(applied(&db, &moved, &[source]), ["package _; class A {}"]);
+    }
+}

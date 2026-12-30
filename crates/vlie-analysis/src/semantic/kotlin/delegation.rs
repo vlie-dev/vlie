@@ -101,20 +101,17 @@ fn enclosing_class_is_interface(node: &SyntaxNode) -> bool {
                             .any(|c| c.kind() == SyntaxKind::KT_INTERFACE_KW)
                 });
             }
-            SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR => return false,
+            SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR | SyntaxKind::KT_WHEN_SUBJECT => {
+                return false;
+            }
             _ => {}
         }
     }
     false
 }
 
-/// The type each annotation entry of `annotation` resolves to, for the
-/// `KT_ANNOTATION` written on `node`.
-fn annotation_type<'db>(
-    cx: &SemanticContext<'db>,
-    node: &SyntaxNode,
-    entry: &SyntaxNode,
-) -> Option<TypeId<'db>> {
+/// The type an annotation entry resolves to in its own lexical scope.
+fn annotation_type<'db>(cx: &SemanticContext<'db>, entry: &SyntaxNode) -> Option<TypeId<'db>> {
     let annotation = vlie_def::kotlin_annotation_entry(entry)?;
     let type_ref = TypeRef::Named {
         qualifier: annotation.qualifier.unwrap_or_default(),
@@ -123,7 +120,7 @@ fn annotation_type<'db>(
         qualifier_args: Box::default(),
         nullable: vlie_types::Nullability::NotNull,
     };
-    cx.resolve_type_ref_at(node, &type_ref)
+    cx.resolve_type_ref_at(entry, &type_ref)
 }
 
 /// The `KT_ANNOTATION_ENTRY` children of `annotation`, one per annotation of a
@@ -136,8 +133,8 @@ fn annotation_entries(annotation: &SyntaxNode) -> impl Iterator<Item = SyntaxNod
 
 /// Whether `entry` names the `Volatile` annotation of the standard library,
 /// under either of its names.
-fn is_volatile(cx: &SemanticContext<'_>, node: &SyntaxNode, entry: &SyntaxNode) -> bool {
-    annotation_type(cx, node, entry).is_some_and(|annotation| {
+fn is_volatile(cx: &SemanticContext<'_>, entry: &SyntaxNode) -> bool {
+    annotation_type(cx, entry).is_some_and(|annotation| {
         let fqn = annotation.fqn(cx.db());
         matches!(fqn.package.as_str(), "kotlin.jvm" | "kotlin.concurrent")
             && fqn.class_path.len() == 1
@@ -145,8 +142,9 @@ fn is_volatile(cx: &SemanticContext<'_>, node: &SyntaxNode, entry: &SyntaxNode) 
     })
 }
 
-/// Whether `node` is a property of a function or lambda body. A class's own
-/// property, a constructor's included, isn't, wherever the class is.
+/// Whether `node` is a property of a function or lambda body or a `when`
+/// subject. A class's own property, a constructor's included, isn't,
+/// wherever the class is.
 fn is_local(node: &SyntaxNode) -> bool {
     node.ancestors()
         .skip(1)
@@ -157,7 +155,12 @@ fn is_local(node: &SyntaxNode) -> bool {
                 SyntaxKind::KT_CLASS_BODY | SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
             )
         })
-        .any(|kind| matches!(kind, SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR))
+        .any(|kind| {
+            matches!(
+                kind,
+                SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR | SyntaxKind::KT_WHEN_SUBJECT
+            )
+        })
 }
 
 /// Where kotlinc reports on an annotation: the whole `@A`, or one entry of a
@@ -259,7 +262,7 @@ impl SemanticVisitor for KotlinDelegatedPropertyDeclarationVisitor {
         // kotlinc reports this one on the annotation itself.
         for annotation in annotations_of(node) {
             for entry in annotation_entries(&annotation) {
-                if is_volatile(cx, node, &entry) {
+                if is_volatile(cx, &entry) {
                     out.push(Diagnostic::with_args(
                         DiagnosticKind::KVolatileDelegatedProperty,
                         entry_range(&annotation, &entry),
@@ -316,7 +319,7 @@ impl SemanticVisitor for KotlinDelegateAnnotationTargetVisitor {
                 continue;
             }
             for entry in annotation_entries(&annotation) {
-                if annotation_type(cx, node, &entry).is_some() {
+                if annotation_type(cx, &entry).is_some() {
                     out.push(Diagnostic::with_args(
                         DiagnosticKind::KDelegateAnnotationTargetHasNoDelegate,
                         entry_range(&annotation, &entry),

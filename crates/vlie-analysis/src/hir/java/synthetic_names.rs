@@ -54,7 +54,7 @@ impl HirFileCheck for SyntheticNameConflictCheck {
         "SyntheticNameConflictCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::SyntheticNameConflict]
     }
 
@@ -110,7 +110,7 @@ impl HirFileCheck for SyntheticNameConflictCheck {
                 let member =
                     info.parent_local_index.is_some() || info.parent_anonymous_index.is_some();
                 if (!member && static_context)
-                    || info.declaration_site.kind != SyntaxKind::CLASS_DECL
+                    || info.declaration_site.kind() != SyntaxKind::CLASS_DECL
                 {
                     continue;
                 }
@@ -126,7 +126,7 @@ impl HirFileCheck for SyntheticNameConflictCheck {
                 };
                 let Some(at) = info
                     .declaration_site
-                    .to_node(&root)
+                    .node_in_file(&root, vlie_hir::body_base_offset(db, declaring))
                     .and_then(|n| vlie_parser::positioning::declaration_keyword(&n))
                 else {
                     continue;
@@ -150,7 +150,9 @@ impl HirFileCheck for SyntheticNameConflictCheck {
                 let Some(at) = info
                     .declaration_site
                     .as_ref()
-                    .and_then(|site| site.to_node(&root))
+                    .and_then(|site| {
+                        site.node_in_file(&root, vlie_hir::body_base_offset(db, declaring))
+                    })
                     .and_then(|creation| {
                         creation
                             .children()
@@ -378,9 +380,9 @@ fn early_constructor_ranges<'db>(
         let Some(block) = body
             .body
             .body_expr
-            .and_then(|id| body.source_map.expr_map_back.get(id))
+            .and_then(|id| body.source_map.expr_source(id))
             .and_then(|ptr| ptr.as_ref())
-            .and_then(|ptr| ptr.to_node(root))
+            .and_then(|ptr| ptr.node_in_file(root, vlie_hir::body_base_offset(db, func)))
         else {
             continue;
         };
@@ -457,11 +459,10 @@ fn enclosing_reads<'db>(
             } = &body.body.exprs[id]
                 && body
                     .source_map
-                    .expr_map_back
-                    .get(id)
+                    .expr_source(id)
                     .and_then(|p| p.as_ref())
                     .is_some_and(|p| {
-                        matches!(p.kind, SyntaxKind::IF_STMT | SyntaxKind::TERNARY_EXPR)
+                        matches!(p.kind(), SyntaxKind::IF_STMT | SyntaxKind::TERNARY_EXPR)
                     })
                 && let Some(Constant::Boolean(value)) = constants
                     .get_or_insert_with(|| {
@@ -596,23 +597,17 @@ fn enclosing_reads<'db>(
 /// Lower prunes a constant conditional branch only when no class declaration
 /// occurs inside it (Lower.noClassDefIn). Missing syntax stays observable.
 fn contains_class_declaration<'db>(body: &BodyWithSourceMap<'db>, branch: ExprId<'db>) -> bool {
-    let Some(range) = body
-        .source_map
-        .expr_map_back
-        .get(branch)
-        .and_then(|p| p.as_ref())
-        .map(|p| p.range)
-    else {
+    let Some(branch) = body.source_map.expr_source(branch).and_then(|p| p.as_ref()) else {
         return true;
     };
     body.body
         .local_classes
         .iter()
-        .any(|info| range.contains_range(info.declaration_site.range))
+        .any(|info| branch.contains_pointer_in_body(&info.declaration_site))
         || body.body.anonymous_classes.iter().any(|info| {
             info.declaration_site
                 .as_ref()
-                .is_some_and(|site| range.contains_range(site.range))
+                .is_some_and(|site| branch.contains_pointer_in_body(site))
         })
 }
 

@@ -390,9 +390,9 @@ fn toggling_a_deprecated_doc_tag_reruns_the_declaration_readers() {
     }
 }
 
-/// A modular workspace: a `module-info.java` and two source files of module
-/// `app`, where `Edited` is the file the module-graph test edits.
-fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile) {
+/// A modular workspace: a `module-info.java` and Java and Kotlin sources of
+/// module `app`, with one editable source file of each language.
+fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile, SourceFile) {
     let mut db = TestDb::with_logs(logs.clone());
     let (module_info, _) = db.add_file_at(
         "app/module-info.java",
@@ -413,27 +413,61 @@ fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile) {
         "package app;\npublic class Other {}\n",
         Language::Java,
     );
+    let (kotlin, _) = db.add_file_at(
+        "app/app/Kotlin.kt",
+        "package app\nclass Kotlin { fun f(): Int = 1 }\n",
+        Language::Kotlin,
+    );
     db.seal_workspace();
-    (db, module_info, edited)
+    (db, module_info, edited, kotlin)
 }
 
-/// Whether `module_graph` executes again after `file`'s text becomes `text`.
-fn module_graph_reruns(db: &mut TestDb, logs: &Logs, file: SourceFile, text: &str) -> bool {
+/// The descriptor and compilation queries that may execute after a source
+/// edit. Compare their names independent of execution order, keeping counts.
+fn assert_module_queries(logs: &Logs, expected: &[&str], text: &str) {
+    let logged = logs.lock().take().expect("query execution log");
+    let mut actual: Vec<&str> = executed(&logged)
+        .into_iter()
+        .filter(|query| {
+            [
+                "compilation_diagnostics",
+                "descriptor_modules",
+                "descriptor_nodes",
+                "module_graph",
+                "source_modules",
+            ]
+            .contains(query)
+        })
+        .collect();
+    actual.sort_unstable();
+    assert_eq!(
+        actual, expected,
+        "queries recomputed after editing to {text}"
+    );
+}
+
+/// Edit a file, request the graph, and verify every graph query that reruns.
+fn assert_graph_edit(
+    db: &mut TestDb,
+    logs: &Logs,
+    file: SourceFile,
+    text: &str,
+    expected: &[&str],
+) {
     db.set_file_text(file, text);
     *logs.lock() = Some(Vec::new());
     vlie_analysis::module_graph::module_graph(db.db());
-    let logged = logs.lock().take().unwrap_or_default();
-    executed(&logged).contains(&"module_graph")
+    assert_module_queries(logs, expected, text);
 }
 
-/// The workspace module graph stays memoized across a method-body edit
-/// (REQ-1060) and across a declaration or import edit that leaves the file's
-/// package unchanged (REQ-2821), and is recomputed when the package or the
-/// `module-info.java` declaration changes.
+/// The workspace module graph stays memoized across Java and Kotlin
+/// method-body edits (REQ-1060), non-package declaration and import edits,
+/// and descriptor trivia edits. Changes to package or graph-relevant
+/// descriptor declarations recompute it (REQ-2821).
 #[test]
 fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
     let logs: Logs = Arc::new(Mutex::new(None));
-    let (mut db, module_info, edited) = modular_workspace(&logs);
+    let (mut db, module_info, edited, kotlin) = modular_workspace(&logs);
     let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert_eq!(graph.modules.len(), 1, "one named module");
     assert!(
@@ -446,9 +480,21 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
                 public class Edited {\n\
                 \x20   int f() { return 12345; }\n\
                 }\n";
-    assert!(
-        !module_graph_reruns(&mut db, &logs, edited, body),
-        "a method-body edit re-executed module_graph"
+    assert_graph_edit(&mut db, &logs, edited, body, &[]);
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        kotlin,
+        "package app\nclass Kotlin { fun f(): Int = 12345 }\n",
+        &[],
+    );
+
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        module_info,
+        "/* module documentation */\nmodule app { exports /* package */ app; }\n",
+        &["descriptor_nodes"],
     );
 
     let declaration = "package app;\n\
@@ -459,27 +505,102 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
                        \x20   long g;\n\
                        }\n\
                        class Extra {}\n";
-    assert!(
-        !module_graph_reruns(&mut db, &logs, edited, declaration),
-        "a non-package declaration or import edit re-executed module_graph"
-    );
+    assert_graph_edit(&mut db, &logs, edited, declaration, &[]);
 
     let moved = "package app.sub;\npublic class Edited {}\n";
-    assert!(
-        module_graph_reruns(&mut db, &logs, edited, moved),
-        "a package edit left module_graph memoized"
-    );
+    assert_graph_edit(&mut db, &logs, edited, moved, &["module_graph"]);
     let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert!(graph.modules[0].packages.iter().any(|p| p == "app.sub"));
 
+    let changed_descriptor = ["descriptor_nodes", "module_graph", "source_modules"];
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        module_info,
+        "module app { exports app; exports app.sub; }\n",
+        &changed_descriptor,
+    );
+    let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert!(
-        module_graph_reruns(
-            &mut db,
-            &logs,
-            module_info,
-            "module app { exports app; exports app.sub; }\n",
+        graph.modules[0]
+            .exports
+            .iter()
+            .any(|e| e.package == "app.sub"),
+        "the rebuilt graph holds the new export"
+    );
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        module_info,
+        "@Deprecated(forRemoval = true) module app { exports app; exports app.sub; }\n",
+        &changed_descriptor,
+    );
+    let graph = vlie_analysis::module_graph::module_graph(db.db());
+    assert_eq!(
+        graph.modules[0].deprecation,
+        Some(vlie_analysis::module_graph::Deprecation::ForRemoval)
+    );
+}
+
+/// Compilation option checks depend on module declarations and the
+/// compilation configuration, but not the module's source packages.
+#[test]
+fn compilation_diagnostics_follow_descriptor_changes_only() {
+    let logs: Logs = Arc::new(Mutex::new(None));
+    let (mut db, module_info, edited, kotlin) = modular_workspace(&logs);
+    let javac =
+        vlie_salsa::JavacOptions::parse(&["--add-reads".to_string(), "app=java.base".to_string()]);
+    let options = vlie_salsa::CompilerOptions::new(
+        db.db(),
+        Default::default(),
+        Default::default(),
+        Arc::new(javac),
+        Default::default(),
+        Arc::default(),
+    );
+    vlie_salsa::Db::set_compiler_options(db.db_mut(), options);
+    let original = vlie_analysis::compilation_diagnostics(db.db());
+
+    let reruns = |db: &mut TestDb, file, text, expected: &[&str]| {
+        db.set_file_text(file, text);
+        *logs.lock() = Some(Vec::new());
+        let result = vlie_analysis::compilation_diagnostics(db.db());
+        assert_module_queries(&logs, expected, text);
+        result
+    };
+
+    for (file, text, expected) in [
+        (
+            edited,
+            "package app; import java.util.List; public class Edited { int f() { return 12345; } }",
+            &[][..],
         ),
-        "a module-info edit left module_graph memoized"
+        (edited, "package app.sub; class Edited {}", &[][..]),
+        (
+            kotlin,
+            "package app\nclass Kotlin { fun f(): Int = 12345 }",
+            &[][..],
+        ),
+        (
+            module_info,
+            "/* comment */\nmodule app { exports app; }",
+            &["descriptor_nodes"][..],
+        ),
+    ] {
+        let result = reruns(&mut db, file, text, expected);
+        assert_eq!(result, original);
+    }
+
+    reruns(
+        &mut db,
+        module_info,
+        "module renamed { exports app; }",
+        &[
+            "compilation_diagnostics",
+            "descriptor_modules",
+            "descriptor_nodes",
+            "source_modules",
+        ],
     );
 }
 
@@ -599,4 +720,269 @@ fn warm_completion_does_not_relex_the_whole_document() {
         "warm completion re-lexed unrelated methods \
          (language, tokens lexed, whole document tokens): {excessive:?}"
     );
+}
+
+/// One document of `language` with two methods/functions: `first`, whose body
+/// receives a trivia-only `insert` (whitespace or a comment that changes the
+/// body's byte length), and `second`, which sits after `first` so every offset
+/// inside `second` shifts without changing `second`'s tokens or semantics.
+fn trivia_body_fixture(language: Language, insert: &str) -> String {
+    match language {
+        Language::Java => format!(
+            "package app;\n\
+             import lib.Util;\n\
+             class Edited extends Util {{\n\
+             \x20   Util field;\n\
+             \x20   @Override public int base() {{ return 1; }}\n\
+             \x20   int first(int p) {{\n\
+             \x20       int x = p + 1;{insert}\n\
+             \x20       return x;\n\
+             \x20   }}\n\
+             \x20   int second(int q) {{\n\
+             \x20       var y = q + 2; int bad = true; first(3);\n\
+             \x20       return first(y);\n\
+             \x20   }}\n\
+             }}\n"
+        ),
+        _ => format!(
+            "package app\n\
+             import lib.Util\n\
+             class Edited : Util() {{\n\
+             \x20   val field: Util? = null\n\
+             \x20   override fun base(): Int = 1\n\
+             \x20   fun first(p: Int): Int {{\n\
+             \x20       val x = p + 1{insert}\n\
+             \x20       return x\n\
+             \x20   }}\n\
+             \x20   fun second(q: Int): Int {{\n\
+             \x20       val y = q + 2; val bad: Boolean = 42\n\
+             \x20       return first(y)\n\
+             \x20   }}\n\
+             }}\n"
+        ),
+    }
+}
+
+/// Extract sorted, deduplicated query names from `events`, optionally
+/// filtered to events whose database key matches `key_filter`.
+fn logged_queries(events: &[String], key_filter: Option<&str>) -> Vec<String> {
+    let mut names: Vec<String> = events
+        .iter()
+        .filter(|event| key_filter.is_none_or(|key| event.contains(key)))
+        .map(|event| query_name(event).to_owned())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// A downstream memo that reads only HIR and sites. It stays memoized
+/// when both of those results backdate.
+#[salsa::tracked]
+fn body_layout_probe<'db>(db: &'db dyn vlie_salsa::Db, func: vlie_hir::FunctionLoc<'db>) -> usize {
+    let body = vlie_hir::function_body(db, func);
+    let sites = vlie_hir::body_sites(db, func);
+    body.body.exprs.len() + sites.kotlin().local_class_scopes().len()
+}
+
+/// REQ-1158: whitespace-only and comment-only edits inside a Java method body
+/// or Kotlin function body backdate `item_tree` and leave declaration readers
+/// memoized (`file_import_map`, `resolution_diagnostics`, `type_decl`,
+/// `supertypes_in_view`, `override_table`, and `module_graph`), while
+/// body-relative HIR and sites backdate for a later body, leaving its
+/// inference and inlay hints memoized even when its file position shifts.
+/// The file-facing diagnostic and hint positions shift with the declaration.
+#[test]
+fn trivia_only_body_edits_leave_declaration_readers_memoized() {
+    let edits = [
+        ("whitespace", "        \n        "),
+        ("comment", " /* trivia-only comment inside body */"),
+        ("expression", ""),
+    ];
+    for language in [Language::Java, Language::Kotlin] {
+        let library = match language {
+            Language::Java => {
+                "package lib;\npublic class Util { public int base() { return 0; } }\n"
+            }
+            _ => "package lib\nopen class Util { open fun base(): Int = 0 }\n",
+        };
+        let logs: Logs = Arc::new(Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        db.db_mut()
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let before = trivia_body_fixture(language, "");
+        let file = db.add_file_lang(&before, language).0;
+        db.add_file_lang(library, language);
+        db.seal_workspace();
+
+        let functions = vlie_hir::file_functions(db.db(), file);
+        let tree = vlie_def::queries::item_tree(db.db(), file);
+        let find_fn = |name: &str| {
+            functions
+                .iter()
+                .copied()
+                .find(|f| {
+                    f.function_item(db.db(), tree)
+                        .is_some_and(|item| item.name.as_str() == name)
+                })
+                .unwrap_or_else(|| panic!("{language:?}: missing function {name}"))
+        };
+        let first_key = format!("({:?})", find_fn("first").as_id());
+        let second_key = format!("({:?})", find_fn("second").as_id());
+
+        let warm_at =
+            |text: &str| TextSize::from(text.find("first(y)").expect("second calls first") as u32);
+        let run_all = |db: &TestDb, text: &str| {
+            let results = run_every_class(db, file, warm_at(text));
+            let _ = vlie_analysis::module_graph::module_graph(db.db());
+            let tree = vlie_def::queries::item_tree(db.db(), file);
+            let second = vlie_hir::file_functions(db.db(), file)
+                .into_iter()
+                .find(|f| {
+                    f.function_item(db.db(), tree)
+                        .is_some_and(|item| item.name.as_str() == "second")
+                })
+                .expect("second body");
+            let _ = body_layout_probe(db.db(), second);
+            results
+        };
+        *logs.lock() = Some(Vec::new());
+        for (request, found) in run_all(&db, &before) {
+            assert!(found, "{language:?}: warm {request} found nothing");
+        }
+        let warmed = executed(&logs.lock().take().unwrap_or_default())
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let memoized_readers: &[&str] = match language {
+            Language::Java => &[
+                "file_import_map",
+                "resolution_diagnostics",
+                "type_decl",
+                "supertypes_in_view",
+                "inherited_methods",
+                "member_closure",
+                "module_graph",
+            ],
+            _ => &[
+                "file_import_map",
+                "resolution_diagnostics",
+                "type_decl",
+                "supertypes_in_view",
+                "build_table",
+                "module_graph",
+            ],
+        };
+        for &reader in memoized_readers {
+            assert!(
+                warmed.iter().any(|name| name == reader),
+                "{language:?}: warm run never executed {reader}: {warmed:?}"
+            );
+        }
+
+        for memo in ["body_layout_probe", "inference_acyclic", "body_hints"] {
+            assert!(
+                warmed.iter().any(|name| name == memo),
+                "{language:?}: warm run never executed {memo}"
+            );
+        }
+
+        let positions = |db: &TestDb, text: &str| {
+            let at = TextSize::of(&text[..text.find("second(").expect("second declaration")]);
+            let diagnostics = vlie_analysis::all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.range.start() >= at && matches!(d.code(), "J08001" | "K08001"))
+                .cloned()
+                .collect::<Vec<_>>();
+            let hints = vlie_service::inlay_hints::inlay_hints(
+                db.db(),
+                file,
+                TextRange::new(at, TextSize::of(text)),
+                Default::default(),
+            );
+            assert!(
+                !diagnostics.is_empty(),
+                "{language:?}: missing later-body diagnostic"
+            );
+            assert!(!hints.is_empty(), "{language:?}: missing later-body hint");
+            (diagnostics, hints)
+        };
+        let (before_diagnostics, before_hints) = positions(&db, &before);
+
+        for (edit_kind, insert) in edits {
+            let after = if edit_kind == "expression" {
+                trivia_body_fixture(language, insert).replace("p + 1", "p + 1000")
+            } else {
+                trivia_body_fixture(language, insert)
+            };
+            db.set_file_text(file, &after);
+            *logs.lock() = Some(Vec::new());
+            run_all(&db, &after);
+            let events = logs.lock().take().unwrap_or_default();
+            let all = logged_queries(&events, None);
+            let first_ran = logged_queries(&events, Some(&first_key));
+            let second_ran = logged_queries(&events, Some(&second_key));
+
+            // Declaration readers stay memoized via `item_tree` backdating.
+            assert!(
+                all.iter().any(|name| name == "unversioned_item_tree"),
+                "{language:?}/{edit_kind}: unversioned_item_tree should re-extract and backdate: {all:?}"
+            );
+            assert!(
+                !all.iter().any(|name| name == "item_tree"),
+                "{language:?}/{edit_kind}: item_tree must backdate: {all:?}"
+            );
+            for &reader in memoized_readers {
+                assert!(
+                    !all.iter().any(|name| name == reader),
+                    "{language:?}/{edit_kind}: declaration reader {reader} re-executed: {all:?}"
+                );
+            }
+
+            for expected in [
+                "function_body",
+                "body_sites",
+                "inference_acyclic",
+                "body_hints",
+            ] {
+                assert!(
+                    first_ran.iter().any(|name| name == expected),
+                    "{language:?}/{edit_kind}: edited body did not run {expected}: {first_ran:?}"
+                );
+            }
+            for memo in [
+                "body_layout_probe",
+                "inference_acyclic",
+                "inference_cyclic",
+                "inference_complete",
+                "body_hints",
+            ] {
+                assert!(
+                    !second_ran.iter().any(|name| name == memo),
+                    "{language:?}/{edit_kind}: shifted body re-executed {memo}: {second_ran:?}"
+                );
+            }
+            let shift = TextSize::of(after.as_str()) - TextSize::of(before.as_str());
+            let (diagnostics, hints) = positions(&db, &after);
+            assert_eq!(
+                diagnostics,
+                before_diagnostics
+                    .iter()
+                    .cloned()
+                    .map(|d| vlie_hir::diagnostic_at(d, shift))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                hints,
+                before_hints
+                    .iter()
+                    .cloned()
+                    .map(|mut hint| {
+                        hint.offset += shift;
+                        hint
+                    })
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
 }

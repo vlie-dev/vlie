@@ -110,7 +110,7 @@ fn site_diagnostic<'db>(
     site: JavacSite,
     found: Type<'db>,
 ) -> Diagnostic {
-    diagnostic(ctx, site.range, site.at, found)
+    diagnostic(ctx, site.range_in_body(), site.offset_in_body(), found)
 }
 
 /// Each local variable, `for` variable, resource and lambda parameter the
@@ -122,7 +122,7 @@ fn site_diagnostic<'db>(
 fn implicit_variables(ctx: &InferenceContext<'_>, out: &mut Vec<Diagnostic>) {
     let source_map = &ctx.bwsm.source_map;
     for (binding, _) in ctx.bwsm.body.bindings.iter() {
-        let Some(variable) = ctx.java_sites().implicit_variables.get(&binding) else {
+        let Some(variable) = ctx.java_sites().implicit_variable(&binding) else {
             continue;
         };
         let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding).cloned() else {
@@ -131,13 +131,13 @@ fn implicit_variables(ctx: &InferenceContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, ty) else {
             continue;
         };
-        let first = variable.first_token;
+        let first = variable.first_token_in_body();
         let range = source_map
-            .binding_names
-            .get(binding)
+            .binding_name_range(binding)
             .map_or(first, |name| TextRange::new(first.start(), name.end()));
         out.push(
-            diagnostic(ctx, range, first.start(), found).with_suppression_at(variable.scope_start),
+            diagnostic(ctx, range, first.start(), found)
+                .with_suppression_at(variable.scope_start_in_body()),
         );
     }
 }
@@ -172,7 +172,7 @@ fn arguments<'db>(
         }
         // The body model drops parentheses, which javac's tree keeps and
         // reports at.
-        let Some(&site) = ctx.java_sites().argument_sites.get(&arg) else {
+        let Some(&site) = ctx.java_sites().argument_site(&arg) else {
             continue;
         };
         out.push(site_diagnostic(ctx, site, ty));
@@ -202,7 +202,7 @@ fn explicit_type_arguments<'db>(
     index: u32,
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(arguments) = ctx.java_sites().explicit_type_arguments.get(&id) else {
+    let Some(arguments) = ctx.java_sites().explicit_type_arguments(&id) else {
         return;
     };
     let Some(type_params) = vlie_hir::method_type_param_owner(ctx.db, ctx.file, owner, index)
@@ -238,12 +238,7 @@ fn diamond_creation<'db>(
     let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, ty) else {
         return;
     };
-    let Some(class_type) = ctx
-        .java_sites()
-        .creations
-        .get(&id)
-        .and_then(|c| c.class_type)
-    else {
+    let Some(class_type) = ctx.java_sites().creation(&id).and_then(|c| c.class_type) else {
         return;
     };
     for _ in 0..times {
@@ -279,9 +274,8 @@ fn anonymous_super_call<'db>(
     let declared = declared.params;
     let Some((body, at)) = ctx
         .java_sites()
-        .creations
-        .get(&id)
-        .and_then(|c| c.class_body)
+        .creation(&id)
+        .and_then(|c| c.class_body_in_body())
     else {
         return;
     };
@@ -318,7 +312,7 @@ fn anonymous_super_call<'db>(
 /// parameter of the method it refers to that requires identity
 /// (`Attr.visitReference`).
 fn method_reference<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>, out: &mut Vec<Diagnostic>) {
-    let Some(site) = ctx.java_sites().method_refs.get(&id) else {
+    let Some(site) = ctx.java_sites().method_ref(&id) else {
         return;
     };
     if let InferTy::Resolved(target) = ctx.expr_ty(id)

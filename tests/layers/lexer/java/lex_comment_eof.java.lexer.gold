@@ -1,0 +1,8 @@
+## Source
+/* comment
+
+## Lexer
+BLOCK_COMMENT               10  "/* comment"
+
+## Lexer diagnostics
+J00005 JUnterminatedBlockComment 0..10

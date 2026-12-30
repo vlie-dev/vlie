@@ -1,0 +1,30 @@
+## Source
+//! cst: full
+class C(, val a: Int)
+
+## CST Full
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "C"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        COMMA ","
+        KT_CLASS_PARAM
+          WHITESPACE " "
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "a"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        R_PAREN ")"
+
+## CST Full diagnostics (count: 1)
+K01028 KUnexpectedInClassParameterList 8..8

@@ -1,0 +1,9 @@
+## Source
+//! release: 9
+//! verdict: javac 27.0.1.1 reject h=1781274e3a78456e compiler.err.module.not.found@4:29
+// ===== file: m/module-info.java =====
+module m { requires java.net.http; } //~ J25001 requires-platform-module-outside-release
+
+## Diagnostics
+  (count: 1)
+J25001    ModuleNotFound                       Module 'java.net.http' not found. Add it to the module path, or correct the module name.  4:12..4:35    "requires java.net.http;"

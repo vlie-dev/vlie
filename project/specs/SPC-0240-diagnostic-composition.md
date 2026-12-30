@@ -32,10 +32,10 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates / modules | `crates/vlie-analysis/src/lib.rs` (`all_diagnostics`), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-salsa/src/baseline.rs` (`Baseline`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-service/src/diagnostics.rs` (reporting) |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Owning crates / modules | `crates/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-salsa/src/baseline.rs` (`Baseline`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-service/src/diagnostics.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 `javac`-aligned syntax-error mark filtering and one-Error-per-position
@@ -62,7 +62,7 @@ parsing lives in `SPC-0770`; and LSP pull/push transport lives in
 Per-file diagnostic composition lives in `vlie-analysis`:
 
 ```rust
-// crates/vlie-analysis/src/lib.rs
+// crates/vlie-analysis/src/composition.rs
 pub fn compute_file_diagnostics(db: &dyn Db, file: SourceFile, level: AvailabilityLevel) -> DiagnosticReport;
 
 pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
@@ -88,6 +88,32 @@ level.
 
 ### Per-file composition pipeline
 
+The steps that decide what a user sees run in one order, the first six
+in `vlie-analysis` for each view and the rest in `vlie-service` for each
+file:
+
+1. The language's own passes: for Java, javac's syntax-error rules, one
+   report per feature, and one report per missing source-path class.
+2. The incomplete-classpath filter and the default-build filter.
+3. The configuration and compiler-option gate (`check_enabled`).
+4. Source suppression.
+5. For Java, one Error per position.
+6. Internal errors of failed stages, then the sort by range.
+7. The configured severity and its floor, then the merge of views.
+8. The baseline.
+
+Suppression precedes the per-position rule, so a suppressed finding
+never hides another. The baseline is last, so it records and matches
+what the steps before it leave. A baseline entry therefore never matches
+a finding that configuration or a source suppression removes.
+
+Each condition has one emitter. Composition has no pass that drops a
+finding because another stage reported the same one: two equal findings
+stay two, which the gold files show and
+`crates/vlie-testsuite/tests/it/single_emitter.rs` rejects, outside the
+fixtures it lists in which the compiler itself reports one place more
+than once.
+
 ```mermaid
 flowchart TD
  IN["SourceFile"] --> SP{"Source-path file?"}
@@ -98,7 +124,7 @@ flowchart TD
  LANG -- "Java" --> JPASS["place_not_a_statement, drop_syntax_errors_javac_drops, keep_first_use_of_each_feature, keep_first_source_path_miss"]
  LANG -- "Kotlin / .kts" --> FILTER["Classpath-incomplete & default-build filters"]
  JPASS --> FILTER
- FILTER --> FINISH["finish: check_enabled, suppressions, Java 1-Error-per-position"]
+ FILTER --> FINISH["finish: check_enabled, then suppressions, then Java 1-Error-per-position"]
  FINISH --> REPORT["StageFailures::finish: append internal errors, stable sort by (start, end)"]
 ```
 
@@ -219,8 +245,10 @@ and source-path-only requests before measuring a full parse.
   and synced compilation views whose model is incomplete (`SPC-0150`).
   Syntax and structural diagnostics remain active.
 - **Unbuilt files (`REQ-9760`)**: For files excluded by
-  `db.default_build`, drops `Error`-severity diagnostics and keeps
-  warnings.
+  `db.default_build`, drops the diagnostics whose level in the file
+  (`vlie_salsa::diagnostic_level`) is `Error`, a warning that a language
+  feature makes an error included, and keeps the others. Such a file
+  never counts as the earlier file of `keep_first_source_path_miss`.
 
 1. **Finalization (`finish`)**:
 
@@ -275,12 +303,31 @@ and source-path-only requests before measuring a full parse.
 
 `suppressions(db, file)` is a memoized per-file query in
 `crates/vlie-analysis/src/suppression.rs` with an LRU capacity of 128.
-It reads `full_cst` and the file text and returns an
+It walks the file's full syntax tree once and returns an
 `Arc<[Suppression]>`. Each record holds a `TextRange` scope, a
 `Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the
-vocabulary. The query keeps syntax nodes local and adds no dependency on
-semantic analysis or other files. An edit invalidates the suppression
-memo for the edited file.
+vocabulary. Three modules read the sources: `suppression/annotations.rs`
+annotations, `suppression/comments.rs` line comments, and
+`suppression/xml.rs` `tools:ignore`. No syntax node leaves the query.
+
+An annotation suppresses by the class it names and not by its text: the
+name is resolved in the scope it stands in, through imports, import
+aliases and type aliases, to `java.lang.SuppressWarnings`,
+`kotlin.Suppress`, `java.lang.Deprecated`, or
+`android.annotation.SuppressLint`. A class's members aren't in scope in
+its own annotations (`SPC-0600`), so an annotation class it declares
+doesn't change what they name. A project class of the same simple name
+suppresses nothing, and neither does a type alias of one or of no class.
+Any other name that resolves to no class counts by its text when it is
+written unqualified or with the annotation's own package, so that a file
+without a classpath keeps its suppressions. A Java annotation covers the
+declaration it annotates: a record component's and a parameter's own
+covers that component or parameter, one after a method's type parameters
+covers the method, and one that ends a file covers nothing. The names
+are the argument's constant values: a literal, a constant, a
+concatenation, an array, and Kotlin's spread, named, vararg and
+`arrayOf` forms. The query therefore depends on the declarations and
+bodies that hold those constants, and an edit there computes it again.
 
 | Mechanism                                   | Scope                                                           | Matched names                                                                                                                                                                                                 |
 | ------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -312,9 +359,8 @@ the file if there is no closing marker. Marker spellings and rule names
 are case-sensitive. Only line-comment tokens are interpreted. Compiler
 mirrors and non-configurable diagnostics stay visible under all markers.
 
-Java annotations also support qualified `java.lang.SuppressWarnings`,
-qualified `android.annotation.SuppressLint`, and array arguments. The
-category names `text-blocks` and `always` leave those warnings visible.
+The Java category names `text-blocks` and `always` leave those warnings
+visible. A line ends at a line feed, a carriage return, or both.
 
 Declared suppression names come from each descriptor's `suppress` field
 in `crates/vlie-common/src/diagnostics/kind.rs` (`SPC-0780`) and are
@@ -335,17 +381,20 @@ diagnostic in scope and leaves javac and kotlinc compiler-mirror
 warnings visible, matching JDK 25 `javac` and `kotlinc`.
 
 Kotlin annotations compare names in `Counterpart::Kotlinc` ignoring
-ASCII case. Vlie codes, `"all"`, and all declared Vlie and foreign-tool
-suppression names match case-sensitively. A missing accessor, missing
-setter parameter, or unsupported use-site target gives the annotation no
-suppression scope.
+ASCII case. `"warnings"` and `"infos"`, in lower case, silence each
+diagnostic with a kotlinc counterpart whose per-file base level is
+`Warning` or `Information`. Vlie codes, `"all"`, and all declared Vlie
+and foreign-tool suppression names match case-sensitively. A missing
+accessor, missing setter parameter, or unsupported use-site target gives
+the annotation no suppression scope.
 
 `is_suppressed(suppressions, diagnostic, base)` tests whether a matching
-scope contains `diagnostic.suppression_offset()`, including its
-endpoints. This offset defaults to the range start. Emitters can
-override it with `Diagnostic::with_suppression_at`. For example,
-`J13018` on an interface or abstract method override uses the enclosing
-class so a class-level suppression applies (REQ-3434).
+scope contains `diagnostic.suppression_offset()`. A scope excludes its
+end offset, so the declaration right after it isn't covered. This offset
+defaults to the range start. Emitters can override it with
+`Diagnostic::with_suppression_at`. For example, `J13018` on an interface
+or abstract method override uses the enclosing class so a class-level
+suppression applies (REQ-3434).
 
 A diagnostic configurable at the file's base level can be suppressed. A
 Kotlin `@Suppress` also silences the invisible-access errors `K04002`,

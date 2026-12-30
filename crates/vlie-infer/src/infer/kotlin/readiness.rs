@@ -104,7 +104,7 @@ pub(super) fn fixation_readiness<'db>(
         }
         if !has_proper_non_trivial_other_than_declared_upper
             && b.source != BoundSource::IncorporatedFromDeclaredBound
-            && !(is_lower && b.ty.is_nothing(db))
+            && !(is_lower && is_nothing)
             && !(b.kind == BoundKind::Upper && is_nullable_any(db, b.ty))
         {
             has_proper_non_trivial_other_than_declared_upper = true;
@@ -192,7 +192,12 @@ pub(super) fn contains_integer_literal<'db>(db: &'db dyn Db, ty: Type<'db>) -> b
         _ => return false,
     }
     let mut work = vec![ty];
+    let mut visited = rustc_hash::FxHashSet::default();
     while let Some(current) = work.pop() {
+        salsa::Database::unwind_if_revision_cancelled(db);
+        if !visited.insert(current) {
+            continue;
+        }
         match current.kind(db) {
             TypeKind::IntegerLiteral(_) => return true,
             TypeKind::Applied { args, outer, .. } => {
@@ -622,5 +627,38 @@ mod tests {
             a,
             "declared-upper-bound fallback ties go to declaration order"
         );
+
+        // Quality 5: a trivial `lower Nothing?` (`null`) bound must not
+        // falsely satisfy `has_proper_non_trivial_other_than_declared_upper`.
+        let mut sess = InferenceSession::new(view);
+        sess.nullable_occurrences = true;
+        let v = sess.new_var(InferVarFlavour::Invocation);
+        sess.push_bound(
+            v,
+            Bound::lower(Type::null_type(db), BoundSource::Argument(0)),
+        );
+        sess.incorporate(db, &KotlinPolicy);
+        let readiness = fixation_readiness(db, &sess, sess.var(v).unwrap());
+        assert!(
+            !readiness.has_proper_non_trivial_other_than_declared_upper,
+            "lower Nothing? must not satisfy quality 5"
+        );
+
+        // DAG memoization: a depth-28 diamond DAG with no integer literal
+        // terminates immediately instead of taking O(2^28) steps.
+        let pair_id = TypeId::new(db, DeclOrigin::Error, FqName::from_segments("", &["Pair"]));
+        let mut dag = animal;
+        for _ in 0..28 {
+            dag = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: pair_id,
+                    args: Box::new([TypeArg::Invariant(dag), TypeArg::Invariant(dag)]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+        }
+        assert!(!contains_integer_literal(db, dag));
     }
 }

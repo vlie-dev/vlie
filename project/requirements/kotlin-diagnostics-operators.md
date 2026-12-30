@@ -18,10 +18,10 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/18-operators-and-conventions/AssignmentOperatorReturnsUnit_plus_assign.kt]
 
 When a Kotlin assign-convention operator function used by a compound
-assignment returns a type other than Unit, the type inference MUST
-report K18001 AssignmentOperatorReturnsUnit at the use. It MUST report
-the same for an `assign` function that the assignment compiler plugin
-calls in place of `=`.
+assignment returns a type other than non-null Unit, the type inference
+MUST report K18001 AssignmentOperatorReturnsUnit at the use. It MUST
+report the same for an `assign` function that the assignment compiler
+plugin calls in place of `=`.
 
 ## REQ-6452
 
@@ -32,6 +32,10 @@ calls in place of `=`.
 - tests:
   [tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_binary_parameter_count.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_step_with_parameter.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorParameterTokens.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorReturnTypeShape.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_compare_to_result.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_annotation_argument_is_no_modifier.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_unary_parameter_count.kt]
 
 When a Kotlin operator function with a fixed-arity convention name
@@ -39,7 +43,11 @@ declares a different number of plain value parameters than the
 convention requires, the semantic analysis MUST report K18002
 InapplicableOperatorModifier. The semantic analysis MUST NOT report
 K18002 for the value-parameter count of `inc` or `dec` declarations,
-whose arity kotlinc does not constrain.
+whose arity kotlinc does not constrain. The analysis MUST report K18002
+when a compound-assignment operator declaration does not return non-null
+`Unit`, or a `compareTo` operator declaration does not return non-null
+`Int`. This includes generic and nullable result types denoted by an
+alias or parenthesized or annotated type syntax.
 
 ## REQ-6453
 
@@ -48,13 +56,12 @@ whose arity kotlinc does not constrain.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_compare_to_result.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_member.kt,
+  [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_member.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_extension.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_annotation_argument_is_no_modifier.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_nullable_result.kt]
 
 When a Kotlin compareTo function used by a comparison operator returns a
-type other than Int, the type inference MUST report K18003
+type other than non-null Int, the type inference MUST report K18003
 CompareToOperatorReturnsInt at the use.
 
 ## REQ-6454
@@ -65,6 +72,7 @@ CompareToOperatorReturnsInt at the use.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableInfixModifier_top_level.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorParameterTokens.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableInfixModifier_parameter_count.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableInfixModifier_local_function.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_annotation_argument_is_no_modifier.kt]

@@ -1,3 +1,3 @@
-fun f() {
-    val v = *args
+fun f(vararg args: Int) {
+    f(*args)
 }

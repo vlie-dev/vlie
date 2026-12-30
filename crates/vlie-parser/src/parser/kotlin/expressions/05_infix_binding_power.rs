@@ -16,7 +16,7 @@ pub(crate) enum InfixKind {
 }
 
 /// Return (left_bp, right_bp, kind) for the current infix operator, if any.
-pub(crate) fn infix_binding_power(p: &mut Parser) -> Option<(u8, u8, InfixKind)> {
+pub(crate) fn infix_binding_power(p: &Parser) -> Option<(u8, u8, InfixKind)> {
     let operator = match p.current() {
         SyntaxKind::IDENT if !is_infix_call(p) => return None,
         SyntaxKind::BANG if matches!(p.nth(1), SyntaxKind::KT_IS_KW | SyntaxKind::KT_IN_KW) => {
@@ -62,16 +62,12 @@ pub(crate) fn operator_binding_power(operator: SyntaxKind) -> Option<(u8, u8, In
     Some(result)
 }
 
-/// Check if current IDENT is an infix function call.
-/// It must not be a keyword and nth(1) must be an expression start. A modifier
-/// that opens a declaration on a line of its own is none, although newlines
-/// don't end an expression inside parentheses.
-pub(crate) fn is_infix_call(p: &Parser) -> bool {
-    // Must not be a soft keyword that means something else
-    let text = p.current_text();
-    if text == "in" || text == "is" || text == "as" || text == "out" {
-        return false;
-    }
+/// Whether the current identifier calls an infix function: an operand has to
+/// follow it. A modifier that opens a declaration on a line of its own is none,
+/// although newlines don't end an expression inside parentheses.
+///
+/// Every soft keyword can name an infix function: `1 out 2`.
+fn is_infix_call(p: &Parser) -> bool {
     is_expr_start(p.nth(1))
         && crate::parser::kotlin::statements::declaration_on_new_line(p).is_none()
 }

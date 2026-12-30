@@ -1,0 +1,12 @@
+## Source
+"hello
+world
+
+## Lexer
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         5  "hello"
+STRING_TEMPLATE_END          1  "\n"
+IDENT                        5  "world"
+
+## Lexer diagnostics
+K00004 KUnterminatedString 6..7

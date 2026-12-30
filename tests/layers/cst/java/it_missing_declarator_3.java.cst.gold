@@ -1,0 +1,32 @@
+## Source
+//! cst: full
+class C { int a, ; }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "a"
+        COMMA ","
+        WHITESPACE " "
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+J01006 JExpectedIdent 16..16

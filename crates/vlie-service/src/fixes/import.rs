@@ -600,10 +600,13 @@ fn lowered_expr<'db>(
     core: TextRange,
 ) -> Option<ExprId<'db>> {
     let body = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     body.source_map
-        .expr_map
-        .iter()
-        .filter(|(ptr, _)| ptr.range.end() == core.end() && ptr.range.contains_range(core))
-        .min_by_key(|(ptr, _)| ptr.range.len())
+        .expr_sources()
+        .filter(|(ptr, _)| {
+            ptr.file_range(body_base).end() == core.end()
+                && ptr.file_range(body_base).contains_range(core)
+        })
+        .min_by_key(|(ptr, _)| ptr.file_range(body_base).len())
         .map(|(_, &expr)| expr)
 }

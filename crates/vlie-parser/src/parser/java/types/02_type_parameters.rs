@@ -3,7 +3,8 @@
 
 pub(super) use super::*;
 
-use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead::is_primitive_or_void;
+use vlie_common::DiagnosticKind;
 
 /// Parse a type parameter list: `<T, U extends Bound & Bound2>`.
 pub(crate) fn parse_type_param_list(p: &mut Parser) {
@@ -45,7 +46,7 @@ pub(crate) fn parse_type_param(p: &mut Parser) {
     let mut name_missing_at = None;
     if p.at(SyntaxKind::IDENT) {
         crate::parser::java::declarations::parse_name(p, DiagnosticKind::JExpectedIdent);
-    } else if is_primitive_type(p.current()) || p.at(SyntaxKind::VOID_KW) {
+    } else if is_primitive_or_void(p.current()) {
         // Tolerate primitive keywords as names in recovery, wrapped in NAME like
         // the well-formed IDENT path so every binding name is uniformly wrapped.
         // J01040 may follow for annotations.
@@ -64,6 +65,8 @@ pub(crate) fn parse_type_param(p: &mut Parser) {
         p.bump_any();
         m.complete(p, SyntaxKind::ERROR);
         return;
+    } else if !p.at_end() {
+        p.missing_token_diagnostic(DiagnosticKind::JExpectedIdent);
     }
 
     // Annotation after the type param name is unexpected — J01040, which
@@ -78,6 +81,8 @@ pub(crate) fn parse_type_param(p: &mut Parser) {
             parse_type_annotation(p);
         }
         em.complete(p, SyntaxKind::ERROR);
+    } else if let Some(at) = name_missing_at {
+        p.error_found_at(DiagnosticKind::JExpectedIdent, at);
     }
 
     if p.at(SyntaxKind::EXTENDS_KW) {
@@ -93,9 +98,9 @@ pub(crate) fn parse_type_bound(p: &mut Parser) {
     let m = p.start();
     p.bump(); // 'extends'
 
-    parse_type(p);
+    require_type(p);
     while p.eat(SyntaxKind::AMP) {
-        parse_type(p);
+        require_type(p);
     }
 
     m.complete(p, SyntaxKind::TYPE_BOUND);

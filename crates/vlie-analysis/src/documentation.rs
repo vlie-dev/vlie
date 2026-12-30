@@ -297,32 +297,37 @@ impl<'db> DocScope<'_, 'db> {
     /// A Kotlin top-level function or property named `name` in package
     /// `path` (when given), the file's package or one of its imports.
     fn top_level(&self, path: &str, name: &str) -> Option<DefKind<'db>> {
-        let mut packages: Vec<SmolStr> = Vec::new();
+        let mut candidates: Vec<(SmolStr, SmolStr)> = Vec::new();
         if path.is_empty() {
-            packages.push(navigation::file_package(self.db, self.file));
+            candidates.push((navigation::file_package(self.db, self.file), name.into()));
             let tree = vlie_def::queries::item_tree(self.db, self.file);
             for import in tree.imports.iter() {
                 match import {
                     vlie_def::ImportItem::Named { path, alias } => {
                         let last = alias.as_ref().or(path.last());
-                        if last.is_some_and(|l| l.as_str() == name) && path.len() > 1 {
-                            packages.push(join(&path[..path.len() - 1]));
+                        if last.is_some_and(|l| l.as_str() == name)
+                            && let Some((declared, qualifier)) = path.split_last()
+                            && !qualifier.is_empty()
+                        {
+                            candidates.push((join(qualifier), declared.as_str().into()));
                         }
                     }
-                    vlie_def::ImportItem::Star { path } => packages.push(join(path)),
+                    vlie_def::ImportItem::Star { path } => {
+                        candidates.push((join(path), name.into()));
+                    }
                     _ => {}
                 }
             }
         } else {
-            packages.push(path.into());
+            candidates.push((path.into(), name.into()));
         }
         let from = self.file.file_id(self.db);
-        packages.iter().find_map(|package| {
-            vlie_def::source_package_members(self.db, from, package, name)
+        candidates.iter().find_map(|(package, target_name)| {
+            vlie_def::source_package_members(self.db, from, package, target_name)
                 .into_iter()
                 .find_map(|top| {
                     let decl = navigation::type_decl(self.db, self.view, top.facade);
-                    let named = decl.members_by_name(self.db, &Name::new(name));
+                    let named = decl.members_by_name(self.db, &Name::new(target_name.as_str()));
                     let found = named.iter().find(|m| m.member_index == top.item_index)?;
                     let symbol = crate::symbol::member_symbol(top.facade, found);
                     Some(crate::symbol::declared_symbol(self.db, self.view, &symbol))
@@ -338,4 +343,51 @@ fn join(names: &[Name]) -> SmolStr {
         .collect::<Vec<_>>()
         .join(".")
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn malformed_javadoc_link_with_early_close_paren_yields_no_reference() {
+        let (db, file) = TestDb::single_java("/** {@link foo)bar(int)} */\nclass A {}\n");
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let comment = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.text().contains("@link"))
+            .expect("Javadoc comment");
+        let refs = references(&comment, Language::Java);
+        assert!(refs.is_empty());
+    }
+
+    #[test]
+    fn kdoc_resolves_aliased_top_level_import() {
+        let mut db = TestDb::new();
+        db.add_kotlin("package lib\nfun helper() = 1\n");
+        let (file, _) = db.add_kotlin(
+            "package app\nimport lib.helper as h\n/** Calls [h]. */\nfun use() = h()\n",
+        );
+        db.seal_workspace();
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let comment = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.text().contains("[h]"))
+            .expect("KDoc comment");
+        let refs = references(&comment, Language::Kotlin);
+        let text = file.content(db.db());
+        let h_ref = refs
+            .iter()
+            .map(|r| &text[*r])
+            .find(|r| *r == "h")
+            .expect("[h] reference");
+        let resolved = resolve_reference(db.db(), file, &comment, h_ref, |_, _, _, _| true);
+        assert!(
+            matches!(resolved, Some(DocTarget::Symbol(DefKind::Function(_)))),
+            "expected aliased top-level function"
+        );
+    }
 }

@@ -65,6 +65,12 @@ fn mark_implicit_class(tree: &mut ItemTree, root: &SyntaxNode) {
     }
 }
 
+/// Adapt a path-independent item tree to the reading file's identity.
+pub(crate) fn adopt_item_tree(tree: &mut ItemTree, file_id: FileId, path: &str) {
+    tree.file = file_id;
+    name_implicit_class(tree, path);
+}
+
 /// Whether `tree` holds the implicitly declared class of a compact
 /// compilation unit, whose name its file's path gives.
 pub(crate) fn declares_implicit_class(tree: &ItemTree) -> bool {

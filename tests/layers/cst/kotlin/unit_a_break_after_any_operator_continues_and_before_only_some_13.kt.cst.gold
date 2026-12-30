@@ -1,0 +1,34 @@
+## Source
+//! cst: full
+fun f() { a as?
+ b }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_AS_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        KT_AS_SAFE_KW "as?"
+        KT_USER_TYPE
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

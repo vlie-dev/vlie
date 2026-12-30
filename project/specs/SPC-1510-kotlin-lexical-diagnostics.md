@@ -90,26 +90,27 @@ Every code in this theme has `Error` severity and is non-configurable.
 ### K00001 UnexpectedChar
 
 - **Trigger**: A character outside a literal that cannot begin any
-  Kotlin token, including non-ASCII whitespace such as NBSP
-  (`REQ-5501`).
+  Kotlin token, including non-ASCII whitespace such as NBSP, the line
+  and paragraph separators U+2028 and U+2029, a combining mark, and a
+  number that is no decimal digit, such as `½` (`REQ-5501`).
 - **Message**: `"unexpected character"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). `lex_normal` exhausts
+  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). `lex_code` exhausts
   every token branch (whitespace, newline, comment, string, char,
   number, backtick, identifier, brace, `lex_operator`, multi-dollar
   prefix) and its fallback classifier's `else` arm (not NUL, not a
-  non-whitespace control character, not a non-ASCII numeric) returns
-  `(SyntaxKind::ERROR, Some(KUnexpectedChar))`. Compiler ref: `kotlinc`
-  `SYNTAX`.
+  non-whitespace control character, not a non-ASCII decimal digit)
+  returns `(SyntaxKind::ERROR, Some(KUnexpectedChar))`. Compiler ref:
+  `kotlinc` `SYNTAX`.
 
 ### K00002 IllegalChar
 
 - **Trigger**: A NUL byte (`\x00`) or a control character outside a
-  literal that is neither horizontal whitespace nor a line terminator
-  (`REQ-5502`).
+  literal other than tab, form feed, line feed, and carriage return. A
+  vertical tab and U+0085 are illegal (`REQ-5502`).
 - **Message**: `"illegal character"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). `lex_normal`'s
+  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). `lex_code`'s
   unknown-character classifier returns
   `(SyntaxKind::ERROR, Some(KIllegalChar))`. Non-ASCII spaces are not
   control characters and report `K00001`. Compiler ref: `kotlinc`
@@ -117,13 +118,13 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 ### K00003 IllegalNonAsciiDigit
 
-- **Trigger**: A non-ASCII numeric character (such as Arabic-Indic
+- **Trigger**: A decimal digit (Nd) outside ASCII (such as Arabic-Indic
   U+0660) where a numeric literal begins (`REQ-5503`).
 - **Message**: `"non-ASCII digit in numeric literal"`
 - **Emission and detection**: Lexer
   (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). The character fails
   `c.is_ascii_digit`, skips `lex_number_kotlin`, and matches
-  `!c.is_ascii && c.is_numeric` in `lex_normal`'s fallback classifier,
+  `is_kotlin_identifier_part` in `lex_code`'s fallback classifier,
   returning `(SyntaxKind::ERROR, Some(KIllegalNonAsciiDigit))`. Compiler
   ref: `kotlinc` `SYNTAX`.
 
@@ -140,8 +141,8 @@ Every code in this theme has `Error` severity and is non-configurable.
   and returns
   `(SyntaxKind::STRING_TEMPLATE_END, Some(KUnterminatedString))`.
 - At EOF, `LexerState::finish` finds `Mode::SingleLineString` with an
-  empty interpolation stack and pushes a 1-byte diagnostic at the final
-  byte before EOF.
+  empty interpolation stack and pushes a diagnostic at the last
+  character before EOF.
 - `lex_char_literal` reaches EOF, an unclosed line end, or extra
   characters before a closing `'` and returns
   `(SyntaxKind::CHAR_LITERAL, Some(KUnterminatedString))`.
@@ -163,7 +164,8 @@ Every code in this theme has `Error` severity and is non-configurable.
 
 - **Trigger**: A backslash in a single-line string or character literal
   followed by a character outside `n`, `t`, `r`, `\`, `'`, `"`, `$`,
-  `b`, `u`, and `x` (`\$` is valid; `\x` reports `K00024`) (`REQ-5506`).
+  `b`, `u`, and `x` (`\$` is valid; `\x` reports `K00024`), or by the
+  end of its line, which stays outside the literal (`REQ-5506`).
 - **Message**: `"invalid escape sequence"`
 - **Emission and detection**: Lexer
   (`crates/vlie-parser/src/lexer/kotlin/string.rs`).
@@ -455,6 +457,9 @@ of the language level and classpath (REQ-9435, REQ-9436).
 | -------- | ----------------------------------- | --------- | ---------------------------------------------------------------- |
 | `K00001` | `nonascii-space`                    | fires     | Non-ASCII space outside literal cannot start a token             |
 | `K00001` | `unexpected-character`              | fires     | Unsupported punctuation outside a literal                        |
+| `K00001` | `line-separator`                    | fires     | U+2028 and U+2029 are no line ends and start no token            |
+| `K00001` | `number-form`                       | fires     | A number that is no decimal digit starts no token                |
+| `K00001` | `no-identifier-part`                | fires     | Combining mark, connector and letter number are in no identifier |
 | `K00001` | `literal-content`                   | near-miss | Unsupported outside-literal characters are valid string content  |
 | `K00001` | `unicode-letter`                    | near-miss | Unicode letter starts a valid identifier                         |
 | `K00001` | -                                   | unknown   | Rule reads source characters without resolution.                 |
@@ -462,6 +467,7 @@ of the language level and classpath (REQ-9435, REQ-9436).
 | `K00001` | -                                   | binary    | Rule reads no declarations.                                      |
 | `K00001` | `continues-after-error`             | recovery  | Later declaration still reports its own literal error.           |
 | `K00002` | `control-character`                 | fires     | Non-whitespace control character                                 |
+| `K00002` | `vertical-tab`                      | fires     | Vertical tab and U+0085 are no whitespace                        |
 | `K00002` | `nul-character`                     | fires     | NUL outside literal becomes an error token                       |
 | `K00002` | `ascii-whitespace`                  | near-miss | Tab is valid whitespace                                          |
 | `K00002` | `literal-control`                   | near-miss | Control character inside a string literal                        |
@@ -483,6 +489,7 @@ of the language level and classpath (REQ-9435, REQ-9436).
 | `K00004` | `empty-character-before-newline`    | fires     | Opening character quote followed by unclosed line end            |
 | `K00004` | `multiple-character-literal`        | fires     | More than one character in literal                               |
 | `K00004` | `newline-in-string`                 | fires     | Single-line string reaches newline                               |
+| `K00004` | `next-line-is-a-new-statement`      | recovery  | The next line needs no `;` and reports nothing                   |
 | `K00004` | `string-at-eof`                     | fires     | Single-line string reaches EOF without closing quote             |
 | `K00004` | `closed-literals`                   | near-miss | String and character delimiters close normally                   |
 | `K00004` | -                                   | unknown   | Rule reads source characters without resolution.                 |
@@ -498,6 +505,7 @@ of the language level and classpath (REQ-9435, REQ-9436).
 | `K00005` | -                                   | binary    | Rule reads no declarations.                                      |
 | `K00005` | -                                   | recovery  | Unclosed comment consumes all remaining source.                  |
 | `K00006` | `form-feed-escape`                  | fires     | Unsupported form-feed escape                                     |
+| `K00006` | `before-line-end`                   | fires     | Backslash ends the line of a string                              |
 | `K00006` | `unknown-character-escape`          | fires     | Unknown escape in character literal                              |
 | `K00006` | `unknown-string-escape`             | fires     | Unknown string escape                                            |
 | `K00006` | `raw-backslash`                     | near-miss | Raw string does not interpret unsupported escapes                |

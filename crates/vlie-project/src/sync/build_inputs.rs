@@ -5,13 +5,12 @@
 //! the build-file hashes found them, so a watcher and the hashes agree on
 //! what a build input is.
 
-use std::collections::BTreeSet;
-use std::ffi::OsStr;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::trust::strip_verbatim_prefix;
 
-use super::hashes::{is_inside_buildsrc, is_pruned_dir, is_tracked_build_file};
+use super::hashes::{BUILD_INPUT_PATTERNS, Place};
 
 /// The build inputs of one workspace.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -19,8 +18,9 @@ pub struct BuildInputs {
     /// Each file a sync reads or would read, under every path that names it,
     /// whether or not it exists, and the published model.
     files: BTreeSet<PathBuf>,
-    /// The directories in which a build file can appear.
-    trees: BTreeSet<PathBuf>,
+    /// The directories in which a build file can appear, each with the place
+    /// that says which files below it are inputs.
+    trees: BTreeMap<PathBuf, Place>,
 }
 
 impl BuildInputs {
@@ -28,8 +28,18 @@ impl BuildInputs {
         self.files.insert(path);
     }
 
-    pub(super) fn add_tree(&mut self, path: PathBuf) {
-        self.trees.insert(path);
+    pub(super) fn add_tree(&mut self, path: PathBuf, place: Place) {
+        let held = self.trees.entry(path).or_insert(place);
+        *held = (*held).max(place);
+    }
+
+    /// The names of the files a sync reads wherever they are in a build
+    /// directory. A pattern is a file name, after the directories right above
+    /// it where it names some, and a `*` at one end of the file name stands
+    /// for any text.
+    #[must_use]
+    pub fn name_patterns() -> &'static [&'static str] {
+        BUILD_INPUT_PATTERNS
     }
 
     /// The files a sync reads or would read, and the published model.
@@ -37,10 +47,19 @@ impl BuildInputs {
         self.files.iter().map(PathBuf::as_path)
     }
 
-    /// The build directories and `buildSrc` directories walked for build
-    /// files.
+    /// The build directories, and the directories of the builds' own plugins,
+    /// walked for build files.
     pub fn trees(&self) -> impl Iterator<Item = &Path> {
-        self.trees.iter().map(PathBuf::as_path)
+        self.trees.keys().map(PathBuf::as_path)
+    }
+
+    /// Those of [`trees`](Self::trees) with the sources of the builds' own
+    /// plugins, such as `buildSrc`, in which a file of any name is an input.
+    pub fn plugin_trees(&self) -> impl Iterator<Item = &Path> {
+        self.trees
+            .iter()
+            .filter(|(_, place)| !matches!(place, Place::Build { .. }))
+            .map(|(tree, _)| tree.as_path())
     }
 
     /// Whether a change to `path`, a file or a directory that was written,
@@ -57,35 +76,28 @@ impl BuildInputs {
     fn names(&self, path: &Path) -> bool {
         // A directory that holds an input, or is one, takes it along. The
         // paths below `path` sort right after it.
-        let holds_one = |set: &BTreeSet<PathBuf>| {
-            set.range(path.to_path_buf()..)
-                .next()
-                .is_some_and(|held| held.starts_with(path))
-        };
-        holds_one(&self.files)
-            || holds_one(&self.trees)
-            || self.trees.iter().any(|tree| grows_in(path, tree))
+        let from = path.to_path_buf();
+        let next_file = self.files.range(from.clone()..).next();
+        let next_tree = self.trees.range(from..).next().map(|(tree, _)| tree);
+        [next_file, next_tree]
+            .into_iter()
+            .flatten()
+            .any(|held| held.starts_with(path))
+            || self
+                .trees
+                .iter()
+                .any(|(tree, place)| grows_in(path, tree, *place))
     }
 }
 
 /// Whether `path`, inside `tree`, can be a build file the walk of `tree`
-/// finds, or a directory that brings some.
-fn grows_in(path: &Path, tree: &Path) -> bool {
+/// from `place` finds, or a directory that brings some. Only a path that no
+/// name decides is looked up on the disk.
+fn grows_in(path: &Path, tree: &Path, place: Place) -> bool {
     let Ok(relative) = path.strip_prefix(tree) else {
         return false;
     };
-    let in_buildsrc =
-        tree.file_name() == Some(OsStr::new("buildSrc")) || is_inside_buildsrc(path, tree);
-    let is_bazel = crate::detector::has_bazel_workspace_marker(tree);
-    let pruned = relative.parent().is_some_and(|parent| {
-        parent.components().any(|component| match component {
-            Component::Normal(name) => {
-                is_pruned_dir(&name.to_string_lossy(), in_buildsrc, is_bazel)
-            }
-            _ => false,
-        })
-    });
-    !pruned && (in_buildsrc || is_tracked_build_file(path, tree) || path.is_dir())
+    place.holds_input(relative) || (place.within(relative).is_some() && path.is_dir())
 }
 
 /// `path` with its existing part canonical, as the collector names files, so a

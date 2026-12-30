@@ -13,7 +13,7 @@ fun bar(x: Any) {}
 
 ## Diagnostics
   (count: 1)
-K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  5:15..5:21    "(name)"
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  5:15..5:21    "(name)"
 
 ## Lexer
 IDENT                        4  "data"

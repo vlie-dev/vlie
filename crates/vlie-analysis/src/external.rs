@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_common::{ContentHash, Diagnostic, DiagnosticKind};
+use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{CheckedFiles, Db, ExternalDiagnostic, Producer, SourceFile};
 
 /// The Vlie code of a key only a running processor produces, by the key
@@ -104,15 +104,20 @@ fn args(kind: DiagnosticKind, entry: &ExternalDiagnostic) -> Vec<SmolStr> {
 /// The outside diagnostics of `file` that are current for its text.
 #[salsa::tracked(returns(clone))]
 pub fn file_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
+    if file.language(db) != Language::Java {
+        return Arc::default();
+    }
+    let id = file.file_id(db);
     for &kind in CAPTURED_KINDS {
-        if vlie_salsa::check_enabled(db, file.file_id(db), kind) {
+        if vlie_salsa::check_enabled(db, id, kind) {
             vlie_common::counters::record_check(kind);
         }
     }
     let Some(external) = db.external_diagnostics() else {
         return Arc::default();
     };
-    let id = file.file_id(db);
+    let text = file.content(db);
+    let content_hash = file.content_hash(db);
     let mut out = Vec::new();
     for entry in external.entries(db).iter() {
         let Some(position) = entry.position.as_ref().filter(|p| p.file == id) else {
@@ -121,13 +126,13 @@ pub fn file_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
         let Some(kind) = captured_kind(&entry.key, entry.error) else {
             continue;
         };
-        if ContentHash::of(file.content(db)) != position.text_hash {
+        if content_hash != position.text_hash {
             continue;
         }
-        let Some(offset) = byte_offset(file.content(db), position) else {
+        let Some(offset) = byte_offset(text, position) else {
             continue;
         };
-        let Some(range) = token_at(file.content(db), offset) else {
+        let Some(range) = token_at(text, offset) else {
             continue;
         };
         out.push(Diagnostic::with_args(kind, range, args(kind, entry)));
@@ -193,8 +198,8 @@ fn token_at(text: &str, offset: usize) -> Option<rowan::TextRange> {
         (offset - c.len_utf8(), offset)
     };
     Some(rowan::TextRange::new(
-        rowan::TextSize::from(start as u32),
-        rowan::TextSize::from(end as u32),
+        rowan::TextSize::try_from(start).ok()?,
+        rowan::TextSize::try_from(end).ok()?,
     ))
 }
 
@@ -207,7 +212,7 @@ fn byte_offset(text: &str, position: &vlie_salsa::ExternalPosition) -> Option<us
             if seen >= units {
                 return Some(at);
             }
-            seen += c.len_utf16() as u32;
+            seen = seen.saturating_add(c.len_utf16() as u32);
         }
         return (seen >= units).then_some(text.len());
     }
@@ -218,7 +223,9 @@ fn byte_offset(text: &str, position: &vlie_salsa::ExternalPosition) -> Option<us
             .nth(position.line as usize - 2)
             .map(|(at, _)| at + 1)?
     };
-    let line = &text[line_start..];
+    let rest = &text[line_start..];
+    let line = rest.split('\n').next().unwrap_or(rest);
+    let line = line.strip_suffix('\r').unwrap_or(line);
     let column = line
         .char_indices()
         .nth(position.column.saturating_sub(1) as usize)
@@ -229,6 +236,7 @@ fn byte_offset(text: &str, position: &vlie_salsa::ExternalPosition) -> Option<us
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vlie_common::ContentHash;
 
     #[test]
     fn a_position_is_read_by_its_utf16_index_or_its_line_and_column() {
@@ -318,5 +326,44 @@ mod tests {
                 vlie_common::Counterpart::Javac(_)
             ));
         }
+    }
+
+    #[test]
+    fn column_past_line_end_clamps_to_same_line() {
+        let text = "line1\nline2\n";
+        let pos = vlie_salsa::ExternalPosition {
+            file: vlie_common::FileId::new(0),
+            line: 1,
+            column: 99,
+            offset_utf16: None,
+            text_hash: vlie_common::ContentHash::of(text),
+        };
+        assert_eq!(byte_offset(text, &pos), Some("line1".len()));
+    }
+
+    #[test]
+    fn file_diagnostics_skips_kotlin_files() {
+        let source = "class Target\n";
+        let (mut db, file) = vlie_salsa::TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let entry = ExternalDiagnostic {
+            key: SmolStr::new("compiler.err.proc.messager"),
+            error: true,
+            message: SmolStr::new("bad"),
+            position: Some(vlie_salsa::ExternalPosition {
+                file: file.file_id(db.db()),
+                line: 1,
+                column: 7,
+                offset_utf16: None,
+                text_hash: ContentHash::of(source),
+            }),
+            module: None,
+            producer: Producer::BuildJavac { processor: None },
+            provenance: SmolStr::new("from javac"),
+        };
+        let input =
+            vlie_salsa::ExternalDiagnostics::new(db.db_mut(), vec![entry].into(), Arc::default());
+        db.db_mut().set_external_diagnostics(input);
+        assert!(file_diagnostics(db.db(), file).is_empty());
     }
 }

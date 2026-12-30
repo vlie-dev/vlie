@@ -49,6 +49,7 @@ pub fn inline_values(
         return Vec::new();
     };
     let body = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let fim = vlie_resolve::file_import_map(db, file);
     let is_enhanced = |switch| {
         vlie_resolve::ResolutionFacts::switch_is_enhanced(
@@ -62,7 +63,7 @@ pub fn inline_values(
     let mut visible = FxHashMap::default();
     for (_, data) in scopes.enclosing(scope) {
         for &binding in &data.bindings {
-            if let Some(&declared) = body.source_map.binding_names.get(binding)
+            if let Some(declared) = body.source_map.binding_name_range_at(binding, body_base)
                 && declared.start() < at_start
             {
                 visible
@@ -74,7 +75,7 @@ pub fn inline_values(
     let inference = vlie_infer::inference(db, func);
     // A captured local belongs to its enclosing function's binding arena.
     // Only offer names the inner body actually captures.
-    for &expr in body.source_map.expr_map.values() {
+    for &expr in body.source_map.expr_sources().map(|(_, id)| id) {
         let Some(DefKind::Local {
             body_owner,
             binding,
@@ -84,7 +85,9 @@ pub fn inline_values(
         };
         if body_owner != func {
             let outer = vlie_hir::function_body(db, body_owner);
-            if let Some(&declared) = outer.source_map.binding_names.get(binding)
+            if let Some(declared) = outer
+                .source_map
+                .binding_name_range_at(binding, vlie_hir::body_base_offset(db, body_owner))
                 && declared.start() < at_start
             {
                 visible
@@ -108,8 +111,8 @@ pub fn inline_values(
             });
         }
     }
-    for (ptr, &expr) in &body.source_map.expr_map {
-        let Some(name_range) = identifier(&root, ptr.range) else {
+    for (ptr, &expr) in body.source_map.expr_sources() {
+        let Some(name_range) = identifier(&root, ptr.file_range(body_base)) else {
             continue;
         };
         if !range.contains_range(name_range) || name_range.start() >= line.end() {
@@ -163,22 +166,18 @@ fn stopped_in<'db>(
     let mut best = None;
     for func in executable_bodies(db, file, root, Some(line)) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let Some(main) = body.body.body_expr else {
             continue;
         };
-        let Some(span) = body
-            .source_map
-            .expr_map_back
-            .get(main)
-            .and_then(Option::as_ref)
-        else {
+        let Some(span) = body.source_map.expr_source(main).and_then(Option::as_ref) else {
             continue;
         };
-        if span.range.intersect(line).is_none() {
+        if span.file_range(body_base).intersect(line).is_none() {
             continue;
         }
-        if let Some((scope, start)) = stop_scope(&body, root, line) {
-            let key = (span.range.len(), start);
+        if let Some((scope, start)) = stop_scope(&body, root, line, body_base) {
+            let key = (span.file_range(body_base).len(), start);
             if best.is_none_or(|(old, _, _)| key < old) {
                 best = Some((key, func, scope));
             }
@@ -191,25 +190,24 @@ fn stop_scope<'db>(
     body: &BodyWithSourceMap<'db>,
     root: &SyntaxNode,
     line: TextRange,
+    body_base: TextSize,
 ) -> Option<(ScopeIdx<'db>, TextSize)> {
     let map = &body.source_map;
     let scopes = &body.scopes;
     let expressions = map
-        .expr_map
-        .iter()
+        .expr_sources()
         .filter(|&(_, id)| !matches!(body.body.exprs[*id], Expr::Block { .. }))
         .map(|(ptr, id)| (ptr, scopes.expr_scopes.get(id).copied()));
     let statements = map
-        .stmt_map
-        .iter()
+        .stmt_sources()
         .map(|(ptr, id)| (ptr, scopes.stmt_scopes.get(id).copied()));
     let first = statements
         .chain(expressions)
         .filter_map(|(ptr, scope)| {
-            let start = identifier_start(root, ptr.range)?;
+            let start = identifier_start(root, ptr.file_range(body_base))?;
             line.contains_inclusive(start).then_some((
                 start,
-                std::cmp::Reverse(ptr.range.len()),
+                std::cmp::Reverse(ptr.file_range(body_base).len()),
                 scope?,
             ))
         })
@@ -219,10 +217,9 @@ fn stop_scope<'db>(
     }
 
     let at = identifier_start(root, line).unwrap_or(line.end());
-    map.expr_map
-        .iter()
+    map.expr_sources()
         .filter_map(|(ptr, &expr)| {
-            if !ptr.range.contains(at) {
+            if !ptr.file_range(body_base).contains(at) {
                 return None;
             }
             let Expr::Block { stmts, tail, .. } = &body.body.exprs[expr] else {
@@ -230,22 +227,21 @@ fn stop_scope<'db>(
             };
             let last = tail
                 .filter(|id| {
-                    map.expr_map_back
-                        .get(*id)
+                    map.expr_source(*id)
                         .and_then(Option::as_ref)
-                        .is_some_and(|p| p.range.end() <= at)
+                        .is_some_and(|p| p.file_range(body_base).end() <= at)
                 })
                 .and_then(|id| scopes.expr_scopes.get(&id))
                 .or_else(|| {
                     stmts.iter().rev().find_map(|id| {
-                        let ptr = map.stmt_map_back.get(*id).and_then(Option::as_ref)?;
-                        (ptr.range.end() <= at)
+                        let ptr = map.stmt_source(*id).and_then(Option::as_ref)?;
+                        (ptr.file_range(body_base).end() <= at)
                             .then(|| scopes.stmt_scopes.get(id))
                             .flatten()
                     })
                 })
                 .or_else(|| scopes.expr_scopes.get(&expr))?;
-            Some((ptr.range.len(), *last))
+            Some((ptr.file_range(body_base).len(), *last))
         })
         .min_by_key(|&(length, _)| length)
         .map(|(_, scope)| (scope, at))

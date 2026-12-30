@@ -342,11 +342,15 @@ pub(super) fn map_candidate_arguments<'db>(
         let Some(mapped_params) = positional_effective(signature) else {
             return (CandidateMapping::Unmapped, None);
         };
+        let vararg_element = signature.params.last().map(|last| {
+            crate::kotlin_view::array_element(ctx.db, ctx.view, *last).unwrap_or(*last)
+        });
         signature.params = mapped_params.clone();
         signature.varargs = false;
         signature.kotlin_mapping = Some(KotlinArgumentMapping {
             omitted_defaults: 0,
             varargs: true,
+            vararg_element,
         });
         return (CandidateMapping::Mapped, Some(mapped_params));
     }
@@ -426,6 +430,7 @@ fn map_arguments_with_mode<'db>(
             candidate.kotlin_mapping = Some(KotlinArgumentMapping {
                 omitted_defaults: 0,
                 varargs: true,
+                vararg_element: Some(element),
             });
         }
         return true;
@@ -518,12 +523,21 @@ fn expand_kotlin_slots<'db>(
         };
         mapped_params.push(ty);
     }
+    let vararg_element = params.iter().position(|p| p.is_vararg).and_then(|p_idx| {
+        let formal = *signature.params.get(p_idx)?;
+        Some(if vararg_is_element {
+            formal
+        } else {
+            crate::kotlin_view::array_element(ctx.db, ctx.view, formal).unwrap_or(formal)
+        })
+    });
     if !ordered_plain {
         signature.params = mapped_params.clone();
         signature.varargs = false;
         signature.kotlin_mapping = Some(KotlinArgumentMapping {
             omitted_defaults,
             varargs: has_vararg,
+            vararg_element,
         });
     }
     (CandidateMapping::Mapped, Some(mapped_params))

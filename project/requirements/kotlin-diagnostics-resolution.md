@@ -13,10 +13,15 @@ revised: 2026-12-19
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/AnonymousObjectClassifierScope.kt,
+  [tests/diagnostics/kotlin/06-resolution/AnnotatedTypeRef_context_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/AnnotatedTypeRef_function_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/AnnotatedTypeRef_plain_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/AnnotatedUnresolvedType.kt,
+  tests/diagnostics/kotlin/06-resolution/AnonymousObjectClassifierScope.kt,
   tests/diagnostics/kotlin/06-resolution/HeaderOnlyNestedNameIsUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/MemberAliasExpansionScope.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderScopeKeepsBodyNames.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_unresolved_type.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_supertype.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_nullable_and_qualified.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_in_bound_and_receiver.kt,
@@ -29,6 +34,7 @@ revised: 2026-12-19
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_of_an_interface.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_as_qualifier.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_receivers_around_local_class.kt,
+  tests/diagnostics/kotlin/06-resolution/QuotedTypeParametersAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt]
 
 When a named Kotlin type reference in a type position is not a type
@@ -74,7 +80,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_provider/kotlin_api.rs,
-  crates/vlie-def/src/type_aliases.rs,
+  crates/vlie-def/src/type_aliases/tests.rs,
   crates/vlie-resolve/src/resolve/tests.rs,
   tests/diagnostics/kotlin/06-resolution/ApiVersionBinaryCallablesUnavailable.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionCompetingOverloads.kt,
@@ -101,6 +107,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/NestedMappingReceivers.kt,
   tests/diagnostics/kotlin/23-exceptions/ThrowableTypeMismatch_catch_throwable_subtype.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_unknown_operand.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-object-argument-missing-member.kt,
@@ -208,6 +215,7 @@ type inference MUST report K06007 FunctionExpected.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/it/kotlin_source_sets.rs, crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferencesInStringParsingAreClean.kt,
@@ -262,7 +270,10 @@ most specific candidate, the type inference MUST report K06008
 OverloadResolutionAmbiguity. An extension whose resolved receiver does
 not accept the parameterized function signature of the actual receiver
 MUST NOT contribute to ambiguity, including function aliases and
-function-type bounds.
+function-type bounds. Semantic analysis reports classifier ambiguity at
+a type, annotation, or context-sensitive type test when the winning
+scope contains multiple distinct classifiers. A conflicting explicit
+import is reported at the import under K03005.
 
 When star imports of a file give a Kotlin classifier name several
 different classes or typealiases and no nearer scope declares it, Vlie
@@ -275,6 +286,9 @@ ambiguous.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/ExpressionExpectedPackageFound_package_in_expression_position.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageSpellingOfComputedReceiverIsClean.kt]
 
 When a Kotlin dotted path in value position names a package as a whole
 and no type, the semantic analysis MUST report K06010

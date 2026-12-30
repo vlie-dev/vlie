@@ -287,11 +287,12 @@ impl Inputs {
                 lv.set_overrides(db).to(self.overrides);
             }
             None => {
-                let lv = vlie_salsa::LanguageVersions::new(
-                    db,
+                let lv = vlie_salsa::LanguageVersions::builder(
                     self.overrides,
                     TargetVersions::default(),
-                );
+                )
+                .durability(vlie_salsa::Durability::HIGH)
+                .new(db);
                 db.set_language_versions(lv);
             }
         }
@@ -300,7 +301,9 @@ impl Inputs {
                 ma.set_by_file(db).to(self.modules);
             }
             None => {
-                let ma = vlie_salsa::ModuleAssignments::new(db, self.modules, BTreeMap::new());
+                let ma = vlie_salsa::ModuleAssignments::builder(self.modules, BTreeMap::new())
+                    .durability(vlie_salsa::Durability::HIGH)
+                    .new(db);
                 db.set_module_assignments(ma);
             }
         }
@@ -310,6 +313,7 @@ impl Inputs {
             }
             None => {
                 let fc = vlie_salsa::FileCompilations::builder(self.compilations, BTreeMap::new())
+                    .durability(vlie_salsa::Durability::HIGH)
                     .new(db);
                 db.set_file_compilations(fc);
             }
@@ -319,7 +323,9 @@ impl Inputs {
                 p.set_by_file(db).to(self.placements);
             }
             None => {
-                let p = vlie_salsa::ModulePlacements::new(db, self.placements);
+                let p = vlie_salsa::ModulePlacements::builder(self.placements)
+                    .durability(vlie_salsa::Durability::HIGH)
+                    .new(db);
                 db.set_module_placements(p);
             }
         }
@@ -328,7 +334,9 @@ impl Inputs {
                 cc.set_incomplete(db).to(self.incomplete);
             }
             None => {
-                let cc = vlie_salsa::ClasspathCompleteness::new(db, self.incomplete);
+                let cc = vlie_salsa::ClasspathCompleteness::builder(self.incomplete)
+                    .durability(vlie_salsa::Durability::HIGH)
+                    .new(db);
                 db.set_classpath_completeness(cc);
             }
         }
@@ -337,7 +345,9 @@ impl Inputs {
                 b.set_unbuilt(db).to(self.unbuilt);
             }
             None => {
-                let b = vlie_salsa::DefaultBuild::new(db, self.unbuilt);
+                let b = vlie_salsa::DefaultBuild::builder(self.unbuilt)
+                    .durability(vlie_salsa::Durability::HIGH)
+                    .new(db);
                 db.set_default_build(b);
             }
         }
@@ -347,7 +357,9 @@ impl Inputs {
             }
             None => {
                 let p =
-                    vlie_salsa::SourcePaths::new(db, BTreeMap::new(), None, self.on_source_path);
+                    vlie_salsa::SourcePaths::builder(BTreeMap::new(), None, self.on_source_path)
+                        .durability(vlie_salsa::Durability::HIGH)
+                        .new(db);
                 db.set_source_paths(p);
             }
         }

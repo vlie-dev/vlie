@@ -29,6 +29,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
+use super::restricted::single_ident;
 use crate::analysis::{
     ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct, reported_after_construct,
 };
@@ -431,6 +432,15 @@ fn array_creation(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
             _ => {}
         }
     }
+    if !node.children_with_tokens().any(|e| e.kind() == L_BRACKET) {
+        // `new int`: javac reports the `[` it expected at the end of the type.
+        let range = node.text_range();
+        out.push(
+            Diagnostic::new(DiagnosticKind::JCreationArgumentsExpected, range)
+                .with_reported_at(range.end()),
+        );
+        return;
+    }
     let initializer = node.children().find(|c| c.kind() == ARRAY_INIT_EXPR);
     let any_dimension = dimensions.iter().any(Option::is_some);
     if any_dimension && let Some(init) = &initializer {
@@ -582,14 +592,33 @@ fn parameter(node: &SyntaxNode, release: vlie_common::JavaVersion, out: &mut Vec
 
 fn record_component(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     use SyntaxKind::*;
-    if let Some(modifier) = node
+    let tokens: Vec<_> = node
         .children_with_tokens()
         .filter_map(|e| e.into_token())
-        .find(|t| is_modifier_keyword(t.kind()))
-    {
+        .filter(|t| !t.kind().is_trivia())
+        .collect();
+    // The parser reads contextual modifiers here as direct tokens, just
+    // like the reserved modifier keywords. A type and the component name
+    // have nodes of their own. Keep the range of the first invalid word,
+    // including the three tokens that spell `non-sealed`.
+    if let Some(range) = tokens.iter().enumerate().find_map(|(i, token)| {
+        if is_modifier_keyword(token.kind()) || token.kind() == IDENT && token.text() == "sealed" {
+            Some(token.text_range())
+        } else if token.kind() == IDENT
+            && token.text() == "non"
+            && let Some(suffix) = tokens.get(i + 1..i + 3)
+            && suffix[0].kind() == MINUS
+            && suffix[1].kind() == IDENT
+            && suffix[1].text() == "sealed"
+        {
+            Some(token.text_range().cover(suffix[1].text_range()))
+        } else {
+            None
+        }
+    }) {
         out.push(Diagnostic::new(
             DiagnosticKind::JRecordComponentModifier,
-            modifier.text_range(),
+            range,
         ));
     }
     // The brackets after the name are what javac points at.
@@ -672,12 +701,11 @@ fn restricted_declaration_name(
     release: vlie_common::JavaVersion,
     out: &mut Vec<Diagnostic>,
 ) {
-    if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::NAME) {
-        let text = name.text().to_string();
-        let text = text.trim();
-        if release.restricts_type_name(text) {
-            push_restricted(name.text_range(), text, out);
-        }
+    let name = node.children().find(|c| c.kind() == SyntaxKind::NAME);
+    if let Some((text, range)) = name.and_then(|name| single_ident(&name))
+        && release.restricts_type_name(&text)
+    {
+        push_restricted(range, &text, out);
     }
 }
 
@@ -691,13 +719,48 @@ fn restricted_type_use(
         .children()
         .filter(|c| c.kind() == SyntaxKind::NAME_REF)
         .collect();
-    if let [only] = refs.as_slice() {
-        let text = only.text().to_string();
-        let text = text.trim();
-        if release.restricts_type_name(text) {
-            push_restricted(only.text_range(), text, out);
-        }
+    if let [only] = refs.as_slice()
+        && let Some((text, range)) = single_ident(only)
+        && release.restricts_type_name(&text)
+    {
+        let diagnostic = Diagnostic::with_args(
+            DiagnosticKind::JRestrictedTypeNotAllowed,
+            range,
+            [text.clone()],
+        );
+        // javac reads `record x` at the start of a variable declaration
+        // as a record header. The missing `(` is found after the declared
+        // name. The CST still keeps the intended variable declaration,
+        // so the edit points to the restricted type and records javac's
+        // position separately.
+        let position = (text == "record"
+            && !node
+                .children()
+                .any(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST))
+        .then(|| record_header_end(node))
+        .flatten();
+        out.push(match position {
+            Some(position) => diagnostic.with_reported_at(position),
+            None => diagnostic,
+        });
     }
+}
+
+fn record_header_end(ty: &SyntaxNode) -> Option<rowan::TextSize> {
+    let decl = ty.parent()?;
+    if !matches!(
+        decl.kind(),
+        SyntaxKind::FIELD_DECL | SyntaxKind::LOCAL_VAR_DECL
+    ) {
+        return None;
+    }
+    let declarator = decl
+        .children()
+        .find(|child| child.kind() == SyntaxKind::DECLARATOR)?;
+    let name = declarator
+        .children()
+        .find(|child| child.kind() == SyntaxKind::NAME)?;
+    single_ident(&name).map(|(_, range)| range.end())
 }
 
 fn type_pattern(node: &SyntaxNode, release: vlie_common::JavaVersion, out: &mut Vec<Diagnostic>) {

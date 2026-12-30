@@ -1,0 +1,19 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=cc25adca50eb8d8c UNRESOLVED_REFERENCE@9:15 UNRESOLVED_REFERENCE@12:18
+//! varies: context parameter with declaration and type annotations
+@Target(AnnotationTarget.VALUE_PARAMETER)
+annotation class P
+
+@Target(AnnotationTarget.TYPE)
+annotation class A
+
+context(@P x: Missing2) //~ K06001
+fun unresolvedContext() {}
+
+context(@P x: @A Missing2B) //~ K06001
+fun unresolvedAnnotatedContext() {}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing2' in type position. Import the type, add the dependency, or correct the name.  9:15..9:23    "Missing2"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing2B' in type position. Import the type, add the dependency, or correct the name.  12:18..12:27  "Missing2B"

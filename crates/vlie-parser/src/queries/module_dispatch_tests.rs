@@ -5,7 +5,7 @@
 //! (REQ-9002, REQ-1682).
 
 use salsa::Setter as _;
-use vlie_common::{ContentHash, FileId, SyntaxKind};
+use vlie_common::{ContentHash, FileId};
 use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
 
 use super::{diet_cst, edit_open_document, full_cst};
@@ -38,12 +38,6 @@ fn add(db: &mut VlieDatabase, id: u32, path: &str, text: &str, language: Languag
 
 fn dump(node: &SyntaxNode) -> String {
     format!("{node:#?}")
-}
-
-fn module_decls(node: &SyntaxNode) -> Vec<SyntaxNode> {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::MODULE_DECL)
-        .collect()
 }
 
 /// The module entry point's tree and errors, or the ordinary one's.
@@ -91,73 +85,28 @@ fn a_descriptor_name_is_its_last_segment_exactly() {
 }
 
 #[test]
-fn both_queries_read_a_descriptor_through_the_module_entry_point() {
-    let mut db = db();
-    for (id, path) in [(1, "module-info.java"), (2, "m/n/module-info.java")] {
-        let sf = add(&mut db, id, path, MODULE, Language::Java);
-        let expected = dump(&parse_java_module(MODULE).tree().syntax().clone());
-        for mode in [ParseMode::Diet, ParseMode::Full] {
-            let (tree, errors) = queried(&db, sf, mode);
-            assert_eq!(tree, expected, "{path} {mode:?}");
-            assert!(errors.is_empty(), "{path} {mode:?}: {errors:?}");
-            assert_eq!(direct(path, MODULE, mode).0, expected, "{path} {mode:?}");
-        }
-    }
-}
-
-#[test]
-fn a_descriptor_and_a_misplaced_declaration_have_one_declaration_shape() {
-    let module = parse_java_module(MODULE).tree().syntax().clone();
-    let ordinary = parse_java(MODULE, ParseMode::Full).tree().syntax().clone();
-    assert_eq!(dump(&module), dump(&ordinary));
-    let [decl] = &module_decls(&module)[..] else {
-        panic!("one module declaration")
-    };
-    let kinds: Vec<_> = decl.children().map(|c| c.kind()).collect();
-    assert_eq!(kinds[0], SyntaxKind::MODIFIER_LIST, "its modifiers lead it");
-    assert_eq!(*kinds.last().unwrap(), SyntaxKind::MODULE_BODY);
-    assert!(
-        decl.children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == "open"),
-        "`open` belongs to the declaration"
-    );
-}
-
-#[test]
-fn the_same_text_under_another_name_is_an_ordinary_unit() {
-    // The module entry point reads the type after the module as one fault.
+fn non_source_paths_use_the_ordinary_unit_entry_point() {
     let text = "module m { } class A { }";
     let mut db = db();
-    for (id, path) in [
-        (1, "Module.java"),
-        (2, "module-info.jav"),
-        (3, "module-info.java.bak"),
-        (4, "src/package-info.java"),
-        (5, ""),
-    ] {
+    // Such paths need explicit language metadata, which the source-fixture
+    // loader cannot provide for a non-Java extension or an absent filename.
+    for (id, path) in [(1, ""), (2, "module-info.jav"), (3, "module-info.java.bak")] {
         let sf = add(&mut db, id, path, text, Language::Java);
-        let ordinary = dump(&parse_java(text, ParseMode::Full).tree().syntax().clone());
-        assert_eq!(queried(&db, sf, ParseMode::Full).0, ordinary, "{path:?}");
-        assert!(ordinary.contains("CLASS_DECL"));
-    }
-    let as_module = dump(&parse_java_module(text).tree().syntax().clone());
-    assert!(!as_module.contains("CLASS_DECL"));
-}
-
-#[test]
-fn a_misplaced_declaration_stays_a_declaration_of_the_ordinary_unit() {
-    let text = "module m { }";
-    let mut db = db();
-    let sf = add(&mut db, 1, "Other.java", text, Language::Java);
-    for mode in [ParseMode::Diet, ParseMode::Full] {
-        let result = if mode == ParseMode::Diet {
-            diet_cst(&db, sf)
-        } else {
-            full_cst(&db, sf)
-        };
-        assert_eq!(module_decls(&result.cst()).len(), 1, "{mode:?}");
-        assert!(result.errors.is_empty());
+        for mode in [ParseMode::Diet, ParseMode::Full] {
+            let ordinary_parse = parse_java(text, mode);
+            let ordinary = dump(ordinary_parse.tree().syntax());
+            let errors: Vec<_> = ordinary_parse
+                .errors()
+                .iter()
+                .map(|error| error.code().to_owned())
+                .collect();
+            assert!(ordinary.contains("CLASS_DECL"), "{path:?}, {mode:?}");
+            assert_eq!(
+                queried(&db, sf, mode),
+                (ordinary, errors),
+                "{path:?}, {mode:?}"
+            );
+        }
     }
 }
 
@@ -176,13 +125,6 @@ fn a_descriptor_only_in_java_takes_the_module_entry_point() {
         dump(&full_cst(&db, sf).cst()),
         dump(&kotlin.tree().syntax().clone())
     );
-}
-
-#[test]
-fn a_descriptor_diet_request_reads_the_whole_descriptor() {
-    let mut db = db();
-    let sf = add(&mut db, 1, "m/module-info.java", MODULE, Language::Java);
-    assert_eq!(diet_cst(&db, sf), full_cst(&db, sf));
 }
 
 #[test]

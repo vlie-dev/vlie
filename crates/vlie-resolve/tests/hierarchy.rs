@@ -283,6 +283,70 @@ fn kotlin_nested_class_expands_enclosing_typealias() {
 }
 
 #[test]
+fn kotlin_nested_headers_resolve_aliases_and_captured_type_arguments() {
+    use vlie_def::SupertypeTypeArg as Arg;
+    let before = "package p
+class Payload
+open class Base<T>
+typealias Result = Payload
+typealias AliasBase = Base<Payload>
+class Outer<Result, AliasBase> {
+    class Nested : AliasBase()
+    class Argument : Base<Result>()
+    inner class Captured : Base<Result>()
+}
+class Invalid<AliasBase> : AliasBase()";
+    let after = before.replace("class Argument", "inner class Argument");
+    let mut fixture = TestDb::new();
+    let (source, _) = fixture.add_kotlin(before);
+    fixture.seal_workspace();
+    let check = |db: &dyn Db, argument_captured: bool| {
+        let outer = ty(db, "p", "Outer");
+        let base = ty(db, "p", "Base");
+        let payload = ty(db, "p", "Payload");
+        let invalid = ty(db, "p", "Invalid");
+        assert_eq!(resolved_superclass(db, invalid), None);
+        assert!(
+            vlie_def::type_decl(db, invalid)
+                .supertype_type_args(db, base)
+                .is_empty()
+        );
+        for (name, captured) in [
+            ("Nested", false),
+            ("Argument", argument_captured),
+            ("Captured", true),
+        ] {
+            let owner = nested(db, outer, name).unwrap();
+            assert_eq!(resolved_superclass(db, owner), Some(base), "{name}");
+            let args = vlie_def::type_decl(db, owner).supertype_type_args(db, base);
+            if captured {
+                assert_eq!(
+                    &*args,
+                    &[Arg::EnclosingTypeParam {
+                        owner: outer,
+                        index: 0
+                    }],
+                    "{name}"
+                );
+            } else {
+                assert!(
+                    matches!(&*args, [Arg::Stated { ty, .. }] if matches!(&**ty, Arg::Concrete(tid, _, _) if *tid == payload)),
+                    "{name}: {args:?}"
+                );
+            }
+        }
+    };
+    check(fixture.db(), false);
+    fixture.set_file_text(source, &after);
+    check(fixture.db(), true);
+
+    let mut fresh = TestDb::new();
+    fresh.add_kotlin(&after);
+    fresh.seal_workspace();
+    check(fresh.db(), true);
+}
+
+#[test]
 fn java_implicit_roots_follow_declaration_kind() {
     let mut db = TestDb::new();
     db.add_java("package java.lang; public class Object {}");

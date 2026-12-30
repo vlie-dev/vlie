@@ -107,7 +107,7 @@ pub(super) fn implicit_it<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Option<ImplicitIt<'db>> {
-    let lambda = *ctx.kotlin_sites().implicit_it.get(&expr)?;
+    let lambda = *ctx.kotlin_sites().implicit_it(&expr)?;
     named_in(ctx, lambda, ctx.bwsm.scopes.scope_of(expr))
 }
 
@@ -221,7 +221,7 @@ pub(super) fn call_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Vec<CallCandidate<'db>> {
-    let Some(&lambda) = ctx.kotlin_sites().implicit_it.get(&expr) else {
+    let Some(&lambda) = ctx.kotlin_sites().implicit_it(&expr) else {
         return Vec::new();
     };
     candidates_at(ctx, ctx.bwsm.scopes.scope_of(expr), lambda)
@@ -375,7 +375,7 @@ fn is_declared_around<'db>(
 /// the class's members names too. `it` is never assigned, so its smart casts
 /// there hold in the members.
 pub(super) fn record_at_class<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
-    let Some(&lambda) = ctx.kotlin_sites().class_lambdas.get(&class) else {
+    let Some(&lambda) = ctx.kotlin_sites().class_lambda(&class) else {
         return;
     };
     let scope = vlie_resolve::capture_scope(&ctx.bwsm, class);

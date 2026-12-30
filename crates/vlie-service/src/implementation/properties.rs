@@ -175,50 +175,7 @@ fn projected_setter_type(
 /// The JVM erasure of an inferred property type. Keep primitives, arrays,
 /// and JVM-mapped Kotlin classes distinct when the source omits a type.
 fn inferred_erasure(db: &dyn Db, ty: Type<'_>) -> Option<String> {
-    match ty.kind(db) {
-        TypeKind::Primitive(p) => Some(
-            crate::moniker::kotlin_primitive(p.kotlin_name())?
-                .0
-                .to_string(),
-        ),
-        TypeKind::Array(element) => Some(format!("[{}", inferred_erasure(db, *element)?)),
-        TypeKind::Applied { base, args, .. } => {
-            let fqn = base.fqn(db);
-            if fqn.package == "kotlin" {
-                let name = fqn.class_path.last()?.as_str();
-                if let Some((letter, boxed)) = crate::moniker::kotlin_primitive(name) {
-                    return Some(if ty.nullability(db) == vlie_types::Nullability::NotNull {
-                        letter.to_string()
-                    } else {
-                        format!("Ljava/lang/{boxed};")
-                    });
-                }
-                if name == "Array" {
-                    let component = args.first()?.inner()?;
-                    let erased = inferred_erasure(db, component)?;
-                    let boxed = vlie_types::PrimitiveType::ALL.into_iter().find(|p| {
-                        crate::moniker::kotlin_primitive(p.kotlin_name())
-                            .is_some_and(|(letter, _)| erased == letter.to_string())
-                    });
-                    return Some(match boxed {
-                        Some(p) => format!("[L{};", p.boxed_class_name().replace('.', "/")),
-                        None => format!("[{erased}"),
-                    });
-                }
-                if let Some(primitive) = name
-                    .strip_suffix("Array")
-                    .and_then(vlie_types::PrimitiveType::from_kotlin_name)
-                {
-                    return Some(format!(
-                        "[{}",
-                        crate::moniker::kotlin_primitive(primitive.kotlin_name())?.0
-                    ));
-                }
-            }
-            Some(format!("L{};", binary_name(db, *base)))
-        }
-        _ => None,
-    }
+    crate::moniker::type_descriptor(db, ty, false)
 }
 
 fn unresolved_erasure(db: &dyn Db, owner: TypeId<'_>, ty: &vlie_def::TypeRef) -> bool {

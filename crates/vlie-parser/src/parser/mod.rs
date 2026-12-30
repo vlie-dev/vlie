@@ -6,13 +6,12 @@
 //! Provides the shared parser framework that Java and Kotlin parsers build upon.
 //! Produces lossless Rowan green trees via an event-based architecture.
 
-pub mod core;
-pub mod diagnostic;
-pub mod event;
-pub mod marker;
+pub(crate) mod core;
+mod event;
+pub(crate) mod marker;
 pub mod reparse;
-pub mod token_source;
-pub mod tree_sink;
+mod token_source;
+mod tree_sink;
 
 pub(crate) mod java;
 pub(crate) mod kotlin;
@@ -32,8 +31,9 @@ use crate::ast::java::SourceFile;
 use crate::ast::kotlin::KtSourceFile;
 use crate::lexer::Lexed;
 
-use diagnostic::DiagnosticKind;
 pub use vlie_common::Diagnostic;
+use vlie_common::DiagnosticKind;
+pub use vlie_common::is_java_module_info_path;
 
 // === Parse Mode ===
 
@@ -46,22 +46,6 @@ pub enum ParseMode {
     /// Diet parse: method/function bodies replaced with `BLOCK_STUB` or
     /// `EXPRESSION_BODY_STUB`. Structural declarations are fully parsed.
     Diet,
-}
-
-/// Language for unified gold file testing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Language {
-    Java,
-    Kotlin,
-}
-
-impl Language {
-    pub fn extension(&self) -> &'static str {
-        match self {
-            Language::Java => "java.gold",
-            Language::Kotlin => "kt.gold",
-        }
-    }
 }
 
 // === Rowan Language Definition ===
@@ -358,45 +342,74 @@ const KOTLIN_PARSER_CODES: &[DiagnosticKind] = &[
 
 // === Parse Entry Points ===
 
-/// Which grammar a Java parse starts from.
+/// How a parse reads its tokens: the grammar production it starts from, and
+/// what a token that production leaves unread is reported as. `None` keeps
+/// such a token in the root without an error, for a fragment of a file.
 #[derive(Clone, Copy)]
-enum JavaEntry {
-    /// An ordinary compilation unit.
-    CompilationUnit,
-    /// A `module-info.java` descriptor.
-    ModuleDescriptor,
+struct Entry {
+    grammar: fn(&mut core::Parser),
+    unread: Option<DiagnosticKind>,
 }
 
-impl JavaEntry {
-    /// The grammar production for this entry point.
-    fn parse(self, p: &mut core::Parser) {
-        match self {
-            Self::CompilationUnit => java::declarations::parse_compilation_unit(p),
-            Self::ModuleDescriptor => java::module_info::parse_module_file(p),
+/// An ordinary Java compilation unit.
+const COMPILATION_UNIT: Entry = Entry {
+    grammar: java::declarations::parse_compilation_unit,
+    unread: Some(DiagnosticKind::JUnexpectedInDeclaration),
+};
+
+/// A `module-info.java` descriptor.
+const MODULE_DESCRIPTOR: Entry = Entry {
+    grammar: java::module_info::parse_module_file,
+    unread: Some(DiagnosticKind::JUnexpectedInModule),
+};
+
+/// A Kotlin source file.
+const KOTLIN_FILE: Entry = Entry {
+    grammar: kotlin::declarations::parse_source_file,
+    unread: Some(DiagnosticKind::KUnexpectedInDeclaration),
+};
+
+/// A Kotlin script.
+const KOTLIN_SCRIPT: Entry = Entry {
+    grammar: kotlin::declarations::parse_script_file,
+    unread: Some(DiagnosticKind::KUnexpectedInDeclaration),
+};
+
+/// Run `entry` over the whole of `lexed`: the grammar, every token it leaves
+/// unread, the tree sink and the event accounting. Every parse of a file or a
+/// fragment ends here, so none can drop text the grammar didn't read.
+fn run<T: AstNode>(
+    mut p: core::Parser,
+    source: &str,
+    lexed: &Lexed,
+    root: SyntaxKind,
+    entry: Entry,
+    codes: &[DiagnosticKind],
+) -> Parse<T> {
+    let m = p.start();
+    (entry.grammar)(&mut p);
+    // The grammar can stop early, such as when it runs out of fuel.
+    while p.has_remaining_tokens() {
+        p.refuel();
+        match entry.unread {
+            Some(kind) => p.error_and_bump_diagnostic(kind),
+            None => p.bump(),
         }
     }
+    m.complete(&mut p, root);
 
-    /// What a token the grammar leaves unread is reported as.
-    fn unread(self) -> DiagnosticKind {
-        match self {
-            Self::CompilationUnit => DiagnosticKind::JUnexpectedInDeclaration,
-            Self::ModuleDescriptor => DiagnosticKind::JUnexpectedInModule,
-        }
+    let events = p.finish();
+    crate::counters::PARSE_EVENTS.add(events.len() as u64);
+    vlie_common::counters::record_stage(codes, events.len() as u64);
+    let token_source = token_source::TokenSource::from_lexed(lexed, source);
+    let (green, errors) = tree_sink::TreeSink::new(token_source, source, events).finish();
+
+    Parse {
+        green,
+        errors: errors.into(),
+        _phantom: PhantomData,
     }
 }
-
-/// Whether `path` names a Java module descriptor: its last `/`-separated
-/// segment is exactly `module-info.java` (JLS 7.7).
-///
-/// This is the one rule that picks the module entry point; the file name
-/// alone decides it, as `module` and every directive word are contextual and
-/// no lookahead could tell them from identifiers.
-pub fn is_java_module_info_path(path: &str) -> bool {
-    path.rsplit('/').next() == Some(JAVA_MODULE_INFO_FILE_NAME)
-}
-
-/// The file name of a Java module descriptor.
-const JAVA_MODULE_INFO_FILE_NAME: &str = "module-info.java";
 
 /// Parse a Java source file.
 ///
@@ -405,7 +418,7 @@ const JAVA_MODULE_INFO_FILE_NAME: &str = "module-info.java";
 /// known.
 pub fn parse_java(source: &str, mode: ParseMode) -> Parse<SourceFile> {
     let lexed = crate::lexer::java::token_stream(source).into();
-    parse_java_from(source, &lexed, mode, JavaEntry::CompilationUnit)
+    parse_java_from(source, &lexed, mode, COMPILATION_UNIT)
 }
 
 /// Parse a Java source file named `path`.
@@ -426,9 +439,9 @@ pub(crate) fn parse_java_at_lexed(
     mode: ParseMode,
 ) -> Parse<SourceFile> {
     if is_java_module_info_path(path) {
-        parse_java_from(source, lexed, ParseMode::Full, JavaEntry::ModuleDescriptor)
+        parse_java_from(source, lexed, ParseMode::Full, MODULE_DESCRIPTOR)
     } else {
-        parse_java_from(source, lexed, mode, JavaEntry::CompilationUnit)
+        parse_java_from(source, lexed, mode, COMPILATION_UNIT)
     }
 }
 
@@ -440,270 +453,88 @@ pub(crate) fn parse_java_at_lexed(
 /// [`ParseMode::Full`].
 pub fn parse_java_module(source: &str) -> Parse<SourceFile> {
     let lexed = crate::lexer::java::token_stream(source).into();
-    parse_java_from(source, &lexed, ParseMode::Full, JavaEntry::ModuleDescriptor)
+    parse_java_from(source, &lexed, ParseMode::Full, MODULE_DESCRIPTOR)
 }
 
-/// The Java parse shared by every entry point: the lexer's faults, the
-/// grammar from `entry`, the tokens it leaves unread, the tree sink and the
-/// event accounting.
+/// The Java parse shared by every entry point: one error per fault, with the
+/// lexer's faults known, then [`run`].
 fn parse_java_from(
     source: &str,
     lexed: &Lexed,
     mode: ParseMode,
-    entry: JavaEntry,
+    entry: Entry,
 ) -> Parse<SourceFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-    use crate::lexer;
-
-    let token_source = TokenSource::from_lexed(lexed, source);
-    let mut p = Parser::new(token_source, mode);
-    p.report_one_error_per_fault(lexer::java::lexer_faults(&lexed.diagnostics));
-
-    let m = p.start();
-    entry.parse(&mut p);
-    // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
-    if p.has_remaining_tokens() {
-        p.refuel();
-        while !p.at_end() {
-            p.error_and_bump_diagnostic(entry.unread());
-        }
-    }
-    m.complete(&mut p, JAVA_FILE_KIND);
-
-    let events = p.finish();
-    crate::counters::PARSE_EVENTS.add(events.len() as u64);
-    vlie_common::counters::record_stage(JAVA_PARSER_CODES, events.len() as u64);
-    let token_source = TokenSource::from_lexed(lexed, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
+    let tokens = token_source::TokenSource::from_lexed(lexed, source);
+    let mut p = core::Parser::new(tokens, mode);
+    p.report_one_error_per_fault(crate::lexer::java::lexer_faults(&lexed.diagnostics));
+    run(p, source, lexed, JAVA_FILE_KIND, entry, JAVA_PARSER_CODES)
 }
 
-/// Parse a Java type reference (for testing).
+/// Parse a fragment of Java with `grammar`. The root is a `SOURCE_FILE`, and
+/// tokens after the fragment are left bare in it.
+fn parse_java_fragment(source: &str, grammar: fn(&mut core::Parser)) -> Parse<SourceFile> {
+    let lexed = crate::lexer::java::token_stream(source).into();
+    let entry = Entry {
+        grammar,
+        unread: None,
+    };
+    parse_java_from(source, &lexed, ParseMode::Full, entry)
+}
+
+/// Parse a Java type reference, such as one a documentation comment names.
 ///
 /// Wraps the parsed type in a SOURCE_FILE root node.
 /// Remaining tokens after the type are left as bare tokens in the root.
 pub fn parse_java_type(source: &str) -> Parse<SourceFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-    use crate::lexer;
-
-    let lex_output = lexer::java::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-    p.report_one_error_per_fault(lexer::java::lexer_faults(&lex_output.diagnostics));
-
-    let m = p.start();
-    java::types::parse_type(&mut p);
-    // Consume any remaining tokens (e.g., trailing whitespace)
-    while !p.at_end() {
-        p.bump();
-    }
-    m.complete(&mut p, JAVA_FILE_KIND);
-
-    let events = p.finish();
-    crate::counters::PARSE_EVENTS.add(events.len() as u64);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
+    parse_java_fragment(source, |p| {
+        java::types::parse_type(p);
+    })
 }
 
-/// Parse Java type parameters `<T, U extends Bound>` (for testing).
-pub fn parse_java_type_params(source: &str) -> Parse<SourceFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-    use crate::lexer;
-
-    let lex_output = lexer::java::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-    p.report_one_error_per_fault(lexer::java::lexer_faults(&lex_output.diagnostics));
-
-    let m = p.start();
-    if p.at(SyntaxKind::LT) {
-        java::types::parse_type_param_list(&mut p);
-    }
-    while !p.at_end() {
-        p.bump();
-    }
-    m.complete(&mut p, JAVA_FILE_KIND);
-
-    let events = p.finish();
-    crate::counters::PARSE_EVENTS.add(events.len() as u64);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
-}
-
-/// Parse a Java expression (for testing).
-pub fn parse_java_expr(source: &str) -> Parse<SourceFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-    use crate::lexer;
-
-    let lex_output = lexer::java::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-    p.report_one_error_per_fault(lexer::java::lexer_faults(&lex_output.diagnostics));
-
-    let m = p.start();
-    java::expressions::parse_expr(&mut p);
-    while !p.at_end() {
-        p.bump();
-    }
-    m.complete(&mut p, JAVA_FILE_KIND);
-
-    let events = p.finish();
-    crate::counters::PARSE_EVENTS.add(events.len() as u64);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
-}
-
-/// Parse a Kotlin type reference (for testing).
-///
-/// Wraps the parsed type in a KT_SOURCE_FILE root node.
-pub fn parse_kotlin_type(source: &str) -> Parse<KtSourceFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-    use crate::lexer;
-
-    let lex_output = lexer::kotlin::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-
-    let m = p.start();
-    kotlin::types::parse_type(&mut p);
-    while !p.at_end() {
-        p.bump();
-    }
-    m.complete(&mut p, KOTLIN_FILE_KIND);
-
-    let events = p.finish();
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
-}
-
-/// Parse a Kotlin expression (for testing).
-///
-/// Wraps the parsed expression in a KT_SOURCE_FILE root node.
-pub fn parse_kotlin_expr(source: &str) -> Parse<KtSourceFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-    use crate::lexer;
-
-    let lex_output = lexer::kotlin::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-
-    let m = p.start();
-    kotlin::expressions::parse_expr(&mut p);
-    while !p.at_end() {
-        p.bump();
-    }
-    m.complete(&mut p, KOTLIN_FILE_KIND);
-
-    let events = p.finish();
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
-}
-
-/// Parse a Kotlin source file, producing only events (no green tree).
-/// Returns the number of events produced. Used for benchmarking the parser
-/// in isolation, excluding rowan's NodeCache/CST construction overhead.
-pub fn parse_kotlin_raw(source: &str) -> usize {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use crate::lexer;
-
-    let lex_output = lexer::kotlin::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-
-    let m = p.start();
-    kotlin::declarations::parse_source_file(&mut p);
-    // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
-    if p.has_remaining_tokens() {
-        p.refuel();
-        while !p.at_end() {
-            p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+/// Parse Java type parameters `<T, U extends Bound>`.
+#[cfg(test)]
+pub(crate) fn parse_java_type_params(source: &str) -> Parse<SourceFile> {
+    parse_java_fragment(source, |p| {
+        if p.at(SyntaxKind::LT) {
+            java::types::parse_type_param_list(p);
         }
-    }
-    m.complete(&mut p, KOTLIN_FILE_KIND);
-
-    let events = p.finish();
-    events.len()
+    })
 }
 
-/// Parse a Java source file, producing only events (no green tree).
-/// Returns the number of events produced. Used for benchmarking the parser
-/// in isolation, excluding rowan's NodeCache/CST construction overhead.
-pub fn parse_java_raw(source: &str) -> usize {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use crate::lexer;
+/// Parse a Java expression.
+#[cfg(test)]
+pub(crate) fn parse_java_expr(source: &str) -> Parse<SourceFile> {
+    parse_java_fragment(source, |p| {
+        java::expressions::parse_expr(p);
+    })
+}
 
-    let lex_output = lexer::java::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
-    let mut p = Parser::new(token_source, ParseMode::Full);
-    p.report_one_error_per_fault(lexer::java::lexer_faults(&lex_output.diagnostics));
+/// Parse a fragment of Kotlin with `grammar`. The root is a `KT_SOURCE_FILE`,
+/// and tokens after the fragment are left bare in it.
+#[cfg(test)]
+fn parse_kotlin_fragment(source: &str, grammar: fn(&mut core::Parser)) -> Parse<KtSourceFile> {
+    let lexed = crate::lexer::kotlin::token_stream(source).into();
+    let entry = Entry {
+        grammar,
+        unread: None,
+    };
+    parse_kotlin_from(source, &lexed, ParseMode::Full, entry)
+}
 
-    let m = p.start();
-    java::declarations::parse_compilation_unit(&mut p);
-    if p.has_remaining_tokens() {
-        p.refuel();
-        while !p.at_end() {
-            p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
-        }
-    }
-    m.complete(&mut p, JAVA_FILE_KIND);
+/// Parse a Kotlin type reference.
+#[cfg(test)]
+pub(crate) fn parse_kotlin_type(source: &str) -> Parse<KtSourceFile> {
+    parse_kotlin_fragment(source, |p| {
+        kotlin::types::parse_type(p);
+    })
+}
 
-    let events = p.finish();
-    events.len()
+/// Parse a Kotlin expression.
+#[cfg(test)]
+pub(crate) fn parse_kotlin_expr(source: &str) -> Parse<KtSourceFile> {
+    parse_kotlin_fragment(source, |p| {
+        kotlin::expressions::parse_expr(p);
+    })
 }
 
 /// Parse a Kotlin source file.
@@ -725,7 +556,7 @@ pub(crate) fn parse_kotlin_lexed(
     lexed: &Lexed,
     mode: ParseMode,
 ) -> Parse<KtSourceFile> {
-    parse_kotlin_with(source, lexed, mode, kotlin::declarations::parse_source_file)
+    parse_kotlin_from(source, lexed, mode, KOTLIN_FILE)
 }
 
 /// [`parse_kotlin_script`] over `lexed`, the Kotlin lex of `source`.
@@ -734,45 +565,26 @@ pub(crate) fn parse_kotlin_script_lexed(
     lexed: &Lexed,
     mode: ParseMode,
 ) -> Parse<KtSourceFile> {
-    parse_kotlin_with(source, lexed, mode, kotlin::declarations::parse_script_file)
+    parse_kotlin_from(source, lexed, mode, KOTLIN_SCRIPT)
 }
 
-fn parse_kotlin_with(
+/// The Kotlin parse shared by every entry point.
+fn parse_kotlin_from(
     source: &str,
     lexed: &Lexed,
     mode: ParseMode,
-    parse_file: fn(&mut self::core::Parser),
+    entry: Entry,
 ) -> Parse<KtSourceFile> {
-    use self::core::Parser;
-    use self::token_source::TokenSource;
-    use self::tree_sink::TreeSink;
-
-    let token_source = TokenSource::from_lexed(lexed, source);
-    let mut p = Parser::new(token_source, mode);
-
-    let m = p.start();
-    parse_file(&mut p);
-    // Drain any remaining tokens (e.g., if fuel was exhausted and parser stopped early).
-    if p.has_remaining_tokens() {
-        p.refuel();
-        while !p.at_end() {
-            p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
-        }
-    }
-    m.complete(&mut p, KOTLIN_FILE_KIND);
-
-    let events = p.finish();
-    crate::counters::PARSE_EVENTS.add(events.len() as u64);
-    vlie_common::counters::record_stage(KOTLIN_PARSER_CODES, events.len() as u64);
-    let token_source = TokenSource::from_lexed(lexed, source);
-    let sink = TreeSink::new(token_source, source, events);
-    let (green, errors) = sink.finish();
-
-    Parse {
-        green,
-        errors: errors.into(),
-        _phantom: PhantomData,
-    }
+    let tokens = token_source::TokenSource::from_lexed(lexed, source);
+    let p = core::Parser::new(tokens, mode);
+    run(
+        p,
+        source,
+        lexed,
+        KOTLIN_FILE_KIND,
+        entry,
+        KOTLIN_PARSER_CODES,
+    )
 }
 
 #[cfg(test)]
@@ -782,18 +594,17 @@ mod tests {
     use vlie_common::SyntaxKind;
 
     use super::core::Parser;
-    use super::diagnostic::DiagnosticKind;
     use super::event::Event;
     use super::token_source::TokenSource;
     use super::tree_sink::TreeSink;
     use super::*;
     use crate::lexer;
 
-    /// Run `f` on a thread with the stack analysis workers get, since the test
-    /// harness's default thread stack is smaller than the depth budget needs.
-    fn on_worker_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    /// Run `f` on a default-size (2 MiB) thread stack, independent of any
+    /// `RUST_MIN_STACK` override in the test environment.
+    pub(super) fn on_default_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
         std::thread::Builder::new()
-            .stack_size(vlie_common::depth::stack_size())
+            .stack_size(2 * 1024 * 1024)
             .spawn(f)
             .unwrap()
             .join()
@@ -811,7 +622,7 @@ mod tests {
             "(".repeat(depth),
             ")".repeat(depth)
         );
-        let (kinds, text) = on_worker_stack(move || {
+        let (kinds, text) = on_default_stack(move || {
             let parse = parse_java(&source, ParseMode::Full);
             let kinds: Vec<_> = parse.errors().iter().map(|d| d.kind).collect();
             let text = crate::AstNode::syntax(&parse.tree()).text().to_string();
@@ -834,7 +645,7 @@ mod tests {
             "default -> { ".repeat(depth),
             "}".repeat(depth)
         );
-        let (blocks, lossless) = on_worker_stack(move || {
+        let (blocks, lossless) = on_default_stack(move || {
             let parse = parse_java(&source, ParseMode::Full);
             let root = crate::AstNode::syntax(&parse.tree()).clone();
             let blocks = root
@@ -853,7 +664,7 @@ mod tests {
     fn kotlin_nesting_past_the_budget_reports_the_limit() {
         let depth = vlie_common::depth::MAX_DEPTH as usize * 3;
         let source = format!("val x = {}1{}\n", "(".repeat(depth), ")".repeat(depth));
-        let kinds = on_worker_stack(move || {
+        let kinds = on_default_stack(move || {
             let parse = parse_kotlin(&source, ParseMode::Full);
             parse.errors().iter().map(|d| d.kind).collect::<Vec<_>>()
         });
@@ -870,7 +681,7 @@ mod tests {
             "class A {{ String s = {}; }}",
             vec!["\"a\""; terms].join(" + ")
         );
-        let kinds = on_worker_stack(move || {
+        let kinds = on_default_stack(move || {
             let parse = parse_java(&source, ParseMode::Full);
             parse.errors().iter().map(|d| d.kind).collect::<Vec<_>>()
         });
@@ -978,6 +789,31 @@ mod tests {
             assert_eq!(p.current(), SyntaxKind::IDENT);
         }
         assert_eq!(p.current(), SyntaxKind::EOF);
+    }
+
+    #[test]
+    fn a_grammar_that_runs_out_of_fuel_loses_no_text() {
+        fn stalled(p: &mut Parser) {
+            while p.current() != SyntaxKind::EOF {}
+        }
+        let source = "class A { /* a */ int x; } // end";
+        for unread in [None, COMPILATION_UNIT.unread] {
+            let entry = Entry {
+                grammar: stalled,
+                unread,
+            };
+            let lexed = lexer::java::token_stream(source).into();
+            let java = parse_java_from(source, &lexed, ParseMode::Full, entry);
+            assert_eq!(java.tree().syntax().text().to_string(), source);
+        }
+        let entry = Entry {
+            grammar: stalled,
+            ..KOTLIN_FILE
+        };
+        let source = "val a = \"$b\" /* c */";
+        let lexed = lexer::kotlin::token_stream(source).into();
+        let kotlin = parse_kotlin_from(source, &lexed, ParseMode::Full, entry);
+        assert_eq!(kotlin.tree().syntax().text().to_string(), source);
     }
 
     #[test]
@@ -1300,7 +1136,10 @@ mod tests {
     fn recovery_skip_halts_at_the_token_budget() {
         let source = format!("{}b ;", "a ".repeat(120));
         let (wrapped, at_semicolon) = skip_to_semicolon(&source);
-        assert_eq!(wrapped.len(), super::core::MAX_RECOVERY_TOKENS as usize);
+        assert_eq!(
+            wrapped.len(),
+            super::core::recovery::MAX_RECOVERY_TOKENS as usize
+        );
         assert!(!at_semicolon);
     }
 }

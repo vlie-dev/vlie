@@ -1,0 +1,13 @@
+## Source
+// hello world
+/* outer /* inner */ end */after
+/** doc */
+
+## Lexer
+LINE_COMMENT                14  "// hello world"
+NEWLINE                      1  "\n"
+BLOCK_COMMENT               27  "/* outer /* inner */ end */"
+IDENT                        5  "after"
+NEWLINE                      1  "\n"
+DOC_COMMENT                 10  "/** doc */"
+NEWLINE                      1  "\n"

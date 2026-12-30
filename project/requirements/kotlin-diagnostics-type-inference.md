@@ -67,7 +67,8 @@ of the recursive read supplies a type to other uses.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_binary-nothing-return.kt,
+  [tests/diagnostics/kotlin/10-type-inference/ImplicitNothingBodySpacingIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_binary-nothing-return.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_class-method-throw-body.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_implicit-nothing-call-bodies-are-flagged.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_object-expression-member-nothing-body.kt,

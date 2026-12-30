@@ -1,37 +1,139 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Property tests proving formatter idempotency (`REQ-1420`) and lossless
-//! comment preservation (`REQ-1421`, `REQ-8203`) across generated Java and
-//! Kotlin programs, and byte-identical `ERROR` region preservation on broken
-//! sources (`REQ-1422`).
+//! Properties of whole-file formatting (`REQ-1420`, `REQ-1421`, `REQ-1422`,
+//! `REQ-8203`): the code and comments stay, and formatting is idempotent, for
+//! generated programs and for every fixture with a comment, other whitespace
+//! or a cut at each of its token boundaries.
+
+mod support;
 
 use proptest::prelude::*;
+use support::{fixtures, format_lossless, language, parse};
 use vlie_common::{Language, SyntaxKind};
 use vlie_formatter::comments::Comments;
 use vlie_formatter::{FormatOptions, IndentStyle, format_source};
-use vlie_parser::{ParseMode, SyntaxNode};
+use vlie_parser::{SyntaxNode, SyntaxToken};
 
-fn comment_texts(source: &str, language: Language) -> Vec<String> {
-    let green = match language {
-        Language::Java => vlie_parser::parse_java(source, ParseMode::Full)
-            .green()
-            .clone(),
-        _ => vlie_parser::parse_kotlin(source, ParseMode::Full)
-            .green()
-            .clone(),
-    };
-    let root = SyntaxNode::new_root(green);
-    root.descendants_with_tokens()
-        .filter_map(|el| el.into_token())
-        .filter(|tok| {
-            matches!(
-                tok.kind(),
-                SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT
-            )
+/// The tokens of `source` that code can be inserted before: all but trivia and
+/// the parts of Kotlin strings.
+fn code_tokens(name: &str, source: &str) -> Vec<SyntaxToken> {
+    parse(name, source)
+        .descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .filter(|token| !token.kind().is_trivia() && token.kind() != SyntaxKind::EOF)
+        .filter(|token| {
+            !token
+                .parent_ancestors()
+                .any(|node| node.kind() == SyntaxKind::KT_STRING_TEMPLATE_EXPR)
         })
-        .map(|tok| tok.text().replace("\r\n", "\n"))
         .collect()
+}
+
+fn is_valid(name: &str, source: &str) -> bool {
+    !parse(name, source)
+        .descendants()
+        .any(|node| node.kind() == SyntaxKind::ERROR)
+}
+
+fn narrow() -> FormatOptions {
+    FormatOptions {
+        line_width: 40,
+        ..FormatOptions::default()
+    }
+}
+
+/// Puts a comment at every other token boundary of the valid fixtures that
+/// `selected` accepts. The forms take turns, so nearby boundaries cover all.
+fn assert_comments_survive(selected: fn(Language) -> bool) {
+    const FORMS: [&str; 7] = [
+        "/* c */",
+        " // c\n",
+        " /* c */\n",
+        "\n/* c */\n",
+        "\n\n// c\n\n",
+        " /* c */ // d\n",
+        "\n// c\n/* d */ ",
+    ];
+    let mut forms = FORMS.iter().cycle();
+    for fixture in fixtures() {
+        let name = fixture.name.as_str();
+        if !selected(language(name)) || !is_valid(name, &fixture.source) {
+            continue;
+        }
+        for token in code_tokens(name, &fixture.source).iter().step_by(2) {
+            let at = usize::from(token.text_range().start());
+            let (before, after) = fixture.source.split_at(at);
+            let form = forms.next().expect("the forms repeat");
+            format_lossless(name, &format!("{before}{form}{after}"), &narrow());
+        }
+    }
+}
+
+/// `REQ-1421`, `REQ-8203`: a comment at any token boundary stays, in order,
+/// and doesn't change the code around it.
+#[test]
+fn a_comment_at_any_java_token_boundary_survives() {
+    assert_comments_survive(|language| language == Language::Java);
+}
+
+/// `REQ-1421`, `REQ-8203`: the same for Kotlin.
+#[test]
+fn a_comment_at_any_kotlin_token_boundary_survives() {
+    assert_comments_survive(|language| language.is_kotlin());
+}
+
+/// `REQ-1420`: the whitespace between the tokens of a valid fixture never
+/// decides what the code says.
+#[test]
+fn other_whitespace_between_tokens_keeps_the_code() {
+    for fixture in fixtures() {
+        let name = fixture.name.as_str();
+        if !is_valid(name, &fixture.source) {
+            continue;
+        }
+        for (blank, line) in [("\t \t", "\n"), (" ", "\r\n"), ("   ", "\n\n\n")] {
+            let mut source = String::new();
+            for token in parse(name, &fixture.source)
+                .descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+            {
+                source.push_str(match token.kind() {
+                    SyntaxKind::WHITESPACE => blank,
+                    SyntaxKind::NEWLINE => line,
+                    _ => token.text(),
+                });
+            }
+            format_lossless(name, &source, &narrow());
+        }
+    }
+}
+
+/// Ends each fixture that `selected` accepts at every other token, as a file
+/// does while its author types.
+fn assert_cut_files_keep_their_code(selected: fn(Language) -> bool) {
+    for fixture in fixtures() {
+        let name = fixture.name.as_str();
+        if !selected(language(name)) {
+            continue;
+        }
+        for token in code_tokens(name, &fixture.source).iter().step_by(2) {
+            let end = usize::from(token.text_range().end());
+            format_lossless(name, &fixture.source[..end], &narrow());
+        }
+    }
+}
+
+/// `REQ-1420`, `REQ-1421`, `REQ-1422`: an unfinished file loses nothing.
+#[test]
+fn an_unfinished_java_file_keeps_its_code() {
+    assert_cut_files_keep_their_code(|language| language == Language::Java);
+}
+
+/// `REQ-1420`, `REQ-1421`, `REQ-1422`: the same for Kotlin.
+#[test]
+fn an_unfinished_kotlin_file_keeps_its_code() {
+    assert_cut_files_keep_their_code(|language| language.is_kotlin());
 }
 
 fn java_stmt_strategy() -> impl Strategy<Value = String> {
@@ -139,15 +241,7 @@ proptest! {
         src in java_program_strategy(),
         opts in options_strategy(),
     ) {
-        let first = format_source(&src, Language::Java, &opts).unwrap().code;
-        let second = format_source(&first, Language::Java, &opts).unwrap().code;
-        prop_assert_eq!(&first, &second, "non-idempotent Java formatting for:\n{}", src);
-        prop_assert_eq!(
-            comment_texts(&src, Language::Java),
-            comment_texts(&first, Language::Java),
-            "comment loss/reorder for:\n{}",
-            src
-        );
+        format_lossless("Gen.java", &src, &opts);
     }
 
     /// REQ-1420, REQ-1421: Kotlin formatting is idempotent and lossless on
@@ -157,34 +251,22 @@ proptest! {
         src in kotlin_program_strategy(),
         opts in options_strategy(),
     ) {
-        let first = format_source(&src, Language::Kotlin, &opts).unwrap().code;
-        let second = format_source(&first, Language::Kotlin, &opts).unwrap().code;
-        prop_assert_eq!(&first, &second, "non-idempotent Kotlin formatting for:\n{}", src);
-        prop_assert_eq!(
-            comment_texts(&src, Language::Kotlin),
-            comment_texts(&first, Language::Kotlin),
-            "comment loss/reorder for:\n{}",
-            src
-        );
+        format_lossless("Gen.kt", &src, &opts);
     }
 }
 
-fn parse_root(source: &str, language: Language) -> SyntaxNode {
-    let green = match language {
-        Language::Java => vlie_parser::parse_java(source, ParseMode::Full)
-            .green()
-            .clone(),
-        _ => vlie_parser::parse_kotlin(source, ParseMode::Full)
-            .green()
-            .clone(),
-    };
-    SyntaxNode::new_root(green)
+fn file_name(language: Language) -> &'static str {
+    match language {
+        Language::Java => "Gen.java",
+        Language::KotlinScript => "Gen.kts",
+        _ => "Gen.kt",
+    }
 }
 
 /// Source text of every outermost `ERROR` region, trimmed of trivia. Adjacent
 /// `ERROR` siblings form one region, as the formatter emits them as one span.
 fn error_regions(source: &str, language: Language) -> Vec<String> {
-    let root = parse_root(source, language);
+    let root = parse(file_name(language), source);
     let comments = Comments::from_root(&root);
     let is_error = |node: &SyntaxNode| node.kind() == SyntaxKind::ERROR;
     let mut spans: Vec<(usize, usize)> = Vec::new();

@@ -74,6 +74,7 @@
 //! | Mirrored LSP edits use the negotiated position encoding and latest document version | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::edits_use_negotiated_code_units_and_latest_version` |
 //! | Only outstanding LSP requests are rejected with `-32801` after daemon loss | concurrency or cancellation | REQ-0767 | `client::relay::mirror::tests::only_outstanding_requests_are_rejected_after_loss` |
 //! | LSP bridge replay keeps workspace folder order, latest configuration, and open documents | concurrency or cancellation | REQ-0767 | `client::relay::mirror::tests::replay_keeps_folder_order_latest_configuration_and_open_documents` |
+//! | Daemon replay preserves the last accepted document version and text | incremental recomputation | REQ-0761 | `client::relay::mirror::tests::replay_ignores_stale_changes_and_accepts_reopened_documents` |
 //! | LSP bridge frames survive arbitrary transport chunk boundaries | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::frames_survive_arbitrary_chunk_boundaries` |
 //! | LSP trace level, null-range full edits, and refresh capabilities are mirrored | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::trace_null_range_and_refresh_capabilities_are_mirrored` |
 //! | Deeply nested LSP payloads forward intact while rewriting only the top-level ID | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::nested_payload_is_forwarded_and_only_the_id_is_rewritten` |

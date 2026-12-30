@@ -194,22 +194,31 @@ fn params_of(params: &[KotlinValueParameter], scope: &[&[KotlinTypeParameter]]) 
 
 /// The fully qualified class `ty` stands for, with a type parameter standing
 /// for its first upper bound.
-fn class_of(ty: &KotlinType, scope: &[&[KotlinTypeParameter]]) -> SmolStr {
+fn class_of<'a>(mut ty: &'a KotlinType, scope: &[&'a [KotlinTypeParameter]]) -> SmolStr {
     const ANY: &str = "kotlin.Any";
-    match &ty.classifier {
-        KotlinClassifier::Class(name) | KotlinClassifier::TypeAlias(name) => {
-            SmolStr::new(name.replace(['/', '$'], "."))
+    let mut seen: Vec<u32> = Vec::new();
+    loop {
+        match &ty.classifier {
+            KotlinClassifier::Class(name) | KotlinClassifier::TypeAlias(name) => {
+                return SmolStr::new(name.replace(['/', '$'], "."));
+            }
+            KotlinClassifier::TypeParameter { id, .. } => {
+                if seen.contains(id) {
+                    return SmolStr::new(ANY);
+                }
+                seen.push(*id);
+                let Some(bound) = scope
+                    .iter()
+                    .flat_map(|params| params.iter())
+                    .find(|param| param.id == *id)
+                    .and_then(|param| param.upper_bounds.first())
+                else {
+                    return SmolStr::new(ANY);
+                };
+                ty = bound;
+            }
+            KotlinClassifier::Unresolved => return SmolStr::new(ANY),
         }
-        KotlinClassifier::TypeParameter { id, .. } => scope
-            .iter()
-            .flat_map(|params| params.iter())
-            .find(|param| param.id == *id)
-            .and_then(|param| param.upper_bounds.first())
-            .filter(|bound| {
-                !matches!(&bound.classifier, KotlinClassifier::TypeParameter { id: b, .. } if b == id)
-            })
-            .map_or_else(|| SmolStr::new(ANY), |bound| class_of(bound, scope)),
-        KotlinClassifier::Unresolved => SmolStr::new(ANY),
     }
 }
 

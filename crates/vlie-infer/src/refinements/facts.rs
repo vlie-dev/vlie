@@ -170,8 +170,14 @@ pub fn type_excludes_null<'db>(
             TypeKind::Error | TypeKind::InferVar { .. } => {}
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::Flexible { upper, .. } => pending.push(*upper),
-            TypeKind::Captured { .. } => pending.extend(ty.captured_upper(db)),
-            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
+            TypeKind::Captured { .. } if ty.nullability(db) == vlie_types::Nullability::NotNull => {
+                pending.extend(ty.captured_upper(db));
+            }
+            TypeKind::Alias { expansion, .. }
+                if ty.nullability(db) == vlie_types::Nullability::NotNull =>
+            {
+                pending.push(*expansion);
+            }
             TypeKind::TypeParam { owner, index } => {
                 if ty.nullability(db) == vlie_types::Nullability::NotNull
                     && let Some(bounds) =
@@ -181,10 +187,16 @@ pub fn type_excludes_null<'db>(
                 }
             }
             _ if ty.nullability(db) == vlie_types::Nullability::NotNull
-                && (!ty.has_error(db) || ty.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)) =>
+                && (!ty.has_error(db)
+                    || matches!(
+                        ty.kind(db),
+                        TypeKind::Applied { base, .. }
+                            if vlie_def::is_kotlin_builtin(base.fqn_ref(db))
+                    )) =>
             {
-                // The modeled Kotlin top type can carry an unresolved
-                // declaration origin even though Any itself is non-null.
+                // Modeled Kotlin builtin types (Any, String, etc.) can carry an
+                // unresolved declaration origin without a stdlib JAR even though
+                // their non-null forms exclude `null`.
                 return true;
             }
             _ => {}

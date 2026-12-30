@@ -46,8 +46,8 @@ resulting snapshot as owned, parser-independent data
 when its base matches the previous revision's content hash and current
 inputs, including the language of the base and snapshot, and falls back
 to a full lex otherwise. Body-level CST subtree reparsing
-(`crates/vlie-parser/src/parser/reparse.rs`) runs alongside it for edits
-strictly inside a method or function body.
+(`crates/vlie-parser/src/parser/reparse.rs`) reads the edited body's
+tokens from it.
 
 ### Design boundary and validity conditions
 
@@ -63,6 +63,7 @@ avoids full-file re-lexing when edits touch a local region. Retaining
 
 ## Boundary
 
+`Edit::of(&TextEdit)` describes one text edit on its own.
 `TokenSnapshot`, `TokenCache`, `Edit`, `EditResult`,
 `CHECKPOINT_INTERVAL`, and `token_stream_in_range` are exposed from
 `vlie_parser::token_cache`.
@@ -164,7 +165,17 @@ at that token boundary:
   `MultiLineString { dollar_count }`), brace depth, nested interpolation
   stack `(Mode, u32)`, pending multi-dollar `INTERPOLATION_PREFIX` count
   (`pending_dollar_count`), and whether the boundary is byte offset `0`
-  (`at_file_start`, governing `#!` shebang lexing).
+  (`at_file_start`, governing `#!` shebang lexing). A checkpoint copies
+  the whole interpolation stack, so none is recorded where more than
+  `MAX_CHECKPOINT_TEMPLATE_DEPTH` (64) templates are open. Checkpoints
+  then take memory in proportion to the text even when a file opens
+  templates without end, and a restart inside such a nest starts from
+  the last checkpoint outside it.
+
+Both lexers implement `RestartableLexer`, so the whole-file lex and the
+restart from a checkpoint each have one loop. The languages differ only
+in how the restarted lexer's state is compared with the cached lex's
+state at an old token.
 
 ### Edit pipeline
 

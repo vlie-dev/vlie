@@ -5,9 +5,8 @@
 //! reports on, the units it analyzes in which order, and the workers the
 //! background budget lets it run (REQ-1300, REQ-8796). A batch a change
 //! cancels goes on inside its run on the newer snapshots the executor
-//! grants, so the stages of the units the change left alone come back as
-//! memo hits
-//! (REQ-9887).
+//! grants, so the stages whose dependencies remain valid come back as
+//! memo hits (REQ-9887).
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -318,13 +317,15 @@ mod tests {
     }
 
     /// A batch that ran to the end: the diagnostics it found in [`EDITED`],
-    /// the runs and rounds it took, and the files whose round-one stage
-    /// result ([`stage`]) a later round got back as the same memoized value.
+    /// the runs and rounds it took, and the untouched files whose round-one
+    /// stage results a later round got back as the same memoized values.
     struct Converged {
         found: usize,
+        total: usize,
         runs: usize,
         rounds: usize,
-        reused: usize,
+        syntax_reused: usize,
+        semantic_reused: usize,
     }
 
     /// An idle rebuild can land after a cancelled diagnostic round drops
@@ -442,14 +443,28 @@ mod tests {
     /// again while the round after it runs, the live handles stay within
     /// the budget and under the guard's limit, and the guard stays idle.
     /// The batch the edit cancelled goes on inside the same run on the
-    /// edited text, and the files the edit left alone keep their memoized
-    /// stage results.
+    /// edited text. Files the edit left alone keep their syntax stage memos;
+    /// the semantic stage also stays memoized when the edited file already
+    /// has LOW durability.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_parallel_batch_across_an_edit_stays_within_the_budget() {
-        // Files on disk, which no open warms the diagnostics of.
+        parallel_batch_across_edit(false).await;
+        parallel_batch_across_edit(true).await;
+    }
+
+    async fn parallel_batch_across_edit(unsaved_on_open: bool) {
+        // In the second case the open buffer already differs from disk, so
+        // the subsequent body edit changes no input's durability. In the
+        // first case an identical open leaves the disk text at MEDIUM and
+        // the edit lowers it to LOW, which Salsa cannot backdate.
         let workspace = tempfile::tempdir().expect("a workspace");
         for i in 0..FILES {
-            let written = std::fs::write(workspace.path().join(format!("F{i}.java")), text(i));
+            let disk_text = if i == 0 && unsaved_on_open {
+                "class F0 { int f() { return 0; } }\n".to_owned()
+            } else {
+                text(i)
+            };
+            let written = std::fs::write(workspace.path().join(format!("F{i}.java")), disk_text);
             assert!(written.is_ok(), "{written:?}");
         }
         let edited = uri::from_path(&workspace.path().join(EDITED)).0;
@@ -480,8 +495,18 @@ mod tests {
                         demand: Demand::Requested,
                     })
                     .collect();
-                // No target is open, so the batch runs them in this order.
+                // Every target is requested, so the batch runs in this order.
                 targets.sort_by_key(|target| (target.uri.0 != first, target.file));
+                let edited_target = targets.first().expect("the edited file is in the batch");
+                assert_eq!(edited_target.uri.0, first);
+                let expected = if unsaved_on_open {
+                    salsa::Durability::LOW
+                } else {
+                    salsa::Durability::MEDIUM
+                };
+                for &view in &edited_target.views {
+                    assert_eq!(state.workspace.db.file_durability(view), Some(expected));
+                }
                 let batch = Batch::new(state, targets);
                 let (started, hold) = (started.clone(), hold.clone());
                 let (resumed, released, hold_again) =
@@ -492,9 +517,10 @@ mod tests {
                 spawn_resuming_job(state, "held batch", Reruns::ALWAYS, move |snapshots| {
                     let runs = runs.fetch_add(1, Ordering::SeqCst) + 1;
                     let mut rounds = 1;
-                    let mut first: FxHashMap<usize, Arc<[Diagnostic]>> = FxHashMap::default();
-                    let mut reused = 0;
-                    let analyzed = batch.diagnostics(snapshots, |db, _, event| match event {
+                    let mut first: FxHashMap<usize, Stages> = FxHashMap::default();
+                    let mut syntax_reused = 0;
+                    let mut semantic_reused = 0;
+                    let analyzed = batch.diagnostics(snapshots, |db, plan, event| match event {
                         DriverEvent::Finished(index, report) => {
                             if index == HELD && hold.swap(false, Ordering::SeqCst) {
                                 // Held as a slow unit would be, until the
@@ -513,16 +539,21 @@ mod tests {
                                 let _ = resumed.send(());
                                 let _ = released.lock().recv_timeout(Duration::from_secs(30));
                             }
-                            let Some(result) = stage(db, report.unit) else {
+                            // The edited target is first. None of its views
+                            // can establish reuse for an unaffected file.
+                            if plan.owner(index) == 0 {
+                                return;
+                            }
+                            let Some(result) = stages(db, report.unit) else {
                                 return;
                             };
                             if rounds == 1 {
                                 first.insert(index, result);
-                            } else if first
-                                .get(&index)
-                                .is_some_and(|kept| Arc::ptr_eq(kept, &result))
-                            {
-                                reused += 1;
+                            } else if let Some(kept) = first.get(&index) {
+                                syntax_reused +=
+                                    usize::from(Arc::ptr_eq(&kept.syntax, &result.syntax));
+                                semantic_reused +=
+                                    usize::from(Arc::ptr_eq(&kept.semantic, &result.semantic));
                             }
                         }
                         DriverEvent::Cancelled(_) => {}
@@ -534,11 +565,19 @@ mod tests {
                         .position(|target| target.uri.0.ends_with(EDITED))
                         .map_or(0..0, |owner| analyzed.plan.ranges[owner].clone());
                     let reports = &analyzed.reports[edited];
+                    for &view in &batch.targets[0].views {
+                        assert_eq!(
+                            analyzed.db.file_durability(view),
+                            Some(salsa::Durability::LOW)
+                        );
+                    }
                     Some(Converged {
                         found: reports.iter().map(|r| r.diagnostics.len()).sum(),
+                        total: analyzed.reports.iter().map(|r| r.diagnostics.len()).sum(),
                         runs,
                         rounds,
-                        reused,
+                        syntax_reused,
+                        semantic_reused,
                     })
                 });
                 std::future::ready(Ok(Value::Null))
@@ -554,12 +593,16 @@ mod tests {
             on_job::<Converged>(router, |state, converged| {
                 let Converged {
                     found,
+                    total,
                     runs,
                     rounds,
-                    reused,
+                    syntax_reused,
+                    semantic_reused,
                 } = converged;
                 let report = json!({
-                    "found": found, "runs": runs, "rounds": rounds, "reused": reused,
+                    "found": found, "total": total, "runs": runs,
+                    "rounds": rounds, "syntax_reused": syntax_reused,
+                    "semantic_reused": semantic_reused,
                 });
                 crate::window::log_info(&state.client, format!("held batch converged: {report}"));
             });
@@ -680,10 +723,21 @@ mod tests {
             count("rounds") >= 2,
             "the edit requeued the batch: {report}"
         );
-        assert!(
-            count("reused") > 0,
-            "a file the edit left alone kept its memoized stage result: {report}"
+        assert_eq!(
+            count("total"),
+            count("found"),
+            "only the edited file reports: {report}"
         );
+        assert!(
+            count("syntax_reused") > 0,
+            "a file the edit left alone kept its syntax stage memo: {report}"
+        );
+        if unsaved_on_open {
+            assert!(
+                count("semantic_reused") > 0,
+                "a file the LOW-durability edit left alone kept its semantic stage memo: {report}"
+            );
+        }
         // An editor request after the update answers on the edited text.
         wire.send_request(
             5,
@@ -1002,14 +1056,20 @@ mod tests {
         );
     }
 
-    /// The result of one diagnostic stage for `unit`, which Salsa memoizes,
+    struct Stages {
+        syntax: Arc<[Diagnostic]>,
+        semantic: Arc<[Diagnostic]>,
+    }
+
+    /// The results of two diagnostic stages for `unit`, which Salsa memoizes,
     /// unlike the report the driver composes from the stages, or `None` when
     /// a change cancelled `db`'s revision. A stage that runs again returns a
     /// new allocation even for equal findings.
-    fn stage(db: &VlieDatabase, unit: SourceFile) -> Option<Arc<[Diagnostic]>> {
-        // The query leaves no partial state on cancellation.
-        salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
-            vlie_analysis::semantic_diagnostics(db, unit)
+    fn stages(db: &VlieDatabase, unit: SourceFile) -> Option<Stages> {
+        // The queries leave no partial state on cancellation.
+        salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| Stages {
+            syntax: vlie_parser::queries::syntax_diagnostics(db, unit),
+            semantic: vlie_analysis::semantic_diagnostics(db, unit),
         }))
         .ok()
     }

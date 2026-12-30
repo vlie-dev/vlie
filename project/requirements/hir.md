@@ -34,7 +34,8 @@ entry of its arena.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [crates/vlie-hir/tests/it/lower_misc_tests.rs,
+  crates/vlie-hir/tests/it/main.rs]
 
 Every HIR node that lowering did not synthesize MUST have a `CstPtr` in
 the body source map's back-map.
@@ -158,7 +159,8 @@ fall-through.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/layers/items/java/NestedLoopResourceLowering.java,
+  crates/vlie-hir/tests/it/main.rs]
 
 The desugared Java try-with-resources MUST close its resources in
 reverse declaration order.
@@ -169,7 +171,8 @@ reverse declaration order.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/layers/items/java/NestedLoopResourceLowering.java,
+  crates/vlie-hir/tests/it/main.rs]
 
 When a Java try-with-resources statement has its own `finally` clause,
 the desugared `finally` MUST run that clause after the synthetic
@@ -275,7 +278,8 @@ SHOULD carry a source pointer to its recovery span.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/layers/items/kotlin/NestedControlBodyLowering.kt,
+  crates/vlie-hir/tests/it/main.rs]
 
 A local property's `by` delegate expression MUST be lowered and typed on
 its own, distinct from the binding's initializer, since a delegate's
@@ -321,6 +325,7 @@ because no body held the arguments.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [tests/layers/items/kotlin/LosslessLowering.kt,
+  tests/layers/items/kotlin/NestedControlBodyLowering.kt,
   crates/vlie-hir/src/tests.rs]
 
 Lowering a Kotlin body MUST keep what its source distinguishes: a call's

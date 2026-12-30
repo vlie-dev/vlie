@@ -1,0 +1,118 @@
+## Source
+//! cst: both
+class Foo { Foo(int x) { this.x = x; } int x; }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          WHITESPACE " "
+          IDENT "Foo"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            ASSIGN_EXPR
+              FIELD_ACCESS_EXPR
+                THIS_EXPR
+                  WHITESPACE " "
+                  THIS_KW "this"
+                DOT "."
+                NAME_REF
+                  IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "x"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          WHITESPACE " "
+          IDENT "Foo"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          THIS_KW "this"
+          DOT "."
+          IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE " "
+          IDENT "x"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "x"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

@@ -118,7 +118,9 @@ configuration across a daemon restart (SPC-0755).
 - **First sync (`REQ-9953`)**: Folders present at `initialized` or added
   later that were never synced are offered a sync once the latest
   settings request is answered; an answer to an earlier request is
-  ignored (`SPC-0264`).
+  ignored (`SPC-0264`). A delayed sync acceptance starts no build for a
+  folder that has left the workspace or become untrusted. A progress
+  reply for a removed or superseded sync ends without running its build.
 - **Reading settings**: At `initialized` and on
   `workspace/didChangeConfiguration`, the server requests the `vlie`
   section per folder via `workspace/configuration` (or reads
@@ -197,55 +199,81 @@ configuration across a daemon restart (SPC-0755).
   newly active external project configuration or selected user file
   gains explicit coverage using its filename, which persists for the
   watch generation, including when the file is deleted or shadowed.
-  Clients register again when the covered set changes, and native
-  watchers add newly covered external files in place.
+  Reindexing the same roots retains these paths and previously known
+  extension imports until the new configuration is read. Named import
+  paths include missing files, so their creation is observable. Covered
+  import paths and incoming file and ancestor notifications compare in
+  canonical native filesystem form, including symlink aliases. Changes
+  to the covered set advance the desired watch revision and update
+  physical native watch targets.
 - **Client dynamic watchers**: When the client declares
   `workspace.didChangeWatchedFiles.dynamicRegistration`, the server
   registers watchers (replacing any prior registration under
-  `"vlie:watched-files"`) for `**/*.{java,kt,kts}`, build files
-  (`build.gradle`, `build.gradle.kts`, `settings.gradle`,
-  `settings.gradle.kts`, `pom.xml`), the other inputs a sync
-  conventionally reads (`*.gradle`, `*.versions.toml`,
-  `gradle.properties`, `gradle-wrapper.properties`, `maven.config`,
-  `extensions.xml`, everything under `buildSrc/`), the published model
-  `.vlie/project.json`, `**/.vlie.toml`, and extension config files.
+  `"vlie:watched-files"`) for `**/*.{java,kt,kts}`, the files a sync
+  reads by their names (`BuildInputs::name_patterns`, `SPC-0160`),
+  everything under `buildSrc/`, the published model
+  `.vlie/project.json`, `**/.vlie.toml`, and extension config files. The
+  names with no directory share one pattern, and each name that a
+  directory must hold, such as `gradle/*.versions.toml`, has its own.
   Clients supporting relative patterns receive folder-relative globs and
-  explicit relative watchers for covered external configurations. Other
-  clients receive glob patterns including the paths of covered external
-  configurations.
-- **Native fallback watcher**: When the client does not support dynamic
-  watcher registration, `watch_natively` starts
-  `vlie_vfs::NativeWatcher::forwarding` over all workspace roots and
-  external imported extension config files, excluding `.git` and every
-  `.vlie` path but the published model. For an external project
-  configuration it watches the parent directory non-recursively,
-  forwarding that file's events even when the file is deleted and
-  recreated. Sibling events outside the workspace pass only if they name
-  another covered configuration.
+  explicit relative watchers for covered configurations and build
+  inputs. Other clients receive glob patterns including their paths. A
+  missing imported configuration, baseline, or build input whose parent
+  does not exist gains a watch on the deepest missing ancestor with an
+  existing parent; creation of that ancestor recomputes coverage.
+  Imported files of arbitrary names receive explicit coverage even
+  inside a folder.
+- **Client watch handoff**: The workspace writer owns the desired watch
+  revision, the connection that registers it, its pending request and
+  its last confirmed registration. Only one registration or removal
+  request is in flight on that connection. A confirmed registration
+  persists until its removal is acknowledged. A successful reply for a
+  superseded revision records what needs removal, then the writer
+  requests the newest coverage. Only confirmation of the desired
+  revision retires native coverage. Rejection or five seconds without an
+  answer is logged and selects native coverage for the rest of the
+  connection, retaining any confirmed registration. The writer never
+  waits for an answer. A departed owner loses its registration state;
+  the surviving connection rehomes native watching, the scanner and
+  registration through a new workspace generation and indexing.
+- **Native fallback watcher**: `watch_natively` starts
+  `vlie_vfs::NativeWatcher::forwarding` over workspace roots and known
+  external build trees before indexing and during a client watch
+  handoff. It remains active for clients that lack or fail registration.
+  Within the workspace it excludes `.git` and `.vlie` except the
+  published model and explicitly covered inputs. External configuration
+  and build files are covered by non-recursive parent watches, using the
+  deepest existing ancestor for missing parent directories. The shared
+  input and configuration sets filter external sibling events. Physical
+  watch targets are recomputed when coverage changes or a freshness
+  check finds a newly available external build directory.
 - **Build inputs (`watch_inputs`, `REQ-1132`)**: Each freshness check
   returns the folder's `BuildInputs` (`SPC-0160`), which name files of
   any name and places outside the folders. The server covers what the
   standing patterns miss: a client registers again with a watcher for
-  each such file and for each build directory outside the folders, and
-  the native watcher watches them, arming the files again after each
-  check because an editor that replaces a file ends its watch. When the
-  covered set changes, every folder is checked once more, so a change
-  made before the watch began is seen. A reported path triggers a check
-  of every folder whose inputs it affects (`staleness::changed`): an
-  input file, a directory that holds one, or a new build file or
+  each such file, for each build directory outside the folders, and for
+  the sources of each included build's plugin project, whose files can
+  have any name, with the same conventional build patterns as workspace
+  folders. Native coverage of external files and build tree roots
+  watches their parents so replacement and recreation remain observable.
+  When the covered set changes, every folder is checked once more, so a
+  change made before the watch began is seen. A reported path triggers a
+  check of every folder whose inputs it affects (`staleness::changed`):
+  an input file, a directory that holds one, or a new build file or
   directory in a build tree. Watched-file events and the `didCreate`,
   `didRename` and `didDelete` file operations all go through it.
 - **Watch before the walk (`REQ-8633`)**: `ServerState::index` calls
-  `watch::begin` before it starts the source scan, so the client's
-  watchers are registered, or the native watcher runs, and the disk
-  batcher is live while `discover_workspace` and the file reads run.
-  While the scan is in flight (`ServerState::scanning_sources`),
-  `files_changed` takes the changes of both sources, coalesced per path,
-  into `Watch::buffered` instead of applying them; a buffer past 65,536
-  events becomes one `Created` event per folder, which the pipeline
-  expands as a rescan of each. `install_index` replays the buffer
-  through `files_changed` after it applies the scan and rereads the
-  paths a close or a disk change settled during the scan
+  `watch::begin` before it starts the source scan, so the native watcher
+  and disk batcher run while `discover_workspace` and the file reads run
+  and the client establishes registration asynchronously. While the scan
+  is in flight (`ServerState::scanning_sources`), `files_changed` takes
+  the changes of both sources into the path-indexed `CoalescedEvents`
+  buffer, instead of applying them. Reports coalesce incrementally in
+  first-arrival order, keeping one event per path. A buffer past 65,536
+  distinct paths records complete coverage loss and discards events.
+  `install_index` replays the buffer through `files_changed` or recovers
+  complete coverage after it applies the scan and rereads the paths a
+  close or a disk change settled during the scan
   (`resync_after_indexing`). Superseding the indexing (a reload or a
   later `index`) drops the buffer, because the scan that follows reads
   the disk after those changes. A scan that ends without installing, a
@@ -254,6 +282,22 @@ configuration across a daemon restart (SPC-0755).
   onto it and starts the background scanner and trust monitor again. A
   client that registers watchers answers asynchronously, and the scan
   never waits for it.
+- **Complete recovery**: Buffered-event overflow, a bounded disk channel
+  that drops events, a native root recovery report, and a completed or
+  failed client watch handoff request complete coverage recovery. If
+  indexing is reading sources, recovery waits for the scan to land.
+  Otherwise the writer rereads effective project and user configuration
+  and baselines for every workspace folder, updates coverage, and
+  schedules extension configuration discovery, model freshness checks
+  including external build inputs, and source rescans through disk jobs.
+  Configuration imports outside the workspace are reread by extension
+  discovery. The latest extension configuration recovery applies only to
+  the same watch generation and configuration revision. Installing
+  extension configuration when project settings change supersedes any
+  pending recovery read, even when the configuration names are
+  unchanged. Model freshness results also carry the watch generation and
+  cannot update coverage after it is superseded. Source rescans preserve
+  open overlays and later settled disk reports.
 - **Background scanner and batching**: In both dynamic-watcher and
   native-watcher modes, `watch::indexed` spawns, once indexing has
   installed the classpath, `vlie_vfs::BackgroundScanner` over
@@ -278,10 +322,12 @@ configuration across a daemon restart (SPC-0755).
 - **Watch generations (`REQ-9862`)**: Every `DiskChanged` batch and
   `ScannerSnapshotRequested` event carries the generation of the watch
   that produced it. `ServerState::reload`, which a folder change runs,
-  stops the watcher and scanner and advances the generation, so a batch
-  buffered across the reload is dropped instead of reaching the new
-  database, and a scanner of the old generation gets no snapshot and
-  stops.
+  stops the watcher and scanner and advances the generation, as does
+  starting another index. A batch buffered across the reload is dropped
+  instead of reaching the new database, and a scanner of the old
+  generation gets no snapshot and stops. A connection-owned registration
+  request can remain pending across generations, but its superseded
+  coverage cannot become current.
 - **Dispatch (`disk_sync.rs::files_changed`)**: Each report is coalesced
   per path first. Build-file changes prompt or run `vlie sync` for the
   deepest containing folder (`REQ-9824`); `.vlie.toml` and extension
@@ -318,11 +364,14 @@ configuration across a daemon restart (SPC-0755).
   doesn't list, or one that discovery left waiting while it was open,
   waits on the same discovery. Every applied background or finite
   discovery replaces the source layout in workspace folder order,
-  clearing resolved unread paths. A finite command that refreshes that
-  workspace reports an error if verification or discovery cannot read a
-  source file or directory for a reason other than confirmed absence.
-  The next refresh discovers an incomplete layout again (`SPC-0140`,
-  `SPC-0755`).
+  clearing resolved unread paths. Rereading paths settled during
+  indexing also preserves overlays held by any attached editor. A disk
+  batch records unread file or directory paths in the layout and logs
+  the read failure, so discovery can retry them. A finite command that
+  refreshes that workspace reports an error if verification or discovery
+  cannot read a source file or directory for a reason other than
+  confirmed absence. The next refresh discovers an incomplete layout
+  again (`SPC-0140`, `SPC-0755`).
 
 ### File operations (`REQ-9865`–`REQ-9869`)
 
@@ -338,26 +387,39 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   declaring `workspace.applyEdit`, newly created empty `.java` or `.kt`
   files receive their starting text (the directory-implied `package`
   declaration, plus `public class <Stem> {\n}\n` for `.java` files whose
-  stem is a valid Java identifier) through a `workspace/applyEdit`
-  request carrying only plain `TextDocumentEdit`s (never a `CreateFile`
-  resource operation). Package resolution (`package_of`) canonicalizes
-  both the candidate source roots and the target path via
-  `Vfs::canonical_path` and selects the deepest matching root (falling
-  back to raw prefix matching when no canonical root matches), so
-  symlinked workspace folders, Windows 8.3 short paths, verbatim
-  prefixes, and differing drive-letter cases resolve cleanly. A
+  stem is a valid Java type identifier at every owning compilation's
+  source level) through a `workspace/applyEdit` request carrying only
+  plain `TextDocumentEdit`s. Package resolution canonicalizes both the
+  source roots and target path via `Vfs::canonical_path` and uses the
+  deepest root of each owning compilation according to the workspace
+  layout. An unclaimed path uses the deepest indexed root and current
+  workspace default, falling back to raw prefix matching when no
+  canonical root matches. This covers symlinked workspace folders,
+  Windows 8.3 short paths, verbatim prefixes, and differing drive-letter
+  cases. Every owning compilation must agree on the package. Java
+  segments are ordinary identifiers at its source level, including `_`
+  in Java 8 and contextual keywords where identifiers are legal. Kotlin
+  segments use backticks where required. A directory segment containing
+  a dot, invalid UTF-8, or a name the language cannot represent is
+  refused. No starting text is inserted for an invalid package. A
   per-connection in-flight guard prevents duplicate
   `workspace/didCreateFiles` notifications from double-inserting
-  starting text, and clears on edit completion or
-  `workspace/didDeleteFiles`. Rejection or transport failure of
-  `workspace/applyEdit` is logged at `warn`.
+  starting text. An open document named by the notification, including
+  through a path alias, receives its current URI and version in the edit
+  when the client supports document changes. The guard clears on
+  completion of that specific edit or deletion of the file or an
+  enclosing directory, including a rename away from that path. A delayed
+  completion cannot release a newer guard. Rejection or transport
+  failure of `workspace/applyEdit` is logged at `warn`.
 - **`workspace/willCreateFiles` (`REQ-9867`)**: Returns `None` for
   clients declaring `workspace.applyEdit`. For clients that do not
   declare `workspace.applyEdit` and declare the `create` resource
   operation, returns a `WorkspaceEdit` (`documentChanges` with
   `CreateFile { ignoreIfExists: true }` + text insert) at most once per
   canonical path until `workspace/didCreateFiles` or
-  `workspace/didDeleteFiles` arrives, preventing re-entrant loops.
+  `workspace/didDeleteFiles` arrives, preventing re-entrant loops. Each
+  creation guard holds at most 1,024 paths. When full, it skips
+  additional starting-text edits until a guarded path is released.
 - **`workspace/willRenameFiles` (`REQ-9865`, `REQ-9866`)**: Runs via
   `executor::on_snapshot_to_completion` (`Reruns::TO_COMPLETION`) after
   `FullSemantic` is reached, over
@@ -366,12 +428,31 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   reruns after any change, a reload included, and waits while the
   workspace indexes, running only once a usable workspace index is
   installed and failing explicitly if indexing is cancelled or fails. A
-  package move refuses a top-level class name already declared in the
-  destination package in the file's compilation view. Type and package
-  renames run in `workspace/willRenameFiles` rather than
-  `workspace/didRenameFiles` plus `workspace/applyEdit` because
-  post-move edits land as a separate undo step and race the user's next
-  edit.
+  physical move plan resolves canonical source and destination paths
+  against that run's snapshot using the VFS's ordered live-path index.
+  The destination keeps the requested final path component, including a
+  case-only rename on a case-insensitive filesystem. Exact and subtree
+  selection visits only matching files; identical requests and
+  consistent nested moves share a single traversal. Conflicting
+  destinations for one source or multiple sources targeting one path
+  refuse the edit. The service expands each physical source into its
+  compilation views and collects semantic edits using the checked
+  destination package and levels. Package validation uses the same
+  language rules as creation. Reference discovery retains compilation
+  context. The service combines import additions, removals and changed
+  paths for each physical source before rendering its import block. Each
+  inserted or rewritten path must be spellable in every view. Package
+  and import insertions sharing an anchor receive one edit. It merges
+  equivalent or disjoint text changes by physical path, refuses
+  incompatible overlaps or differing source contents, and validates the
+  merged transaction against every affected view. Each physical source
+  receives one text document edit using the ordinary versioned
+  conversion and client URI mapping. A package move refuses a top-level
+  class name already declared in the destination package in the file's
+  compilation view. Type and package renames run in
+  `workspace/willRenameFiles` rather than `workspace/didRenameFiles`
+  plus `workspace/applyEdit` because post-move edits land as a separate
+  undo step and race the user's next edit.
 - Renaming a `.java` or `.kt` file whose top-level type matches the old
   file stem renames that type and all references via
   `vlie_service::rename`. Renaming a `.kt` file without `@file:JvmName`
@@ -398,13 +479,22 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   package declaration before the imports. The editor performs the move.
 - **`workspace/willDeleteFiles` (`REQ-9869`)**: Always returns `None`.
 - **`workspace/didCreateFiles`, `didRenameFiles`, `didDeleteFiles`
-  (`REQ-9868`)**: Synchronize affected files and directories into the
-  VFS and Salsa immediately, before file-watcher notifications arrive.
-  The LSP tracks each added file in the store for its canonical folder,
-  including the destination of a rename. If the editor opens a workspace
-  source first, `include_open_file` adds it to the workspace file list
-  so the declaration fingerprint includes it before shutdown
-  (`SPC-0175`).
+  (`REQ-9868`)**: Feed the entire notification through the same
+  coalesced, validated disk-event pipeline as file watchers. Individual
+  source files reach the VFS and Salsa before a watcher reports them. A
+  directory creation or move stages the whole notification off the
+  writer; its deletions and arrivals apply together in one batch.
+  Reports received during that stage are coalesced with the pending
+  batch, and only the latest stage of the current watch generation
+  applies. Later requests wait before their handlers run, with no
+  snapshot or background permit held, and editor notifications continue
+  through the writer. File operations reported during indexing keep that
+  same request barrier until replay settles them. A reload or failed
+  stage releases waiting requests with an explicit error. The LSP tracks
+  each added file in the store for its canonical folder, including the
+  destination of a rename. If the editor opens a workspace source first,
+  `include_open_file` adds it to the workspace file list so the
+  declaration fingerprint includes it before shutdown (`SPC-0175`).
 
 ## Failure paths
 

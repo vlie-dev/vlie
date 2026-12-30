@@ -108,7 +108,7 @@ such as unknown types and missing methods on that type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlied/src/waves/tests.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
@@ -206,12 +206,18 @@ broken expression with a placeholder.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-lsp/src/edits.rs,
+  crates/vlie-lsp/tests/it/session/file_ops.rs,
+  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
+  crates/vlie-service/src/file_moves.rs,
+  crates/vlie-service/tests/sweep.rs]
 
 Refactoring edits sent to the client MUST be LSP `WorkspaceEdit`
-document changes carrying document versions.
+document changes carrying document versions. A file-move transaction
+MUST merge compatible edits from compilation views into a single
+document change per physical source and refuse incompatible edits.
 
 ## REQ-8765
 

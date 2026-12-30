@@ -36,6 +36,10 @@ fn hexadecimal_value(body: &str, precision: i32, least: i32) -> Option<f64> {
     if whole.is_empty() && fraction.is_empty() {
         return None;
     }
+    let magnitude = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    if magnitude.is_empty() || !magnitude.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     // An exponent this far out is infinite or zero whatever the mantissa is.
     const FAR: i32 = 1_000_000_000;
     let mut exponent = match exponent.parse::<i64>() {
@@ -123,6 +127,14 @@ mod tests {
         ];
         for (text, value) in floats {
             assert_eq!(float_literal_value(text), Some(value), "input: {text}");
+        }
+    }
+
+    /// A literal the lexer reports as malformed has no value.
+    #[test]
+    fn a_hexadecimal_literal_without_exponent_digits_has_no_value() {
+        for text in ["0x1p", "0x1p+", "0x1.5p-", "0x1p1.5", "0x1px"] {
+            assert_eq!(double_literal_value(text), None, "input: {text}");
         }
     }
 

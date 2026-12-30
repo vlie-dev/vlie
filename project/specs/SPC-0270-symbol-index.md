@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-0734,
@@ -205,9 +205,11 @@ pub struct SymbolId {
   files grouped into one unit with an empty module name). This satisfies
   `REQ-8601`'s source-root sharding requirement at module granularity
   via `SymbolUnit`, while library indexes in `vlie-stubs` remain
-  completely decoupled per JAR. Each `unit_index` reads only its own
-  `unit_files`, sorts symbols by
-  `(name.to_lowercase, file, outline ordinal)`, and builds an immutable
+  completely decoupled per JAR. The shared partition records module
+  order and file order once, and indexes module names for constant-time
+  expected lookup. Each `unit_index` reads only its own `unit_files`,
+  which backdates when its membership stays equal. It sorts symbols by
+  `(name.to_lowercase, file, outline ordinal)` and builds an immutable
   in-memory `fst::Map<Vec<u8>>` mapping each lowercased name to a packed
   `(start << 32) | len` run into `symbols: Box<[(FileId, usize)]>`.
   Editing a file rebuilds only its own module's FST (`REQ-8357`,
@@ -299,7 +301,8 @@ pub struct SymbolId {
   distance-2 Levenshtein automaton to `3..=16` scalar values avoids
   matching nearly every symbol within 2 edits on shorter queries and
   avoids inflating DFA size on longer queries. The search deduplicates
-  matching runs and scores declarations within scope. Library
+  matching runs and scores declarations within scope, reporting each
+  physical file's declaration once across compilation views. Library
   declarations must match the subsequence and take no typo match. A
   max-heap holds the best 256 matches across all sources, with the worst
   retained match at the root. Only the final results are cloned.
@@ -615,7 +618,12 @@ the graph can hold an edge resolution does not follow.
   `has_untracked_dependency` holds: a Java static import names a
   workspace type, an alias dependency is outside the graph, or inference
   met a workspace type or supertype, type arguments included, that the
-  graph does not lead to within `REACH_LIMIT` (16,384) edges.
+  graph does not lead to within `REACH_LIMIT` (16,384) edges. Each
+  referenced source type alias records its declaring file and resolves
+  its expanded target type through the declaring file's import map
+  rather than the using file's imports, so an edit to the true expanded
+  class invalidates the using file even when the using file shadows or
+  omits that name.
 
 A declaration change builds the graph again. A stored `FileUsages` list
 remains usable while the fingerprint named by its stamp holds. Reference
@@ -730,13 +738,15 @@ on them and not on what the store last persisted.
     hash unchanged and does not trigger this step.
   - A name that can denote an interface on either side of a change also
     reaches methods and constructors whose parameter types mention it,
-    including through type aliases, import aliases, and type parameter
-    bounds. Kotlin properties and annotated Java fields also contribute
-    the parameters of their projected JVM accessors, including the
-    bounds declared by the containing class. Every interface is a
-    candidate, so a change that removes its functional-interface shape
-    still reaches lambda callers. This can include callers of
-    non-functional interfaces.
+    directly or through type aliases, import aliases, and a cycle-safe
+    chain of bounded type parameters resolved in their lexical scopes
+    (including enclosing non-static inner-class type parameters while
+    respecting shadowing by inner type parameters). Kotlin properties
+    and annotated Java fields also contribute the parameters of their
+    projected JVM accessors under the same scoped bound traversal. Every
+    interface is a candidate, so a change that removes its
+    functional-interface shape still reaches lambda callers. This can
+    include callers of non-functional interfaces.
   - A Kotlin property without a written type or a function without a
     written return type contributes its names when its initializer,
     delegate, or expression body mentions a name in the worklist. The
@@ -802,9 +812,12 @@ on them and not on what the store last persisted.
   the trigram candidates with the scope, runs `regex::Regex::find_iter`
   in workspace order and deduplicates matches by `(path, range)` across
   compilation views. `WorkspaceAndDeps` then scans attached Java and
-  Kotlin sources in classpath order, once per source archive.
-  `TextSearch` reports `matches`, `library_matches` and `files_read`.
-  Both match lists share one limit.
+  Kotlin sources in classpath order, grouping classpath views that share
+  a source archive and layout so each archive entry is read once while
+  the first view whose class index contains the class supplies the
+  match's full document prefix (including `-<release>` and
+  `.<source-set>` when present). `TextSearch` reports `matches`,
+  `library_matches` and `files_read`. Both match lists share one limit.
 - **Whole-word literal search**: `whole_word_matches` reports byte
   offsets within text already selected by a semantic rename
   (`SPC-0360`). Letters, digits, underscores and dollar signs are word

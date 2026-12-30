@@ -1,0 +1,25 @@
+## Source
+//! tests: K01032 code-after-the-fault
+//! at: K03002@5:1 K50001@6:1 K03002@8:1
+//! verdict: kotlinc 2.4.20 reject h=7643f1b3e9e9bc27 PACKAGE_CANNOT_BE_IMPORTED@5:8 SYNTAX@5:15 SYNTAX@6:34 SYNTAX@7:29 PACKAGE_CANNOT_BE_IMPORTED@8:8 SYNTAX@8:15 SYNTAX@11:25
+// A malformed import ends with its line.
+import kotlin. //~ K01032 name-after-dot
+import kotlin.collections.List as //~ K01032 alias-name
+import kotlin.collections.* as all //~ K01032 alias-of-star
+import kotlin.fun //~ K01032 keyword-in-path
+import kotlin.Int as Whole
+
+fun between(): Whole = 1
+import kotlin.String as Text //~ K01032 import-after-declaration
+fun usesTheLateImport(): Text = "a"
+
+## Diagnostics
+  (count: 8)
+K03002    KPackageCannotBeImported             Packages cannot be imported. Import a specific member with '.Name', or use an on-demand import with '.*'.  5:1..5:15     "import kotlin."
+K01032    KUnexpectedInImport                  This token is not valid in an import path. Import paths are identifiers separated by '.', optionally ending with '*' or 'as Alias'.  5:15..5:15    ""
+K50001    KUnusedImport                        Import 'kotlin.collections.List' is never used. Remove it.  6:1..6:34     "import kotlin.collections.List as"
+K01032    KUnexpectedInImport                  This token is not valid in an import path. Import paths are identifiers separated by '.', optionally ending with '*' or 'as Alias'.  6:34..6:34    ""
+K01032    KUnexpectedInImport                  This token is not valid in an import path. Import paths are identifiers separated by '.', optionally ending with '*' or 'as Alias'.  7:29..7:31    "as"
+K03002    KPackageCannotBeImported             Packages cannot be imported. Import a specific member with '.Name', or use an on-demand import with '.*'.  8:1..8:18     "import kotlin.fun"
+K01032    KUnexpectedInImport                  This token is not valid in an import path. Import paths are identifiers separated by '.', optionally ending with '*' or 'as Alias'.  8:15..8:18    "fun"
+K01032    KUnexpectedInImport                  This token is not valid in an import path. Import paths are identifiers separated by '.', optionally ending with '*' or 'as Alias'.  12:1..12:7    "import"

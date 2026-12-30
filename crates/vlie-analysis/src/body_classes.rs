@@ -33,6 +33,43 @@ pub fn body_class_at<'db>(
     anonymous_at(db, file, offset)
 }
 
+/// The local or anonymous class whose declaration most closely holds `offset`.
+pub(crate) fn enclosing_body_class_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<TypeId<'db>> {
+    let mut best: Option<(TextRange, TypeId<'db>)> = None;
+    for func in crate::navigation::file_bodies(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
+        for (index, local) in body.body.local_classes.iter().enumerate() {
+            let range = local.declaration_site.file_range(body_base);
+            let holds = range.contains(offset) || range.end() == offset;
+            if holds
+                && best.as_ref().is_none_or(|(r, _)| range.len() < r.len())
+                && let Some(tid) = vlie_hir::local_class_type_id(db, &body.body, func, index as u32)
+            {
+                best = Some((range, tid));
+            }
+        }
+        for (ptr, &expr) in body.source_map.expr_sources() {
+            let Expr::NewAnonymous {
+                anonymous_type_id, ..
+            } = &body.body.exprs[expr]
+            else {
+                continue;
+            };
+            let range = ptr.file_range(body_base);
+            let holds = range.contains(offset) || range.end() == offset;
+            if holds && best.as_ref().is_none_or(|(r, _)| range.len() < r.len()) {
+                best = Some((range, *anonymous_type_id));
+            }
+        }
+    }
+    best.map(|(_, tid)| tid)
+}
+
 /// The anonymous class whose `new` expression most closely holds `offset`.
 pub fn anonymous_at<'db>(
     db: &'db dyn Db,
@@ -42,16 +79,22 @@ pub fn anonymous_at<'db>(
     let mut best: Option<(TextRange, TypeId<'db>)> = None;
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
-        for (ptr, &expr) in body.source_map.expr_map.iter() {
+        let body_base = vlie_hir::body_base_offset(db, func);
+        for (ptr, &expr) in body.source_map.expr_sources() {
             let Expr::NewAnonymous {
                 anonymous_type_id, ..
             } = &body.body.exprs[expr]
             else {
                 continue;
             };
-            let holds = ptr.range.contains(offset) || ptr.range.end() == offset;
-            if holds && best.as_ref().is_none_or(|(r, _)| ptr.range.len() < r.len()) {
-                best = Some((ptr.range, *anonymous_type_id));
+            let holds = ptr.file_range(body_base).contains(offset)
+                || ptr.file_range(body_base).end() == offset;
+            if holds
+                && best
+                    .as_ref()
+                    .is_none_or(|(r, _)| ptr.file_range(body_base).len() < r.len())
+            {
+                best = Some((ptr.file_range(body_base), *anonymous_type_id));
             }
         }
     }
@@ -77,7 +120,10 @@ fn body_class_node(db: &dyn Db, tid: TypeId<'_>) -> Option<(vlie_common::FileId,
     let file = func.file(db);
     let source = db.lookup_file(file)?;
     let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
-    Some((file, site.to_node(&root)?))
+    Some((
+        file,
+        site.node_in_file(&root, vlie_hir::body_base_offset(db, func))?,
+    ))
 }
 
 /// The members of the local or anonymous class `tid` with their positions in
@@ -101,12 +147,34 @@ pub fn body_class_members(
         .children()
         .filter(|n| n.kind() == vlie_common::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
         .flat_map(|n| n.descendants())
-        .filter(|n| n.kind() == vlie_common::SyntaxKind::KT_CLASS_PARAM);
+        .filter(|n| {
+            n.kind() == vlie_common::SyntaxKind::KT_CLASS_PARAM
+                && n.children_with_tokens().any(|el| {
+                    matches!(
+                        el.kind(),
+                        vlie_common::SyntaxKind::KT_VAL_KW | vlie_common::SyntaxKind::KT_VAR_KW
+                    )
+                })
+        });
     // The HIR collector counts members (including multiple field variables),
-    // not syntax children. Match declared methods and properties in order.
-    let mut nodes = header
-        .chain(body_nodes.iter().flat_map(SyntaxNode::children))
-        .collect::<Vec<_>>();
+    // not syntax children. Match declared methods, properties and fields in
+    // order.
+    let mut nodes: Vec<SyntaxNode> = header.collect();
+    for child in body_nodes.iter().flat_map(SyntaxNode::children) {
+        if child.kind() == vlie_common::SyntaxKind::FIELD_DECL {
+            let mut declarators = child
+                .children()
+                .filter(|n| n.kind() == vlie_common::SyntaxKind::DECLARATOR)
+                .peekable();
+            if declarators.peek().is_some() {
+                nodes.extend(declarators);
+            } else {
+                nodes.push(child);
+            }
+        } else {
+            nodes.push(child);
+        }
+    }
     let members = vlie_hir::local_or_anon_members(db, tid)?;
     let members = members
         .iter()
@@ -126,6 +194,13 @@ pub fn body_class_members(
                     &[
                         vlie_common::SyntaxKind::KT_PROPERTY_DECL,
                         vlie_common::SyntaxKind::KT_CLASS_PARAM,
+                    ],
+                ),
+                vlie_def::MemberItem::Field(f) => (
+                    f.name.as_str(),
+                    &[
+                        vlie_common::SyntaxKind::DECLARATOR,
+                        vlie_common::SyntaxKind::FIELD_DECL,
                     ],
                 ),
                 _ => return None,
@@ -168,4 +243,31 @@ pub fn body_class_target(db: &dyn Db, tid: TypeId<'_>) -> Option<NavTarget> {
         full_range: crate::navigation::declaration_range(&node),
         focus_range: focus,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn non_property_constructor_param_does_not_shadow_body_property() {
+        let (mut db, file) =
+            TestDb::single_kotlin("fun f() { class Local(x: Int) { val x = 1 } }\n");
+        db.seal_workspace();
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let local_tok = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.text() == "Local")
+            .expect("Local token");
+        let tid =
+            body_class_at(db.db(), file, local_tok.text_range().start()).expect("Local TypeId");
+        let (_, members) = body_class_members(db.db(), tid).expect("Local members");
+        assert_eq!(members.len(), 1);
+        assert_eq!(
+            members[0].1.kind(),
+            vlie_common::SyntaxKind::KT_PROPERTY_DECL
+        );
+    }
 }

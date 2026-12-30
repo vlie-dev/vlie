@@ -13,11 +13,39 @@ pub(crate) fn parse_source_file(p: &mut Parser) {
         if p.eat(SyntaxKind::SEMICOLON) {
             continue;
         }
-        let cp = p.checkpoint();
-        if !parse_top_level_or_member_declaration(p) {
-            p.rollback(cp);
-            p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+        // An import after the first declaration or an annotation is an error,
+        // but the names it brings in are still known.
+        let at = skip_modifiers(p, 0);
+        if p.nth_is_ident(at, "import") && p.nth(at + 1) == SyntaxKind::IDENT {
+            p.error_diagnostic(DiagnosticKind::KUnexpectedInImport);
+            if at > 0 {
+                let em = p.start();
+                parse_modifiers(p);
+                em.complete(p, SyntaxKind::ERROR);
+            }
+            if p.at_ident("import") {
+                parse_import_directive(p);
+            }
+            continue;
         }
+        if !parse_top_level_or_member_declaration(p) {
+            skip_non_declaration(p, DiagnosticKind::KUnexpectedInDeclaration);
+        }
+    }
+}
+
+/// Skip what stands in the place of a declaration and starts none, and report
+/// it with the context's kind or `kind`. A run of modifiers is taken as a whole,
+/// so it isn't read again from each of its tokens, and the fault is at the token
+/// after it. Its `ERROR` node shows that they modify nothing.
+pub(crate) fn skip_non_declaration(p: &mut Parser, kind: DiagnosticKind) {
+    if is_modifier_start(p) {
+        let skipped = p.start();
+        parse_modifiers(p);
+        skipped.complete(p, SyntaxKind::ERROR);
+        p.error_context_diagnostic(kind);
+    } else {
+        p.error_and_bump_context_diagnostic(kind);
     }
 }
 
@@ -57,71 +85,15 @@ fn parse_file_header(p: &mut Parser) {
     }
 
     // Import list
-    while p.at(SyntaxKind::IDENT) && p.current_text() == "import" {
+    while p.at_ident("import") {
         parse_import_directive(p);
     }
 }
 
-/// Returns true if the current position is the start of a package directive,
-/// accounting for optional modifiers and annotations that may precede `package`
-/// (e.g. `public package foo`, `@Ann package foo`, `public @Ann package foo`).
+/// Whether a package directive starts at the current token, past modifiers and
+/// annotations: `@Ann package foo`.
 pub(crate) fn at_package_directive_start(p: &Parser) -> bool {
-    if p.at(SyntaxKind::KT_PACKAGE_KW) {
-        return true;
-    }
-    // Scan forward past modifier keywords and annotations to see if KT_PACKAGE_KW follows.
-    let mut offset = 0;
-    loop {
-        let kind = p.nth(offset);
-        match kind {
-            SyntaxKind::KT_PACKAGE_KW => return true,
-            SyntaxKind::IDENT if is_modifier_keyword(p.nth_text(offset)) => {
-                offset += 1;
-            }
-            SyntaxKind::AT => {
-                // Skip annotation: @name or @[name] or @file:name
-                offset += 1;
-                // Optional use-site target: file:, get:, etc.
-                if p.nth(offset) == SyntaxKind::IDENT && p.nth(offset + 1) == SyntaxKind::COLON {
-                    offset += 2;
-                }
-                // Bracket annotation list: @[A B C]
-                if p.nth(offset) == SyntaxKind::L_BRACKET {
-                    offset += 1;
-                    let mut depth = 1u32;
-                    while depth > 0 && p.nth(offset) != SyntaxKind::EOF {
-                        match p.nth(offset) {
-                            SyntaxKind::L_BRACKET => depth += 1,
-                            SyntaxKind::R_BRACKET => depth -= 1,
-                            SyntaxKind::EOF => break,
-                            _ => {}
-                        }
-                        offset += 1;
-                    }
-                } else {
-                    // Simple annotation @name
-                    if p.nth(offset) == SyntaxKind::IDENT {
-                        offset += 1;
-                    }
-                    // Optional arguments
-                    if p.nth(offset) == SyntaxKind::L_PAREN {
-                        offset += 1;
-                        let mut depth = 1u32;
-                        while depth > 0 && p.nth(offset) != SyntaxKind::EOF {
-                            match p.nth(offset) {
-                                SyntaxKind::L_PAREN => depth += 1,
-                                SyntaxKind::R_PAREN => depth -= 1,
-                                SyntaxKind::EOF => break,
-                                _ => {}
-                            }
-                            offset += 1;
-                        }
-                    }
-                }
-            }
-            _ => return false,
-        }
-    }
+    p.nth(skip_modifiers(p, 0)) == SyntaxKind::KT_PACKAGE_KW
 }
 
 /// Parse `package com.example.foo`, optionally preceded by modifiers and annotations.
@@ -129,67 +101,78 @@ pub(crate) fn parse_package_directive(p: &mut Parser) {
     let m = p.start();
     // Consume any annotations and modifier soft-keywords that appear before `package`
     // (e.g. `public package foo`, `@Ann package foo`, `public @Ann package foo`).
-    while p.at(SyntaxKind::AT) || (p.at(SyntaxKind::IDENT) && is_modifier_keyword(p.current_text()))
-    {
+    while is_modifier_start(p) {
         if p.at(SyntaxKind::AT) {
+            // An annotation of the file needs its target: `@file:Ann`.
+            p.error_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
             parse_annotation(p);
         } else {
             p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
         }
     }
-    // Annotations before `package` may consume the keyword itself, as when an
-    // unclosed argument list swallows it.
-    if p.at_end() {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedPackageName);
-        m.complete(p, SyntaxKind::KT_PACKAGE_DIRECTIVE);
-        return;
-    }
-    p.bump();
-    // Qualified name — each segment wrapped in KT_NAME_REF
-    if p.at(SyntaxKind::IDENT) {
-        kt_parse_name_ref(p);
-        while p.eat(SyntaxKind::DOT) {
-            let saved = p
-                .context_error_code
-                .replace(DiagnosticKind::KExpectedPackageName);
-            kt_parse_name_ref(p);
-            p.context_error_code = saved;
-        }
-    } else {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedPackageName);
+    p.eat(SyntaxKind::KT_PACKAGE_KW);
+    parse_header_name(p, DiagnosticKind::KExpectedPackageName);
+    while p.eat(SyntaxKind::DOT) {
+        parse_header_name(p, DiagnosticKind::KExpectedPackageName);
     }
     p.eat(SyntaxKind::SEMICOLON);
     m.complete(p, SyntaxKind::KT_PACKAGE_DIRECTIVE);
 }
 
-/// Parse `import com.example.Foo` or `import com.example.*`
-pub(crate) fn parse_import_directive(p: &mut Parser) {
-    let saved_ctx = p.context_error_code;
-    if p.context_error_code.is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInImport);
-    }
-    let m = p.start();
-    // `import` is a soft keyword (lexed as IDENT)
-    p.bump(); // import
-    // Qualified name — each segment wrapped in KT_NAME_REF
-    if p.at(SyntaxKind::IDENT) {
+/// Parse one segment of a package's or an import's name, which stands on the
+/// line of the token before it. `kind` reports a missing one at the end of its
+/// own line, and a token in its place is skipped, so what comes after the name
+/// is still read.
+fn parse_header_name(p: &mut Parser, kind: DiagnosticKind) {
+    if p.at_end() || p.has_newline_before_nth(0) {
+        p.missing_token_diagnostic(kind);
+    } else if p.at(SyntaxKind::IDENT) {
         kt_parse_name_ref(p);
-        while p.eat(SyntaxKind::DOT) {
-            if p.at(SyntaxKind::STAR) {
-                p.bump(); // wildcard import
-                break;
-            }
-            kt_parse_name_ref(p);
-        }
+    } else if matches!(
+        p.current(),
+        SyntaxKind::DOT | SyntaxKind::KT_AS_KW | SyntaxKind::SEMICOLON
+    ) {
+        p.missing_token_diagnostic(kind);
     } else {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedImportPath);
+        p.error_and_bump_diagnostic(kind);
     }
-    // Optional alias: `as Name` — a binding
+}
+
+/// Parse `import com.example.Foo`, `import com.example.Foo as Bar` or
+/// `import com.example.*`
+pub(crate) fn parse_import_directive(p: &mut Parser) {
+    let m = p.start();
+    p.bump(); // import
+    parse_header_name(p, DiagnosticKind::KExpectedImportPath);
+    let mut is_star = false;
+    while !is_star && p.eat(SyntaxKind::DOT) {
+        is_star = p.eat(SyntaxKind::STAR);
+        if !is_star {
+            parse_header_name(p, DiagnosticKind::KUnexpectedInImport);
+        }
+    }
     if p.at(SyntaxKind::KT_AS_KW) {
-        p.bump(); // as
-        kt_parse_name(p);
+        parse_import_alias(p, is_star);
     }
     p.eat(SyntaxKind::SEMICOLON);
     m.complete(p, SyntaxKind::KT_IMPORT_DIRECTIVE);
-    p.context_error_code = saved_ctx;
+}
+
+/// Parse the `as Name` of an import. One name can't stand for all that a star
+/// import brings in, so there it is an error.
+fn parse_import_alias(p: &mut Parser, is_star: bool) {
+    let rejected = is_star.then(|| {
+        let em = p.start();
+        p.error_diagnostic(DiagnosticKind::KUnexpectedInImport);
+        em
+    });
+    p.bump(); // as
+    if p.at(SyntaxKind::IDENT) && !p.has_newline_before_nth(0) {
+        kt_parse_name(p);
+    } else {
+        p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInImport);
+    }
+    if let Some(em) = rejected {
+        em.complete(p, SyntaxKind::ERROR);
+    }
 }

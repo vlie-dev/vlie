@@ -287,6 +287,41 @@ pub(super) fn call_names_with_applicability<'db>(
         },
     );
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
+        if calls_function {
+            // A mapped extension that fails argument typing outranks an
+            // invoke with an argument mapping failure, even in an outer
+            // scope. If none maps, the built-in invoke supplies recovery.
+            let witnesses = super::overload::explicit_type_arg_types(
+                ctx,
+                call.type_args,
+                ctx.expr_position(call.expr_id),
+            );
+            let maps_arguments = |name: &ResolvedName<'db>| {
+                competes(name)
+                    && candidate(ctx, call.expr_id, name).is_some_and(|mut candidate| {
+                        candidate.called_on = Some(receiver);
+                        KotlinSelection::of_candidates(
+                            ctx,
+                            vec![candidate],
+                            call.expr_id,
+                            call.arg_tys,
+                            call.args,
+                            &witnesses,
+                        )
+                        .has_mapped_candidate()
+                    })
+            };
+            return (
+                super::call::extensions_in_scope_matching(
+                    ctx,
+                    call.expr_id,
+                    call.method_name,
+                    receiver,
+                    &maps_arguments,
+                ),
+                false,
+            );
+        }
         return (
             super::call::extensions_in_scope_matching(
                 ctx,

@@ -11,7 +11,7 @@ use vlie_parser::positioning::{clause_range, declaration_header, declaration_key
 use vlie_parser::{AstNode, SyntaxNode};
 
 use crate::semantic::common::{class_item_of, implied_permits_of, named_ref, source_text};
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, type_name_at};
 
 /// The `NAME`-node identifier of a declaration node.
 fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
@@ -849,18 +849,6 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
             }
             return;
         }
-        // The type variables in scope at the clause: the owner's own and its
-        // enclosing declarations'.
-        let type_variables: Vec<SmolStr> = owner_decl
-            .ancestors()
-            .flat_map(|a| {
-                a.children()
-                    .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-                    .flat_map(|l| l.children().filter(|c| c.kind() == SyntaxKind::TYPE_PARAM))
-                    .filter_map(|p| decl_name(&p))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
         let mut seen = rustc_hash::FxHashSet::default();
         for ty in node
             .children()
@@ -876,12 +864,18 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
                 continue;
             };
             let pname = SmolStr::new(name.as_str());
-            if qualifier.is_empty() && type_variables.contains(&pname) {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::PermitsTypeVariable,
-                    ty.text_range(),
-                    [pname],
-                ));
+            if qualifier.is_empty()
+                && let TypeNameAt::TypeVar(var) =
+                    type_name_at(cx.db(), &cx.import_map(), &ty, &pname)
+            {
+                // One a static context cuts off is J07001's.
+                if !super::context::is_cut_off(&ty, &var) {
+                    out.push(Diagnostic::with_args(
+                        DiagnosticKind::PermitsTypeVariable,
+                        ty.text_range(),
+                        [pname],
+                    ));
+                }
                 continue;
             }
             let Some(ptid) = cx.resolve_type_ref_at(&ty, &permitted) else {

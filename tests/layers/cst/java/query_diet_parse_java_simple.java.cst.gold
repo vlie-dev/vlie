@@ -1,0 +1,59 @@
+## Source
+//! cst: both
+package com.example; public class Foo {}
+
+## CST Full
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      WHITESPACE " "
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      WHITESPACE " "
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

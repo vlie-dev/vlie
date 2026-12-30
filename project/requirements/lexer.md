@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: lexer
-revised: 2026-12-23
+revised: 2026-12-29
 ---
 
 # Lexer requirements
@@ -13,8 +13,11 @@ revised: 2026-12-23
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  tests/layers/lexer/java/lex_unexpected_characters.java,
+  tests/layers/lexer/kotlin/lex_unexpected_characters.kt,
+  crates/vlie-parser/tests/it/lexer_properties.rs]
 
 The sum of the byte lengths of the tokens the lexer returns MUST equal
 the byte length of the source text, so every source byte belongs to
@@ -27,8 +30,11 @@ exactly one token.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  tests/layers/lexer/java/lex_literal_escapes.java,
+  tests/layers/lexer/kotlin/lex_interpolation_expr_eof.kt,
+  crates/vlie-parser/tests/it/lexer_properties.rs]
 
 For any valid UTF-8 input, the lexer MUST return tokens and diagnostics
 without panicking, representing invalid source as `ERROR` tokens.
@@ -55,9 +61,8 @@ diagnostic.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_contextual_keywords.java,
+  tests/layers/lexer/kotlin/lex_soft_keywords.kt]
 
 The lexer MUST classify Java contextual keywords (`var`, `record`,
 `sealed`, `permits`, `yield`, `when`) and Kotlin soft keywords as
@@ -69,9 +74,7 @@ The lexer MUST classify Java contextual keywords (`var`, `record`,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_unicode_escapes.java]
 
 Each Java token length MUST count the original source bytes, including
 the bytes of any `\uXXXX` escape, and never the count of decoded
@@ -83,9 +86,8 @@ characters.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_literal_escapes.java,
+  tests/layers/lexer/kotlin/lex_numeric_shapes.kt]
 
 The lexer MUST emit all of its diagnostics during tokenization, in one
 pass over the source.
@@ -96,9 +98,9 @@ pass over the source.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_literal_escapes.java,
+  tests/layers/lexer/java/lex_numeric_boundaries.java,
+  tests/layers/lexer/kotlin/lex_numeric_shapes.kt]
 
 Each lexer diagnostic MUST carry a `DiagnosticKind`, a byte range in the
 source, and a stable alphanumeric code.
@@ -109,9 +111,10 @@ source, and a stable alphanumeric code.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_string_eof.java,
+  tests/layers/lexer/java/lex_string_newline.java,
+  tests/layers/lexer/kotlin/lex_multiline_eof.kt,
+  tests/layers/lexer/kotlin/lex_string_eof.kt]
 
 When a string literal is unterminated, the lexer MUST keep the token's
 nominal kind (`STRING_LITERAL` or the matching template token) and
@@ -123,9 +126,8 @@ report the error only in the diagnostics list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_unexpected_characters.java,
+  tests/layers/lexer/kotlin/lex_unexpected_characters.kt]
 
 When a character cannot begin any token, the lexer MUST emit it as an
 `ERROR` token.
@@ -136,9 +138,7 @@ When a character cannot begin any token, the lexer MUST emit it as an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_unicode_escapes.java]
 
 The Java lexer MUST decode `\uXXXX` escapes, including forms with
 several `u` characters and surrogate pairs, before tokenization, as JLS
@@ -151,8 +151,8 @@ section 3.3 specifies.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  [tests/layers/lexer/java/lex_backslash_pairing_prevents_escape.java,
+  tests/layers/lexer/java/lex_unicode_escapes.java]
 
 When two literal backslashes are consecutive, the Java lexer MUST treat
 neither as starting a `\u` escape, matching the JDK behavior recorded in
@@ -164,9 +164,7 @@ JDK-8269150.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_text_block_close.java]
 
 The Java lexer MUST close a text block at the first `"""` after the
 opening delimiter, as JLS section 3.10.6 specifies.
@@ -177,9 +175,7 @@ opening delimiter, as JLS section 3.10.6 specifies.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/kotlin/lex_comments.kt]
 
 The Kotlin lexer MUST lex a nested block comment such as
 `/* outer /* inner */ */` as one `BLOCK_COMMENT` token.
@@ -190,9 +186,7 @@ The Kotlin lexer MUST lex a nested block comment such as
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_block_comment_not_nested.java]
 
 The Java lexer MUST NOT nest block comments, so the first `*/` closes a
 `/*` comment.
@@ -203,9 +197,7 @@ The Java lexer MUST NOT nest block comments, so the first `*/` closes a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/kotlin/lex_shebang.kt]
 
 When a Kotlin file starts with `#!`, the Kotlin lexer MUST emit the rest
 of the first line as one `SHEBANG` token.
@@ -216,9 +208,7 @@ of the first line as one `SHEBANG` token.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/kotlin/lex_unexpected_characters.kt]
 
 When a `$` appears in Kotlin code outside a string template, the Kotlin
 lexer MUST emit it as an `ERROR` token rather than as part of an
@@ -230,8 +220,8 @@ identifier.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  tests/pipeline/kotlin/01-expressions/expr_multi_dollar_interp.kt]
+- tests: [tests/layers/lexer/kotlin/expr_multi_dollar_interp.kt,
+  tests/layers/lexer/kotlin/lex_interpolation_dollars.kt]
 
 When a Kotlin string carries an interpolation prefix of N `$`
 characters, the Kotlin lexer MUST start an interpolation only at N
@@ -243,7 +233,9 @@ consecutive `$` characters and lex fewer as literal text.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/vlie-common/src/syntax_kind/tests.rs,
+  tests/layers/lexer/java/lex_contextual_keywords.java,
+  tests/layers/lexer/kotlin/lex_soft_keywords.kt]
 
 Java and Kotlin keywords MUST use separate `SyntaxKind` variants in
 language-specific ranges (`0x0400-0x04FF` for Java, `0x0500-0x05FF` for
@@ -306,9 +298,7 @@ an insertion of non-trivia text MUST NOT be classified `Trivial`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/kotlin/lex_numeric_shapes.kt]
 
 The Kotlin lexer MUST NOT interpret a decimal literal with a leading
 zero as octal.
@@ -319,9 +309,7 @@ zero as octal.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-bench/src/bench/check.rs]
 
 The lexer SHOULD reach a throughput of at least 200 MB/s and lex a 100
 KB file in under 0.5 ms.
@@ -332,7 +320,7 @@ KB file in under 0.5 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-common/src/syntax_kind/tests.rs]
 
 The token kinds of different languages in `SyntaxKind` MUST NOT collide,
 which the hex-aligned range per language guarantees.
@@ -343,9 +331,7 @@ which the hex-aligned range per language guarantees.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-parser/src/line_index.rs]
 
 The lexer output MUST convert a byte offset to a line and column and to
 a UTF-16 position for LSP consumers.
@@ -356,9 +342,14 @@ a UTF-16 position for LSP consumers.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_numeric_boundaries.java,
+  tests/layers/lexer/java/lex_operators.java,
+  tests/layers/lexer/java/lex_operators_assignment.java,
+  tests/layers/lexer/java/lex_operators_comparison.java,
+  tests/layers/lexer/java/lex_operators_increment.java,
+  tests/layers/lexer/java/lex_operators_logical.java,
+  tests/layers/lexer/java/lex_operators_shift.java,
+  tests/layers/lexer/java/lex_text_block_close.java]
 
 The Java lexer MUST lex every Java 21 token type, including text blocks,
 hex floating-point literals, and all compound operators.
@@ -369,9 +360,8 @@ hex floating-point literals, and all compound operators.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_string_cr.java,
+  tests/layers/lexer/java/lex_string_newline.java]
 
 When a string literal is unterminated, the Java lexer MUST end the
 string token at the end of the line.
@@ -383,8 +373,10 @@ string token at the end of the line.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  [tests/layers/lexer/kotlin/expr_string_template_complex_interpolation.kt,
+  tests/layers/lexer/kotlin/expr_string_template_nested.kt,
+  tests/layers/lexer/kotlin/expr_string_template_simple_interpolation.kt,
+  tests/layers/lexer/kotlin/lex_interpolation_dollars.kt]
 
 The Kotlin lexer MUST tokenize `$ident` and `${...}` string
 interpolation, including strings nested inside an interpolation
@@ -397,8 +389,9 @@ expression.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  [tests/layers/lexer/kotlin/expr_string_template_as_statement.kt,
+  tests/layers/lexer/kotlin/lex_interpolation_dollars.kt,
+  tests/layers/lexer/kotlin/lex_multiline_eof.kt]
 
 The Kotlin lexer MUST tokenize multi-line `"""..."""` string templates.
 
@@ -408,9 +401,8 @@ The Kotlin lexer MUST tokenize multi-line `"""..."""` string templates.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/kotlin/lex_interpolation_dollars.kt,
+  tests/layers/lexer/kotlin/lex_shebang.kt]
 
 The Kotlin lexer MUST lex backtick identifiers, including those inside
 string interpolations, and shebang lines.
@@ -421,9 +413,8 @@ string interpolations, and shebang lines.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-parser/src/lexer/kotlin_literal.rs,
+  tests/diagnostics/kotlin/00-lexical/InvalidEscape_raw_backslash.kt]
 
 The Kotlin lexer MUST treat a backslash inside a raw string as a literal
 character, not as an escape.
@@ -490,9 +481,15 @@ them before re-lexing.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_comment_eof.java,
+  tests/layers/lexer/java/lex_literal_escapes.java,
+  tests/layers/lexer/java/lex_numeric_boundaries.java,
+  tests/layers/lexer/java/lex_text_block_eof.java,
+  tests/layers/lexer/java/lex_unexpected_characters.java,
+  tests/layers/lexer/kotlin/lex_comment_eof.kt,
+  tests/layers/lexer/kotlin/lex_numeric_shapes.kt,
+  tests/layers/lexer/kotlin/lex_string_eof.kt,
+  tests/layers/lexer/kotlin/lex_unexpected_characters.kt]
 
 The lexer MUST report a distinct diagnostic category for each of invalid
 characters, malformed numeric literals, invalid escapes, and
@@ -504,9 +501,10 @@ unterminated strings, comments, and text blocks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/java/lex_string_newline.java,
+  tests/layers/lexer/java/lex_unexpected_characters.java,
+  tests/layers/lexer/kotlin/lex_string_line_recovery.kt,
+  tests/layers/lexer/kotlin/lex_unexpected_characters.kt]
 
 The lexer MUST apply a recovery strategy chosen by the lexical error
 category, such as skipping one byte or consuming to the end of the line.

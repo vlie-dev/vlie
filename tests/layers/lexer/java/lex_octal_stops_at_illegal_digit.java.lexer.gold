@@ -4,3 +4,6 @@
 ## Lexer
 INT_LITERAL                  2  "08"
 NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+J00016 JIllegalOctalDigit 0..2

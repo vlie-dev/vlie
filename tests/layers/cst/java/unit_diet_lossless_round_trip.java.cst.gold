@@ -1,0 +1,222 @@
+## Source
+//! cst: both
+package com.example;
+public class Hello {
+    private static final String NAME = "World";
+    public Hello() { super(); }
+    public void greet() { System.out.println("Hello"); }
+}
+
+## CST Full
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Hello"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          STATIC_KW "static"
+          WHITESPACE " "
+          FINAL_KW "final"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "NAME"
+          WHITESPACE " "
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            STRING_LITERAL "\"World\""
+        SEMICOLON ";"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        NAME
+          WHITESPACE " "
+          IDENT "Hello"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              SUPER_EXPR
+                WHITESPACE " "
+                SUPER_KW "super"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "greet"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "System"
+                  DOT "."
+                  NAME_REF
+                    IDENT "out"
+                DOT "."
+                NAME_REF
+                  IDENT "println"
+              ARG_LIST
+                L_PAREN "("
+                LITERAL_EXPR
+                  STRING_LITERAL "\"Hello\""
+                R_PAREN ")"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Hello"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          STATIC_KW "static"
+          WHITESPACE " "
+          FINAL_KW "final"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "NAME"
+          WHITESPACE " "
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            STRING_LITERAL "\"World\""
+        SEMICOLON ";"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        NAME
+          WHITESPACE " "
+          IDENT "Hello"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          SUPER_KW "super"
+          L_PAREN "("
+          R_PAREN ")"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "greet"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          IDENT "System"
+          DOT "."
+          IDENT "out"
+          DOT "."
+          IDENT "println"
+          L_PAREN "("
+          STRING_LITERAL "\"Hello\""
+          R_PAREN ")"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

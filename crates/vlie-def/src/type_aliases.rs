@@ -74,6 +74,7 @@ pub struct TypeAliasDecl {
     /// through its file's imports, and a library alias's with every name
     /// qualified and every nested alias expanded.
     pub aliased: TypeRef,
+    /// The visibility of this alias.
     pub visibility: Visibility,
 }
 
@@ -109,7 +110,7 @@ fn classpath_type_aliases<'db>(
     aliases.into_boxed_slice()
 }
 
-pub(super) fn kotlin_visibility(vis: vlie_stubs::kotlin_model::KotlinVisibility) -> Visibility {
+pub(crate) fn kotlin_visibility(vis: vlie_stubs::kotlin_model::KotlinVisibility) -> Visibility {
     use vlie_stubs::kotlin_model::KotlinVisibility as KV;
     match vis {
         KV::Public => Visibility::Public,
@@ -155,6 +156,11 @@ pub fn package_type_alias<'db>(
         });
     if let Some(alias) = source {
         return Some(alias.loc());
+    }
+    // Avoid interning package names that no classpath archive can declare.
+    let classpath = db.classpath()?;
+    if !vlie_stubs::classpath_class_index(db, classpath).may_have_kotlin_facades(package) {
+        return None;
     }
     let view = ClassViewKey::of_file(db, from);
     let aliases =
@@ -289,6 +295,7 @@ pub fn type_alias_named<'db>(
         enclosing: &[],
         type_params: &[],
         header: None,
+        type_parameters: crate::TypeParameterScope::for_file(db, file),
     };
     lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()
 }
@@ -314,21 +321,34 @@ pub fn enclosing_type_alias_named_in_header<'db>(
     ty: &TypeRef,
     header: Option<TypeId<'db>>,
 ) -> Option<TypeAliasLoc<'db>> {
+    let scope = header.map_or_else(
+        || TypeScope::in_classes(db, file, enclosing),
+        |owner| TypeScope::for_header(db, file, owner, enclosing, &[]),
+    );
+    enclosing_type_alias_in_scope(db, scope, ty)
+}
+
+/// The enclosing alias named at a declaration scope with explicit type
+/// parameter capture rules.
+pub fn enclosing_type_alias_in_scope<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<TypeAliasLoc<'db>> {
     let TypeRef::Named {
         qualifier, name, ..
     } = ty.unannotated()
     else {
         return None;
     };
-    if enclosing.is_empty() || !db.lookup_file(file)?.language(db).is_kotlin() {
+    if scope.enclosing.is_empty()
+        || !db.lookup_file(scope.file)?.language(db).is_kotlin()
+        || scope.shadows_head(ty)
+    {
         return None;
     }
-    let scope = ClassifierScope {
-        file,
-        enclosing,
-        type_params: &[],
-        header,
-    };
+    let file = scope.file;
+    let scope = classifier_scope(scope);
     if qualifier.is_empty() {
         return lookup::lookup_enclosing_simple(db, scope, name.as_str()).as_alias();
     }
@@ -355,15 +375,7 @@ pub fn type_alias_in_scope<'db>(
     enclosing: &[TypeId<'db>],
     ty: &TypeRef,
 ) -> Option<TypeAliasLoc<'db>> {
-    type_alias_in_declaration_scope(
-        db,
-        TypeScope {
-            file,
-            enclosing,
-            header: None,
-        },
-        ty,
-    )
+    type_alias_in_declaration_scope(db, TypeScope::in_classes(db, file, enclosing), ty)
 }
 
 /// The alias named in a written type's lexical declaration scope.
@@ -378,13 +390,45 @@ pub fn type_alias_in_declaration_scope<'db>(
     else {
         return None;
     };
-    let scope = ClassifierScope {
+    if scope.shadows_head(ty) {
+        return None;
+    }
+    lookup_kotlin_classifier(db, classifier_scope(scope), qualifier, name).as_alias()
+}
+
+fn classifier_scope<'a, 'db>(scope: TypeScope<'a, 'db>) -> ClassifierScope<'a, 'db> {
+    ClassifierScope {
         file: scope.file,
         enclosing: scope.enclosing,
         type_params: &[],
         header: scope.header,
+        type_parameters: scope.type_parameters,
+    }
+}
+
+/// Whether a type parameter occupies the nearest lexical classifier scope.
+pub(crate) fn type_parameter_shadows_type<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> bool {
+    if scope.shadows_head(ty) {
+        return true;
+    }
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = ty.unannotated()
+    else {
+        return false;
     };
-    lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()
+    matches!(
+        lookup::lookup_enclosing_simple(
+            db,
+            classifier_scope(scope),
+            qualifier.first().unwrap_or(name).as_str()
+        ),
+        ClassifierLookup::EnclosingTypeParam { .. }
+    )
 }
 
 /// What a written Kotlin type's name denotes in its lexical declaration scope,
@@ -401,13 +445,15 @@ pub fn classifier_in_declaration_scope<'db>(
     else {
         return None;
     };
-    let scope = ClassifierScope {
-        file: scope.file,
-        enclosing: scope.enclosing,
-        type_params: &[],
-        header: scope.header,
-    };
-    Some(resolve_kotlin_classifier(db, scope, qualifier, name))
+    if scope.shadows_head(ty) {
+        return None;
+    }
+    Some(resolve_kotlin_classifier(
+        db,
+        classifier_scope(scope),
+        qualifier,
+        name,
+    ))
 }
 
 /// `class` and the classes around it, innermost first.
@@ -434,8 +480,17 @@ pub fn expand_enclosing_type_alias<'db>(
     enclosing: &[TypeId<'db>],
     ty: &TypeRef,
 ) -> Option<TypeRef> {
-    let loc = enclosing_type_alias_named(db, file, enclosing, ty)?;
-    expand(db, file, loc, ty)
+    expand_enclosing_type_alias_in_scope(db, TypeScope::in_classes(db, file, enclosing), ty)
+}
+
+/// Expand a typealias named through the enclosing classes of a declaration scope.
+pub fn expand_enclosing_type_alias_in_scope<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<TypeRef> {
+    let loc = enclosing_type_alias_in_scope(db, scope, ty)?;
+    expand(db, scope.file, loc, ty)
 }
 
 /// Expand `ty` using the already-resolved typealias declaration `loc` in

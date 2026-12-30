@@ -14,11 +14,10 @@ class C {
 @Ann
 
 ## Diagnostics
-  (count: 4)
+  (count: 3)
 K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  7:9..7:10     "}"
 K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  11:1..11:2    "}"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  13:1..13:2    "@"
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  13:2..13:5    "Ann"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  14:1..14:1    ""
 
 ## Lexer
 IDENT                       10  "annotation"
@@ -115,37 +114,42 @@ KT_SOURCE_FILE
             KT_CLASS_BODY
               WHITESPACE " "
               L_BRACE "{"
-              KT_MODIFIER_LIST
-                KT_ANNOTATION
-                  NEWLINE "\n"
-                  WHITESPACE "            "
-                  AT "@"
-                  KT_ANNOTATION_ENTRY
-                    KT_NAME_REF
-                      IDENT "Ann"
+              ERROR
+                KT_MODIFIER_LIST
+                  KT_ANNOTATION
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    AT "@"
+                    KT_ANNOTATION_ENTRY
+                      KT_NAME_REF
+                        IDENT "Ann"
               NEWLINE "\n"
               WHITESPACE "        "
               R_BRACE "}"
           NEWLINE "\n"
           WHITESPACE "    "
           R_BRACE "}"
-      KT_MODIFIER_LIST
-        KT_ANNOTATION
-          NEWLINE "\n"
-          NEWLINE "\n"
-          WHITESPACE "    "
-          AT "@"
-          KT_ANNOTATION_ENTRY
-            KT_NAME_REF
-              IDENT "Ann"
+      ERROR
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Ann"
       NEWLINE "\n"
       R_BRACE "}"
   ERROR
-    NEWLINE "\n"
-    NEWLINE "\n"
-    AT "@"
-  ERROR
-    IDENT "Ann"
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "Ann"
   NEWLINE "\n"
 
 ## HIR (C.foo)

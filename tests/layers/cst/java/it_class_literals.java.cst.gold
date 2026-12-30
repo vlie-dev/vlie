@@ -1,0 +1,174 @@
+## Source
+//! cst: full
+class ClassLiterals {
+    void f() {
+        Integer[].class.toString();
+        int[].class.getName();
+        int[][].class.getName();
+        char.class.toString();
+        void.class.toString();
+        java.lang.String[].class.getName();
+    }
+}
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ClassLiterals"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CLASS_LITERAL_EXPR
+                  ARRAY_TYPE
+                    CLASS_TYPE
+                      NAME_REF
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        IDENT "Integer"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                  DOT "."
+                  CLASS_KW "class"
+                DOT "."
+                NAME_REF
+                  IDENT "toString"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CLASS_LITERAL_EXPR
+                  ARRAY_TYPE
+                    PRIMITIVE_TYPE
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      INT_KW "int"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                  DOT "."
+                  CLASS_KW "class"
+                DOT "."
+                NAME_REF
+                  IDENT "getName"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CLASS_LITERAL_EXPR
+                  ARRAY_TYPE
+                    PRIMITIVE_TYPE
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      INT_KW "int"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                  DOT "."
+                  CLASS_KW "class"
+                DOT "."
+                NAME_REF
+                  IDENT "getName"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CLASS_LITERAL_EXPR
+                  PRIMITIVE_TYPE
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    CHAR_KW "char"
+                  DOT "."
+                  CLASS_KW "class"
+                DOT "."
+                NAME_REF
+                  IDENT "toString"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CLASS_LITERAL_EXPR
+                  PRIMITIVE_TYPE
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    VOID_KW "void"
+                  DOT "."
+                  CLASS_KW "class"
+                DOT "."
+                NAME_REF
+                  IDENT "toString"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CLASS_LITERAL_EXPR
+                  ARRAY_TYPE
+                    CLASS_TYPE
+                      NAME_REF
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        IDENT "java"
+                      DOT "."
+                      NAME_REF
+                        IDENT "lang"
+                      DOT "."
+                      NAME_REF
+                        IDENT "String"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                  DOT "."
+                  CLASS_KW "class"
+                DOT "."
+                NAME_REF
+                  IDENT "getName"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

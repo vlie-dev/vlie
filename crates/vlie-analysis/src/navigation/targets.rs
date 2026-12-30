@@ -10,8 +10,8 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::Db;
 
 use super::declarations::{
-    NavTarget, anonymous_member_declared_here, declaration_node_at, declaration_spans, header_name,
-    names, type_decl,
+    NavTarget, body_class_member_declared_here, declaration_node_at, declaration_spans,
+    header_name, names, type_decl,
 };
 
 /// The syntax declaration of an anonymous method or property, in collector order.
@@ -148,14 +148,10 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
             let body = vlie_hir::function_body(db, *body_owner);
             // A binding lowered from a raw token, such as a for-each
             // variable, has only the range of its name.
-            let Some(ptr) = body
-                .source_map
-                .binding_map_back
-                .get(*binding)
-                .cloned()
-                .flatten()
-            else {
-                let name = *body.source_map.binding_names.get(*binding)?;
+            let Some(ptr) = body.source_map.binding_source(*binding).cloned().flatten() else {
+                let name = body
+                    .source_map
+                    .binding_name_range_at(*binding, vlie_hir::body_base_offset(db, *body_owner))?;
                 return Some(NavTarget {
                     file: body_owner.file(db),
                     full_range: name,
@@ -165,7 +161,7 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
             let source = db.lookup_file(body_owner.file(db))?;
             let parse = vlie_parser::queries::full_cst(db, source);
             let root = SyntaxNode::new_root(parse.green().clone());
-            let node = ptr.to_node(&root)?;
+            let node = ptr.node_in_file(&root, vlie_hir::body_base_offset(db, *body_owner))?;
             let spellings = crate::spelling::Spellings::of(db, kind)?;
             let focus = crate::spelling::name_token(
                 &node,
@@ -291,10 +287,11 @@ fn declared_property<'db>(
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<DefKind<'db>> {
     let body = vlie_hir::function_body(db, body_owner);
-    let ptr = body.source_map.binding_map_back.get(binding)?.clone()?;
     let source = db.lookup_file(body_owner.file(db))?;
     let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
-    let node = ptr.to_node(&root)?;
+    let node =
+        body.source_map
+            .binding_node(binding, &root, vlie_hir::body_base_offset(db, body_owner))?;
     let declares = match node.kind() {
         SyntaxKind::KT_PROPERTY_DECL => node
             .parent()
@@ -306,7 +303,7 @@ fn declared_property<'db>(
         return None;
     }
     if body_owner.inner_step(db).is_some() {
-        return anonymous_member_declared_here(db, source, &header_name(&node)?);
+        return body_class_member_declared_here(db, source, &header_name(&node)?);
     }
     let tree = vlie_def::queries::item_tree(db, source);
     let fqn = vlie_def::compute_fqn(body_owner.file(db), tree, body_owner.item_loc(db)?);
@@ -377,7 +374,7 @@ pub fn location_target(
         let focus_range = name.text_range();
         return Some(NavTarget {
             file,
-            full_range: TextRange::new(focus_range.start(), full_range.end()),
+            full_range: focus_range.cover(full_range),
             focus_range,
         });
     }

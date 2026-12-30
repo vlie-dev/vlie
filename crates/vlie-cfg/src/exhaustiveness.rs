@@ -81,8 +81,7 @@ pub(crate) fn group_switch_expressions<'a, 'db>(
     let is_group = |arm: &MatchArm<'db>| {
         !bwsm
             .source_map
-            .expr_map_back
-            .get(arm.body)
+            .expr_source(arm.body)
             .is_some_and(Option::is_some)
     };
     bwsm.body
@@ -149,12 +148,8 @@ pub(crate) fn collect_exhaustiveness<'db>(
         if !leaves_a_value(db, &coverage, infer, *scrutinee, arms) {
             continue;
         }
-        if let Some(ptr) = source_map
-            .expr_map_back
-            .get(expr_id)
-            .and_then(|p| p.as_ref())
-        {
-            out.push(Diagnostic::new(kind, ptr.range));
+        if let Some(ptr) = source_map.expr_source(expr_id).and_then(|p| p.as_ref()) {
+            out.push(Diagnostic::new(kind, ptr.range_in_body()));
         }
     }
 }

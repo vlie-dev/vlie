@@ -3,7 +3,7 @@
 
 pub(super) use super::*;
 
-use crate::parser::diagnostic::DiagnosticKind;
+use vlie_common::DiagnosticKind;
 
 // === Record Components ===
 
@@ -17,6 +17,10 @@ pub(crate) fn parse_record_components(p: &mut Parser) {
         // Its own fault at its own position, which the missing `(` before
         // it doesn't hide.
         p.error_beside_frontier(DiagnosticKind::JUnexpectedInRecordComponent);
+        m.complete(p, SyntaxKind::PARAM_LIST);
+        return;
+    }
+    if !opened && !can_start_param(p.current()) {
         m.complete(p, SyntaxKind::PARAM_LIST);
         return;
     }
@@ -40,47 +44,15 @@ pub(crate) fn parse_record_components(p: &mut Parser) {
 
 pub(crate) fn parse_record_component(p: &mut Parser) {
     let m = p.start();
-    // Optional annotations and modifiers
-    // Note: modifiers like `final` are illegal on record components but we still parse them
-    loop {
-        match p.current() {
-            SyntaxKind::AT => {
-                parse_annotation(p);
-            }
-            SyntaxKind::PUBLIC_KW
-            | SyntaxKind::PRIVATE_KW
-            | SyntaxKind::PROTECTED_KW
-            | SyntaxKind::STATIC_KW
-            | SyntaxKind::FINAL_KW
-            | SyntaxKind::ABSTRACT_KW
-            | SyntaxKind::NATIVE_KW
-            | SyntaxKind::SYNCHRONIZED_KW
-            | SyntaxKind::TRANSIENT_KW
-            | SyntaxKind::VOLATILE_KW
-            | SyntaxKind::STRICTFP_KW
-            | SyntaxKind::DEFAULT_KW => {
-                p.bump();
-            }
-            SyntaxKind::IDENT => {
-                let text = p.current_text();
-                if text == "sealed" || text == "non" {
-                    if text == "non" {
-                        p.bump();
-                        p.eat(SyntaxKind::MINUS);
-                        if p.at(SyntaxKind::IDENT) && p.current_text() == "sealed" {
-                            p.bump();
-                        }
-                    } else {
-                        p.bump();
-                    }
-                } else {
-                    break;
-                }
-            }
-            _ => break,
-        }
+    // No modifier is legal on a component (JLS 8.10.1); the syntax analysis
+    // reports each.
+    while parse_modifier(p).is_some() {}
+    if types::parse_type(p).is_none() {
+        p.error_diagnostic(DiagnosticKind::JUnexpectedInRecordComponent);
+        skip_faulty_list_item(p);
+        m.complete(p, SyntaxKind::RECORD_COMPONENT);
+        return;
     }
-    types::parse_type(p);
     // Annotations on varargs dimension
     while p.at(SyntaxKind::AT) {
         parse_annotation(p);
@@ -89,16 +61,13 @@ pub(crate) fn parse_record_component(p: &mut Parser) {
     if p.at(SyntaxKind::ELLIPSIS) {
         p.bump();
     }
-    if p.at(SyntaxKind::IDENT) {
+    if p.at(SyntaxKind::IDENT) || keyword_as_name(p.current()).is_some() {
         parse_name(p, DiagnosticKind::JUnexpectedInRecordComponent);
     } else {
-        // Invalid token in record component
         p.error_diagnostic(DiagnosticKind::JUnexpectedInRecordComponent);
-        if !p.at_end() {
-            p.bump_any();
-        }
+        skip_faulty_list_item(p);
     }
     // C-style array dimensions after name: `int i[]` or `int i @A []`
-    parse_extra_dims(p);
+    types::parse_dimensions(p);
     m.complete(p, SyntaxKind::RECORD_COMPONENT);
 }

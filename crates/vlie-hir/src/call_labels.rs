@@ -9,12 +9,19 @@ use crate::{Body, Expr, ExprId};
 
 impl<'db> Body<'db> {
     /// The expression `expr` annotates, or `expr` itself when it has no
-    /// annotation.
-    pub fn unannotated(&self, mut expr: ExprId<'db>) -> ExprId<'db> {
-        while let Expr::Annotated { expr: inner, .. } = &self.exprs[expr] {
-            expr = *inner;
+    /// annotation. Returns `None` if `expr` (or an inner target) is out of
+    /// bounds of [`Body::exprs`] or forms an annotation cycle.
+    pub fn unannotated(&self, mut expr: ExprId<'db>) -> Option<ExprId<'db>> {
+        for _ in 0..self.exprs.len() {
+            if (expr.into_raw().into_u32() as usize) >= self.exprs.len() {
+                return None;
+            }
+            match &self.exprs[expr] {
+                Expr::Annotated { expr: inner, .. } => expr = *inner,
+                _ => return Some(expr),
+            }
         }
-        expr
+        None
     }
 
     /// Each Kotlin lambda written with no `label@` that a call takes as an
@@ -29,7 +36,7 @@ impl<'db> Body<'db> {
                 _ => (&[], None),
             };
             args.iter().filter_map(move |&arg| {
-                let inner = self.unannotated(arg);
+                let inner = self.unannotated(arg)?;
                 matches!(self.exprs[inner], Expr::Lambda { label: None, .. })
                     .then_some(inner)
                     .zip(name)

@@ -1,0 +1,117 @@
+## Source
+//! cst: both
+var x: Int = 0
+ get() = field
+ set(v) { field = v }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "0"
+    KT_GETTER
+      NEWLINE "\n"
+      WHITESPACE " "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      EQ "="
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "field"
+    KT_SETTER
+      NEWLINE "\n"
+      WHITESPACE " "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "v"
+        R_PAREN ")"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_ASSIGNMENT_STMT
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "field"
+          WHITESPACE " "
+          EQ "="
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "v"
+        WHITESPACE " "
+        R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "0"
+    KT_GETTER
+      NEWLINE "\n"
+      WHITESPACE " "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      EXPRESSION_BODY_STUB
+        WHITESPACE " "
+        EQ "="
+        WHITESPACE " "
+        IDENT "field"
+    KT_SETTER
+      NEWLINE "\n"
+      WHITESPACE " "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "v"
+        R_PAREN ")"
+      BLOCK_STUB
+        WHITESPACE " "
+        L_BRACE "{"
+        WHITESPACE " "
+        IDENT "field"
+        WHITESPACE " "
+        EQ "="
+        WHITESPACE " "
+        IDENT "v"
+        WHITESPACE " "
+        R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

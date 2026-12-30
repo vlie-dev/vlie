@@ -22,7 +22,7 @@ use rowan::{GreenNodeBuilder, NodeOrToken, TextSize, WalkEvent};
 use vlie_common::SyntaxKind::{self, *};
 
 use crate::lexer::kotlin_keyword;
-use crate::lexer::shared::{is_ident_continue, is_ident_start};
+use crate::lexer::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 use crate::parser::{AstNode, SyntaxNode, VlieLang};
 
 use super::{KtName, KtNameExpr, KtNameRef, KtType};
@@ -62,9 +62,8 @@ impl FromStr for Identifier {
         }
 
         let mut chars = name.chars();
-        let plain = !name.contains('$')
-            && chars.next().is_some_and(is_ident_start)
-            && chars.all(is_ident_continue)
+        let plain = chars.next().is_some_and(is_kotlin_identifier_start)
+            && chars.all(is_kotlin_identifier_part)
             && !name.chars().all(|c| c == '_')
             && kotlin_keyword(name).is_none();
         Ok(Self(if plain {

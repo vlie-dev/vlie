@@ -261,8 +261,7 @@ fn checked_exception_walk_preserves_scoped_diagnostics() {
     );
     let result = crate::inference(db.db(), func);
     let diagnostics: Vec<_> = result
-        .diagnostics
-        .iter()
+        .diagnostics_at(vlie_hir::body_base_offset(db.db(), func))
         .filter(|d| {
             matches!(
                 d.kind,
@@ -275,7 +274,7 @@ fn checked_exception_walk_preserves_scoped_diagnostics() {
             let start = usize::from(d.range.start());
             let tail = &source[start..];
             let start = start + tail.len() - tail.trim_start().len();
-            (d.kind, start, d.args[0].as_str())
+            (d.kind, start, d.args[0].clone())
         })
         .collect();
     assert_eq!(
@@ -284,17 +283,17 @@ fn checked_exception_walk_preserves_scoped_diagnostics() {
             (
                 K::UnreportedExceptionImplicitClose,
                 source.find("r = new Resource()").unwrap(),
-                "Second",
+                smol_str::SmolStr::new_static("Second"),
             ),
             (
                 K::UnreportedCheckedException,
                 source.find("() -> raiseSecond()").unwrap() + "() -> ".len(),
-                "Second",
+                smol_str::SmolStr::new_static("Second"),
             ),
             (
                 K::UnreportedCheckedException,
                 source.rfind("raiseSecond();").unwrap(),
-                "Second",
+                smol_str::SmolStr::new_static("Second"),
             ),
         ]
     );
@@ -348,8 +347,7 @@ fn checked_exception_walk_reports_deep_throw_on_default_stack() {
             let func = vlie_hir::file_functions(db.db(), file)[0];
             let result = crate::inference(db.db(), func);
             let throws: Vec<_> = result
-                .diagnostics
-                .iter()
+                .diagnostics_at(vlie_hir::body_base_offset(db.db(), func))
                 .filter(|d| d.kind == DiagnosticKind::UnreportedCheckedException)
                 .map(|d| usize::from(d.range.start()))
                 .collect();
@@ -393,7 +391,11 @@ fn checked_exception_thrown_set_reaches_deep_call_on_default_stack() {
         .spawn(move || {
             let never_thrown_catches: Vec<_> = vlie_hir::file_functions(db.db(), file)
                 .into_iter()
-                .flat_map(|func| crate::inference(db.db(), func).diagnostics.clone())
+                .flat_map(|func| {
+                    crate::inference(db.db(), func)
+                        .diagnostics_at(vlie_hir::body_base_offset(db.db(), func))
+                        .collect::<Vec<_>>()
+                })
                 .filter(|d| d.kind == DiagnosticKind::ExceptionNeverThrownInTry)
                 .map(|d| (usize::from(d.range.start()), d.args[0].to_string()))
                 .collect();
@@ -7777,7 +7779,8 @@ fn kotlin_result_type_preserves_widened_error_and_projected_captures() {
              val r = invariant(t)
              return r
          }
-         fun checkBlind(): Animal = wrap(missing)
+         fun checkBlind() { val x = wrap(missing) }
+         fun checkTargeted(): Animal = wrap(missing)
          fun checkNoInfo() { val x = empty() }
          fun checkJoinedClean(ob: Box<*>): PairBox<*, Long> = takeOne(tagged(ob, 1), 1L)",
     );
@@ -7819,7 +7822,8 @@ fn kotlin_result_type_preserves_widened_error_and_projected_captures() {
         "widened result must keep TypeParam T rather than Intersection T & Any, got {call_ty:?}"
     );
 
-    // 2. `REQ-2415` / SPC-0570 invariant 1: unresolved argument yields `Error`, not `Animal`.
+    // 2. `REQ-2415`: an unresolved argument without another source of type
+    // information yields `Error`, not the declared bound `Animal`.
     let blind_fn = find_fn("checkBlind");
     let blind_inf = crate::inference(db, blind_fn);
     let blind_body = &vlie_hir::function_body(db, blind_fn).body;
@@ -7836,6 +7840,23 @@ fn kotlin_result_type_preserves_widened_error_and_projected_captures() {
         matches!(wrap_ty.kind(db), TypeKind::Error),
         "bounded parameter with unresolved argument must yield Error (REQ-2415), got {wrap_ty:?}"
     );
+
+    // The same unresolved argument under a known target has genuine
+    // call-site evidence, so it may resolve from that target.
+    let targeted_fn = find_fn("checkTargeted");
+    let targeted_inf = crate::inference(db, targeted_fn);
+    let targeted_body = &vlie_hir::function_body(db, targeted_fn).body;
+    let wrap_call = targeted_body
+        .exprs
+        .iter()
+        .find_map(|(id, e)| {
+            matches!(e, vlie_hir::Expr::Call { method_name, .. } if method_name == "wrap")
+                .then_some(id)
+        })
+        .expect("wrap call");
+    let wrap_ty = targeted_inf.expr_types.get(wrap_call).expect("wrap typed");
+    assert!(matches!(wrap_ty.kind(db), TypeKind::Applied { base, .. }
+        if base.fqn(db).class_path.last().map(|name| name.as_str()) == Some("Animal")));
 
     // 3. K10003 unconstrained bounded parameter yields `Error`, not `Animal`.
     let no_info_fn = find_fn("checkNoInfo");

@@ -1,0 +1,78 @@
+## Source
+//! cst: both
+fun foo() = 1 + 2
+fun bar() = 42
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+      WHITESPACE " "
+      PLUS "+"
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "2"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "bar"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "42"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+      WHITESPACE " "
+      PLUS "+"
+      WHITESPACE " "
+      INT_LITERAL "2"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "bar"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "42"
+
+## CST Diet diagnostics (count: 0)

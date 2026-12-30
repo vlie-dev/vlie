@@ -1,0 +1,25 @@
+## Source
+#!/usr/bin/env kotlin
+val a = 1
+#! not a shebang
+
+## Lexer
+SHEBANG                     21  "#!/usr/bin/env kotlin"
+NEWLINE                      1  "\n"
+KT_VAL_KW                    3  "val"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+EQ                           1  "="
+WHITESPACE                   1  " "
+INT_LITERAL                  1  "1"
+NEWLINE                      1  "\n"
+HASH                         1  "#"
+BANG                         1  "!"
+WHITESPACE                   1  " "
+IDENT                        3  "not"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+WHITESPACE                   1  " "
+IDENT                        7  "shebang"
+NEWLINE                      1  "\n"

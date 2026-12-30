@@ -811,13 +811,13 @@ fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>
             let HirNode::Expr(id) = node else {
                 continue;
             };
-            let Some(Some(ptr)) = ctx.bwsm.source_map.expr_map_back.get(id) else {
+            let Some(Some(ptr)) = ctx.bwsm.source_map.expr_source(id) else {
                 continue;
             };
             let Some(ty) = ctx.in_progress.expr_tys.get(id) else {
                 continue;
             };
-            if !range.contains_range(ptr.range) {
+            if !ptr.is_within_range_in_body(range) {
                 continue;
             }
             // A partially completed nested call still held in

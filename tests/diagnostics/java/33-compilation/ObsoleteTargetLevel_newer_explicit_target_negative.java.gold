@@ -1,0 +1,16 @@
+## Source
+//! tests: J33006 newer-explicit-target
+//! source: 8
+//! options: -target 17
+//! compilation: J33005 J33007 J33008
+//! verdict: javac 27.0.1.1 accept h=aab440b180a17c90 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.source.no.bootclasspath(compiler.misc.source.no.bootclasspath.with.target,-)@0:0
+class ObsoleteTargetLevel {
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33008 Source level 8 without '--release' compiles against this JDK's classes, not those of Java 8, so the code may call an API the older release lacks. Use '--release 8'.
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

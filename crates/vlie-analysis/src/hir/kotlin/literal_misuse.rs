@@ -104,7 +104,7 @@ macro_rules! check {
                 $name
             }
 
-            fn kinds(&self) -> &'static [DiagnosticKind] {
+            fn codes(&self) -> &'static [DiagnosticKind] {
                 &[$kind]
             }
 

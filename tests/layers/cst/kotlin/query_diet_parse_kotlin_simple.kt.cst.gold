@@ -1,0 +1,44 @@
+## Source
+//! cst: both
+package com.example
+class Foo
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

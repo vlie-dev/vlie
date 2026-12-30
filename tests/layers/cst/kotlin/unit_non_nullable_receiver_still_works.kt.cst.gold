@@ -1,0 +1,33 @@
+## Source
+//! cst: full
+fun String.hello() = println(this)
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_USER_TYPE
+        WHITESPACE " "
+        IDENT "String"
+    DOT "."
+    KT_NAME
+      IDENT "hello"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "println"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_THIS_EXPR
+            KT_THIS_KW "this"
+        R_PAREN ")"
+
+## CST Full diagnostics (count: 0)

@@ -446,10 +446,11 @@ impl Evaluation<'_> {
         let body = vlie_hir::function_body(self.db, *body_owner);
         let declaration = body
             .source_map
-            .binding_map_back
-            .get(*binding)
+            .binding_source(*binding)
             .and_then(Option::as_ref)
-            .and_then(|ptr| ptr.to_node(self.root));
+            .and_then(|ptr| {
+                ptr.node_in_file(self.root, vlie_hir::body_base_offset(self.db, *body_owner))
+            });
         let Some(declaration) = declaration else {
             // The implicit `it` of a lambda has no declaration.
             return Effects::NONE;

@@ -1,0 +1,41 @@
+## Source
+//! cst: full
+fun f() { try {} catch ) {} }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_TRY_EXPR
+        WHITESPACE " "
+        KT_TRY_KW "try"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+        KT_CATCH_CLAUSE
+          WHITESPACE " "
+          IDENT "catch"
+          ERROR
+            WHITESPACE " "
+            R_PAREN ")"
+          KT_PARAM_LIST
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 2)
+K01007 KExpectedLParen 22..22
+K01044 KUnexpectedInCatchClause 25..26

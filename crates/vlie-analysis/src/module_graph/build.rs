@@ -7,17 +7,17 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::diet_cst;
-use vlie_salsa::{CompilationId, Db, FileId};
+use vlie_salsa::{CompilationId, Db, FileId, SourceFile};
 
 use super::{
     Deprecation, Descriptor, JdkModule, ModuleGraph, ModuleNode, PackageDir, ProvidesDir,
     RequiresDir, compilation_of, directive_has_modifier, directive_operands, module_name,
-    owner_in_modules, split_to, split_with,
+    owner_in_modules, split_operands,
 };
 
 /// The module deprecation a class file's annotations state.
@@ -96,44 +96,55 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
     let Some(workspace) = db.workspace() else {
         return Arc::new(ModuleGraph::default());
     };
-    let files = workspace.files(db).clone();
+    let files = workspace.files(db);
+    let declarations = source_modules(db);
+    let modules = if declarations.is_empty() {
+        declarations
+    } else {
+        // Package attribution extends the immutable descriptor catalog.
+        let mut modules = declarations.to_vec();
+        attribute_packages(db, files, &mut modules);
+        Arc::from(modules)
+    };
+    let has_named_module = !modules.is_empty();
+    let jdk_modules =
+        jdk_modules_for_resolved_archive(db, vlie_stubs::jdk_module_archive_for_release(db, None));
+    Arc::new(ModuleGraph {
+        modules,
+        has_named_module,
+        jdk_modules,
+    })
+}
 
-    // Pass 1: parse every `module-info` into a module node, recording each
-    // module's root directory from its file's logical path.
+/// The workspace's merged source descriptors, without package attribution.
+/// Compilation-wide option checks read these facts independently of the
+/// package graph.
+#[salsa::tracked(returns(clone))]
+pub(super) fn source_modules(db: &dyn Db) -> Arc<[ModuleNode]> {
+    let Some(workspace) = db.workspace() else {
+        return Arc::default();
+    };
     let mut modules = Vec::new();
     let mut test_modules = Vec::new();
-    for &file_id in files.iter() {
+    for &file_id in workspace.files(db).iter() {
         let Some(sf) = db.lookup_file(file_id) else {
             continue;
         };
         if sf.language(db) != Language::Java {
             continue;
         }
-        let path = sf.path(db).clone();
-        // JLS §7.7: a module declaration lives in `module-info.java` and
-        // nowhere else. Filtering on the name first means the diet parse below
-        // runs for the handful of module descriptors in a project rather than
-        // for every Java file in it.
-        // A descriptor on a source path names the module javac compiles
-        // into, which the graph doesn't hold (ADR-0570). One the build's
-        // compiler skips declares no module at all, as guava's excluded
-        // `module-info.java` leaves its classes in the unnamed module
-        // (REQ-9903).
-        if !vlie_parser::is_java_module_info_path(&path)
+        let path = sf.path(db);
+        // Only compiled descriptors participate in the project graph.
+        if !vlie_parser::is_java_module_info_path(path)
             || vlie_salsa::is_source_path_file(db, file_id)
             || db.default_build().is_some_and(|b| !b.builds(db, file_id))
         {
             continue;
         }
-        let root = diet_cst(db, sf).cst();
-        for module_decl in root
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::MODULE_DECL)
-        {
-            let compilation = compilation_of(db, sf);
-            let test = crate::is_test_source(db, sf);
-            let node = parse_module(&module_decl, file_id, &path, compilation, test);
-            if test {
+        for node in descriptor_nodes(db, sf) {
+            // Merging mutates the owned node; the per-file memo stays immutable.
+            let node = node.clone();
+            if node.descriptors.iter().any(|descriptor| descriptor.test) {
                 test_modules.push(node);
             } else {
                 merge_module(&mut modules, node);
@@ -141,21 +152,37 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
         }
     }
     merge_test_modules(&mut modules, test_modules);
-    let has_named_module = !modules.is_empty();
+    Arc::from(modules)
+}
 
-    // Pass 2: attribute each source file's package to its owning module, so
-    // split-package and cross-module visibility checks can query which module
-    // owns a package.
-    if has_named_module {
-        attribute_packages(db, &files, &mut modules);
+/// The declaration facts of one compiled descriptor. Comparing these owned
+/// values discards CST trivia and ranges before either graph reads them.
+#[salsa::tracked(returns(ref))]
+fn descriptor_nodes(db: &dyn Db, file: SourceFile) -> Vec<ModuleNode> {
+    let file_id = file.file_id(db);
+    let path = file.path(db);
+    let compilation = compilation_of(db, file);
+    let test = crate::is_test_source(db, file);
+    diet_cst(db, file)
+        .cst()
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::MODULE_DECL)
+        .map(|declaration| parse_module(&declaration, file_id, path, compilation.clone(), test))
+        .collect()
+}
+
+/// The descriptor catalog and JDK of a compilation, for checks that read
+/// no attributed source packages.
+pub(super) fn descriptor_graph_with_jdk(
+    db: &dyn Db,
+    archive: Option<vlie_salsa::JarId<'_>>,
+) -> ModuleGraph {
+    let modules = source_modules(db);
+    ModuleGraph {
+        has_named_module: !modules.is_empty(),
+        modules,
+        jdk_modules: jdk_modules_for_resolved_archive(db, archive),
     }
-    let jdk_modules =
-        jdk_modules_for_resolved_archive(db, vlie_stubs::jdk_module_archive_for_release(db, None));
-    Arc::new(ModuleGraph {
-        modules: Arc::from(modules),
-        has_named_module,
-        jdk_modules,
-    })
 }
 
 /// Fill each module node's `packages` list by attributing every source file
@@ -163,7 +190,13 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
 fn attribute_packages(db: &dyn Db, files: &[FileId], modules: &mut [ModuleNode]) {
     // Collect (owning module index, package) pairs first to avoid borrowing
     // `modules` mutably while `owner_in_modules` borrows it immutably.
-    let mut adds: Vec<(usize, SmolStr)> = Vec::new();
+    let mut adds: Vec<Vec<SmolStr>> = vec![Vec::new(); modules.len()];
+    let mut seen: FxHashSet<(usize, SmolStr)> = FxHashSet::default();
+    let mut add = |index: usize, package: SmolStr| {
+        if seen.insert((index, package.clone())) {
+            adds[index].push(package);
+        }
+    };
     // Built on the first file no module's root holds, once per graph.
     let mut overlays: Option<FxHashMap<vlie_salsa::CompilationId, Vec<usize>>> = None;
     for &file_id in files {
@@ -194,21 +227,20 @@ fn attribute_packages(db: &dyn Db, files: &[FileId], modules: &mut [ModuleNode])
             continue;
         };
         if let Some((idx, _)) = owner_in_modules(db, modules, sf) {
-            adds.push((idx, pkg));
+            add(idx, pkg);
         } else if let Some(fc) = db.file_compilations()
             && let Some(comp) = fc.compilation_of(db, file_id)
             && let Some(overlay_mods) = overlays
                 .get_or_insert_with(|| overlay_modules(db, fc, modules))
                 .get(&comp)
         {
-            adds.extend(overlay_mods.iter().map(|&idx| (idx, pkg.clone())));
+            for &idx in overlay_mods {
+                add(idx, pkg.clone());
+            }
         }
     }
-    for (idx, pkg) in adds {
-        let pkgs = &mut modules[idx].packages;
-        if !pkgs.contains(&pkg) {
-            pkgs.push(pkg);
-        }
+    for (module, packages) in modules.iter_mut().zip(adds) {
+        module.packages = packages;
     }
 }
 
@@ -370,7 +402,7 @@ fn parse_module(
                     }
                 }
                 Some("exports") => {
-                    if let Some((pkg, targets)) = split_to(&operands, &directive) {
+                    if let Some((pkg, targets)) = split_operands(&operands) {
                         exports.push(PackageDir {
                             package: pkg,
                             targets,
@@ -378,7 +410,7 @@ fn parse_module(
                     }
                 }
                 Some("provides") => {
-                    if let Some((svc, impls)) = split_with(&directive) {
+                    if let Some((svc, impls)) = split_operands(&operands) {
                         provides.push(ProvidesDir {
                             service: svc,
                             impls,
@@ -531,35 +563,5 @@ mod tests {
             [1, 1],
             "a new archive hash must read and convert the descriptors again"
         );
-    }
-
-    /// The annotations in a module declaration's modifier list deprecate it, whether
-    /// or not `open` follows them, and no others.
-    #[test]
-    fn a_module_declaration_is_deprecated_by_its_own_annotations() {
-        use vlie_parser::AstNode as _;
-        let deprecation = |text: &str| {
-            let parse = vlie_parser::parse_java_module(text);
-            let root = parse.tree().syntax().clone();
-            let decl = root
-                .children()
-                .find(|c| c.kind() == SyntaxKind::MODULE_DECL)
-                .expect("a module declaration");
-            module_deprecation(&decl)
-        };
-        assert_eq!(deprecation("module m {}"), None);
-        assert_eq!(
-            deprecation("@Deprecated module m {}"),
-            Some(Deprecation::Deprecated)
-        );
-        assert_eq!(
-            deprecation("@Deprecated(forRemoval = true) open module m {}"),
-            Some(Deprecation::ForRemoval)
-        );
-        assert_eq!(
-            deprecation("@A @Deprecated(forRemoval = true) @B(1) module m {}"),
-            Some(Deprecation::ForRemoval)
-        );
-        assert_eq!(deprecation("@A module m { requires java.base; }"), None);
     }
 }

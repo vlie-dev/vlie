@@ -715,10 +715,12 @@ the current token, the parser MUST report J01052 UnexpectedInForBody.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/UnterminatedTextBlock_content_then_eof.java,
+  [tests/diagnostics/java/00-lexical/UnterminatedString_string_ended_by_line_break_end_of_file.java,
+  tests/diagnostics/java/00-lexical/UnterminatedTextBlock_content_then_eof.java,
   tests/diagnostics/java/00-lexical/UnterminatedTextBlock_opener_then_eof.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_eof_after_unicode_identifier.java,
-  tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java]
+  tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_annotations_after_declaration.java]
 
 When the token stream ends while a production still expects a token, the
 parser MUST report J01053 PrematureEOF exactly once per file.
@@ -837,15 +839,17 @@ UnexpectedInWildcardType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInIntersectionType_annotation_after_ampersand.java,
   tests/diagnostics/java/01-syntax/UnexpectedInIntersectionType_number_after_ampersand.java,
   tests/diagnostics/java/01-syntax/UnexpectedInIntersectionType_operator_after_ampersand.java]
 
-When the token after `&` in an intersection type cannot start a type
-component, the parser MUST report J01063 UnexpectedInIntersectionType.
+When an intersection cast's first type has type arguments and the token
+after an `&` in it cannot start a type component, the parser MUST report
+J01063 UnexpectedInIntersectionType. Without type arguments javac reads
+the parentheses as an expression, so the operand is reported as one.
 
 ## REQ-4164
 
@@ -1085,10 +1089,11 @@ switch is available, the pattern-switch feature error takes precedence.
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/GuardNotAllowed_guard_after_a_constant.java,
+  tests/diagnostics/java/01-syntax/GuardNotAllowed_pattern_variable_named_when_negative.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java,
   tests/diagnostics/java/01-syntax/GuardNotAllowed_syntax_error_in_guard.java]
 
@@ -1101,16 +1106,18 @@ carry a guard, and javac 25 rejects it with
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/ExtraneousSemicolon_semicolon_before_an_import.java,
+  tests/diagnostics/java/01-syntax/ExtraneousSemicolon_several.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 When the target release is 21 or later, a `;` before an import
 declaration MUST report J01083 ExtraneousSemicolon, because JLS 7.3
 places no such token among the package and import declarations and javac
 25 rejects it with `compiler.err.extraneous.semicolon` from release 21.
+Semicolons that follow each other MUST report it once, at the first.
 
 ## REQ-4184
 
@@ -1162,10 +1169,12 @@ parameter the enclosing type itself, and javac 25 rejects either with
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_class_named_var.java,
+  tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type.java,
+  tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type_java_8_negative.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A restricted identifier used as the name of a type, or `var` used to

@@ -18,6 +18,7 @@
 //!   without expecting the diagnostic, as `J05002 same-name-in-different-bodies`
 //!   on a near miss. A fixture that expects the diagnostic names its condition
 //!   in the annotation instead.
+//! - `cst:` selects `full`, `diet`, or `both` CSTs with parser diagnostics.
 //! - `release:` sets the Java release, such as `17`.
 //! - `language-version:` sets the Kotlin language version, such as `2.1`.
 //! - `api-version:` sets the Kotlin API version, such as `2.0` (defaults to
@@ -53,8 +54,8 @@
 //!   and the harness places no file in a module source path's directory, so
 //!   two such descriptors are two modules of one compilation.
 //! - `options:` passes javac's options that a fixture can't state with
-//!   another key, [`VALUE_OPTIONS`] with their values, `-Werror`, `-nowarn`
-//!   and the
+//!   another key, [`VALUE_OPTIONS`] with their values, `-Werror`, `-nowarn`,
+//!   `-deprecation`, `-warnunchecked` and the
 //!   options of [`OWN_WORD_OPTIONS`], such as `-Xbootclasspath:`, `-Xdiags:`
 //!   and the hidden `-XD` ones, to the verdict's javac and to the harness's
 //!   compiler options (ADR-0535, ADR-0545, ADR-0549, ADR-0550, ADR-0586,
@@ -165,11 +166,24 @@ pub const OWN_WORD_OPTIONS: &[&str] = &[
     "-A",
 ];
 
+/// Parse modes requested by a CST layer fixture.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum CstMode {
+    /// Full tree and parser diagnostics.
+    Full,
+    /// Diet tree and parser diagnostics.
+    Diet,
+    /// Both full and diet trees and their parser diagnostics.
+    Both,
+}
+
 /// The parsed `//!` header of a fixture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FixtureHeader {
     /// Whether the fixture states `expect: none`.
     pub expect_none: bool,
+    /// CST layer parse mode and diagnostic dump selection.
+    pub cst: Option<CstMode>,
     /// The diagnostics stated by position with `at:`, sorted.
     pub at: Vec<Expectation>,
     /// Each `tests:` line's code and condition.
@@ -317,6 +331,15 @@ impl FixtureHeader {
                     header
                         .tests
                         .push((code.to_string(), condition.trim().to_string()));
+                }
+                "cst" => {
+                    let mode = match value {
+                        "full" => CstMode::Full,
+                        "diet" => CstMode::Diet,
+                        "both" => CstMode::Both,
+                        _ => return Err(error(format!("invalid CST mode {value:?}"))),
+                    };
+                    set_once(&mut header.cst, mode, "cst").map_err(error)?;
                 }
                 "release" => {
                     let release = value
@@ -581,12 +604,14 @@ fn parse_options(
             continue;
         }
         let name = word.split_once('=').map_or(*word, |(n, _)| n);
-        // `-Werror` and `-nowarn` take no value, and the options below carry
-        // theirs in their own word. A word that is no option is an operand,
-        // a class name annotation processing reads.
-        if *word == "-Werror"
-            || *word == "-nowarn"
-            || OWN_WORD_OPTIONS.iter().any(|p| word.starts_with(p))
+        // `-Werror`, `-nowarn`, `-deprecation` and `-warnunchecked` take no
+        // value, and the options below carry theirs in their own word. A word
+        // that is no option is an operand, a class name annotation processing
+        // reads.
+        if matches!(
+            *word,
+            "-Werror" | "-nowarn" | "-deprecation" | "-warnunchecked"
+        ) || OWN_WORD_OPTIONS.iter().any(|p| word.starts_with(p))
             || !word.starts_with('-')
         {
             out.push(word.to_string());
@@ -595,7 +620,7 @@ fn parse_options(
         let own_source_path = key == "module-options" && MODULE_VALUE_OPTIONS.contains(&name);
         if !own_source_path && !VALUE_OPTIONS.contains(&name) {
             return Err(format!(
-                "`{key}:` takes {}, `-Werror`, `-nowarn` and options starting {}, found {word:?}",
+                "`{key}:` takes {}, `-Werror`, `-nowarn`, `-deprecation`, `-warnunchecked` and options starting {}, found {word:?}",
                 VALUE_OPTIONS.join(", "),
                 OWN_WORD_OPTIONS.join(", ")
             ));
@@ -682,241 +707,4 @@ fn set_once<T>(slot: &mut Option<T>, value: T, key: &str) -> Result<(), String> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn at(code: &str, line: usize, column: usize) -> Expectation {
-        Expectation {
-            code: code.to_string(),
-            line,
-            column: Some(column),
-            condition: None,
-        }
-    }
-
-    #[test]
-    fn a_fixture_without_a_header_parses_to_the_empty_header() {
-        let header = FixtureHeader::parse("class A {}\n").unwrap();
-        assert_eq!(header, FixtureHeader::default());
-    }
-
-    #[test]
-    fn positions_add_up_across_lines_and_sort() {
-        let source = "//! at: J21006@4:9, J21006@2:3\n//! at: J05002@1:1\nclass A {}\n";
-        let header = FixtureHeader::parse(source).unwrap();
-        assert_eq!(
-            header.at,
-            vec![at("J05002", 1, 1), at("J21006", 2, 3), at("J21006", 4, 9)]
-        );
-        assert_eq!(header.line_count, 2);
-    }
-
-    #[test]
-    fn tests_names_a_code_and_condition() {
-        let header = FixtureHeader::parse(
-            "//! tests: J05002 same-name-in-different-bodies\n//! expect: none\n",
-        )
-        .unwrap();
-        assert_eq!(
-            header.tests,
-            vec![(
-                "J05002".to_string(),
-                "same-name-in-different-bodies".to_string()
-            )]
-        );
-    }
-
-    #[test]
-    fn enable_names_default_off_diagnostics_once() {
-        let header =
-            FixtureHeader::parse("//! enable: J50002, K29001 J50002\nclass A {}\n").unwrap();
-        assert_eq!(
-            header.enable,
-            [
-                DiagnosticKind::UnusedLocalVariable,
-                DiagnosticKind::KUnusedVariable
-            ]
-        );
-    }
-
-    #[test]
-    fn enable_rejects_codes_it_cant_turn_on() {
-        // An unknown code, one on by default, a compiler error, and a javac
-        // lint warning, which `xlint:` turns on.
-        for code in ["J50999", "J50001", "J08001", "J29001"] {
-            let source = format!("//! enable: {code}\nclass A {{}}\n");
-            assert!(FixtureHeader::parse(&source).is_err(), "{code}");
-        }
-    }
-
-    #[test]
-    fn disable_names_configurable_diagnostics_once() {
-        let header = FixtureHeader::parse("//! disable: K46001, K29001 K46001\n").unwrap();
-        assert_eq!(
-            header.disable,
-            [
-                DiagnosticKind::KPlatformTypeCoercion,
-                DiagnosticKind::KUnusedVariable
-            ]
-        );
-        for source in [
-            "//! disable: K46999\n",
-            "//! disable: K24001\n",
-            "//! enable: K29001\n//! disable: K29001\n",
-        ] {
-            assert!(FixtureHeader::parse(source).is_err(), "{source}");
-        }
-    }
-
-    #[test]
-    fn lint_headers_state_settings_by_path() {
-        let header = FixtureHeader::parse(
-            "//! lint-exclude: gen/** **/Old.java\n\
-             //! lint-override: src/test/** unused=off unused-code=hint J50002=warning\n\
-             //! lint-override: src/** J50002=off\nclass A {}\n",
-        )
-        .unwrap();
-        assert_eq!(header.lint_exclude, ["gen/**", "**/Old.java"]);
-        let [test, all] = &header.lint_overrides[..] else {
-            panic!("{:?}", header.lint_overrides);
-        };
-        let unused = DiagnosticGroup::parse("unused").unwrap();
-        assert_eq!(test.levels.groups, [(unused, None)].into());
-        assert_eq!(
-            test.levels.categories,
-            [(Category::UnusedCode, Some(Severity::Hint))].into()
-        );
-        let code = "J50002".to_string();
-        assert_eq!(
-            test.levels.rules,
-            [(code.clone(), Some(Severity::Warning))].into()
-        );
-        assert_eq!(all.levels.rules, [(code, None)].into());
-        assert_eq!(
-            header.path_lints().settings_for("a/Old.java"),
-            vlie_common::PathSettings::Excluded
-        );
-    }
-
-    #[test]
-    fn lint_headers_reject_what_names_nothing() {
-        for line in [
-            "lint-exclude: a[",
-            "lint-override: a/**",
-            "lint-override: a/** J50001",
-            "lint-override: a/** J50001=loud",
-            "lint-override: a/** nothing=off",
-            // A compiler error can't be configured.
-            "lint-override: a/** J08001=off",
-        ] {
-            let source = format!("//! {line}\nclass A {{}}\n");
-            assert!(FixtureHeader::parse(&source).is_err(), "{line}");
-        }
-    }
-
-    #[test]
-    fn expect_none_states_no_diagnostic() {
-        let header = FixtureHeader::parse("//! expect: none\nclass A {}\n").unwrap();
-        assert!(header.expect_none);
-    }
-
-    #[test]
-    fn kotlin_features_are_separate_from_javac_options() {
-        let header = FixtureHeader::parse(
-            "//! options: -XXLanguage:+ForbidParenthesizedLhsInAssignments -nowarn\n",
-        )
-        .unwrap();
-        assert_eq!(header.options, ["-nowarn"]);
-        assert_eq!(
-            header.kotlin_args,
-            ["-XXLanguage:+ForbidParenthesizedLhsInAssignments"]
-        );
-        for invalid in ["+Unknown", "ForbidParenthesizedLhsInAssignments", "-"] {
-            assert!(FixtureHeader::parse(&format!("//! options: -XXLanguage:{invalid}")).is_err());
-        }
-    }
-
-    #[test]
-    fn test_modules_names_build_modules() {
-        let header = FixtureHeader::parse("//! test-modules: :a-test, :b-test\n").unwrap();
-        assert_eq!(header.test_modules, [":a-test", ":b-test"]);
-        let error = FixtureHeader::parse("//! test-modules: test\n").unwrap_err();
-        assert!(error.message.contains("names build modules"), "{error}");
-    }
-
-    #[test]
-    fn no_stdlib_modules_names_modules() {
-        let header =
-            FixtureHeader::parse("//! no-stdlib-modules: commonMain, commonTest\n").unwrap();
-        assert_eq!(header.no_stdlib_modules, ["commonMain", "commonTest"]);
-        assert!(FixtureHeader::parse("//! no-stdlib-modules:\n").is_err());
-    }
-
-    #[test]
-    fn kotlin_module_name_is_an_explicit_compilation_input() {
-        let header = FixtureHeader::parse("//! kotlin-module-name: core-lib\n").unwrap();
-        assert_eq!(header.kotlin_module_name.as_deref(), Some("core-lib"));
-        assert!(header.options.is_empty());
-        assert!(FixtureHeader::parse("//! kotlin-module-name:\n").is_err());
-        assert!(
-            FixtureHeader::parse("//! kotlin-module-name: core\n//! kotlin-module-name: lib\n")
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn wextra_is_a_kotlin_argument() {
-        let header = FixtureHeader::parse("//! options: -Wextra -nowarn\n").unwrap();
-        assert_eq!(header.options, ["-nowarn"]);
-        assert_eq!(header.kotlin_args, ["-Wextra"]);
-    }
-
-    #[test]
-    fn levels_verdicts_and_origin_are_read() {
-        let source = "//! release: 17\n//! language-version: 2.1\n//! verdict: javac 25.0.5 reject h=00 compiler.err.expected@3:5\n//! from: upstream/T.java\n";
-        let header = FixtureHeader::parse(source).unwrap();
-        assert_eq!(header.release, Some(JavaVersion(17)));
-        assert_eq!(header.language_version, Some(KotlinVersion::new(2, 1)));
-        let verdict = header.verdict.unwrap();
-        assert!(!verdict.accepts);
-        assert_eq!(verdict.diagnostics[0].key, "compiler.err.expected");
-        assert_eq!(verdict.diagnostics[0].line, 3);
-        assert_eq!(header.from.as_deref(), Some("upstream/T.java"));
-    }
-
-    #[test]
-    fn varies_records_a_nonempty_description_once() {
-        let header = FixtureHeader::parse("//! varies: nested generic receiver\n").unwrap();
-        assert_eq!(header.varies.as_deref(), Some("nested generic receiver"));
-        assert!(FixtureHeader::parse("//! varies:\n").is_err());
-        assert!(FixtureHeader::parse("//! varies: a\n//! varies: b\n").is_err());
-    }
-
-    #[test]
-    fn a_header_ends_at_the_first_other_line() {
-        let source = "class A {}\n//! expect: none\n";
-        assert!(!FixtureHeader::parse(source).unwrap().expect_none);
-    }
-
-    #[test]
-    fn malformed_lines_are_rejected_with_their_line() {
-        for (source, line) in [
-            ("//! expect: J21006@1:1\n", 1),
-            ("//! at: J21006\n", 1),
-            ("//! at: J99999@1:1\n", 1),
-            ("//! at: J21006@0:1\n", 1),
-            ("//! release: seventeen\n", 1),
-            ("//! release: 17\n//! release: 21\n", 2),
-            ("//! verdict: javac 25.0.5 maybe h=00\n", 1),
-            (
-                "//! verdict: javac 25.0.5 accept h=00\n//! verdict: javac 25.0.5 accept h=00\n",
-                2,
-            ),
-            ("//! expected: none\n", 1),
-            ("//! no colon\n", 1),
-        ] {
-            let error = FixtureHeader::parse(source).unwrap_err();
-            assert_eq!(error.line, line, "{source:?}: {error}");
-        }
-    }
-}
+mod tests;

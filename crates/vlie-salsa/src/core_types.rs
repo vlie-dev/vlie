@@ -8,13 +8,18 @@ use smol_str::SmolStr;
 
 use crate::FileId;
 
+/// A JVM type's fully-qualified name, split into its dot-separated package
+/// and nested class segments (outermost first).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FqName {
+    /// Dot-separated package name, or empty for the unnamed (default) package.
     pub package: SmolStr,
+    /// Class segments inside `package`, outermost first (e.g. `["Map", "Entry"]`).
     pub class_path: Box<[SmolStr]>,
 }
 
 impl FqName {
+    /// Creates an [`FqName`] from owned package and class-path segments.
     pub fn new(package: SmolStr, class_path: Box<[SmolStr]>) -> Self {
         Self {
             package,
@@ -22,6 +27,7 @@ impl FqName {
         }
     }
 
+    /// Returns an empty [`FqName`] with no package and no class segments.
     pub fn empty() -> Self {
         Self {
             package: SmolStr::new_inline(""),
@@ -29,6 +35,7 @@ impl FqName {
         }
     }
 
+    /// Creates an [`FqName`] from borrowed package and class-path segments.
     pub fn from_segments(package: &str, segments: &[&str]) -> Self {
         // `SmolStr::new` (not `new_inline`) — a package or class-name segment can
         // exceed the 23-byte inline cap (e.g. a long identifier), and
@@ -42,19 +49,15 @@ impl FqName {
         }
     }
 
+    /// Formats the name as a dot-separated qualified string, omitting the
+    /// package separator when the package is empty.
     pub fn display(&self) -> String {
         if self.class_path.is_empty() {
             self.package.as_str().to_string()
+        } else if self.package.is_empty() {
+            self.class_path.join(".")
         } else {
-            format!(
-                "{}.{}",
-                self.package,
-                self.class_path
-                    .iter()
-                    .map(|s| s.as_str())
-                    .collect::<Vec<_>>()
-                    .join(".")
-            )
+            format!("{}.{}", self.package, self.class_path.join("."))
         }
     }
 }
@@ -167,6 +170,7 @@ pub struct InnerStep {
     pub member: InnerMember,
 }
 
+/// Where a type or method type-parameter owner is declared.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DeclOrigin {
     Source(FileId),
@@ -254,4 +258,64 @@ pub enum DeclOrigin {
         member_index: u32,
     },
     Error,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fq_name_display_omits_leading_dot_for_default_package() {
+        assert_eq!(FqName::from_segments("", &["Foo"]).display(), "Foo");
+        assert_eq!(
+            FqName::from_segments("", &["Outer", "Inner"]).display(),
+            "Outer.Inner"
+        );
+        assert_eq!(
+            FqName::from_segments("java.util", &["Map", "Entry"]).display(),
+            "java.util.Map.Entry"
+        );
+        assert_eq!(
+            FqName::from_segments("java.lang", &[]).display(),
+            "java.lang"
+        );
+        assert_eq!(FqName::empty().display(), "");
+    }
+
+    #[test]
+    fn fq_name_handles_long_segments_and_decl_origin_distinguishes_variants() {
+        let long_pkg = "com.example.very_long_package_name_exceeding_inline_cap";
+        let long_cls = "VeryLongClassNameExceedingTwentyThreeBytes";
+        let fqn = FqName::from_segments(long_pkg, &[long_cls, "Nested"]);
+        assert_eq!(fqn.package, long_pkg);
+        assert_eq!(fqn.class_path.len(), 2);
+        assert_eq!(fqn.display(), format!("{long_pkg}.{long_cls}.Nested"));
+        assert_eq!(
+            FqName::new(SmolStr::new(long_pkg), fqn.class_path.clone()),
+            fqn
+        );
+
+        let f0 = FileId::new(0);
+        let anon = DeclOrigin::Anonymous {
+            file: f0,
+            top_level: Some(0),
+            nesting: Box::new([1]),
+            owner: BodyOwner::Member(0),
+            inner: Box::new([InnerStep {
+                class: InnerClass::Anonymous(0),
+                member: InnerMember::Method(0),
+            }]),
+            anon_index: 0,
+        };
+        let local = DeclOrigin::Local {
+            file: f0,
+            top_level: Some(0),
+            nesting: Box::new([1]),
+            owner: BodyOwner::Annotations(Annotated::Package),
+            inner: Box::new([]),
+            local_index: 0,
+        };
+        assert_ne!(anon, local);
+        assert_ne!(DeclOrigin::Bytecode, DeclOrigin::Error);
+    }
 }

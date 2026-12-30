@@ -7,6 +7,7 @@
 //! ([`crate::Body::annotation_values`]), whose scopes they resolve in.
 
 use vlie_common::SyntaxKind;
+use vlie_parser::ast::java::modifier_annotations;
 use vlie_parser::ast::kotlin::KtExpr;
 use vlie_parser::{AstNode, SyntaxNode};
 
@@ -60,21 +61,16 @@ pub(crate) fn kotlin_gives_values(annotations: &[SyntaxNode]) -> bool {
         .any(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
 }
 
-/// The annotations the Java declaration `node` writes, directly or in its
-/// modifier list, in source order. An annotation after `default` is an
-/// element's default value, which isn't written on the element.
+/// The annotations the Java declaration `node` writes, directly, in its
+/// modifier list or between a method's type parameters and its result, in
+/// source order. An annotation after `default` is an element's default value,
+/// which isn't written on the element.
 pub(super) fn on_java(node: &SyntaxNode) -> Vec<SyntaxNode> {
     node.children_with_tokens()
         .take_while(|e| e.kind() != SyntaxKind::DEFAULT_KW)
         .filter_map(|e| e.into_node())
-        .flat_map(|c| match c.kind() {
-            SyntaxKind::ANNOTATION => vec![c],
-            SyntaxKind::MODIFIER_LIST => c
-                .children()
-                .filter(|a| a.kind() == SyntaxKind::ANNOTATION)
-                .collect(),
-            _ => Vec::new(),
-        })
+        .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
+        .chain(modifier_annotations(node).map(|a| a.syntax().clone()))
         .collect()
 }
 
@@ -92,10 +88,29 @@ pub(super) fn on_java_method(node: &SyntaxNode) -> Vec<SyntaxNode> {
     out
 }
 
-/// Lower the values of the annotations on `decl`, a Java declaration in the
-/// body being lowered or the inner class member the body is of, where the
-/// current scope is the one around it.
+/// Lower the values of the annotations on `decl`, a Java declaration in
+/// an inner class member body. Active lowering drivers push annotations onto
+/// their own worklist instead via [`java_exprs_on`].
 pub(super) fn lower_on_java(ctx: &mut LoweringCtx<'_>, decl: &SyntaxNode) {
+    let exprs = java_exprs_on(decl);
+    if !exprs.is_empty() {
+        let values = lower_java::driver::run_annotation_exprs(ctx, exprs);
+        ctx.annotation_values.extend(values);
+    }
+}
+
+/// [`lower_on_java`] for a Kotlin declaration outside an active driver.
+pub(super) fn lower_on_kotlin(ctx: &mut LoweringCtx<'_>, decl: &SyntaxNode) {
+    let args = kotlin_args_on(decl);
+    if !args.is_empty() {
+        let values = lower_kotlin::driver::run_annotation_args(ctx, args);
+        ctx.annotation_values.extend(values);
+    }
+}
+
+/// Collect the Java element-value expression nodes of the annotations on
+/// `decl`, iteratively expanding nested annotations without recursion.
+pub(super) fn java_exprs_on(decl: &SyntaxNode) -> Vec<SyntaxNode> {
     let method = matches!(
         decl.kind(),
         SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
@@ -105,14 +120,105 @@ pub(super) fn lower_on_java(ctx: &mut LoweringCtx<'_>, decl: &SyntaxNode) {
     } else {
         on_java(decl)
     };
-    let values = lower_values(ctx, &annotations, &[]);
-    ctx.annotation_values.extend(values);
+    collect_java_exprs(&annotations, &[])
 }
 
-/// [`lower_on_java`] for a Kotlin declaration.
-pub(super) fn lower_on_kotlin(ctx: &mut LoweringCtx<'_>, decl: &SyntaxNode) {
-    let values = lower_values(ctx, &in_kotlin_header(decl), &[]);
-    ctx.annotation_values.extend(values);
+/// Collect the Kotlin annotation argument `(expr, arg_node)` pairs on the
+/// header of `decl`, iteratively without recursion.
+pub(super) fn kotlin_args_on(decl: &SyntaxNode) -> Vec<(Option<SyntaxNode>, SyntaxNode)> {
+    collect_kotlin_args(&in_kotlin_header(decl))
+}
+
+/// Collect Java element-value expression nodes from `annotations` and
+/// `defaults` in source order, iteratively expanding nested annotations.
+pub(super) fn collect_java_exprs(
+    annotations: &[SyntaxNode],
+    defaults: &[SyntaxNode],
+) -> Vec<SyntaxNode> {
+    enum Work {
+        Annotation(SyntaxNode),
+        ElementValue(SyntaxNode),
+    }
+
+    let mut exprs = Vec::new();
+    let mut stack: Vec<Work> = Vec::with_capacity(annotations.len() + defaults.len());
+    for value in defaults.iter().rev() {
+        stack.push(Work::ElementValue(value.clone()));
+    }
+    for annotation in annotations.iter().rev() {
+        if annotation.kind() != SyntaxKind::KT_ANNOTATION {
+            stack.push(Work::Annotation(annotation.clone()));
+        }
+    }
+
+    while let Some(item) = stack.pop() {
+        match item {
+            Work::Annotation(node) => {
+                let start = stack.len();
+                for element in node
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
+                {
+                    let keyed = element
+                        .children_with_tokens()
+                        .any(|e| e.kind() == SyntaxKind::EQ);
+                    for (i, value) in element.children().enumerate() {
+                        if keyed && i == 0 && value.kind() == SyntaxKind::NAME_REF {
+                            continue;
+                        }
+                        stack.push(Work::ElementValue(value));
+                    }
+                }
+                stack[start..].reverse();
+            }
+            Work::ElementValue(node) => match node.kind() {
+                SyntaxKind::ANNOTATION => stack.push(Work::Annotation(node)),
+                SyntaxKind::BLOCK | SyntaxKind::IF_STMT | SyntaxKind::ERROR => {}
+                _ => exprs.push(node),
+            },
+        }
+    }
+    exprs
+}
+
+/// Collect Kotlin annotation value arguments as `(expr, arg_node)` pairs in
+/// source order, iteratively without recursion.
+pub(super) fn collect_kotlin_args(
+    annotations: &[SyntaxNode],
+) -> Vec<(Option<SyntaxNode>, SyntaxNode)> {
+    let mut args = Vec::new();
+    for annotation in annotations {
+        if annotation.kind() != SyntaxKind::KT_ANNOTATION {
+            continue;
+        }
+        for child in annotation.children() {
+            match child.kind() {
+                SyntaxKind::KT_VALUE_ARG_LIST => {
+                    for arg in child
+                        .children()
+                        .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
+                    {
+                        args.push((super::kt_value_arg_expr(&arg), arg));
+                    }
+                }
+                SyntaxKind::KT_ANNOTATION_ENTRY => {
+                    for list in child
+                        .children()
+                        .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
+                    {
+                        for arg in list
+                            .children()
+                            .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
+                        {
+                            args.push((super::kt_value_arg_expr(&arg), arg));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    args
 }
 
 /// The annotations with values on the declarations of the class `class`,
@@ -195,69 +301,14 @@ fn lower_values<'db>(
     annotations: &[SyntaxNode],
     defaults: &[SyntaxNode],
 ) -> Vec<ExprId<'db>> {
-    let mut values = Vec::new();
-    for annotation in annotations {
-        lower_annotation(ctx, annotation, &mut values);
+    let kt_args = collect_kotlin_args(annotations);
+    let java_exprs = collect_java_exprs(annotations, defaults);
+    let mut values = Vec::with_capacity(kt_args.len() + java_exprs.len());
+    if !kt_args.is_empty() {
+        values.extend(lower_kotlin::driver::run_annotation_args(ctx, kt_args));
     }
-    for value in defaults {
-        lower_element_value(ctx, value, &mut values);
+    if !java_exprs.is_empty() {
+        values.extend(lower_java::driver::run_annotation_exprs(ctx, java_exprs));
     }
     values
-}
-
-/// Lower the element values of the annotation `node` into `values`.
-fn lower_annotation<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-    values: &mut Vec<ExprId<'db>>,
-) {
-    if node.kind() == SyntaxKind::KT_ANNOTATION {
-        // `@[A(x) B(y)]` writes several entries, each with its arguments.
-        for list in node
-            .descendants()
-            .filter(|n| n.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
-            .filter(|n| {
-                n.parent().is_some_and(|p| {
-                    matches!(
-                        p.kind(),
-                        SyntaxKind::KT_ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY
-                    )
-                })
-            })
-        {
-            values.extend(lower_kotlin::expr::lower_value_args(ctx, Some(&list)).0);
-        }
-        return;
-    }
-    for element in node
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
-    {
-        let keyed = element
-            .children_with_tokens()
-            .any(|e| e.kind() == SyntaxKind::EQ);
-        for (i, value) in element.children().enumerate() {
-            if keyed && i == 0 && value.kind() == SyntaxKind::NAME_REF {
-                continue;
-            }
-            lower_element_value(ctx, &value, values);
-        }
-    }
-}
-
-/// Lower the Java element value `node` into `values`: a nested annotation's
-/// own values, or an expression. The elements of an array of values are each
-/// a node of their own.
-fn lower_element_value<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-    values: &mut Vec<ExprId<'db>>,
-) {
-    match node.kind() {
-        SyntaxKind::ANNOTATION => lower_annotation(ctx, node, values),
-        // A body or a statement after a value is a recovery the parser
-        // made, which holds no value.
-        SyntaxKind::BLOCK | SyntaxKind::IF_STMT | SyntaxKind::ERROR => {}
-        _ => values.push(lower_java::expr::lower_expr(ctx, node)),
-    }
 }

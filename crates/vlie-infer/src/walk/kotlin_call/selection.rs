@@ -233,6 +233,17 @@ impl<'db> KotlinSelection<'db> {
             .map(|i| &self.candidates[i].signature)
     }
 
+    /// Whether a recovery candidate accepts the argument mapping, even if its
+    /// argument types fail applicability.
+    pub(in crate::walk) fn has_mapped_candidate(&self) -> bool {
+        self.recovery_entries().into_iter().any(|candidate| {
+            matches!(
+                candidate.mapping,
+                CandidateMapping::Mapped | CandidateMapping::Unmapped
+            ) && candidate.effective_params.is_some()
+        })
+    }
+
     /// The evaluated candidates of the level, preferring those whose
     /// type-parameter count matches the call's explicit type arguments when
     /// any exist and falling back to all candidates otherwise.

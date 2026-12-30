@@ -350,7 +350,9 @@ pub fn apply_collected_extensions(
             input.set_imported(db).to(config.imported);
         }
     } else {
-        let input = ExtensionConfigFiles::new(db, config.root, config.files, config.imported);
+        let input = ExtensionConfigFiles::builder(config.root, config.files, config.imported)
+            .durability(vlie_salsa::Durability::MEDIUM)
+            .new(db);
         db.set_extension_config_files(input);
     }
     ExtensionReport { refused, skipped }
@@ -444,15 +446,16 @@ pub struct ExtensionConfig {
 
 impl ExtensionConfig {
     /// The files on the disk an edit to which changes this configuration:
-    /// each file read, and for an archive entry the archive.
+    /// each file read, each named import even before it exists, and for
+    /// an archive entry the archive.
     pub fn watched_paths(&self) -> BTreeSet<PathBuf> {
         self.files
             .iter()
             .chain(self.imported.iter())
-            .map(|f| {
-                let path = f.path();
+            .flat_map(|file| std::iter::once(file.path()).chain(file.imports.iter().cloned()))
+            .map(|path| {
                 let disk = path.split_once("!/").map_or(path.as_str(), |(a, _)| a);
-                PathBuf::from(disk.to_string())
+                vlie_common::path_from_logical(disk)
             })
             .collect()
     }
@@ -529,9 +532,21 @@ impl ImportTarget {
             Some((archive, entry)) if !entry.is_empty() => (archive, Some(entry.to_string())),
             _ => (expanded.as_str(), None),
         };
-        let disk = dir.join(disk);
-        let disk = std::fs::canonicalize(&disk)
-            .map_err(|e| format!("can't read {}: {e}", disk.display()))?;
+        let disk = vlie_common::join_path(dir, Path::new(disk));
+        let disk = match std::fs::canonicalize(&disk) {
+            Ok(canonical) => canonical,
+            // A missing import has no text to deliver, but its path must
+            // remain visible to the watcher so creation can be observed.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                vlie_vfs::Vfs::canonical_path(&vlie_project::normalize_path(&disk))
+            }
+            Err(error) => return Err(format!("can't read {}: {error}", disk.display())),
+        };
         Ok(ImportTarget { disk, entry })
     }
 
@@ -608,7 +623,7 @@ fn read_imports(
         let Some(Some(keyword)) = names.keywords.get(&file.name) else {
             continue;
         };
-        let dir = PathBuf::from(file.dir.as_str());
+        let dir = vlie_common::path_from_logical(file.dir.as_str());
         file.imports = reader.imports_of(&dir, &file.text, keyword);
     }
     // An imported file's own imports, in the order the files were read.
@@ -969,6 +984,41 @@ always = true
         assert!(read_config_file(path, kind).is_err());
     }
 
+    /// A missing directory before a parent component must not turn `..`
+    /// into an extra directory in the recorded import path.
+    #[test]
+    fn watch_coverage_missing_import_normalizes_parent_components() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let src = root.join("src");
+        std::fs::create_dir(&src).unwrap();
+        std::fs::write(
+            src.join("lombok.config"),
+            "import ../missing/sub/../lombok.properties\n",
+        )
+        .unwrap();
+        let names = ConfigNames {
+            keywords: BTreeMap::from([(SmolStr::new("lombok.config"), Some("import".into()))]),
+        };
+        let config = read_extension_config(&root, &names);
+        let imported = root.join("missing").join("lombok.properties");
+        assert!(
+            config.watched_paths().contains(&imported),
+            "{:?}",
+            config.watched_paths()
+        );
+        assert!(config.imported.is_empty());
+        std::fs::create_dir(imported.parent().unwrap()).unwrap();
+        std::fs::write(&imported, "lombok.addLombokGeneratedAnnotation = true\n").unwrap();
+        let recovered = read_extension_config(&root, &names);
+        assert_eq!(recovered.watched_paths(), config.watched_paths());
+        assert_eq!(recovered.imported.len(), 1);
+        assert_eq!(
+            recovered.imported[0].text.as_ref(),
+            "lombok.addLombokGeneratedAnnotation = true\n"
+        );
+    }
+
     /// REQ-1498: an import line names a file relative to its own, an
     /// absolute one, one through an environment variable and an archive's
     /// entry; each is read once, a cycle ends, and a missing file is skipped.
@@ -1014,7 +1064,7 @@ always = true
         let [file] = &config.files[..] else {
             panic!("{:?}", config.files);
         };
-        assert_eq!(file.imports.len(), 4, "{:?}", file.imports);
+        assert_eq!(file.imports.len(), 5, "{:?}", file.imports);
         let texts: Vec<&str> = config.imported.iter().map(|f| f.text.trim()).collect();
         assert_eq!(
             texts,
@@ -1033,6 +1083,93 @@ always = true
                 .path()
                 .ends_with("conf.jar!/lombok/base.config")
         );
-        assert_eq!(config.watched_paths().len(), 6);
+        assert_eq!(config.watched_paths().len(), 7);
+        assert!(
+            config
+                .watched_paths()
+                .contains(&vlie_vfs::Vfs::canonical_path(
+                    &root.join("src/missing.config")
+                ))
+        );
+        write(root, "src/missing.config", "from = created\n");
+        let recovered = read_extension_config(root, &names);
+        assert!(
+            recovered
+                .imported
+                .iter()
+                .any(|file| file.text.as_ref() == "from = created\n")
+        );
+        assert_eq!(recovered.watched_paths(), config.watched_paths());
+    }
+
+    #[test]
+    fn extension_config_files_carries_medium_durability() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use vlie_salsa::Durability;
+
+        #[salsa::tracked(returns(copy))]
+        fn read_ext_cfg_inner(db: &dyn Db) -> usize {
+            let cfg = db.extension_config_files().unwrap();
+            let _ = cfg.root(db);
+            let _ = cfg.files(db);
+            let _ = cfg.imported(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_ext_cfg(db: &dyn Db) -> usize {
+            read_ext_cfg_inner(db)
+        }
+
+        #[salsa::tracked(returns(copy))]
+        fn read_active_ext_inner(db: &dyn Db) -> usize {
+            let _ = db.active_extensions();
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_active_ext(db: &dyn Db) -> usize {
+            read_active_ext_inner(db)
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let validations = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validations.clone());
+        let _ = apply_extensions(
+            &mut db,
+            &Config::default(),
+            tmp.path(),
+            ExtensionTrust::Untrusted,
+        );
+
+        assert_eq!(read_ext_cfg(&db), 1);
+        assert_eq!(read_active_ext(&db), 1);
+
+        salsa::Database::synthetic_write(&mut db, Durability::LOW);
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_ext_cfg(&db), 1);
+        assert_eq!(validations.load(Ordering::Relaxed) - before, 1);
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_active_ext(&db), 1);
+        assert_eq!(validations.load(Ordering::Relaxed) - before, 1);
+
+        salsa::Database::synthetic_write(&mut db, Durability::MEDIUM);
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_active_ext(&db), 1);
+        assert_eq!(
+            validations.load(Ordering::Relaxed) - before,
+            1,
+            "ActiveExtensions must stay HIGH durability across MEDIUM writes"
+        );
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_ext_cfg(&db), 1);
+        assert_eq!(
+            validations.load(Ordering::Relaxed) - before,
+            2,
+            "ExtensionConfigFiles must be MEDIUM durability and revalidate after a MEDIUM write"
+        );
+
+        salsa::Database::synthetic_write(&mut db, Durability::HIGH);
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_active_ext(&db), 1);
+        assert_eq!(validations.load(Ordering::Relaxed) - before, 2);
     }
 }

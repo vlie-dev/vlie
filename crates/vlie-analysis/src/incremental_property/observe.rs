@@ -5,13 +5,14 @@
 
 use std::collections::BTreeSet;
 
+use rustc_hash::FxHashMap;
 use vlie_common::{FileId, Language};
 use vlie_hir::{BindingId, Expr, FunctionLoc, ItemLoc};
 use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName};
-use vlie_salsa::{Db, SourceFile, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb, TypeId};
 
 use super::Observed;
-use super::render::{observe_inference, render_origin};
+use super::render::{function_address, observe_inference, render_origin, render_type};
 use crate::all_diagnostics;
 
 fn path(db: &dyn Db, file: FileId) -> String {
@@ -21,26 +22,19 @@ fn path(db: &dyn Db, file: FileId) -> String {
         .to_string()
 }
 
-fn address<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> String {
-    format!(
-        "{} {:?} {:?} {:?}",
-        path(db, func.file(db)),
-        func.item_loc(db),
-        func.owner(db),
-        func.inner(db)
-    )
-}
-
 fn binding_site<'db>(db: &'db dyn Db, owner: FunctionLoc<'db>, id: BindingId<'db>) -> String {
     let body = vlie_hir::function_body(db, owner);
     let site = body
         .source_map
-        .binding_name_range(id)
-        .unwrap_or_else(|| body.source_map.binding_range(id));
+        .binding_name_range_at(id, vlie_hir::body_base_offset(db, owner))
+        .unwrap_or_else(|| {
+            body.source_map
+                .binding_range_at(id, vlie_hir::body_base_offset(db, owner))
+        });
     format!(
         "{}@{site:?} in {}",
         body.body.bindings[id].name,
-        address(db, owner)
+        function_address(db, owner)
     )
 }
 
@@ -147,20 +141,20 @@ fn observe_names<'db>(
             .collect::<Vec<_>>()
             .join(",")
     };
+    let mut scoped_exprs: FxHashMap<_, Vec<_>> = FxHashMap::default();
+    for (id, expr) in body.body.exprs.iter() {
+        let scope = body
+            .scopes
+            .expr_scopes
+            .get(&id)
+            .copied()
+            .unwrap_or(body.scopes.root);
+        scoped_exprs.entry(scope).or_default().push(expr);
+    }
     for (scope, _) in body.scopes.iter() {
-        out.push(format!("scope {} {scope:?}", address(db, func)));
+        out.push(format!("scope {} {scope:?}", function_address(db, func)));
         let mut uses = BTreeSet::new();
-        for (id, expr) in body.body.exprs.iter() {
-            if body
-                .scopes
-                .expr_scopes
-                .get(&id)
-                .copied()
-                .unwrap_or(body.scopes.root)
-                != scope
-            {
-                continue;
-            }
+        for expr in scoped_exprs.remove(&scope).into_iter().flatten() {
             match expr {
                 Expr::Path(p) => uses.extend(p.segments.first().cloned()),
                 Expr::Call {
@@ -262,6 +256,9 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
         let segments: Vec<&str> = p.segments().iter().map(|s| s.as_str()).collect();
         segments.join(".")
     });
+    let types = vlie_def::workspace_type_index(db.db());
+    let file_id = sf.file_id(db.db());
+    let view = vlie_def::ClassViewKey::of_file(db.db(), file_id);
     for item in tree.items.iter() {
         let vlie_def::Item::Class(class) = item else {
             continue;
@@ -269,8 +266,12 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
         let Some(name) = class.name.as_ref() else {
             continue;
         };
-        if let Some(tid) = vlie_def::resolve_type_id(db.db(), &package, name.as_str()) {
-            observe_supertypes(db.db(), class, tid, &mut out);
+        if let Some(&tid) = types
+            .lookup(&package, name.as_str())
+            .iter()
+            .find(|tid| tid.origin_ref(db.db()) == &DeclOrigin::Source(file_id))
+        {
+            observe_supertypes(db, view, class, tid, &mut out);
         }
     }
     observe_inference(db, sf, &mut out);
@@ -285,13 +286,14 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
 /// This is the layer a backdating defect corrupts while many inputs report the
 /// same diagnostics.
 fn observe_supertypes<'db>(
-    db: &'db dyn Db,
+    db: &'db TestDb,
+    view: vlie_def::ClassViewKey<'db>,
     class: &vlie_def::ClassItem,
     tid: TypeId<'db>,
     out: &mut Vec<String>,
 ) {
     let ty = vlie_types::Type::new(
-        db,
+        db.db(),
         vlie_types::TypeKind::Applied {
             base: tid,
             args: Box::new([]),
@@ -299,21 +301,13 @@ fn observe_supertypes<'db>(
         },
         vlie_types::Nullability::NotNull,
     );
-    let chain: Vec<String> =
-        vlie_infer::parameterized_supertypes(db, vlie_def::ClassViewKey::POOL, ty)
-            .iter()
-            .map(|s| match s.kind(db) {
-                vlie_types::TypeKind::Applied { base, .. } => format!(
-                    "{}@{}",
-                    base.fqn(db).class_path.join("."),
-                    render_origin(db, &base.origin(db))
-                ),
-                other => format!("{other:?}"),
-            })
-            .collect();
+    let chain: Vec<String> = vlie_infer::parameterized_supertypes(db.db(), view, ty)
+        .iter()
+        .map(|&supertype| render_type(db, supertype))
+        .collect();
     out.push(format!(
         "supers {}: {}",
-        type_name(db, tid),
+        type_name(db.db(), tid),
         chain.join(",")
     ));
     for member in class.members.iter() {
@@ -323,8 +317,8 @@ fn observe_supertypes<'db>(
         let Some(name) = nested.name.as_ref() else {
             continue;
         };
-        if let Some(tid) = vlie_def::declared_nested_type_id(db, tid, name.as_str()) {
-            observe_supertypes(db, nested, tid, out);
+        if let Some(tid) = vlie_def::declared_nested_type_id_in(db.db(), view, tid, name.as_str()) {
+            observe_supertypes(db, view, nested, tid, out);
         }
     }
 }

@@ -382,9 +382,11 @@ pub(crate) struct InferenceSession<'db> {
     index_of: FxHashMap<InferVarId, usize>,
     /// Pending incorporation work — javac's `IncorporationAction` queue.
     queue: Vec<(InferVarId, Bound<'db>)>,
-    /// Memo of cross-checked bound pairs, as javac's `IncorporationBinaryOp`
-    /// does, so incorporation cannot redo the same work.
-    seen: rustc_hash::FxHashSet<(InferVarId, BoundKind, Type<'db>)>,
+    /// Memo of queued `(variable, kind, type, attribution_class)` bounds so
+    /// incorporation cannot redo the same work while still keeping
+    /// `DeclaredBound`, `IncorporatedFromDeclaredBound`, and call-site bounds
+    /// distinct.
+    seen: rustc_hash::FxHashSet<(InferVarId, BoundKind, Type<'db>, u8)>,
     /// A `false` bound was derived — no consistent instantiation exists.
     pub inconsistent: bool,
     /// The first constraint that reduced to `false`, when one did — what an
@@ -457,6 +459,21 @@ pub(crate) struct InferenceSession<'db> {
     /// while incorporating a return target so target-only unchecked conversion
     /// (`List<String> a = id(raw)`) does not mark the invocation unchecked.
     pub track_unchecked: bool,
+}
+
+/// Attribution class separating declared bounds, bounds incorporated from
+/// declared bounds, and direct call-site bounds inside `InferenceSession::seen`
+/// and `fix`.
+fn bound_source_class(source: BoundSource) -> u8 {
+    match source {
+        BoundSource::DeclaredBound => 0,
+        BoundSource::IncorporatedFromDeclaredBound => 1,
+        BoundSource::Argument(_)
+        | BoundSource::ExpectedType
+        | BoundSource::Receiver
+        | BoundSource::Explicit
+        | BoundSource::Incorporated => 2,
+    }
 }
 
 impl<'db> InferenceSession<'db> {
@@ -631,7 +648,7 @@ impl<'db> InferenceSession<'db> {
 
     /// Queue a bound for incorporation.
     pub(crate) fn push_bound(&mut self, id: InferVarId, bound: Bound<'db>) {
-        let key = (id, bound.kind, bound.ty);
+        let key = (id, bound.kind, bound.ty, bound_source_class(bound.source));
         if !self.seen.insert(key) {
             return; // javac's IncorporationBinaryOp memo — never redo a pair
         }
@@ -670,7 +687,9 @@ impl<'db> InferenceSession<'db> {
                     (bounds::BoundKind::Upper, bounds::BoundKind::Lower)
                 }
             };
-            if self.seen.contains(&(a, ka, c.rhs)) && self.seen.contains(&(b, kb, c.lhs)) {
+            let cls = bound_source_class(c.source);
+            if self.seen.contains(&(a, ka, c.rhs, cls)) && self.seen.contains(&(b, kb, c.lhs, cls))
+            {
                 return true;
             }
         }
@@ -739,11 +758,18 @@ impl<'db> InferenceSession<'db> {
             && !self.unsettled
             && let Some((id, bound)) = self.queue.pop()
         {
+            salsa::Database::unwind_if_revision_cancelled(db);
             steps += 1;
             if steps > MAX_STEPS {
                 self.unsettled = true;
                 self.queue.clear();
                 break;
+            }
+            // Drop bare error bounds so an unresolvable variable pinned to
+            // `Error` stops cascades instead of poisoning capture or subtype
+            // checks (SPC-0570 invariant 1).
+            if matches!(bound.ty.kind(db), TypeKind::Error) {
+                continue;
             }
             // Drop a bound that is the variable itself (`α REL α`), which
             // fixing a variable to another one's type can leave behind
@@ -1088,6 +1114,9 @@ impl<'db> InferenceSession<'db> {
                 ty: self.substitute(db, b.ty),
                 source,
             };
+            if matches!(substituted.ty.kind(db), TypeKind::Error) {
+                continue;
+            }
             // The memo of incorporated pairs may hold the rewritten bound
             // already, from before another rewrite removed it as stale; the
             // variable must hold it again all the same, or `T :> Tuple2<α, β>`
@@ -1097,27 +1126,19 @@ impl<'db> InferenceSession<'db> {
             // so a direct `Incorporated` rewrite is never discarded by an
             // existing `IncorporatedFromDeclaredBound` (or `DeclaredBound`)
             // with the same kind and type.
-            let source_class = |s: BoundSource| match s {
-                BoundSource::DeclaredBound => 0u8,
-                BoundSource::IncorporatedFromDeclaredBound => 1,
-                BoundSource::Argument(_)
-                | BoundSource::ExpectedType
-                | BoundSource::Receiver
-                | BoundSource::Explicit
-                | BoundSource::Incorporated => 2,
-            };
-            let new_class = source_class(substituted.source);
+            let new_class = bound_source_class(substituted.source);
             let held = self.var(vid).is_some_and(|v| {
                 v.bounds.all().any(|x| {
                     x.kind == substituted.kind
                         && x.ty == substituted.ty
-                        && source_class(x.source) == new_class
+                        && bound_source_class(x.source) == new_class
                 })
             });
             if held {
                 continue;
             }
-            self.seen.insert((vid, substituted.kind, substituted.ty));
+            self.seen
+                .insert((vid, substituted.kind, substituted.ty, new_class));
             self.queue.push((vid, substituted));
         }
         self.incorporate(db, policy);
@@ -1423,9 +1444,11 @@ impl<'db> InferenceSession<'db> {
     /// incorporation with call-site information).
     fn has_proper_call_bound(&self, db: &'db dyn Db, id: InferVarId) -> bool {
         self.var(id).is_some_and(|v| {
-            v.bounds
-                .all()
-                .any(|b| b.source != BoundSource::DeclaredBound && self.is_ground(db, b.ty))
+            v.bounds.all().any(|b| {
+                b.source != BoundSource::DeclaredBound
+                    && !matches!(b.ty.kind(db), TypeKind::Error)
+                    && self.is_ground(db, b.ty)
+            })
         })
     }
 
@@ -1445,6 +1468,7 @@ impl<'db> InferenceSession<'db> {
         let mut refresh_partial_open =
             mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial);
         loop {
+            salsa::Database::unwind_if_revision_cancelled(db);
             if self.unsettled {
                 return;
             }
@@ -1463,6 +1487,9 @@ impl<'db> InferenceSession<'db> {
                 refresh_partial_open = false;
             }
             self.release_stuck(db, policy, false);
+            if self.unsettled {
+                return;
+            }
             let Some((id, steps)) = policy.next_to_fix(db, self) else {
                 // Nothing left to fix while an atom is still stuck: a cycle
                 // of inputs, or inputs left open for the enclosing call. Its
@@ -1686,15 +1713,6 @@ impl<'db> InferenceSession<'db> {
                 }
             }
         }
-        let source_class = |s: BoundSource| match s {
-            BoundSource::DeclaredBound => 0u8,
-            BoundSource::IncorporatedFromDeclaredBound => 1,
-            BoundSource::Argument(_)
-            | BoundSource::ExpectedType
-            | BoundSource::Receiver
-            | BoundSource::Explicit
-            | BoundSource::Incorporated => 2,
-        };
         for (vid, b) in pending {
             let source = if b.source == BoundSource::DeclaredBound && group_informed {
                 if trial.any_var_of(db, b.ty).is_some() {
@@ -1710,18 +1728,20 @@ impl<'db> InferenceSession<'db> {
                 ty: trial.substitute(db, b.ty),
                 source,
             };
-            let new_class = source_class(substituted.source);
+            let new_class = bound_source_class(substituted.source);
             let held = trial.var(vid).is_some_and(|v| {
                 v.bounds.all().any(|x| {
                     x.kind == substituted.kind
                         && x.ty == substituted.ty
-                        && source_class(x.source) == new_class
+                        && bound_source_class(x.source) == new_class
                 })
             });
             if held {
                 continue;
             }
-            trial.seen.insert((vid, substituted.kind, substituted.ty));
+            trial
+                .seen
+                .insert((vid, substituted.kind, substituted.ty, new_class));
             trial.queue.push((vid, substituted));
         }
         trial.incorporate(db, policy);

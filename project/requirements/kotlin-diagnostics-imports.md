@@ -70,6 +70,7 @@ import map MUST report K03004 CannotAllUnderImportFromSingleton.
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_two_jdk_types.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_alias_and_nested_class.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_two_source_types.kt]
 
 When two explicit Kotlin imports in one file bind different classes or

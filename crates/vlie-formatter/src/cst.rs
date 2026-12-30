@@ -8,18 +8,25 @@
 //! and block-body layout uniform across languages without leaking any language
 //! knowledge into [`crate::printer`].
 
+mod chains;
 mod lists;
+mod sequence;
 
 use rowan::NodeOrToken;
-use vlie_common::SyntaxKind;
+use vlie_common::{Language, SyntaxKind};
+use vlie_parser::lexer::{java, kotlin};
 use vlie_parser::{SyntaxNode, SyntaxToken, VlieLang};
 
 pub(crate) type SyntaxElement = rowan::SyntaxElement<VlieLang>;
 
 use crate::comments::Comments;
-use crate::ir::{FormatElement, line_suffix_boundary, list, source_text, space, verbatim};
+use crate::ir::{
+    FormatElement, hard_line, line_suffix_boundary, list, no_break, source_text, verbatim,
+};
 
-pub(crate) use self::lists::{format_argument_list, format_brace_body, format_delimited_list};
+pub(crate) use self::chains::{CallChain, call_chain, clause_gap, if_ladder, operator_chain};
+pub(crate) use self::lists::{Delimited, argument_list, brace_body, delimited_list, spaced_edge};
+pub(crate) use self::sequence::{Frontend, Gap, ItemRules, recovery_runs};
 
 /// Maximum CST recursion depth before falling back to verbatim slicing so
 /// pathological nesting never overflows the stack (`REQ-9889`).
@@ -31,16 +38,12 @@ pub(crate) fn is_significant_token(token: &SyntaxToken) -> bool {
     !kind.is_trivia() && kind != SyntaxKind::EOF
 }
 
-/// Returns whether `node` contains at least one significant token.
-pub(crate) fn has_significant_tokens(node: &SyntaxNode, comments: &Comments) -> bool {
-    comments.trimmed_range(node).is_some()
-}
-
-/// Collects direct non-trivia, non-EOF children (nodes and tokens) of `node`.
-pub(crate) fn significant_children(node: &SyntaxNode) -> Vec<SyntaxElement> {
+/// Collects the direct children of `node` that print something: its
+/// significant tokens, and its nodes that hold at least one.
+pub(crate) fn significant_children(node: &SyntaxNode, comments: &Comments) -> Vec<SyntaxElement> {
     node.children_with_tokens()
         .filter(|el| match el {
-            NodeOrToken::Node(_) => true,
+            NodeOrToken::Node(child) => comments.trimmed_range(child).is_some(),
             NodeOrToken::Token(tok) => is_significant_token(tok),
         })
         .collect()
@@ -59,13 +62,14 @@ pub(crate) fn format_token(token: &SyntaxToken, comments: &Comments) -> FormatEl
     } else {
         source_text(text, range)
     };
+    let inner = keep_apart(inner, Some(token));
     let mut trailing = comments.format_token_trailing(token);
     // A token's suffix belongs before the next operand, even in tight
     // constructs such as member access and negated Kotlin keywords.
-    if matches!(trailing.last(), Some(FormatElement::LineSuffix(_)))
+    if matches!(trailing.last(), Some(FormatElement::LineSuffix { .. }))
         && let Some(next) =
             std::iter::successors(next_token_of(token), next_token_of).find(is_significant_token)
-        && !allows_preceding_line_suffix(&NodeOrToken::Token(next))
+        && !allows_preceding_line_suffix(&NodeOrToken::Token(next), comments)
     {
         trailing.push(line_suffix_boundary());
     }
@@ -80,10 +84,11 @@ pub(crate) fn format_verbatim_node(
     comments: &Comments,
 ) -> FormatElement {
     let inner = if let Some(range) = comments.trimmed_range(node) {
-        match source.get(std::ops::Range::<usize>::from(range)) {
+        let span = match source.get(std::ops::Range::<usize>::from(range)) {
             Some(slice) => verbatim(slice, range),
             None => verbatim(node.text().to_string(), node.text_range()),
-        }
+        };
+        keep_apart(span, last_token(node).as_ref())
     } else {
         list(comments.format_dangling(node))
     };
@@ -117,94 +122,132 @@ fn with_comments(
     list(leading)
 }
 
-/// Returns whether a trailing `LineSuffix` may stay queued across `el` (only
-/// terminating punctuation `,` and `;`).
-pub(crate) fn allows_preceding_line_suffix(el: &SyntaxElement) -> bool {
+/// Adds what keeps the text after `inner` out of the literal that `last`, its
+/// last token, leaves open.
+fn keep_apart(inner: FormatElement, last: Option<&SyntaxToken>) -> FormatElement {
+    let Some(token) = last else { return inner };
+    match token.kind() {
+        // The literal ends with its line.
+        SyntaxKind::STRING_LITERAL | SyntaxKind::CHAR_LITERAL
+            if is_unclosed_literal(token.text()) =>
+        {
+            list(vec![inner, hard_line()])
+        }
+        // Java reports text after the opener of a text block. After a line
+        // break that text would become the content of the block.
+        SyntaxKind::TEXT_BLOCK if is_text_block_opener(token.text()) => {
+            list(vec![inner, no_break()])
+        }
+        _ => inner,
+    }
+}
+
+/// Whether the text of a one-line literal has no closing quote.
+fn is_unclosed_literal(text: &str) -> bool {
+    let mut chars = text.chars();
+    let quote = chars.next();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            chars.next();
+        } else if Some(ch) == quote {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the text of a text block holds only its opener.
+fn is_text_block_opener(text: &str) -> bool {
+    text.strip_prefix("\"\"\"")
+        .is_some_and(|rest| rest.trim_matches([' ', '\t', '\x0c']).is_empty())
+}
+
+/// Whether a line break after the source would become part of its last token,
+/// as in an unclosed comment.
+pub(crate) fn ends_open(root: &SyntaxNode, language: Language) -> bool {
+    let last = std::iter::successors(last_token_of(root), prev_token_of)
+        .find(|token| !token.text_range().is_empty());
+    let Some(token) = last else { return false };
+    // The parts of a string read as such only behind its opening quote.
+    if matches!(
+        token.kind(),
+        SyntaxKind::STRING_TEMPLATE_START
+            | SyntaxKind::STRING_TEMPLATE_PART
+            | SyntaxKind::STRING_REF
+            | SyntaxKind::TEMPLATE_ENTRY_END
+    ) {
+        return true;
+    }
+    let text = format!("{}\n", token.text());
+    let lexed = if language.is_kotlin() {
+        kotlin::token_stream(&text)
+    } else {
+        java::token_stream(&text)
+    };
+    lexed
+        .tokens
+        .first()
+        .is_some_and(|first| first.len > u32::from(token.text_range().len()))
+}
+
+/// Whether nothing may come between `prev` and `next`, because both are parts
+/// of one Kotlin string. Recovery can leave them without a string node.
+fn is_inside_string(prev: SyntaxKind, next: SyntaxKind) -> bool {
     matches!(
-        el,
-        NodeOrToken::Token(tok) if matches!(tok.kind(), SyntaxKind::COMMA | SyntaxKind::SEMICOLON)
+        prev,
+        SyntaxKind::STRING_TEMPLATE_START
+            | SyntaxKind::STRING_TEMPLATE_PART
+            | SyntaxKind::STRING_REF
+            | SyntaxKind::TEMPLATE_ENTRY_START
+            | SyntaxKind::TEMPLATE_ENTRY_END
+    ) || matches!(
+        next,
+        SyntaxKind::STRING_TEMPLATE_PART
+            | SyntaxKind::STRING_TEMPLATE_END
+            | SyntaxKind::STRING_REF
+            | SyntaxKind::TEMPLATE_ENTRY_START
+            | SyntaxKind::TEMPLATE_ENTRY_END
     )
 }
 
-/// Whether the `ERROR` region `item` starts on the line where `prev` ends. In
-/// Kotlin a line break there would end the statement the region interrupts,
-/// so the next parse would read the region as code of its own.
-pub(crate) fn error_continues_line(
-    prev: Option<&SyntaxNode>,
-    item: &SyntaxElement,
-    comments: &Comments,
-) -> bool {
-    match (prev, item) {
-        (Some(prev), NodeOrToken::Node(error)) if error.kind() == SyntaxKind::ERROR => {
-            crate::comments::newlines_between_nodes(prev, error, comments) == 0
-        }
+/// Returns whether a trailing `LineSuffix` may stay queued across `el`: a `,`,
+/// or a `;` that has no comment of its own on its line.
+pub(crate) fn allows_preceding_line_suffix(el: &SyntaxElement, comments: &Comments) -> bool {
+    let NodeOrToken::Token(token) = el else {
+        return false;
+    };
+    match token.kind() {
+        SyntaxKind::COMMA => true,
+        SyntaxKind::SEMICOLON => !comments.trails_on_line(token),
         _ => false,
     }
 }
 
 /// Recovery can split one expression, even a string, across sibling nodes.
 /// Preserve their intervening trivia and attach only the outer comments.
-pub(crate) fn verbatim_run(
-    run: &[SyntaxElement],
-    source: &str,
-    comments: &Comments,
-) -> Option<FormatElement> {
-    let [NodeOrToken::Node(first), .., NodeOrToken::Node(last)] = run else {
+fn verbatim_run(run: &[SyntaxElement], source: &str, comments: &Comments) -> Option<FormatElement> {
+    let [first, .., last] = run else {
         return None;
     };
-    let range = comments
-        .trimmed_range(first)?
-        .cover(comments.trimmed_range(last)?);
+    let extent = |element: &SyntaxElement| match element {
+        NodeOrToken::Node(node) => comments.trimmed_range(node),
+        NodeOrToken::Token(token) => Some(token.text_range()),
+    };
+    let range = extent(first)?.cover(extent(last)?);
     let text = source.get(std::ops::Range::<usize>::from(range))?;
+    let leading = match first {
+        NodeOrToken::Node(node) => comments.format_leading(node),
+        NodeOrToken::Token(token) => comments.format_token_leading(token),
+    };
+    let trailing = match last {
+        NodeOrToken::Node(node) => comments.format_trailing(node),
+        NodeOrToken::Token(token) => comments.format_token_trailing(token),
+    };
     Some(with_comments(
-        comments.format_leading(first),
-        verbatim(text, range),
-        comments.format_trailing(last),
+        leading,
+        keep_apart(verbatim(text, range), last_sig_token(last).as_ref()),
+        trailing,
     ))
-}
-
-/// Formats an arbitrary sequence of direct children with deterministic
-/// token-boundary spacing rules, emitting any dangling comments before the
-/// closing delimiter.
-pub(crate) fn format_children_spaced<F>(
-    node: &SyntaxNode,
-    comments: &Comments,
-    mut format_child: F,
-) -> FormatElement
-where
-    F: FnMut(&SyntaxNode) -> FormatElement,
-{
-    let children = significant_children(node);
-    let mut out = Vec::with_capacity(children.len() * 2);
-    let mut prev_emitted: Option<&SyntaxElement> = None;
-
-    for child in &children {
-        if let NodeOrToken::Node(child_node) = child
-            && !has_significant_tokens(child_node, comments)
-            && !comments.has_leading(child_node)
-            && !comments.has_dangling(child_node)
-        {
-            // Empty syntactic node (e.g. empty MODIFIER_LIST) emits nothing.
-            continue;
-        }
-
-        if let Some(prev) = prev_emitted {
-            if !allows_preceding_line_suffix(child) {
-                out.push(line_suffix_boundary());
-            }
-            if needs_space_between_elements(prev, child, comments) {
-                out.push(space());
-            }
-        }
-
-        match child {
-            NodeOrToken::Node(child_node) => out.push(format_child(child_node)),
-            NodeOrToken::Token(tok) => out.push(format_token(tok, comments)),
-        }
-        prev_emitted = Some(child);
-    }
-
-    list(out)
 }
 
 /// Returns the first token inside `root` without stopping at empty child nodes.
@@ -226,6 +269,11 @@ pub(crate) fn first_token_of(root: &SyntaxNode) -> Option<SyntaxToken> {
         }
     }
     None
+}
+
+/// The last token inside `node` that isn't trivia.
+fn last_token(node: &SyntaxNode) -> Option<SyntaxToken> {
+    last_sig_token(&NodeOrToken::Node(node.clone()))
 }
 
 /// Returns the last token inside `root` without stopping at empty child nodes.
@@ -332,19 +380,6 @@ pub(crate) fn last_sig_token(el: &SyntaxElement) -> Option<SyntaxToken> {
     }
 }
 
-/// Whether `prev` and `next` lex as other tokens when nothing separates them:
-/// `- -x` negates twice while `--x` mutates `x`, and `1.0.. .5` is a range
-/// while `1.0...5` is not.
-pub(crate) fn tokens_would_join(prev: &SyntaxToken, next: &SyntaxToken) -> bool {
-    match prev.kind() {
-        SyntaxKind::MINUS => matches!(next.kind(), SyntaxKind::MINUS | SyntaxKind::MINUS_MINUS),
-        SyntaxKind::PLUS => matches!(next.kind(), SyntaxKind::PLUS | SyntaxKind::PLUS_PLUS),
-        SyntaxKind::BANG => matches!(next.kind(), SyntaxKind::BANG | SyntaxKind::BANG_BANG),
-        SyntaxKind::RANGE => next.text().starts_with('.'),
-        _ => false,
-    }
-}
-
 /// Returns whether a single ASCII space belongs between two adjacent sibling
 /// elements in general expression/declaration contexts.
 pub(crate) fn needs_space_between_elements(
@@ -361,27 +396,38 @@ pub(crate) fn needs_space_between_elements(
     let pk = prev_tok.kind();
     let nk = next_tok.kind();
 
-    if tokens_would_join(&prev_tok, &next_tok) {
+    if is_inside_string(pk, nk) {
+        return false;
+    }
+    // Explicit type arguments belong to the name after them: `A.<T>f()` and
+    // `new <T>A()`.
+    if prev.kind() == SyntaxKind::TYPE_ARG_LIST && is_word_like(nk) {
+        return false;
+    }
+    if next.kind() == SyntaxKind::TYPE_ARG_LIST && pk == SyntaxKind::NEW_KW {
         return true;
     }
-
-    // Never put a space after BOM or before terminating/tight punctuation.
+    // Never put a space after BOM or before terminating/tight punctuation,
+    // unless a comment comes first.
     if pk == SyntaxKind::BOM {
         return false;
     }
-    if matches!(
-        nk,
-        SyntaxKind::COMMA
-            | SyntaxKind::SEMICOLON
-            | SyntaxKind::R_PAREN
-            | SyntaxKind::R_BRACKET
-            | SyntaxKind::DOT
-            | SyntaxKind::SAFE_DOT
-            | SyntaxKind::ELLIPSIS
-            | SyntaxKind::RANGE
-            | SyntaxKind::RANGE_UNTIL
-            | SyntaxKind::BANG_BANG
-    ) {
+    let after_comment = comments.leads(next) || comments.has_token_leading(&next_tok);
+    if !after_comment
+        && matches!(
+            nk,
+            SyntaxKind::COMMA
+                | SyntaxKind::SEMICOLON
+                | SyntaxKind::R_PAREN
+                | SyntaxKind::R_BRACKET
+                | SyntaxKind::DOT
+                | SyntaxKind::SAFE_DOT
+                | SyntaxKind::ELLIPSIS
+                | SyntaxKind::RANGE
+                | SyntaxKind::RANGE_UNTIL
+                | SyntaxKind::BANG_BANG
+        )
+    {
         return false;
     }
     if matches!(
@@ -397,7 +443,7 @@ pub(crate) fn needs_space_between_elements(
     ) {
         return false;
     }
-    if comments.has_token_leading(&next_tok) {
+    if after_comment {
         return true;
     }
     // An unbound callable reference still needs its preceding separator.
@@ -445,8 +491,11 @@ pub(crate) fn needs_space_between_elements(
     if pk == SyntaxKind::R_BRACKET && is_word_like(nk) {
         return true;
     }
-    // Space after `>` of type arguments/parameters before a word or `(`.
-    if pk == SyntaxKind::GT && (is_word_like(nk) || nk == SyntaxKind::L_BRACE) {
+    // Space after `>` of type arguments/parameters before a word or `{`, and
+    // before a stray `>`, which would join it into Java's `>>`.
+    if pk == SyntaxKind::GT
+        && (is_word_like(nk) || matches!(nk, SyntaxKind::L_BRACE | SyntaxKind::GT))
+    {
         return true;
     }
     // Kotlin reads `@A(x)` as an annotation's arguments, and `@A (x)` as a
@@ -490,8 +539,6 @@ pub(crate) fn needs_space_between_elements(
     if pk == SyntaxKind::R_BRACE && is_word_like(nk) {
         return true;
     }
-    // Respect `comments` parameter for future context-sensitive checks.
-    let _ = comments;
     false
 }
 

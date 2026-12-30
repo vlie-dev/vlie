@@ -30,3 +30,6 @@ EQ                           1  "="
 WHITESPACE                   1  " "
 FLOAT_LITERAL                2  "1F"
 NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+K00011 KInvalidNumericLiteral 8..10

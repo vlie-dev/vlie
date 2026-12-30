@@ -12,7 +12,7 @@
 
 use rustc_hash::FxHashSet;
 use vlie_salsa::{Db, TypeId};
-use vlie_types::{Type, TypeArg, TypeKind};
+use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::subtype_checker::{SubtypeChecker, promote_by_declared_variance, variance_owner};
 
@@ -21,8 +21,8 @@ use super::{Constraint, InferencePolicy, InferenceSession, Reduced, Rel};
 
 mod resolve;
 pub(crate) use resolve::{
-    captured_type, collect_type_variable_owners, has_unreadable_bounds, preferring_proper, raw,
-    resolve_lower_lub,
+    canonical_type_key, captured_type, collect_type_variable_owners, has_unreadable_bounds,
+    preferring_proper, raw, resolve_lower_lub,
 };
 
 /// Policy-controlled switches for neutral structural constraint reduction.
@@ -114,10 +114,36 @@ pub(crate) fn reduce_structural<'db>(
     reduce_structural_inner(&mut ctx, c)
 }
 
-fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, c: Constraint<'db>) -> bool {
+fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<'db>) -> bool {
     let db = ctx.db;
+    salsa::Database::unwind_if_revision_cancelled(db);
     let sess = ctx.sess;
     let options = ctx.options;
+
+    // Unwrap top-level type aliases iteratively with a cycle guard so
+    // non-ground constraints over aliases reduce through their expansions.
+    let mut seen_aliases = rustc_hash::FxHashSet::default();
+    while let TypeKind::Alias { expansion, .. } = c.lhs.kind(db) {
+        if !seen_aliases.insert(c.lhs) {
+            return true;
+        }
+        c.lhs = if c.lhs.nullability(db) == Nullability::Nullable {
+            expansion.or_null(db)
+        } else {
+            *expansion
+        };
+    }
+    seen_aliases.clear();
+    while let TypeKind::Alias { expansion, .. } = c.rhs.kind(db) {
+        if !seen_aliases.insert(c.rhs) {
+            return true;
+        }
+        c.rhs = if c.rhs.nullability(db) == Nullability::Nullable {
+            expansion.or_null(db)
+        } else {
+            *expansion
+        };
+    }
 
     // §18.2.4: a rigid type variable or capture is never equal to a class,
     // interface, array, or function type.
@@ -163,16 +189,33 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, c: Constraint<'db>
 
     // §18.2.3 for a capture (JLS 5.1.10): it lies below what its upper bound
     // lies below, and above only its lower bound and what lies below that.
+    // Unfold iteratively with a cycle guard because mutually bounded captures
+    // rotate through `captured_upper` without terminating on their own.
     if c.rel == Rel::Subtype {
-        if let TypeKind::Captured { upper, .. } = c.lhs.kind(db) {
-            let upper = c.lhs.captured_upper(db).unwrap_or(*upper);
-            return ctx.reduce(Constraint { lhs: upper, ..c });
+        if matches!(c.lhs.kind(db), TypeKind::Captured { .. }) {
+            let mut seen_captures = rustc_hash::FxHashSet::default();
+            let mut lhs = c.lhs;
+            while let TypeKind::Captured { upper, .. } = lhs.kind(db) {
+                if !seen_captures.insert(lhs) {
+                    return true;
+                }
+                lhs = lhs.captured_upper(db).unwrap_or(*upper);
+            }
+            return ctx.reduce(Constraint { lhs, ..c });
         }
-        if let TypeKind::Captured { lower, .. } = c.rhs.kind(db) {
-            return match lower {
-                Some(lower) => ctx.reduce(Constraint { rhs: *lower, ..c }),
-                None => false,
-            };
+        if matches!(c.rhs.kind(db), TypeKind::Captured { .. }) {
+            let mut seen_captures = rustc_hash::FxHashSet::default();
+            let mut rhs = c.rhs;
+            while let TypeKind::Captured { lower, .. } = rhs.kind(db) {
+                if !seen_captures.insert(rhs) {
+                    return true;
+                }
+                match lower {
+                    Some(lower) => rhs = *lower,
+                    None => return false,
+                }
+            }
+            return ctx.reduce(Constraint { rhs, ..c });
         }
     }
 

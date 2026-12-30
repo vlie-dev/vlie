@@ -20,7 +20,11 @@ fi
 version=$1
 tarball=$2
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-tag=$(cd "$root" && cargo --locked xtask release-version "$version" npm_tag)
+if [ -n "${VLIE_XTASK:-}" ]; then
+  tag=$("$VLIE_XTASK" release-version "$version" npm_tag)
+else
+  tag=$(cd "$root" && cargo --locked xtask release-version "$version" npm_tag)
+fi
 
 scratch=$(mktemp -d)
 trap 'rm -rf "${scratch:?}"' EXIT

@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=a660e1575556c681 compiler.err.expected@5:29 compiler.err.expected@7:29
+// A resource that declares a variable has to initialize it.
+class Resources {
+    void open() throws Exception {
+        try (AutoCloseable a) { //~ J01025 resource-without-initializer
+        }
+        try (AutoCloseable b; AutoCloseable c = null) { //~ J01025 resource-without-initializer
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  5:29..5:29    ""
+J01025    JExpectedEq                          An '=' is required here (e.g. in a variable declaration or annotation element). Add '='.  7:29..7:29    ""

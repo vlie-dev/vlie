@@ -1241,12 +1241,14 @@ mod tests {
     }
 
     fn edit(state: &mut ServerState, path: &str, text: &str) {
+        let path = std::path::Path::new(path);
+        let version = state.open_document(path).unwrap().version + 1;
         state.did_change(gen_lsp_types::DidChangeTextDocumentParams {
             text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
                 text_document_identifier: gen_lsp_types::TextDocumentIdentifier {
-                    uri: uri::from_path(std::path::Path::new(path)),
+                    uri: uri::from_path(path),
                 },
-                version: 2,
+                version,
             },
             content_changes: vec![gen_lsp_types::TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
                 gen_lsp_types::TextDocumentContentChangeWholeDocument {

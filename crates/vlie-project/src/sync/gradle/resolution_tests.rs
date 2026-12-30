@@ -182,9 +182,16 @@ const KMP_NATIVE_AND_LAZY: &str = "configurations {\n\
              def lazyLibs = objects.fileCollection().from('libs/ok.jar', ({ throw new org.gradle.api.InvalidUserCodeException('commonizeNativeDistribution not run') } as java.util.concurrent.Callable))\n\
              def jvmTask = tasks.register('compileKotlinJvm') {\n\
                ext.libraries = lazyLibs\n\
+               ext.destinationDirectory = new File(\"$buildDir/../build/classes/jvm\")\n\
              }\n\
              def jsTask = tasks.register('compileKotlinJs') {\n\
                ext.libraries = providers.provider { throw new org.gradle.api.InvalidUserCodeException('js libraries getter failed') }\n\
+               ext.destinationDirectory = providers.provider {\n\
+                 throw new org.gradle.api.InvalidUserCodeException('js destination getter failed')\n\
+               }\n\
+             }\n\
+             def iosTask = tasks.register('compileKotlinIos') {\n\
+               ext.friendPaths = files('build/classes/jvm')\n\
              }\n\
              def commonMain = new Expando(name: 'commonMain', dependsOn: [],\n\
                kotlin: new Expando(srcDirs: [file('src/commonMain/kotlin')]))\n\
@@ -204,7 +211,7 @@ const KMP_NATIVE_AND_LAZY: &str = "configurations {\n\
              def iosComp = new Expando(name: 'main', defaultSourceSet: iosMain,\n\
                compileDependencyConfigurationName: 'iosArm64MainCompileClasspath',\n\
                allKotlinSourceSets: [iosMain, commonMain],\n\
-               compileTaskProvider: null,\n\
+               compileTaskProvider: iosTask,\n\
                output: new Expando(classesDirs: files()))\n\
              def jsComp = new Expando(name: 'main', defaultSourceSet: jsMain,\n\
                compileDependencyConfigurationName: 'jsMainCompileClasspath',\n\
@@ -226,11 +233,11 @@ const KMP_NATIVE_AND_LAZY: &str = "configurations {\n\
 const ANDROID: &str = "def set = { n -> new Expando(name: n,\n\
                java: new Expando(srcDirs: [file(\"src/$n/java\")])) }\n\
              extensions.add('android',\n\
-               new Expando(sourceSets: [set('main'), set('test')], bootClasspath: []))\n\
+               new Expando(sourceSets: [set('main'), set('test')], bootClasspath: [file('libs/android.jar')]))\n\
              configurations { debugUnitTestCompileClasspath }\n\
              dependencies { debugUnitTestCompileClasspath files('libs/fallback-gone.jar') }\n\
              tasks.register('compileDebugJavaWithJavac') {\n\
-               ext.classpath = files('libs/task-gone.jar')\n\
+               ext.classpath = files('libs/first.jar', 'libs/task-gone.jar', 'libs/last.jar')\n\
              }\n";
 
 /// An Android variant not named `debug` whose classpaths throw.
@@ -345,7 +352,7 @@ fn classpath_module<'a>(name: &'a str, classpath: &str) -> Module<'a> {
 }
 
 /// Each filtered, subtracted or callable classpath, and the archives that stay.
-const WRAPPED: [(&str, &str, &[&str]); 4] = [
+const WRAPPED: [(&str, &str, &[&str]); 5] = [
     (
         "wrapped-filter",
         "configurations.compileClasspath.filter { it.name != 'drop.jar' } \
@@ -362,6 +369,12 @@ const WRAPPED: [(&str, &str, &[&str]); 4] = [
         "files('libs/x.jar') + configurations.compileClasspath\
              .minus(files('libs/drop.jar')).filter { true }",
         &["x.jar", "a.jar"],
+    ),
+    (
+        "wrapped-shared",
+        "configurations.compileClasspath.filter { it.name == 'drop.jar' } \
+             + configurations.compileClasspath.minus(files('libs/drop.jar'))",
+        &["drop.jar", "a.jar"],
     ),
     (
         "wrapped-callable",
@@ -591,7 +604,17 @@ fn kotlin_and_android_modules_report_what_they_lack() {
                 ),
             ],
         ),
-        module("android", ANDROID, &[main, test]),
+        module(
+            "android",
+            ANDROID,
+            &[
+                main,
+                test,
+                ("libs/android.jar", ""),
+                ("libs/first.jar", ""),
+                ("libs/last.jar", ""),
+            ],
+        ),
         module("flavored", FLAVORED, &[main, test]),
         module("plugin", KOTLIN_FAILURES, &[kotlin]),
     ]) else {
@@ -622,6 +645,11 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     assert!(
         native_line.contains("metadata classpath unavailable (commonMain)"),
         "unresolvable common source set must be recorded in resolution failures: {native_line}"
+    );
+    assert!(
+        native_line.contains("Kotlin destinationDirectory resolution (jsMain")
+            && native_line.contains("js destination getter failed"),
+        "{native_line}"
     );
     let native_mod = config
         .modules
@@ -668,6 +696,7 @@ fn kotlin_and_android_modules_report_what_they_lack() {
         !ios.classpath_incomplete,
         "healthy sibling compilation must not inherit another compilation's library failure"
     );
+    assert_eq!(ios.friend_compilations, ["jvmMain"]);
     assert!(
         ios.depends_on.iter().any(|dep| dep == "jvmMain"),
         "intra-module compilation output should record a local depends_on edge: {:?}",
@@ -685,6 +714,19 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     let android = line(report, ":android");
     assert!(android.contains("task-gone.jar (main)"), "{android}");
     assert!(android.contains("fallback-gone.jar (test)"), "{android}");
+    assert_eq!(
+        classpath_names(&config, ":android"),
+        ["android.jar", "first.jar", "last.jar"]
+    );
+    let android_mod = config.modules.iter().find(|m| m.id == ":android").unwrap();
+    for name in ["main", "test"] {
+        assert!(
+            android_mod
+                .compilations
+                .iter()
+                .any(|c| c.name == name && c.classpath_incomplete)
+        );
+    }
 
     // A flavored variant's classpath is read from its own configurations, and
     // is reported when none of them exists.
@@ -706,718 +748,8 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     );
 }
 
-/// A dependency on an included build that isn't built is named as that, and
-/// a build that fails on deprecation warnings, as Elasticsearch's does, is not
-/// recorded as failed for what Vlie's own tasks do.
-#[test]
-fn an_unbuilt_included_build_is_named() {
-    let Some((_tmp, _root, config)) = sync_build(&[
-        (
-            "settings.gradle",
-            "rootProject.name = 'p'\nincludeBuild('lib')\n",
-        ),
-        ("gradle.properties", "org.gradle.warning.mode=fail\n"),
-        (
-            "build.gradle",
-            "plugins { id 'java' }\ndependencies { implementation 'org.example:lib:1.0' }\n",
-        ),
-        ("src/main/java/p/A.java", SOURCE),
-        ("lib/settings.gradle", "rootProject.name = 'lib'\n"),
-        (
-            "lib/build.gradle",
-            "plugins { id 'java-library' }\ngroup = 'org.example'\nversion = '1.0'\n",
-        ),
-        (
-            "lib/src/main/java/q/B.java",
-            "package q; public class B {}\n",
-        ),
-    ]) else {
-        return;
-    };
-    let report = report(&config, ".");
-    assert!(
-        report.contains("unbuilt output of included build lib: "),
-        "{report}"
-    );
-}
+#[path = "resolution_output_tests.rs"]
+mod resolution_output_tests;
 
-/// A source-less project whose jar task packs `from`.
-fn packing(from: &str) -> String {
-    format!(
-        "plugins {{ id 'java' }}\n\
-         def unpack = tasks.register('unpack', Copy) {{\n\
-           from 'absent'; into \"$buildDir/unpacked\" }}\n\
-         jar {{ from({from}) }}\n"
-    )
-}
-
-/// An Android module without the plugin, whose debug compile task reads
-/// `classpath`.
-fn android(source_sets: &str, classpath: &str) -> String {
-    format!(
-        "def set = {{ n -> new Expando(name: n,\n\
-           java: new Expando(srcDirs: [file(\"src/$n/java\")])) }}\n\
-         extensions.add('android',\n\
-           new Expando(sourceSets: [{source_sets}], bootClasspath: []))\n\
-         tasks.register('compileDebugJavaWithJavac', JavaCompile) {{\n\
-           classpath = files({classpath}) }}\n"
-    )
-}
-
-/// A compiling module whose `early` source set, listed before `late`, has a
-/// jar task without an archive; `late` writes into `unpacked`'s build.
-const BROKEN_JAR: &str = "plugins { id 'java' }\n\
-             sourceSets { early; late }\n\
-             tasks.register('earlyJar')\n\
-             tasks.register('lateJar', Jar) {\n\
-               from sourceSets.late.output; archiveBaseName = 'late'\n\
-               destinationDirectory = file(\"$rootDir/unpacked/build/shared\") }\n";
-
-/// A Kotlin module that spells its output in `unpacked`'s build with `..`. It
-/// publishes a JVM API variant, as every Kotlin JVM target does.
-const SPELLED: &str = "configurations.create('jvmApiElements') {\n\
-               canBeResolved = false\n\
-               attributes.attribute(Usage.USAGE_ATTRIBUTE,\n\
-                 objects.named(Usage, Usage.JAVA_API)) }\n\
-             def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
-               kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
-             def out = new File(\"$rootDir/unpacked/build/../build/shared/spelled.jar\")\n\
-             def comp = new Expando(defaultSourceSet: main,\n\
-               compileDependencyConfigurationName: 'none', allKotlinSourceSets: [main],\n\
-               output: new Expando(classesDirs: new Expando(files: [out])))\n\
-             extensions.add('kotlin', new Expando(kotlinPluginVersion: '2.1.20',\n\
-               targets: [new Expando(platformType: 'jvm', compilations: [comp])],\n\
-               sourceSets: [main]))\n";
-
-/// An archive that no source root backs, absent from a source-less sibling, is
-/// a gap; a sibling's output that compiling makes is not, wherever it goes.
-#[test]
-fn an_unbuilt_archive_of_a_source_less_sibling_is_reported() {
-    let main = ("src/main/java/p/A.java", SOURCE);
-    let app = |dependency: &str| {
-        format!("plugins {{ id 'java' }}\ndependencies {{ implementation {dependency} }}\n")
-    };
-    let file = |path: &str| app(&format!("files(\"$rootDir/{path}\")"));
-    let jar_of = |project: &str| file(&format!("{project}/build/libs/{project}.jar"));
-    let build_dir = |path: &str| format!("layout.buildDirectory.set(file(\"$rootDir/{path}\"))\n");
-    // The consumer, its producer and the absent archive.
-    let gaps = [
-        (
-            "artifact-app",
-            "platform",
-            "platform/build/dist/platform.jar",
-        ),
-        ("file-app", "unpacked", "unpacked/build/lib/dep.jar"),
-        ("zip-app", "zipped", "zipped/build/libs/zipped.jar"),
-        ("copy-app", "copied", "copied/build/libs/copied.jar"),
-        ("android-app", "zipped", "zipped/build/libs/zipped.jar"),
-        ("outside-app", "outside", "outside/dist/outside.jar"),
-        ("nested-app", "nested", "lib/build/nested/dep.jar"),
-        ("resources-app", "resources", "resources/build/dist/res.jar"),
-    ];
-    // Each of these reads something its producer loses no class without.
-    let complete = [
-        ("aggregator-app", jar_of("aggregator")),
-        ("class-dir-app", app("project(':aggregator')")),
-        ("resources-jar-app", jar_of("resources")),
-        ("lib-app", jar_of("lib")),
-        ("writer-app", file("unpacked/build/shared/writer.jar")),
-        ("late-app", file("unpacked/build/shared/late.jar")),
-        ("spelled-app", file("unpacked/build/shared/spelled.jar")),
-        ("inner-app", file("unpacked/build/inner/extra.jar")),
-        (
-            "intermediates-app",
-            file("android-res/build/intermediates/r/R.jar"),
-        ),
-    ];
-    let mut modules = vec![
-        module(
-            "platform",
-            "plugins { id 'base' }\n\
-             artifacts.add('default', file(\"$buildDir/dist/platform.jar\"))\n",
-            &[],
-        ),
-        module("unpacked", "plugins { id 'base' }\n", &[]),
-        module("zipped", &packing("{ zipTree('absent.zip') }"), &[]),
-        module("copied", &packing("unpack"), &[]),
-        module(
-            "outside",
-            &(packing("unpack") + "jar.destinationDirectory = file('dist')\n"),
-            &[],
-        ),
-        module(
-            "nested",
-            &("plugins { id 'base' }\n".to_string() + &build_dir("lib/build/nested")),
-            &[],
-        ),
-        module("aggregator", "plugins { id 'java-library' }\n", &[]),
-        module(
-            "resources",
-            "plugins { id 'java' }\n",
-            &[("src/main/resources/r.txt", "r")],
-        ),
-        module("lib", "plugins { id 'java' }\n", &[main]),
-        module(
-            "writer",
-            "plugins { id 'java' }\n\
-             jar.destinationDirectory = file(\"$rootDir/unpacked/build/shared\")\n",
-            &[main],
-        ),
-        module(
-            "inner",
-            &("plugins { id 'java' }\n".to_string() + &build_dir("unpacked/build/inner")),
-            &[main],
-        ),
-        module(
-            "broken-jar",
-            BROKEN_JAR,
-            &[("src/late/java/p/L.java", "package p; class L {}\n")],
-        ),
-        module(
-            "spelled",
-            SPELLED,
-            &[("src/jvmMain/kotlin/S.kt", "class S\n")],
-        ),
-        module("android-res", &android("", ""), &[]),
-        module(
-            "android-app",
-            &android("set('main')", "\"$rootDir/zipped/build/libs/zipped.jar\""),
-            &[main],
-        ),
-    ];
-    for (id, _, path) in gaps {
-        if id != "android-app" {
-            let build = if id == "artifact-app" {
-                app("project(':platform')")
-            } else {
-                file(path)
-            };
-            modules.push(module(id, &build, &[main]));
-        }
-    }
-    for (id, build) in &complete {
-        modules.push(module(id, build, &[main]));
-    }
-    let Some((_tmp, root, config)) = sync_modules(&modules) else {
-        return;
-    };
-    let report = report(&config, ".");
-    assert_eq!(report.lines().count(), gaps.len(), "{report}");
-    for (id, producer, path) in gaps {
-        let line = line(report, &format!(":{id}"));
-        let gap = format!(
-            "unbuilt output of source-less project :{producer}: {}",
-            root.join(path).display()
-        );
-        assert!(line.contains(&gap), "{line}");
-    }
-    for module in &config.modules {
-        let consumer = gaps.iter().any(|(id, ..)| module.id == format!(":{id}"));
-        for compilation in &module.compilations {
-            assert_eq!(
-                compilation.classpath_incomplete,
-                consumer && compilation.name == "main",
-                "{} {}",
-                module.id,
-                compilation.name
-            );
-        }
-    }
-}
-
-/// `buildSrc` reports under its own path, also when the build fails on
-/// deprecation warnings.
-#[test]
-fn build_src_reports_what_it_lacks() {
-    let Some((_tmp, _root, config)) = sync_build(&[
-        ("settings.gradle", "rootProject.name = 'p'\n"),
-        ("gradle.properties", "org.gradle.warning.mode=fail\n"),
-        ("build.gradle", "plugins { id 'java' }\n"),
-        ("src/main/java/p/A.java", SOURCE),
-        (
-            "buildSrc/build.gradle",
-            "plugins { id 'java' }\n\
-             repositories { maven { url = uri('no-repository') } }\n\
-             dependencies { testImplementation 'org.missing:lib:1.0' }\n",
-        ),
-        ("buildSrc/src/main/java/p/B.java", "package p; class B {}\n"),
-        ("buildSrc/src/test/java/p/BTest.java", TEST_SOURCE),
-    ]) else {
-        return;
-    };
-    let report = report(&config, "buildSrc");
-    assert!(report.contains("org.missing:lib:1.0 (test"), "{report}");
-}
-
-fn assert_gradle_writes_model(mut gradle: Command) {
-    let project = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap();
-    std::fs::write(
-        root.join("settings.gradle"),
-        "rootProject.name = 'fixture'\ninclude 'groovy'\n",
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("build.gradle"),
-        "plugins { id 'java' }\ndependencies { implementation project(':groovy') }\n",
-    )
-    .unwrap();
-    let source = root.join("src/main/java");
-    std::fs::create_dir_all(&source).unwrap();
-    std::fs::write(source.join("Example.java"), "class Example {}\n").unwrap();
-
-    let groovy_source = root.join("groovy/src/main/groovy");
-    std::fs::create_dir_all(&groovy_source).unwrap();
-    std::fs::write(
-        root.join("groovy/build.gradle"),
-        "plugins { id 'groovy' }\n",
-    )
-    .unwrap();
-    std::fs::write(groovy_source.join("Helper.groovy"), "class Helper {}\n").unwrap();
-    let groovy_output = root.join("groovy/build/classes/groovy/main");
-    std::fs::create_dir_all(&groovy_output).unwrap();
-    let groovy_test_source = root.join("groovy/src/test/groovy");
-    std::fs::create_dir_all(&groovy_test_source).unwrap();
-    std::fs::write(
-        groovy_test_source.join("Unbuilt.groovy"),
-        "class Unbuilt {}\n",
-    )
-    .unwrap();
-
-    let script = bundled_gradle_init_script().unwrap();
-    let output = gradle
-        .current_dir(&root)
-        .args([
-            "--no-daemon",
-            "--offline",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-            "--init-script",
-        ])
-        .arg(script.path())
-        .arg("vlieProjectModel")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{gradle:?} exited with {}\n{}\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-    let model: ProjectConfig =
-        serde_json::from_slice(&std::fs::read(root.join(SYNC_OUTPUT)).unwrap()).unwrap();
-    assert!(model.failed_builds.is_empty(), "{:?}", model.failed_builds);
-    let app = model.modules.iter().find(|m| m.id == ":").unwrap();
-    assert_eq!(
-        Path::new(&app.source_roots[0].path),
-        Path::new("src/main/java")
-    );
-    let main = app.compilations.iter().find(|c| c.name == "main").unwrap();
-    assert_eq!(
-        main.java_output.as_deref().map(Path::new),
-        Some(root.join("build/classes/java/main").as_path())
-    );
-    let groovy = model.modules.iter().find(|m| m.id == ":groovy").unwrap();
-    assert!(groovy.source_roots.is_empty());
-    let producer = groovy
-        .compilations
-        .iter()
-        .find(|c| c.name == "main")
-        .unwrap();
-    assert_eq!(
-        producer.java_output.as_deref().map(Path::new),
-        Some(root.join("groovy/build/classes/java/main").as_path())
-    );
-    assert_eq!(producer.other_outputs.len(), 1);
-    assert_eq!(producer.other_outputs[0].compiler, "groovyc");
-    assert_eq!(Path::new(&producer.other_outputs[0].path), groovy_output);
-    assert!(
-        app.unanalyzed_outputs(&model, main)
-            .contains(&groovy_output)
-    );
-    let groovy_test = groovy
-        .compilations
-        .iter()
-        .find(|c| c.name == "test")
-        .unwrap();
-    let unbuilt = root.join("groovy/build/classes/groovy/test");
-    assert!(!unbuilt.exists());
-    assert!(
-        groovy_test
-            .other_outputs
-            .iter()
-            .any(|o| { o.compiler == "groovyc" && Path::new(&o.path) == unbuilt })
-    );
-}
-
-#[test]
-fn gradle_5_writes_model() {
-    let gradle = std::env::var_os("VLIE_TEST_GRADLE_5");
-    if lacks(
-        "VLIE_TEST_GRADLE_5 pointing to Gradle 5.5.1",
-        gradle.is_some(),
-    ) {
-        return;
-    }
-    let gradle = gradle.unwrap();
-    let java = std::env::var_os("VLIE_TEST_JDK_11").expect("VLIE_TEST_JDK_11 for Gradle 5");
-    let mut command = Command::new(gradle);
-    command.env("JAVA_HOME", java);
-    assert_gradle_writes_model(command);
-}
-
-#[test]
-fn current_gradle_writes_model() {
-    let gradle = which::which("gradle");
-    if lacks("gradle on PATH", gradle.is_ok()) {
-        return;
-    }
-    assert_gradle_writes_model(Command::new(gradle.unwrap()));
-}
-
-/// Real Gradle sync with annotation processors and a source generator:
-/// - `:user-err` has a passing annotation processor and a user Java compile
-///   error; its `main` compilation must remain complete.
-/// - `:ap-err` has an annotation processor that fails; its `main` compilation
-///   must be marked `generated_sources_incomplete`.
-/// - `:gen-err` has a real source generator task that fails; its `main`
-///   compilation must be marked `generated_sources_incomplete`.
-#[test]
-fn compile_error_keeps_dependencies_known_while_failed_processor_and_generator_mark_incomplete() {
-    let ok_processor = r#"package proc;
-import java.util.Set;
-import javax.annotation.processing.AbstractProcessor;
-import javax.annotation.processing.RoundEnvironment;
-import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedSourceVersion;
-import javax.lang.model.SourceVersion;
-import javax.lang.model.element.TypeElement;
-
-@SupportedAnnotationTypes("*")
-@SupportedSourceVersion(SourceVersion.RELEASE_17)
-public class OkProcessor extends AbstractProcessor {
-    @Override
-    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-        return false;
-    }
-}
-"#;
-    let bad_processor = r#"package proc;
-import java.util.Set;
-import javax.annotation.processing.AbstractProcessor;
-import javax.annotation.processing.RoundEnvironment;
-import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedSourceVersion;
-import javax.lang.model.SourceVersion;
-import javax.lang.model.element.TypeElement;
-
-@SupportedAnnotationTypes("*")
-@SupportedSourceVersion(SourceVersion.RELEASE_17)
-public class BadProcessor extends AbstractProcessor {
-    @Override
-    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-        throw new RuntimeException("annotation processor boom");
-    }
-}
-"#;
-    let gen_build = r#"plugins { id 'java' }
-def gen = tasks.register('generateSources') {
-    def outDir = layout.buildDirectory.dir('generated/sources/gen')
-    outputs.dir(outDir)
-    doLast {
-        throw new GradleException('generator failed')
-    }
-}
-sourceSets.main.java.srcDir(gen)
-"#;
-    let Some((_tmp, _root, config)) = sync_build(&[
-        (
-            "settings.gradle",
-            "rootProject.name = 'compile-vs-gen'\n\
-             include 'ok-proc', 'bad-proc', 'user-err', 'werror-ok', 'ap-err', 'gen-err'\n",
-        ),
-        ("ok-proc/build.gradle", "plugins { id 'java' }\n"),
-        ("ok-proc/src/main/java/proc/OkProcessor.java", ok_processor),
-        (
-            "ok-proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
-            "proc.OkProcessor\n",
-        ),
-        ("bad-proc/build.gradle", "plugins { id 'java' }\n"),
-        (
-            "bad-proc/src/main/java/proc/BadProcessor.java",
-            bad_processor,
-        ),
-        (
-            "bad-proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
-            "proc.BadProcessor\n",
-        ),
-        (
-            "user-err/build.gradle",
-            "plugins { id 'java' }\n\
-             dependencies { annotationProcessor project(':ok-proc') }\n",
-        ),
-        (
-            "user-err/src/main/java/p/App.java",
-            "package p;\npublic class App { int broken = \"wrong\"; }\n",
-        ),
-        (
-            "werror-ok/build.gradle",
-            "plugins { id 'java' }\n\
-             dependencies { annotationProcessor project(':ok-proc') }\n\
-             tasks.named('compileJava') { options.compilerArgs += ['-Xlint:rawtypes', '-Werror'] }\n",
-        ),
-        (
-            "werror-ok/src/main/java/p/Warn.java",
-            "package p;\nimport java.util.List;\npublic class Warn { List raw; }\n",
-        ),
-        (
-            "ap-err/build.gradle",
-            "plugins { id 'java' }\n\
-             dependencies { annotationProcessor project(':bad-proc') }\n",
-        ),
-        (
-            "ap-err/src/main/java/p/Valid.java",
-            "package p;\npublic class Valid {}\n",
-        ),
-        ("gen-err/build.gradle", gen_build),
-        (
-            "gen-err/src/main/java/p/Valid.java",
-            "package p;\npublic class Valid {}\n",
-        ),
-    ]) else {
-        return;
-    };
-
-    let main_gen_incomplete = |module_id: &str| {
-        config
-            .modules
-            .iter()
-            .find(|m| m.id == module_id)
-            .unwrap_or_else(|| panic!("missing module {module_id}"))
-            .compilations
-            .iter()
-            .find(|c| c.name == "main")
-            .unwrap_or_else(|| panic!("missing main compilation in {module_id}"))
-            .generated_sources_incomplete
-    };
-
-    assert!(
-        !main_gen_incomplete(":user-err"),
-        "a compile task failing on user Java sources must not mark :user-err incomplete; failed_builds={:?}",
-        config.failed_builds
-    );
-    assert!(
-        !main_gen_incomplete(":werror-ok"),
-        "a -Werror failure with a working processor must not mark :werror-ok incomplete; failed_builds={:?}",
-        config.failed_builds
-    );
-    assert!(
-        main_gen_incomplete(":ap-err"),
-        "a compile task whose annotation processor throws must mark :ap-err incomplete"
-    );
-    assert!(
-        main_gen_incomplete(":gen-err"),
-        "a real generator task that fails must mark :gen-err incomplete"
-    );
-    let report = report(&config, ".");
-    assert!(
-        !report.contains(":user-err"),
-        "root failure report must not blame :user-err for a user compile error: {report}"
-    );
-    assert!(
-        !report.contains(":werror-ok"),
-        "root failure report must not blame :werror-ok for a -Werror failure: {report}"
-    );
-}
-
-/// Real Gradle sync covering located `Messager` errors and blocked processor
-/// compiles:
-/// - `:messager-err` has an annotation processor that reports an error located
-///   on an element via `Messager.printMessage(ERROR, msg, elem)`; its `main`
-///   compilation must be marked `generated_sources_incomplete`.
-/// - `:broken-proc` has a user Java compile error and `:blocked-app` depends on
-///   it via `annotationProcessor project(':broken-proc')`; `:broken-proc` must
-///   stay complete while `:blocked-app` must be marked
-///   `generated_sources_incomplete`.
-#[test]
-fn located_messager_error_and_blocked_processor_mark_incomplete() {
-    let messager_processor = r#"package proc;
-import java.util.Set;
-import javax.annotation.processing.AbstractProcessor;
-import javax.annotation.processing.RoundEnvironment;
-import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedSourceVersion;
-import javax.lang.model.SourceVersion;
-import javax.lang.model.element.Element;
-import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
-
-@SupportedAnnotationTypes("*")
-@SupportedSourceVersion(SourceVersion.RELEASE_17)
-public class MessagerProcessor extends AbstractProcessor {
-    @Override
-    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-        for (Element e : roundEnv.getRootElements()) {
-            processingEnv.getMessager().printMessage(
-                Diagnostic.Kind.ERROR, "[Dagger/MissingBinding] missing Foo", e);
-        }
-        return false;
-    }
-}
-"#;
-    let Some((_tmp, _root, config)) = sync_build(&[
-        (
-            "settings.gradle",
-            "rootProject.name = 'messager-and-blocked'\n\
-             include 'messager-proc', 'messager-err', 'broken-proc', 'blocked-app'\n",
-        ),
-        ("messager-proc/build.gradle", "plugins { id 'java' }\n"),
-        (
-            "messager-proc/src/main/java/proc/MessagerProcessor.java",
-            messager_processor,
-        ),
-        (
-            "messager-proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
-            "proc.MessagerProcessor\n",
-        ),
-        (
-            "messager-err/build.gradle",
-            "plugins { id 'java' }\n\
-             dependencies { annotationProcessor project(':messager-proc') }\n",
-        ),
-        (
-            "messager-err/src/main/java/p/Bad.java",
-            "package p;\npublic class Bad {}\n",
-        ),
-        ("broken-proc/build.gradle", "plugins { id 'java' }\n"),
-        (
-            "broken-proc/src/main/java/proc/BrokenProc.java",
-            "package proc;\npublic class BrokenProc { int broken = \"wrong\"; }\n",
-        ),
-        (
-            "blocked-app/build.gradle",
-            "plugins { id 'java' }\n\
-             dependencies { annotationProcessor project(':broken-proc') }\n",
-        ),
-        (
-            "blocked-app/src/main/java/p/App.java",
-            "package p;\npublic class App {}\n",
-        ),
-    ]) else {
-        return;
-    };
-
-    let main_gen_incomplete = |module_id: &str| {
-        config
-            .modules
-            .iter()
-            .find(|m| m.id == module_id)
-            .unwrap_or_else(|| panic!("missing module {module_id}"))
-            .compilations
-            .iter()
-            .find(|c| c.name == "main")
-            .unwrap_or_else(|| panic!("missing main compilation in {module_id}"))
-            .generated_sources_incomplete
-    };
-
-    assert!(
-        main_gen_incomplete(":messager-err"),
-        "a compile task whose annotation processor reports a located Messager error must mark :messager-err incomplete"
-    );
-    assert!(
-        !main_gen_incomplete(":broken-proc"),
-        "a user compile error in :broken-proc must not mark :broken-proc itself incomplete; failed_builds={:?}",
-        config.failed_builds
-    );
-    assert!(
-        main_gen_incomplete(":blocked-app"),
-        "a processor compile blocked by an upstream user compile error must mark :blocked-app incomplete"
-    );
-}
-
-/// The consuming plugin's actual resolution strategy determines whether a
-/// missing platform variant hides composite metadata.
-#[test]
-fn kotlin_metadata_visibility_follows_plugin_versions_and_resolution_strategy() {
-    use vlie_common::KmpMetadataVisibility::{AllPlatforms, ResolvedPlatforms};
-    let Some((_tmp, _root, config)) = sync_build(&[
-        (
-            "settings.gradle",
-            "rootProject.name = 'visibility'; include 'old', 'standard', 'experimental', 'uklibs', 'strict', 'unknown'",
-        ),
-        (
-            "build.gradle",
-            r#"
-            subprojects {
-                def versions = [old:'2.1.21', standard:'2.2.21', experimental:'2.2.0', uklibs:'2.3.10', strict:'2.3.20', unknown:'unknown']
-                if (name == 'experimental') ext['kotlin.internal.kmp.kmpResolutionStrategy'] = 'interlibraryUklibAndPSMResolution_PreferUklibs'
-                if (name == 'uklibs') ext['kotlin.internal.kmp.enableUKlibs'] = 'true'
-                repositories { maven { url = rootProject.file('repo'); metadataSources { gradleMetadata() } } }
-                configurations { platformCompileClasspath }
-                dependencies {
-                    platformCompileClasspath 'fixture:metadata:1'
-                    platformCompileClasspath 'fixture:platform:1'
-                }
-                def common = new Expando(name:'commonMain', dependsOn:[], kotlin:new Expando(srcDirs:[file('src/commonMain/kotlin')]))
-                def jvm = new Expando(name:'jvmMain', dependsOn:[common], kotlin:new Expando(srcDirs:[file('src/jvmMain/kotlin')]))
-                def compilation = new Expando(defaultSourceSet:jvm, allKotlinSourceSets:[common,jvm], compileDependencyConfigurationName:'platformCompileClasspath')
-                def target = new Expando(platformType:'jvm', compilations:[compilation])
-                extensions.add('kotlin',new Expando(kotlinPluginVersion:versions[name], targets:[target], sourceSets:[common,jvm]))
-            }
-        "#,
-        ),
-        (
-            "repo/fixture/metadata/1/metadata-1.module",
-            r#"{"formatVersion":"1.1","component":{"group":"fixture","module":"metadata","version":"1"},"variants":[{"name":"metadataApiElements","attributes":{"org.jetbrains.kotlin.platform.type":"common","org.gradle.usage":"kotlin-api"}}]}"#,
-        ),
-        (
-            "repo/fixture/platform/1/platform-1.module",
-            r#"{"formatVersion":"1.1","component":{"group":"fixture","module":"platform","version":"1"},"variants":[{"name":"jvmApiElements","attributes":{"org.jetbrains.kotlin.platform.type":"jvm","org.gradle.usage":"java-api"}}]}"#,
-        ),
-        ("old/src/commonMain/kotlin/A.kt", "class A"),
-        ("standard/src/commonMain/kotlin/A.kt", "class A"),
-        ("experimental/src/commonMain/kotlin/A.kt", "class A"),
-        ("uklibs/src/commonMain/kotlin/A.kt", "class A"),
-        ("strict/src/commonMain/kotlin/A.kt", "class A"),
-        ("unknown/src/commonMain/kotlin/A.kt", "class A"),
-    ]) else {
-        return;
-    };
-    for (name, expected) in [
-        (":old", Some(ResolvedPlatforms)),
-        (":standard", Some(ResolvedPlatforms)),
-        (":experimental", Some(AllPlatforms)),
-        (":uklibs", Some(AllPlatforms)),
-        (":strict", Some(AllPlatforms)),
-        (":unknown", None),
-    ] {
-        let module = config
-            .modules
-            .iter()
-            .find(|module| module.id == name)
-            .unwrap();
-        let compilation = module
-            .compilations
-            .iter()
-            .find(|c| c.name == "commonMain")
-            .unwrap();
-        assert_eq!(compilation.kmp_metadata_visibility, expected, "{name}");
-        let platform = module
-            .compilations
-            .iter()
-            .find(|c| c.name == "jvmMain")
-            .unwrap();
-        let variants = platform.kmp_variants.as_ref().unwrap();
-        assert_eq!(
-            variants.get("fixture:platform").map(Vec::as_slice),
-            Some(&["jvmApiElements".to_owned()][..]),
-            "{name}"
-        );
-        assert_eq!(
-            variants.contains_key("fixture:metadata"),
-            !matches!(name, ":experimental" | ":uklibs"),
-            "{name}"
-        );
-    }
-}
+#[path = "resolution_generation_tests.rs"]
+mod resolution_generation_tests;

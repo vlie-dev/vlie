@@ -1,0 +1,59 @@
+## Source
+//! cst: full
+class C { void m() { while (true) { break@t } } }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          WHILE_STMT
+            WHITESPACE " "
+            WHILE_KW "while"
+            WHITESPACE " "
+            L_PAREN "("
+            LITERAL_EXPR
+              BOOL_LITERAL "true"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              BREAK_STMT
+                WHITESPACE " "
+                BREAK_KW "break"
+              LOCAL_VAR_DECL
+                MODIFIER_LIST
+                  ANNOTATION
+                    AT "@"
+                    NAME_REF
+                      IDENT "t"
+                ERROR
+              WHITESPACE " "
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 2)
+J01001 JExpectedSemicolon 41..41
+J01007 JExpectedType 44..45

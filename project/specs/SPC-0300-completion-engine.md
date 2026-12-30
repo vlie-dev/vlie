@@ -206,9 +206,9 @@ authoritative.
   1. A Kotlin `this@Label` whose label names an enclosing class
      declaration returns that class, before any source map lookup, so an
      inner class's own members never stand for the labeled outer class.
-  2. The receiver expression's entry in `body.source_map.expr_map`
-     across `file_bodies`, whose inferred type or named type gives the
-     receiver.
+  2. The receiver expression's source-map entry, read through HIR
+     accessors across `file_bodies`, whose inferred type or named type
+     gives the receiver.
   3. When the receiver has no source map entry, `completion::unlowered`
      resolves it structurally. Java parses `this` after a dot as
      qualified `this` when the receiver is a name such as `Outer`. After

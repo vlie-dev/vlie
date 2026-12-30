@@ -1,0 +1,113 @@
+## Source
+//! cst: full
+package com.example;
+
+import java.util.List;
+
+/**
+ * A sample class.
+ */
+public class Hello {
+    public static void main(String[] args) {
+        System.out.println("Hello, world!");
+    }
+}
+
+## CST Full
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "List"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      DOC_COMMENT "/**\n * A sample class.\n */"
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Hello"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+          WHITESPACE " "
+          STATIC_KW "static"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "main"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "String"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            NAME
+              WHITESPACE " "
+              IDENT "args"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      IDENT "System"
+                  DOT "."
+                  NAME_REF
+                    IDENT "out"
+                DOT "."
+                NAME_REF
+                  IDENT "println"
+              ARG_LIST
+                L_PAREN "("
+                LITERAL_EXPR
+                  STRING_LITERAL "\"Hello, world!\""
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

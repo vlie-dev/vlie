@@ -43,7 +43,8 @@ KT_SOURCE_FILE
           KT_NAME_REF
             WHITESPACE " "
             IDENT "T"
-      ELLIPSIS "..."
+      ERROR
+        ELLIPSIS "..."
       R_PAREN ")"
     KT_BLOCK
       WHITESPACE " "

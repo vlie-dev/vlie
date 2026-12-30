@@ -136,6 +136,7 @@ K12005 UnsafeOperatorCall.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_unsafe-implicit-invoke-on-nullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeImplicitInvokeCall_narrowed_receiver.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_recovery.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt]

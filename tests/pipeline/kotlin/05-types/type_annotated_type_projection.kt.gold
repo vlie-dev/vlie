@@ -58,9 +58,11 @@ KT_SOURCE_FILE
                 KT_NAME_REF
                   WHITESPACE " "
                   IDENT "out"
-            ERROR
-              WHITESPACE " "
-              IDENT "String"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
             GT ">"
       R_PAREN ")"
     KT_BLOCK

@@ -40,11 +40,11 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                         |
-| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                               |
-| Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
+| Field                         | Value                                                                                                                                                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                     |
+| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                           |
+| Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
 `crates/vlie-common/src/diagnostics/kind.rs` carry `Counterpart::Javac`
@@ -123,11 +123,11 @@ unreadable class files, non-public service implementations, and javac's
   qualifiers in bodies), surfaced through `type_diagnostics`.
 - `vlie-analysis` emits `J04002`, `J04003`, `J04008`, `J04009`,
   `J04010`, `J04011`, and `J04012` through `module_diagnostics`
-  (`module_graph.rs`, with `module_graph/visibility.rs` for import and
-  qualified-name checks, `module_graph/member_access.rs` for member-site
-  checks, `module_graph/membership.rs` for per-file membership,
-  `module_graph/ownership.rs` for type/package ownership, and
-  `module_graph/sites.rs` for site collection), `J04005`
+  (`module_graph/diagnostics.rs`, with `module_graph/visibility.rs` for
+  import and qualified-name checks, `module_graph/member_access.rs` for
+  member-site checks, `module_graph/membership.rs` for per-file
+  membership, `module_graph/ownership.rs` for type/package ownership,
+  and `module_graph/sites.rs` for site collection), `J04005`
   (`ClassFileAccessCheck`) and `J04006` (`InaccessibleTypeUseCheck`)
   through `semantic/java/class_file_access.rs`, and `J04007`
   (`AuxiliaryClassUseCheck`) through `semantic/java/auxiliary.rs`.
@@ -201,7 +201,7 @@ visibility modifier inherits the overridden member's visibility:
 - Java's JVM projection applies this inherited visibility (preventing
   false `J13005` diagnostics on `protected` Java overrides), and so does
   Kotlin's exposed-visibility check through
-  `vlie_def::overridden_visibility`, which keeps `internal`
+  `vlie_def::OverrideVisibilityIndex`, which keeps `internal`
   (`SPC-1550`). The item tree reads unmarked overrides as `public`.
 
 ### J04001 InaccessibleMember
@@ -460,9 +460,9 @@ A `provides ... with` implementation of the providing module that is
 concrete, top-level or a static member, is not `public`, and declares no
 `public static provider` method fires at its name in the directive
 (`REQ-5433`, JLS §7.7.4). Emitted by `module_diagnostics`
-(`module_graph.rs`) alongside theme `25`'s service checks (`J25010`,
-`J25028`–`J25032`); inner-class implementations report `J25032`. javac
-ref: `compiler.err.not.def.public`. Message:
+(`module_graph/services.rs`) alongside theme `25`'s service checks
+(`J25010`, `J25028`–`J25032`); inner-class implementations report
+`J25032`. javac ref: `compiler.err.not.def.public`. Message:
 `"Implementation '{0}' isn't public, so the service loader can't create it. Make it public."`
 
 ### J04009 PackageNotReadFromUnnamed
@@ -607,6 +607,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04005` | `unreadable-class-file`                                                   | a JAR lists a class whose compressed data no reader can decompress                                                                                                                                                                                                                                                                                       |
 | `J04005` | `corrupt-header`                                                          | a class file has a wrong magic number, ends after its version, has a truncated constant pool, or holds another class; a corrupt member class is imported                                                                                                                                                                                                 |
 | `J04005` | `unreferenced-class-file`                                                 | near miss: a corrupt class file on the class path that no source names                                                                                                                                                                                                                                                                                   |
+| `J04005` | `not-a-class-file`                                                        | a field and a local name a class-path class whose file isn't a class file, by its qualified name, or by its simple name from its own package or through an on-demand import                                                                                                                                                                              |
+| `J04005` | `shadowed-simple-name`                                                    | near miss: a type parameter or a member type shadows the unreadable class an on-demand import gives                                                                                                                                                                                                                                                      |
 | `J04006` | `package-private-type-by-simple-name`                                     | a package-private type of another package is used by its simple name                                                                                                                                                                                                                                                                                     |
 | `J04006` | `package-private-type-by-qualified-name`                                  | a creation and a field name a package-private class of another package by its qualified name                                                                                                                                                                                                                                                             |
 | `J04006` | `import-of-a-package-private-type`                                        | a single-type import names a package-private class of another package, reported beside its use                                                                                                                                                                                                                                                           |
@@ -681,6 +683,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04003` | `service-named-by-its-import-alone`                                       | a `module-info.java` imports `java.sql.Driver`, which its module doesn't read, and its `uses` names it by its simple name, so only the import reports                                                                                                                                                                                                    |
 | `J04002` | `package-exported-only-by-a-test-descriptor`                              | module `b` calls a method on a type of `a.internal`, a main package of `a` that only the descriptor of `a`'s test compilation exports (REQ-2856)                                                                                                                                                                                                         |
 | `J04002` | `main-package-from-a-test-source-of-the-module`                           | near miss: a test source of `a`, compiled against `a`'s test descriptor, names a type of a main package neither descriptor exports (REQ-2856)                                                                                                                                                                                                            |
+| `J04002` | `package-exported-by-add-exports-to-a-named-module`                       | near miss: `--add-exports mod.a/internal=mod.b` exports the package to the named module that imports it                                                                                                                                                                                                                                                  |
 | `J04003` | `owner-module-required-by-own-test-descriptor`                            | near miss: a test source of `a` names a type of module `tool`, which only `a`'s test descriptor requires (REQ-2856)                                                                                                                                                                                                                                      |
 | `J04009` | `star-import-of-module-path-package-not-read`                             | the unnamed module star-imports `p`, which only unresolved module-path module `lib` holds                                                                                                                                                                                                                                                                |
 | `J04009` | `star-import-of-package-the-class-path-holds`                             | near miss: a class-path JAR also holds `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                                    |

@@ -1,0 +1,87 @@
+## Source
+public class Declarations {}
+
+interface Documented {
+    /** Doc comment on a modifierless method. */
+    boolean isEmpty();
+}
+
+interface Constants {
+    int STATE_IN_USE = 1;
+    String greet();
+    class Member {}
+}
+
+@interface Element {
+    String value();
+    class Member {}
+}
+
+class Owner {
+    static class Nested {}
+    class Inner {}
+    interface MemberInterface {}
+    enum MemberEnum { A }
+    record MemberRecord(int x) {}
+    private int x;
+    public static final String NAME = "foo";
+    static void main(String args[]) {}
+}
+
+## HIR (Documented.isEmpty)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Documented.isEmpty)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Constants.greet)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Constants.greet)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Element.value)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Element.value)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Owner.main)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "args" @Some(CstPtr { range: 521..534, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 521..534, kind: PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 535..538, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (Owner.main)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

@@ -4,6 +4,7 @@
 //! Java try-with-resources flow diagnostics (`J21010`, `J32003`, `J32004`).
 
 use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{ClassViewKey, MemberDeclKind, Modifiers, Name, TypeRef, Visibility, type_decl_in};
 use vlie_hir::{
@@ -71,11 +72,11 @@ pub(crate) fn collect_explicit_close_of_try_resources<'db>(
         };
         if method_name.as_str() != "close"
             || !args.is_empty()
-            || bwsm.source_map.resource_closes.contains_key(&call_id)
+            || bwsm.source_map.resource_close(&call_id).is_some()
         {
             continue;
         }
-        let Some(&dot) = bwsm.source_map.method_selection_sites.get(&call_id) else {
+        let Some(&dot) = bwsm.source_map.method_selection_site(&call_id) else {
             continue;
         };
         let is_resource = match &bwsm.body.exprs[*receiver] {
@@ -140,8 +141,7 @@ pub(crate) fn collect_explicit_close_of_try_resources<'db>(
         }
         let range = bwsm
             .source_map
-            .member_names
-            .get(&call_id)
+            .member_name(&call_id)
             .filter(|name| name.end() >= dot.start())
             .map_or(dot, |name| rowan::TextRange::new(dot.start(), name.end()));
         sites.push(range);
@@ -176,8 +176,7 @@ pub(crate) fn collect_unreferenced_resources<'db>(
     vlie_common::counters::record_check(kind);
     let mut resources: Vec<BindingId<'db>> = bwsm
         .source_map
-        .resource_closes
-        .values()
+        .resource_close_targets()
         .filter_map(|close| match close {
             ResourceClose::Declared(binding) => Some(*binding),
             ResourceClose::Expression(_) => None,
@@ -202,12 +201,7 @@ pub(crate) fn collect_unreferenced_resources<'db>(
             })
             .collect();
         let sourced = |e: ExprId<'db>| {
-            !assigned.contains(&e)
-                && body
-                    .source_map
-                    .expr_map_back
-                    .get(e)
-                    .is_some_and(Option::is_some)
+            !assigned.contains(&e) && body.source_map.expr_source(e).is_some_and(Option::is_some)
         };
         for (e, def) in infer.path_resolutions.iter() {
             if let DefKind::Local {
@@ -250,11 +244,7 @@ pub(crate) fn collect_unreferenced_resources<'db>(
         };
         if path.segments.len() != 1
             || plain_targets.contains(&e)
-            || !bwsm
-                .source_map
-                .expr_map_back
-                .get(e)
-                .is_some_and(Option::is_some)
+            || !bwsm.source_map.expr_source(e).is_some_and(Option::is_some)
         {
             continue;
         }
@@ -273,9 +263,9 @@ pub(crate) fn collect_unreferenced_resources<'db>(
         }
     }
     resources.retain(|b| !referenced.contains(b));
-    resources.sort_by_key(|b| bwsm.source_map.binding_names.get(*b).map(|r| r.start()));
+    resources.sort_by_key(|b| bwsm.source_map.binding_name_range(*b).map(|r| r.start()));
     for binding in resources {
-        if let Some(&at) = bwsm.source_map.binding_names.get(binding) {
+        if let Some(at) = bwsm.source_map.binding_name_range(binding) {
             out.push(Diagnostic::with_args(
                 kind,
                 at,
@@ -285,24 +275,23 @@ pub(crate) fn collect_unreferenced_resources<'db>(
     }
 }
 
-/// J21010: a try-with-resources resource that names a local variable, as
-/// Java 9 allows, needs the variable final or effectively final (JLS
-/// 14.20.3), which javac's flow analysis checks as it checks a capture.
+/// J21010: a try-with-resources resource that names a variable, as Java 9
+/// allows, needs the variable final or effectively final (JLS 14.20.3), which
+/// javac's flow analysis checks as it checks a capture. Only a local can be
+/// effectively final, so a field has to be `final`.
 /// The body source map records each such resource's expression with its
 /// implicit close (ADR-0534).
 pub(crate) fn collect_resource_variables<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
     reassigned: &FxHashSet<BindingId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
-    if reassigned.is_empty() {
-        return;
-    }
     let mut resources: Vec<ExprId<'db>> = bwsm
         .source_map
-        .resource_closes
-        .values()
+        .resource_close_targets()
         .filter_map(|close| match close {
             ResourceClose::Expression(expr) => Some(*expr),
             ResourceClose::Declared(_) => None,
@@ -310,26 +299,47 @@ pub(crate) fn collect_resource_variables<'db>(
         .collect();
     // In source order, so the diagnostics come out in a stable order.
     resources.sort_by_key(|e| expr_range(&bwsm.source_map, *e).map(|r| r.start()));
-    for expr in &resources {
-        let binding = match &bwsm.body.exprs[*expr] {
-            Expr::LocalRef(b) => *b,
-            Expr::Path(_) => match infer.path_resolutions.get(*expr) {
-                Some(DefId {
-                    kind: DefKind::Local { binding, .. },
-                }) => *binding,
-                _ => continue,
-            },
-            _ => continue,
+    for expr in resources {
+        let resolution = infer
+            .path_resolutions
+            .get(expr)
+            .or_else(|| infer.field_resolutions.get(expr))
+            .map(|def| def.kind);
+        let local = match (&bwsm.body.exprs[expr], resolution) {
+            (Expr::LocalRef(binding), _) => Some(*binding),
+            (_, Some(DefKind::Local { binding, .. })) => Some(binding),
+            _ => None,
         };
-        if !reassigned.contains(&binding) {
+        let name = match (local, resolution) {
+            (Some(binding), _) => reassigned
+                .contains(&binding)
+                .then(|| bwsm.body.bindings[binding].name.clone()),
+            (None, Some(DefKind::Field(field))) => reassignable_field(db, func, field),
+            _ => None,
+        };
+        let (Some(name), Some(range)) = (name, expr_range(&bwsm.source_map, expr)) else {
             continue;
+        };
+        let kind = DiagnosticKind::TryResourceNotEffectivelyFinal;
+        let mut diagnostic = Diagnostic::with_args(kind, range, [name]);
+        // javac reports a field access at its `.`.
+        let sites = vlie_hir::body_sites(db, func);
+        if let Some(selection) = sites.java().member_selection(&expr) {
+            diagnostic = diagnostic.with_reported_at(selection.start());
         }
-        if let Some(range) = expr_range(&bwsm.source_map, *expr) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::TryResourceNotEffectivelyFinal,
-                range,
-                [bwsm.body.bindings[binding].name.clone()],
-            ));
-        }
+        out.push(diagnostic);
     }
+}
+
+/// The name of `field` when it isn't `final`.
+fn reassignable_field<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    field: MemberId<'db>,
+) -> Option<SmolStr> {
+    let view = ClassViewKey::of_file(db, func.file(db));
+    let member = type_decl_in(db, view, field.owner).member(db, field.index)?;
+    (matches!(member.kind, MemberDeclKind::Field { .. })
+        && !member.modifiers.contains(Modifiers::FINAL))
+    .then(|| SmolStr::new(member.name.as_str()))
 }

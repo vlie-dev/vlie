@@ -162,7 +162,7 @@ pub(crate) struct Candidate<'db> {
     pub(crate) params: Vec<Type<'db>>,
     /// The declared arity and defaults of a Kotlin candidate whose formals
     /// in `params` are already projected into the call's argument order.
-    pub(super) kotlin_mapping: Option<KotlinArgumentMapping>,
+    pub(super) kotlin_mapping: Option<KotlinArgumentMapping<'db>>,
     /// Its result type, the declaring class's type variables substituted
     /// with the receiver's arguments projected upward, its own left as
     /// variables; `void` as [`TypeKind::Unit`], and the error type when the
@@ -215,11 +215,14 @@ pub(super) enum TypeArgFit {
 
 /// The declaration facts used to rank a projected Kotlin candidate.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct KotlinArgumentMapping {
+pub(super) struct KotlinArgumentMapping<'db> {
     /// The number of defaulted parameters the call leaves unbound.
     pub(super) omitted_defaults: usize,
     /// Whether the original declaration has a vararg parameter.
     pub(super) varargs: bool,
+    /// Substituted element type of the declaration's vararg parameter, when
+    /// `varargs` is `true`.
+    pub(super) vararg_element: Option<Type<'db>>,
 }
 
 impl<'db> Candidate<'db> {

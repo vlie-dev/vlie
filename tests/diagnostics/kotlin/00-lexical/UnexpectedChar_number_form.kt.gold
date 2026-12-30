@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=66895f6beaa3d92b MUST_BE_INITIALIZED@3:1 SYNTAX@3:11 SYNTAX@3:12
+//! tests: K00001 number-form
+val half = ½
+        // ^ K00001 number-form
+        // ^ K01022
+
+## Diagnostics
+  (count: 2)
+K00001    KUnexpectedChar                      unexpected character                                3:12..3:13    "½"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  3:12..3:13    "½"

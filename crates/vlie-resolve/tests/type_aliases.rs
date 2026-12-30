@@ -208,6 +208,7 @@ class Sub : Outer()
             enclosing,
             type_params: &[],
             header,
+            type_parameters: vlie_def::TypeParameterScope::Captured,
         };
         lookup_kotlin_classifier(db, scope, &[], &Name::new(name))
     };
@@ -304,6 +305,7 @@ fn main_alias_used_from_test_view_resolves_in_main_scope() {
         enclosing: &[],
         type_params: &[],
         header: None,
+        type_parameters: vlie_def::TypeParameterScope::Captured,
     };
     let resolved = lookup_kotlin_classifier(db.db(), scope, &[], &Name::new("OnlyInMain"));
     let Some(tid) = resolved.as_class() else {
@@ -350,6 +352,7 @@ fn star_imported_classifiers_share_one_scope() {
             enclosing: &[],
             type_params: &[],
             header: None,
+            type_parameters: vlie_def::TypeParameterScope::Captured,
         };
         let qualifier: Vec<Name> = qualifier.iter().copied().map(Name::new).collect();
         lookup_kotlin_classifier(db, scope, &qualifier, &Name::new(name))
@@ -427,11 +430,23 @@ class Enclosing<T> {
             .expect("UseShadow expands");
     assert_eq!(fqn_string(&expanded_shadow), "p.Enclosing.Shadow");
 
-    // Enclosing class type parameter `T` shadows any outer classifier.
+    // A class body sees its enclosing type parameter. A nested typealias
+    // RHS is static and cannot capture it.
+    let parameter_scope = ClassifierScope {
+        file,
+        enclosing: &enclosing,
+        type_params: &[],
+        header: None,
+        type_parameters: vlie_def::TypeParameterScope::Captured,
+    };
+    assert!(matches!(
+        lookup_kotlin_classifier(db.db(), parameter_scope, &[], &Name::new("T")),
+        ClassifierLookup::EnclosingTypeParam { owner, index: 0 } if owner == enclosing_id
+    ));
     let expanded_param =
         expand_enclosing_type_alias(db.db(), file, &enclosing, &named(&[], "UseParam", vec![]))
             .expect("UseParam expands");
-    assert_eq!(fqn_string(&expanded_param), "T");
+    assert_eq!(fqn_string(&expanded_param), "<error>");
 
     // Ambiguous star imports yield Ambiguous in lookup, None for alias
     // identity, and Error in expansion.
@@ -440,6 +455,7 @@ class Enclosing<T> {
         enclosing: &[],
         type_params: &[],
         header: None,
+        type_parameters: vlie_def::TypeParameterScope::Captured,
     };
     assert_eq!(
         lookup_kotlin_classifier(db.db(), scope, &[], &Name::new("Dup")),

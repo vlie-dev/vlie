@@ -10,11 +10,11 @@
 //! checks while those files stay as they were; and its request, which lets a
 //! sync that waited for it take its result (REQ-0678).
 
-use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
-use std::path::Path;
+use std::collections::{BTreeMap, VecDeque};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,54 @@ const SYNC_LOCK_FILE: &str = ".vlie/sync.lock";
 pub(super) const RUN_RECORD_FILE: &str = ".vlie/sync-run.json";
 
 static RUN_ID_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static WAIT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static WAITERS: parking_lot::Mutex<BTreeMap<PathBuf, VecDeque<u64>>> =
+    parking_lot::Mutex::new(BTreeMap::new());
+
+/// The order in which syncs in this process arrived at the same build root.
+/// The OS file lock still serializes syncs in different processes. Queueing
+/// locally prevents a later request from overtaking a waiter and replacing
+/// the run record the earlier waiter could use.
+struct Waiter {
+    path: PathBuf,
+    id: u64,
+}
+
+impl Waiter {
+    fn new(path: PathBuf) -> Self {
+        let id = WAIT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        WAITERS
+            .lock()
+            .entry(path.clone())
+            .or_default()
+            .push_back(id);
+        Self { path, id }
+    }
+
+    fn is_first(&self) -> bool {
+        WAITERS
+            .lock()
+            .get(&self.path)
+            .and_then(|queue| queue.front())
+            == Some(&self.id)
+    }
+}
+
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        let mut waiters = WAITERS.lock();
+        if let Some(queue) = waiters.get_mut(&self.path) {
+            queue.retain(|id| *id != self.id);
+            if queue.is_empty() {
+                waiters.remove(&self.path);
+            }
+        }
+    }
+}
+
+/// How long a sync that waits for a lock sleeps before it looks at the lock
+/// and at its caller's cancellation again.
+const LOCK_POLL: Duration = Duration::from_millis(20);
 
 /// The exclusive lock a sync holds on a build root, released on drop.
 #[derive(Debug)]
@@ -38,41 +86,90 @@ impl Drop for SyncLockGuard {
     }
 }
 
-/// Take the exclusive lock on the build root `root`, waiting for a sync that
-/// holds it.
-pub(super) fn acquire_sync_lock(root: &Path) -> Result<SyncLockGuard, SyncError> {
-    let lock_path = root.join(SYNC_LOCK_FILE);
-    if let Some(parent) = lock_path.parent() {
-        fs::create_dir_all(parent)?;
+/// The lock file of one build root, open but not locked.
+struct LockFile {
+    file: File,
+    path: PathBuf,
+}
+
+impl LockFile {
+    fn open(root: &Path) -> Result<Self, SyncError> {
+        let path = root.join(SYNC_LOCK_FILE);
+        let open = || {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&path)
+        };
+        match open() {
+            Ok(file) => Ok(Self { file, path }),
+            Err(error) => Err(lock_error(&path, &error)),
+        }
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&lock_path)?;
-    file.lock()?;
-    Ok(SyncLockGuard(file))
+
+    /// The canonical lock file is the key for all local callers, including
+    /// aliases of the build root.
+    fn queue_key(&self) -> PathBuf {
+        self.path
+            .canonicalize()
+            .unwrap_or_else(|_| self.path.clone())
+    }
+
+    /// The lock, or this file again while another sync holds it.
+    fn try_lock(self) -> Result<Result<SyncLockGuard, Self>, SyncError> {
+        match self.file.try_lock() {
+            Ok(()) => Ok(Ok(SyncLockGuard(self.file))),
+            Err(TryLockError::WouldBlock) => Ok(Err(self)),
+            Err(TryLockError::Error(error)) => Err(lock_error(&self.path, &error)),
+        }
+    }
+}
+
+/// `error` with the lock file it is about.
+fn lock_error(path: &Path, error: &std::io::Error) -> SyncError {
+    std::io::Error::new(
+        error.kind(),
+        format!("can't lock {}: {error}", path.display()),
+    )
+    .into()
+}
+
+/// Take the exclusive lock on the build root `root`, waiting for a sync that
+/// holds it, or stop with [`SyncError::Cancelled`] once the caller of
+/// `options` cancels.
+pub(super) fn await_sync_lock(
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<SyncLockGuard, SyncError> {
+    options.check_cancelled()?;
+    let mut lock = LockFile::open(root)?;
+    let waiter = Waiter::new(lock.queue_key());
+    loop {
+        options.check_cancelled()?;
+        if waiter.is_first() {
+            match lock.try_lock()? {
+                Ok(guard) => return Ok(guard),
+                Err(held) => lock = held,
+            }
+        }
+        std::thread::sleep(LOCK_POLL);
+    }
 }
 
 /// Try to take the exclusive lock on the build root `root` without blocking.
 /// Returns `Ok(None)` when another sync currently holds `.vlie/sync.lock`.
 pub(super) fn try_acquire_sync_lock(root: &Path) -> Result<Option<SyncLockGuard>, SyncError> {
-    let lock_path = root.join(SYNC_LOCK_FILE);
-    if let Some(parent) = lock_path.parent() {
-        fs::create_dir_all(parent)?;
+    let lock = LockFile::open(root)?;
+    let waiters = WAITERS.lock();
+    if waiters.contains_key(&lock.queue_key()) {
+        return Ok(None);
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&lock_path)?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some(SyncLockGuard(file))),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
-    }
+    Ok(lock.try_lock()?.ok())
 }
 
 /// What a sync was asked for, as far as it decides the model: two syncs of
@@ -80,7 +177,7 @@ pub(super) fn try_acquire_sync_lock(root: &Path) -> Result<Option<SyncLockGuard>
 /// model.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct SyncRequest {
-    /// The tool the sync runs, `gradle` or `maven`.
+    /// The tool the sync runs, `gradle`, `maven` or `bazel`.
     build_system: String,
     /// Whether the sync compiles the whole project (`--build`).
     build: bool,
@@ -104,13 +201,17 @@ pub(super) struct SyncRequest {
 }
 
 impl SyncRequest {
-    /// Whether a cached failure applies to the effective build settings.
-    pub(super) fn same_settings(&self, options: &SyncOptions) -> bool {
-        self.model_features == super::MODEL_FEATURES
-            && self.offline == options.offline
-            && self.settings_digest == options.settings_digest()
-            && self.environment_digest.as_deref()
-                == Some(options.sync_environment().digest().as_str())
+    /// Whether `other` runs the same build: the same tool with the same
+    /// settings and goals, so a failure of one answers for the other. What
+    /// becomes of the previous model and of the diagnostics makes no build
+    /// fail.
+    pub(super) fn same_build(&self, other: &Self) -> bool {
+        self.build_system == other.build_system
+            && self.build == other.build
+            && self.offline == other.offline
+            && self.model_features == other.model_features
+            && self.environment_digest == other.environment_digest
+            && self.settings_digest == other.settings_digest
     }
 
     /// The request a sync with `build_system`'s tool under `options` makes.
@@ -279,10 +380,11 @@ mod tests {
     #[test]
     fn older_feature_levels_do_not_reuse_failed_syncs() {
         let options = SyncOptions::new(PathBuf::from("/p"));
-        let mut request = SyncRequest::of(crate::wrapper::BuildSystem::Maven, &options);
-        assert!(request.same_settings(&options));
+        let current = SyncRequest::of(crate::wrapper::BuildSystem::Maven, &options);
+        let mut request = current.clone();
+        assert!(request.same_build(&current));
         request.model_features = super::super::MODEL_FEATURES - 1;
-        assert!(!request.same_settings(&options));
+        assert!(!request.same_build(&current));
     }
 
     #[test]
@@ -325,5 +427,76 @@ mod tests {
             SyncRequest::of(build, &options("http://one:1")),
             SyncRequest::of(build, &options("http://two:2"))
         );
+    }
+
+    /// REQ-0678: a recorded failure answers for a sync that runs the same
+    /// build, whatever it does with the model and the diagnostics.
+    #[test]
+    fn a_failure_answers_for_the_same_tool_goals_and_settings() {
+        use crate::wrapper::BuildSystem;
+
+        let options = SyncOptions::new(PathBuf::from("/p"));
+        let failed = SyncRequest::of(BuildSystem::Gradle, &options);
+        let uncaptured = options.clone().capture_mode(CaptureMode::Disabled);
+        assert!(failed.same_build(&SyncRequest::of(BuildSystem::Gradle, &uncaptured)));
+        assert!(!failed.same_build(&SyncRequest::of(BuildSystem::Maven, &options)));
+        assert!(!failed.same_build(&SyncRequest::of(
+            BuildSystem::Gradle,
+            &options.clone().offline()
+        )));
+        let mut whole = options;
+        whole.build = true;
+        assert!(!failed.same_build(&SyncRequest::of(BuildSystem::Gradle, &whole)));
+    }
+
+    #[test]
+    fn a_lock_that_cannot_be_opened_names_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(".vlie"), "").unwrap();
+        let options = SyncOptions::new(dir.path().to_path_buf());
+        let lock = dir.path().join(SYNC_LOCK_FILE);
+        for error in [
+            await_sync_lock(dir.path(), &options).unwrap_err(),
+            try_acquire_sync_lock(dir.path()).unwrap_err(),
+        ] {
+            let text = error.to_string();
+            assert!(text.contains(&lock.display().to_string()), "{text}");
+        }
+    }
+
+    #[test]
+    fn local_waiters_keep_arrival_order_and_leave_when_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = LockFile::open(dir.path()).unwrap().queue_key();
+        let first = Waiter::new(key.clone());
+        let second = Waiter::new(key.clone());
+        let third = Waiter::new(key);
+        assert!(first.is_first());
+        assert!(!second.is_first());
+        assert!(!third.is_first());
+        assert!(try_acquire_sync_lock(dir.path()).unwrap().is_none());
+        drop(second);
+        assert!(first.is_first());
+        assert!(!third.is_first());
+        drop(first);
+        assert!(third.is_first());
+        drop(third);
+        assert!(try_acquire_sync_lock(dir.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_held_lock_is_waited_for_or_reported_as_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SyncOptions::new(dir.path().to_path_buf());
+        let held = await_sync_lock(dir.path(), &options).unwrap();
+        assert!(try_acquire_sync_lock(dir.path()).unwrap().is_none());
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| await_sync_lock(dir.path(), &options));
+            std::thread::sleep(LOCK_POLL * 2);
+            assert!(!waiting.is_finished());
+            drop(held);
+            waiting.join().unwrap().unwrap();
+        });
+        assert!(try_acquire_sync_lock(dir.path()).unwrap().is_some());
     }
 }

@@ -253,18 +253,24 @@ pub(crate) fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
     let own = file.file_id(db);
     for (symbol, _) in file_references(db, file).iter() {
         if let vlie_hir::DefKind::TypeAlias(loc) = symbol {
-            if let Some((declaring, _)) = vlie_def::source_alias_item(db, *loc)
-                && declaring != own
-            {
-                let Some(&node) = graph.files.get(&declaring) else {
-                    return true;
-                };
-                nodes.insert(node);
-            }
+            let declaring_file = vlie_def::source_alias_item(db, *loc).map(|(declaring, _)| {
+                if declaring != own {
+                    let Some(&node) = graph.files.get(&declaring) else {
+                        return Err(());
+                    };
+                    nodes.insert(node);
+                }
+                Ok(declaring)
+            });
+            let resolve_in_file = match declaring_file {
+                Some(Err(())) => return true,
+                Some(Ok(declaring)) => db.lookup_file(declaring).unwrap_or(file),
+                None => file,
+            };
             if let Some(ty) = vlie_def::aliased_type(db, own, *loc)
                 && let Some(expanded) = vlie_resolve::resolve_type_ref_to_id(
                     db,
-                    &vlie_resolve::file_import_map(db, file),
+                    &vlie_resolve::file_import_map(db, resolve_in_file),
                     &ty,
                 )
             {
@@ -276,6 +282,7 @@ pub(crate) fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
     }
     let mut queue: Vec<TypeId<'_>> = seen.iter().copied().collect();
     while let Some(class) = queue.pop() {
+        db.unwind_if_revision_cancelled();
         if let DeclOrigin::Source(declaring)
         | DeclOrigin::Anonymous {
             file: declaring, ..

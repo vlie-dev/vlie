@@ -1,0 +1,37 @@
+## Source
+import kotlin.math.abs
+
+val offset: Int = 3
+fun distance(value: Int): Int = abs(value - offset)
+
+class Point(val x: Int) {
+    companion object {
+        val origin = Point(0)
+    }
+}
+
+println(distance(Point.origin.x))
+
+## HIR (distance)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 57..67, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 57..67, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 80..85, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["offset"] }) @Some(CstPtr { range: 87..94, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Sub, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 80..94, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "abs", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 75..95, kind: KT_CALL_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (distance)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}

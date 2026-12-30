@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java 21 lexer.
+//! Java lexer.
 //!
 //! Produces a lossless token stream from Java source. Never panics.
 //! Contextual keywords (`var`, `record`, `sealed`, `permits`, `yield`, `when`)
@@ -12,75 +12,17 @@
 //! green tree still reflect the original source bytes, preserving losslessness
 //! for formatting/round-tripping.
 
-use vlie_common::SyntaxKind;
+use vlie_common::{SyntaxKind, is_java_identifier_part, is_java_identifier_start};
 
 use super::java_cursor::{JavaCursor, JavaLexerState};
 use vlie_common::DiagnosticKind;
 
 use super::{LexOutput, Token};
-use crate::LineIndex;
 use crate::parser::core::LexerFault;
 
 mod number;
 mod operator;
 mod string;
-
-/// Returns true if the character is ignorable in a Java identifier,
-/// matching `Character.isIdentifierIgnorable(char)` from the JDK.
-///
-/// These characters may appear in identifiers but are treated as having no width.
-/// Ranges: U+0000-U+0008, U+000E-U+001B, and format chars (Cf).
-/// Note: U+007F-U+009F (DEL and C1 controls) are NOT ignorable — they are
-/// classified as illegal characters via `is_illegal_char`.
-pub(crate) fn is_java_identifier_ignorable(c: char) -> bool {
-    // ASCII holds no format character, so its answer needs no table.
-    if c.is_ascii() {
-        return matches!(c, '\u{0000}'..='\u{0008}' | '\u{000E}'..='\u{001B}' | '\u{007F}');
-    }
-    matches!(c, '\u{0000}'..='\u{0008}' | '\u{000E}'..='\u{001B}' | '\u{007F}'..='\u{009F}')
-        || unicode_general_category::get_general_category(c)
-            == unicode_general_category::GeneralCategory::Format
-}
-
-/// `Character.isJavaIdentifierStart` (JLS 3.8): a letter, a letter number
-/// such as the Roman numeral `Ⅰ`, a currency symbol or a connector.
-pub(crate) fn is_java_identifier_start(c: char) -> bool {
-    // In ASCII the letters, `$`, the one currency symbol, and `_`, the one
-    // connector, start an identifier. Nearly every character the lexer sees
-    // is ASCII, and the general category table costs a lookup each time.
-    if c.is_ascii() {
-        return c.is_ascii_alphabetic() || c == '$' || c == '_';
-    }
-    matches!(
-        unicode_general_category::get_general_category(c),
-        unicode_general_category::GeneralCategory::UppercaseLetter
-            | unicode_general_category::GeneralCategory::LowercaseLetter
-            | unicode_general_category::GeneralCategory::TitlecaseLetter
-            | unicode_general_category::GeneralCategory::ModifierLetter
-            | unicode_general_category::GeneralCategory::OtherLetter
-            | unicode_general_category::GeneralCategory::LetterNumber
-            | unicode_general_category::GeneralCategory::CurrencySymbol
-            | unicode_general_category::GeneralCategory::ConnectorPunctuation
-    )
-}
-
-/// Whether `c` can follow the first character of a Java identifier, as
-/// `Character.isJavaIdentifierPart` answers (JLS 3.8).
-pub fn is_java_identifier_part(c: char) -> bool {
-    if c.is_ascii() {
-        return is_java_identifier_start(c)
-            || c.is_ascii_digit()
-            || is_java_identifier_ignorable(c);
-    }
-    is_java_identifier_start(c)
-        || matches!(
-            unicode_general_category::get_general_category(c),
-            unicode_general_category::GeneralCategory::DecimalNumber
-                | unicode_general_category::GeneralCategory::NonspacingMark
-                | unicode_general_category::GeneralCategory::SpacingMark
-        )
-        || is_java_identifier_ignorable(c)
-}
 
 /// Returns true if the character is illegal between tokens in Java source.
 ///
@@ -102,7 +44,7 @@ pub fn token_stream(input: &str) -> LexOutput {
     })
 }
 
-/// Lex a Java source slice (an incremental window or body reparse) into a
+/// Lex a Java source slice (an incremental window) into a
 /// `LexOutput` without counting a full-file lex in `FILES_LEXED`.
 pub(crate) fn lex_slice(input: &str) -> LexOutput {
     use vlie_common::counters::AnalysisPhase;
@@ -269,13 +211,7 @@ impl<'a> JavaIncrementalLexer<'a> {
         // the fault, and javac reports only it. A literal that merely contains
         // the escape still reports its own faults, as javac does: an unclosed
         // literal, or text after a text block's opening delimiter.
-        let in_malformed_escape = self
-            .cursor
-            .malformed_escapes()
-            .iter()
-            .rev()
-            .any(|&(start, end, _)| start <= offset && offset + len <= end);
-        if let Some(kind) = diag.filter(|_| !in_malformed_escape) {
+        if let Some(kind) = diag.filter(|_| !self.cursor.in_malformed_escape(offset, len)) {
             debug_assert!(
                 len > 0,
                 "diagnostic at offset {offset} has zero length: {kind:?}"
@@ -356,11 +292,9 @@ fn lex_with(
     }
 
     let diagnostics = lexer.finish();
-    let line_index = LineIndex::new(input);
 
     LexOutput {
         tokens,
-        line_index,
         diagnostics,
     }
 }
@@ -462,20 +396,14 @@ fn lex_java_token(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<Diagnostic
     }
 
     // Numeric literals
-    if first.is_ascii_digit() {
-        let (kind, diag) = number::lex_number(cursor);
-        return (kind, diag);
+    if number::is_digit(first) {
+        return number::lex_number(cursor);
     }
 
     // Dot — could be start of float (.5) or just DOT or DOT_DOT_DOT (...)
     if first == '.' {
-        if cursor.second().is_ascii_digit() {
-            // Float starting with dot: .5, .5f, .5e10
-            cursor.advance(); // .
-            cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
-            let exp_diag = number::lex_float_exponent(cursor);
-            let kind = number::lex_float_suffix(cursor);
-            return (kind, exp_diag);
+        if number::is_digit(cursor.second()) {
+            return number::lex_fraction(cursor);
         }
         if cursor.second() == '.' && cursor.third() == '.' {
             cursor.advance();
@@ -573,48 +501,6 @@ mod tests {
                 diag.range,
                 TextRange::new(range.start.into(), range.end.into())
             );
-        }
-    }
-}
-
-#[cfg(test)]
-mod identifier_tests {
-    use unicode_general_category::{GeneralCategory as G, get_general_category};
-
-    use super::{is_java_identifier_ignorable, is_java_identifier_part, is_java_identifier_start};
-
-    /// The ASCII fast paths give the answer the general category table gives
-    /// for each of the 128 ASCII characters.
-    #[test]
-    fn the_ascii_fast_path_agrees_with_the_category_table() {
-        for c in (0u8..128).map(char::from) {
-            let category = get_general_category(c);
-            let start = matches!(
-                category,
-                G::UppercaseLetter
-                    | G::LowercaseLetter
-                    | G::TitlecaseLetter
-                    | G::ModifierLetter
-                    | G::OtherLetter
-                    | G::LetterNumber
-                    | G::CurrencySymbol
-                    | G::ConnectorPunctuation
-            );
-            let ignorable = matches!(c, '\u{0000}'..='\u{0008}' | '\u{000E}'..='\u{001B}' | '\u{007F}'..='\u{009F}')
-                || category == G::Format;
-            let part = start
-                || matches!(
-                    category,
-                    G::DecimalNumber | G::NonspacingMark | G::SpacingMark
-                )
-                || ignorable;
-            assert_eq!(is_java_identifier_start(c), start, "start {c:?}");
-            assert_eq!(
-                is_java_identifier_ignorable(c),
-                ignorable,
-                "ignorable {c:?}"
-            );
-            assert_eq!(is_java_identifier_part(c), part, "part {c:?}");
         }
     }
 }

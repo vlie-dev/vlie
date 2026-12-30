@@ -50,7 +50,18 @@ impl EditContext {
             document_changes: negotiated.document_changes,
             negotiated,
             placeholders: Vec::new(),
-            versions: state.open.values().map(|d| (d.file, d.version)).collect(),
+            versions: state
+                .open
+                .values()
+                .flat_map(|doc| {
+                    state
+                        .workspace
+                        .vfs
+                        .ids_of(doc.file)
+                        .into_iter()
+                        .map(move |id| (id, doc.version))
+                })
+                .collect(),
             uris: state.uri_mapper(),
             encoding: state.encoding,
         }
@@ -273,4 +284,68 @@ fn workspace_edit(
         document_changes: cx.document_changes.then_some(documents),
         change_annotations: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::OpenDocument;
+    use vlie_vfs::FileLanguage;
+
+    #[test]
+    fn edit_context_versions_every_compilation_view() {
+        use serde_json::json;
+        use std::sync::Arc;
+        use vlie_salsa::{VfsChange, apply_vfs_changes};
+
+        for (extension, language, file_language) in [
+            ("java", vlie_common::Language::Java, FileLanguage::Java),
+            ("kt", vlie_common::Language::Kotlin, FileLanguage::Kotlin),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(format!("A.{extension}"));
+            let mut state = ServerState::for_test();
+            state.client().filter().set_client(json!({
+                "workspace": {"workspaceEdit": {"documentChanges": true}}
+            }));
+            state.encoding = Encoding::Utf32;
+            let file = state.workspace.vfs.intern_file(&path, file_language);
+            let view = state.workspace.vfs.add_view(file);
+            state
+                .open
+                .insert(path.clone(), OpenDocument { file, version: 7 });
+            apply_vfs_changes(
+                &mut state.workspace.db,
+                &[VfsChange::create(
+                    view,
+                    Arc::from("// 😀\nclass A {}"),
+                    language,
+                    vlie_common::logical_path(&path),
+                    salsa::Durability::LOW,
+                )],
+            );
+            let mut transaction = RefactoringTransaction::new("Change comment");
+            transaction
+                .edit(
+                    &state.workspace.db,
+                    view,
+                    rowan::TextRange::new(3.into(), 7.into()),
+                    "x",
+                )
+                .unwrap();
+            let context = EditContext::of(&state);
+            let edit = to_workspace_edit(&state.workspace.db, &transaction, &context).unwrap();
+            let edit = serde_json::to_value(edit).unwrap();
+            let change = &edit["documentChanges"][0];
+            assert_eq!(change["textDocument"]["uri"], uri::from_path(&path).0);
+            assert_eq!(change["textDocument"]["version"], 7);
+            assert_eq!(
+                change["edits"][0]["range"],
+                json!({
+                    "start": {"line": 0, "character": 3},
+                    "end": {"line": 0, "character": 4}
+                })
+            );
+        }
+    }
 }

@@ -54,7 +54,7 @@ pub fn run(
                     );
                     let bwsm = vlie_hir::function_body(db.db(), func);
                     let result = inference(db.db(), func);
-                    diags.extend(result.diagnostics.iter().cloned());
+                    diags.extend(result.diagnostics_at(vlie_hir::body_base_offset(db.db(), func)));
                     sections.push(format_inference_section(
                         db.db(),
                         &format!("{cls_name}.{fn_name}"),
@@ -62,6 +62,7 @@ pub fn run(
                         &bwsm.body,
                         &bwsm.source_map,
                         source,
+                        vlie_hir::body_base_offset(db.db(), func),
                     ));
                 }
             }
@@ -70,7 +71,7 @@ pub fn run(
                     FunctionLoc::of_member(db.db(), file_id, ItemLoc::top_level(top_idx as u32), 0);
                 let bwsm = vlie_hir::function_body(db.db(), func);
                 let result = inference(db.db(), func);
-                diags.extend(result.diagnostics.iter().cloned());
+                diags.extend(result.diagnostics_at(vlie_hir::body_base_offset(db.db(), func)));
                 sections.push(format_inference_section(
                     db.db(),
                     f.name.as_str(),
@@ -78,6 +79,7 @@ pub fn run(
                     &bwsm.body,
                     &bwsm.source_map,
                     source,
+                    vlie_hir::body_base_offset(db.db(), func),
                 ));
             }
             _ => {}
@@ -96,6 +98,7 @@ fn format_inference_section<'db>(
     body: &Body<'db>,
     source_map: &BodySourceMap<'db>,
     source: &str,
+    body_base: rowan::TextSize,
 ) -> String {
     let mut s = String::new();
     writeln!(s, "\n## Inference: {label}").unwrap();
@@ -110,10 +113,9 @@ fn format_inference_section<'db>(
 
     for (id, ty) in &rows {
         let range = source_map
-            .expr_map_back
-            .get(*id)
+            .expr_source(*id)
             .and_then(|o| o.as_ref())
-            .map(|p| p.range);
+            .map(|p| p.file_range(body_base));
         let (range_str, snippet) = match range {
             Some(r) => (
                 format!("{}..{}", u32::from(r.start()), u32::from(r.end())),
@@ -305,5 +307,45 @@ fn format_primitive(p: PrimitiveType) -> &'static str {
         PrimitiveType::Float => "Float",
         PrimitiveType::Double => "Double",
         PrimitiveType::Char => "Char",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn later_body_gold_uses_file_offsets() {
+        for (language, source) in [
+            (
+                Language::Java,
+                "class C { int first() { return 1; } int later() { return 42; } }",
+            ),
+            (Language::Kotlin, "fun first() = 1\nfun later() = 42"),
+        ] {
+            let mut db = TestDb::new();
+            let (file, id) = db.add_file_lang(source, language);
+            db.seal_workspace();
+            let (_, sections) = run(&db, file, id, language, source);
+            let section = sections
+                .iter()
+                .find(|section| section.contains("later"))
+                .expect("later inference");
+            let end = source.find("42").unwrap() + 2;
+            assert!(
+                section.lines().any(|line| {
+                    line.contains(&format!("..{end}"))
+                        && line.contains("42")
+                        && line.contains("Literal")
+                }),
+                "{section}"
+            );
+            let (_, hir) = crate::hir::run(&db, file, language);
+            let section = hir
+                .iter()
+                .find(|section| section.contains("## HIR") && section.contains("later"))
+                .expect("later HIR");
+            assert!(section.contains(&format!("..{end}, kind:")), "{section}");
+        }
     }
 }

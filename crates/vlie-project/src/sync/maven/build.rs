@@ -9,7 +9,7 @@ use std::process::Command;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::super::capture::CaptureKit;
+use super::super::capture::{self, CaptureKit, KitError};
 use super::super::config::{ProjectConfig, SourceRootConfig};
 use super::super::model_file::load_project_config;
 use super::super::nested::nested_build_roots;
@@ -19,7 +19,7 @@ use super::compiler::JavaLevel;
 use super::pom::{ReactorProject, reactor_member};
 use super::reactor::{PomModule, reactor_poms};
 use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
-use super::toolchain::{HostJdk, LocalRepository, Toolchains, same_directory};
+use super::toolchain::{HostJdk, LocalRepository, Toolchains};
 use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
 
 pub(super) const COMPILE_RECORDS: [&str; 2] = [
@@ -185,7 +185,7 @@ pub(super) fn compile_processors(
     let kit = if uses_custom_toolchain {
         None
     } else {
-        host_kit(host, root, options)
+        host_kit(host, root, options)?
     };
     if let Some(kit) = &kit {
         if let Some(capture_args) = kit.maven_args() {
@@ -198,6 +198,7 @@ pub(super) fn compile_processors(
     let started = std::time::Instant::now();
     let output = run(&args)?;
     let failed = tool::maven_failure(&output).is_some();
+    let captured = kit.as_ref().map(CaptureKit::held);
     let fallback = (failed && reactor.len() > 1).then(|| {
         let mut fallback_args = args.clone();
         fallback_args[0] = "compile".to_string();
@@ -206,6 +207,11 @@ pub(super) fn compile_processors(
             Some(error) => Err(SyncError::MavenFailed(error)),
         })
     });
+    if fallback.is_some()
+        && let (Some(kit), Some(captured)) = (&kit, &captured)
+    {
+        capture::drop_recompiled(kit, captured);
+    }
     if let Some(Err(error)) = &fallback
         && error.ends_sync()
     {
@@ -306,24 +312,32 @@ fn declares_processor(path: &Path) -> bool {
 /// `root` runs on. A nested build may run on another JDK than the one the
 /// sync's kit was built with; when no kit can be built with it, the build
 /// compiles uncaptured and the capture records why.
-fn host_kit(host: &HostJdk, root: &Path, options: &SyncOptions) -> Option<CaptureKit> {
-    let kit = options.capture.as_ref()?;
-    let Some(home) = host
-        .home
-        .as_deref()
-        .filter(|home| !same_directory(home, &kit.jdk))
-    else {
-        return Some(kit.clone());
+///
+/// # Errors
+///
+/// [`SyncError::Cancelled`] when the sync is canceled while a kit is built.
+fn host_kit(
+    host: &HostJdk,
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<Option<CaptureKit>, SyncError> {
+    let Some(kit) = &options.capture else {
+        return Ok(None);
     };
-    let own = kit.for_jdk(home);
-    if own.is_none() {
-        kit.record_off(&format!(
-            "the capture plugin didn't build with the JDK at {}, which compiles {}",
-            home.display(),
-            root.display()
-        ));
+    let Some(home) = host.home.as_deref() else {
+        return Ok(Some(kit.clone()));
+    };
+    match kit.for_jdk(home, options) {
+        Ok(kit) => Ok(Some(kit)),
+        Err(KitError::Cancelled) => Err(SyncError::Cancelled),
+        Err(error) => {
+            kit.record_off(&format!(
+                "{error}, so what Maven compiles at {} isn't captured",
+                root.display()
+            ));
+            Ok(None)
+        }
     }
-    own
 }
 
 /// Whether both compile records under `build_dir` are newer than the POM,

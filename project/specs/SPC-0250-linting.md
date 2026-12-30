@@ -36,10 +36,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`lib.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
 
 Core lint configurability, `.vlie.toml` `[lint]` severity resolution,
 structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn`
@@ -688,7 +688,8 @@ precedence:
   `suppress` name or tool form. Java `@Deprecated` and Javadoc
   `@deprecated` suppress `deprecation` warnings within the declaration.
   Kotlin `@Suppress` matches Vlie codes exactly, kotlinc counterpart
-  names ignoring ASCII case, `"all"` for configurable `vlie_only`
+  names ignoring ASCII case, `"warnings"` and `"infos"` for kotlinc's
+  diagnostics of that level, `"all"` for configurable `vlie_only`
   diagnostics, and declared `suppress` names case-sensitively.
   `@SuppressLint` accepts Vlie codes and declared `AndroidLint` issue
   IDs. `// noinspection` accepts Vlie codes and declared `Vlie` or

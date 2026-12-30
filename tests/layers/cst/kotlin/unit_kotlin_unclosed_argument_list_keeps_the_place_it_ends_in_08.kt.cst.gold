@@ -1,0 +1,43 @@
+## Source
+//! cst: full
+fun broken() = run { use(1, }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "broken"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "run"
+      KT_LAMBDA_EXPR
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BLOCK
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "use"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_LITERAL_EXPR
+                  INT_LITERAL "1"
+              COMMA ","
+              KT_VALUE_ARG
+                ERROR
+        WHITESPACE " "
+        R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01069 KEmptyCallArgument 28..29 expected_tokens: [IDENT, INT_LITERAL, STRING_LITERAL, L_PAREN, KT_THIS_KW, KT_SUPER_KW, MINUS, PLUS, BANG]

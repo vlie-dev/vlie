@@ -1,0 +1,9 @@
+## Source
+'a
+
+## Lexer
+CHAR_LITERAL                 2  "'a"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+K00004 KUnterminatedString 0..2

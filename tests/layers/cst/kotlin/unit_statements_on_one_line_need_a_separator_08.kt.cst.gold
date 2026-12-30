@@ -1,0 +1,42 @@
+## Source
+//! cst: full
+fun f() { if (a) { } else { } }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_IF_EXPR
+        WHITESPACE " "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "a"
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          R_BRACE "}"
+        WHITESPACE " "
+        KT_ELSE_KW "else"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

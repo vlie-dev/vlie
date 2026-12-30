@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-9460,
@@ -772,13 +772,14 @@ rebuildable.
 
 - **Layer violations**: A dependency added in the wrong direction
   violates `REQ-1000` and `REQ-0305`.
-- **Parser and semantic resilience**: The parser never panics and
-  returns a lossless CST with `ERROR` nodes (`SPC-0190`). Semantic
-  passes bound recursion depth (`vlie_common::depth`) and return
-  poisoned partial results (`SPC-0200`); `vlie-analysis::driver`
-  isolates unexpected stage panics, retains findings from the stages
-  that complete, and marks recovered reports partial with `J90001` or
-  `K90001` (`SPC-0130`).
+- **Parser and semantic resilience**: The parser never panics, runs on
+  explicit heap-backed task stacks bounded by `vlie_common::depth`, and
+  returns a lossless CST with `ERROR` nodes (`SPC-0190`, `SPC-0430`).
+  HIR lowering and downstream semantic passes run iteratively without a
+  per-pass recursion cap and return poisoned partial results
+  (`SPC-0200`); `vlie-analysis::driver` isolates unexpected stage
+  panics, retains findings from the stages that complete, and marks
+  recovered reports partial with `J90001` or `K90001` (`SPC-0130`).
 - **Salsa cancellation**: Salsa signals cancellation by unwinding with
   `salsa::Cancelled`; `Cargo.toml` keeps `panic = "unwind"` across all
   profiles (`REQ-1045`, `SPC-0110`).

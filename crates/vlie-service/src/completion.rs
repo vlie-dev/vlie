@@ -378,7 +378,12 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
     if partial {
         return syntax::syntax_candidates(&root, before.as_ref(), kotlin, &prefix, replace);
     }
-    let cursor = CursorSyntax::new(&root, &parse, source, replace, file.language(db));
+    let cursor = CursorSyntax::new(
+        &root,
+        &parse,
+        &vlie_parser::queries::lexed(db, file),
+        replace,
+    );
     let context = if cursor.context_anchor().is_some_and(|anchor| {
         anchor.parent_ancestors().any(|node| {
             matches!(node.kind(), SyntaxKind::PARAM | SyntaxKind::KT_PARAM)
@@ -2096,7 +2101,8 @@ mod tests {
             let parse = vlie_parser::queries::full_cst(db.db(), file);
             let root = parse.cst();
             let (_, replace) = typed_prefix(&root, offset);
-            let syntax = CursorSyntax::new(&root, &parse, text, replace, language);
+            let tokens = vlie_parser::queries::lexed(db.db(), file);
+            let syntax = CursorSyntax::new(&root, &parse, &tokens, replace);
             let access = Access::at(db.db(), file, &root, replace.start());
             let inferred = expected::expected_from_cursor(&access, &syntax, replace.start());
             let expected = inferred

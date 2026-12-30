@@ -4,12 +4,16 @@
 //! Range formatting (`REQ-1424`, `REQ-8206`) and formatter-backed line
 //! indentation (`REQ-9860`, `REQ-9972`) built on [`crate::Printed::source_map`].
 
+use rowan::NodeOrToken;
 use text_size::{TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::{ParseMode, SyntaxNode};
 
 use crate::comments::Comments;
-use crate::{FormatError, FormatOptions, SourceMapEntry, TextEdit, format_node_with_source};
+use crate::cst::{recovery_runs, significant_children};
+use crate::{
+    FormatError, FormatOptions, SourceMapEntry, TextEdit, format_node_with_source, spans_covering,
+};
 
 /// Sentinel comment inserted in memory when probing indentation of an empty
 /// line (`line_indentation`).
@@ -59,9 +63,10 @@ pub fn format_ranges(
     let mut spans = Vec::with_capacity(ranges.len());
     for range in ranges {
         let clamped = TextRange::new(range.start().min(source_len), range.end().min(source_len));
-        match resolve_container_span(root, &comments, clamped, source_len) {
-            Some(span) if !span.is_root => spans.push(span.range),
-            _ => {
+        match resolve_scope(root, &comments, clamped) {
+            Scope::Units(span) => spans.push(span),
+            Scope::Nothing => {}
+            Scope::File => {
                 return Ok(vec![TextEdit {
                     range: TextRange::up_to(source_len),
                     new_text: printed.code,
@@ -89,12 +94,11 @@ pub fn format_ranges(
 
 fn slice_edit(source: &str, printed: &crate::Printed, range: TextRange) -> Option<TextEdit> {
     // A line suffix may print after the last token in the selection. Bound
-    // the output by fully contained spans. A selection inside a verbatim
-    // element has no independent mapping and must leave that element intact.
-    let (spans, _) = printed.source_map.as_chunks::<2>();
-    let first = spans.partition_point(|[start, _]| start.source_offset < range.start());
-    let after = spans.partition_point(|[_, end]| end.source_offset <= range.end());
-    let selected = spans.get(first..after)?;
+    // the output by fully contained spans.
+    let spans = printed.spans();
+    let selection = spans_covering(source, spans, range)?;
+    let after = selection.end;
+    let selected = spans.get(selection)?;
     let mut last = selected.last()?[1];
     let output = selected
         .iter()
@@ -169,10 +173,7 @@ pub fn line_indentation(
     language: Language,
     options: &FormatOptions,
 ) -> Option<String> {
-    if !matches!(
-        language,
-        Language::Java | Language::Kotlin | Language::KotlinScript
-    ) {
+    if language != Language::Java && !language.is_kotlin() {
         return None;
     }
 
@@ -201,9 +202,6 @@ pub fn line_indentation(
         probed.push_str(INDENT_PROBE);
         probed.push_str(&source[line_start..]);
 
-        if language != Language::Java && !language.is_kotlin() {
-            return None;
-        }
         let probe_root = vlie_parser::parse_text("", &probed, language, ParseMode::Full).cst();
         if inside_error_node(&probe_root, line_start_ts) {
             return None;
@@ -221,89 +219,60 @@ pub fn line_indentation(
     Some(indent_of_line_at(&printed.code, usize::from(out_offset)))
 }
 
-struct ContainerSpan {
-    range: TextRange,
-    is_root: bool,
+/// What a range request formats.
+enum Scope {
+    /// The whole file.
+    File,
+    /// The statements and declarations in this span, with their comments.
+    Units(TextRange),
+    /// Nothing: the request lies in blank space after the last declaration.
+    Nothing,
 }
 
-/// Expands `requested` to the enclosing statement/declaration container
-/// boundaries (including attached leading and same-line trailing comments),
-/// or slices to the covered sibling statements inside a block/body list
-/// (`REQ-1424`, `REQ-8206`).
-fn resolve_container_span(
-    root: &SyntaxNode,
-    comments: &Comments,
-    requested: TextRange,
-    source_len: TextSize,
-) -> Option<ContainerSpan> {
-    if requested.start() == TextSize::from(0) && requested.end() >= source_len {
-        return Some(ContainerSpan {
-            range: TextRange::new(TextSize::from(0), source_len),
-            is_root: true,
-        });
+/// Expands `requested` to the enclosing statement or declaration with its
+/// leading and same-line trailing comments, or to the sibling statements it
+/// covers inside a block or body (`REQ-1424`, `REQ-8206`).
+fn resolve_scope(root: &SyntaxNode, comments: &Comments, requested: TextRange) -> Scope {
+    // A file without a declaration has only comments to format.
+    if requested == root.text_range() || comments.has_dangling(root) {
+        return Scope::File;
     }
+    let extent = |node: &SyntaxNode| {
+        Some(TextRange::new(
+            comments.start_with_leading(node)?,
+            comments.end_with_same_line_trailing(node)?,
+        ))
+    };
+    let Some(covering) = covering_node(root, requested) else {
+        return Scope::Nothing;
+    };
 
-    let covering = covering_node(root, requested)?;
-
-    // Walk up until we hit either a list container (where we can select only
-    // the touched direct children) or a formattable statement/declaration.
-    for ancestor in covering.ancestors() {
-        if is_list_container(ancestor.kind()) {
-            let mut first_start: Option<TextSize> = None;
-            let mut last_end: Option<TextSize> = None;
-            for child in ancestor.children() {
-                if !is_formattable_unit(child.kind(), ancestor.kind()) {
-                    continue;
-                }
-                let Some(start) = comments.start_with_leading(&child) else {
-                    continue;
-                };
-                let Some(end) = comments.end_with_same_line_trailing(&child) else {
-                    continue;
-                };
-                let span = TextRange::new(start, end);
-                if ranges_touch(span, requested) {
-                    first_start = Some(first_start.map_or(start, |s| s.min(start)));
-                    last_end = Some(last_end.map_or(end, |e| e.max(end)));
-                }
+    // Walk up to a list container, where only the touched direct children are
+    // selected, or to a statement or declaration that is one unit. A request
+    // that touches only the braces or the blank space of a body selects the
+    // declaration around it.
+    covering
+        .ancestors()
+        .find_map(|ancestor| {
+            if is_list_container(ancestor.kind()) {
+                // Neighboring `ERROR` nodes print as one region.
+                recovery_runs(&significant_children(&ancestor, comments))
+                    .filter_map(|run| {
+                        run.iter()
+                            .filter_map(NodeOrToken::as_node)
+                            .filter(|child| is_formattable_unit(child.kind(), ancestor.kind()))
+                            .filter_map(extent)
+                            .reduce(TextRange::cover)
+                    })
+                    .filter(|span| ranges_touch(*span, requested))
+                    .reduce(TextRange::cover)
+            } else if is_statement_or_decl(ancestor.kind()) {
+                extent(&ancestor)
+            } else {
+                None
             }
-            if let (Some(s), Some(e)) = (first_start, last_end) {
-                return Some(ContainerSpan {
-                    range: TextRange::new(s, e),
-                    is_root: false,
-                });
-            }
-            // If the selection touched braces or empty space of a non-root
-            // block/body, format the enclosing statement/declaration.
-            if matches!(
-                ancestor.kind(),
-                SyntaxKind::SOURCE_FILE | SyntaxKind::KT_SOURCE_FILE
-            ) {
-                return Some(ContainerSpan {
-                    range: TextRange::new(TextSize::from(0), source_len),
-                    is_root: true,
-                });
-            }
-            continue;
-        }
-
-        if is_statement_or_decl(ancestor.kind())
-            && let (Some(start), Some(end)) = (
-                comments.start_with_leading(&ancestor),
-                comments.end_with_same_line_trailing(&ancestor),
-            )
-        {
-            return Some(ContainerSpan {
-                range: TextRange::new(start, end),
-                is_root: false,
-            });
-        }
-    }
-
-    Some(ContainerSpan {
-        range: TextRange::new(TextSize::from(0), source_len),
-        is_root: true,
-    })
+        })
+        .map_or(Scope::Nothing, Scope::Units)
 }
 
 fn covering_node(root: &SyntaxNode, range: TextRange) -> Option<SyntaxNode> {
@@ -316,8 +285,8 @@ fn covering_node(root: &SyntaxNode, range: TextRange) -> Option<SyntaxNode> {
         return token.parent();
     }
     match root.covering_element(range) {
-        rowan::NodeOrToken::Node(n) => Some(n),
-        rowan::NodeOrToken::Token(t) => t.parent(),
+        NodeOrToken::Node(n) => Some(n),
+        NodeOrToken::Token(t) => t.parent(),
     }
 }
 
@@ -346,7 +315,8 @@ fn is_list_container(kind: SyntaxKind) -> bool {
 }
 
 fn is_formattable_unit(child_kind: SyntaxKind, parent_kind: SyntaxKind) -> bool {
-    if is_statement_or_decl(child_kind) {
+    // A region that recovery skipped stands in for the statement there.
+    if is_statement_or_decl(child_kind) || child_kind == SyntaxKind::ERROR {
         return true;
     }
     // In Kotlin, any expression directly inside a block or source file acts as

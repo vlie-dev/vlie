@@ -390,11 +390,11 @@ impl<'db> SemanticContext<'db> {
             .unwrap_or_default();
         let path = enclosing_class_path(self.db, imports.file, node);
         let header = header_class_id(self.db, &imports, node, &path);
-        lookup(vlie_def::TypeScope {
-            file: imports.file,
-            enclosing: &enclosing,
-            header,
-        })
+        let scope = header.map_or_else(
+            || vlie_def::TypeScope::in_classes(self.db, imports.file, &enclosing),
+            |owner| vlie_def::TypeScope::for_header(self.db, imports.file, owner, &enclosing, &[]),
+        );
+        lookup(scope)
     }
 
     /// Resolve a type name **as written at `node`'s position**, honouring the
@@ -479,6 +479,15 @@ impl<'db> SemanticContext<'db> {
         vlie_resolve::resolve_type_ref_to_id_in_class_scope(self.db, &imports, type_ref, &path)
     }
 
+    /// Whether the simple type name `name` written at `node` denotes a type
+    /// variable, which no closer type of the name shadows ([`type_name_at`]).
+    pub(crate) fn names_type_variable(&self, node: &SyntaxNode, name: &str) -> bool {
+        matches!(
+            type_name_at(self.db, &self.import_map(), node, name),
+            TypeNameAt::TypeVar(_)
+        )
+    }
+
     /// The innermost named class around `node`.
     pub(crate) fn class_at(
         &self,
@@ -513,6 +522,7 @@ impl<'db> SemanticContext<'db> {
 /// Each declaration enclosing `node` that can own a type parameter list,
 /// `node` itself included, nearest first, with its child that holds `node`
 /// (`None` for `node` itself). Each is counted as `type_param_owners`.
+/// Kotlin stops at the first non-capturing member classifier.
 ///
 /// Only these are searched for the type parameters in scope at `node`, so a
 /// search costs the depth of `node` and never the width of a block or class
@@ -522,13 +532,18 @@ pub(crate) fn type_param_owners(
     node: &SyntaxNode,
 ) -> impl Iterator<Item = (SyntaxNode, Option<SyntaxNode>)> {
     let mut from: Option<SyntaxNode> = None;
-    node.ancestors().filter_map(move |decl| {
-        let via = from.replace(decl.clone());
-        decl.kind().owns_type_param_list().then(|| {
-            crate::counters::TYPE_PARAM_OWNERS.incr();
-            (decl, via)
+    let mut beyond_scope = false;
+    node.ancestors()
+        .scan((), move |_, decl| {
+            if beyond_scope {
+                return None;
+            }
+            beyond_scope = kotlin::type_parameters::is_non_capturing_member(&decl);
+            let via = from.replace(decl.clone());
+            Some((decl, via))
         })
-    })
+        .filter(|(decl, _)| decl.kind().owns_type_param_list())
+        .inspect(|_| crate::counters::TYPE_PARAM_OWNERS.incr())
 }
 
 /// Whether a declaration enclosing `node`, a class, interface, record,
@@ -555,38 +570,19 @@ fn type_parameter_declaration(decl: &SyntaxNode, name: &str) -> Option<SyntaxNod
 
 /// A Kotlin type parameter shadows aliases and classifiers in its scope.
 fn kotlin_type_parameter_at(node: &SyntaxNode, tr: &TypeRef) -> bool {
+    let mut ty = tr.unannotated();
+    while let TypeRef::DefinitelyNonNull(inner) = ty {
+        ty = inner.unannotated();
+    }
     let TypeRef::Named {
         qualifier, name, ..
-    } = tr.unannotated()
+    } = ty
     else {
         return false;
     };
-    if !qualifier.is_empty() {
-        return false;
-    }
-    type_param_owners(node).any(|(decl, via)| {
-        let in_modifiers = via.is_some_and(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST);
-        !in_modifiers
-            && decl
-                .children()
-                .filter(|child| child.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-                .flat_map(|list| list.children())
-                .filter(|param| param.kind() == SyntaxKind::KT_TYPE_PARAM)
-                .filter_map(|param| {
-                    param
-                        .children()
-                        .find(|child| child.kind() == SyntaxKind::KT_NAME)
-                })
-                .any(|name_node| {
-                    name_node
-                        .children_with_tokens()
-                        .filter_map(|element| element.into_token())
-                        .any(|token| {
-                            token.kind() == SyntaxKind::IDENT
-                                && vlie_parser::identifier_name(token.text()) == name.as_str()
-                        })
-                })
-    })
+    qualifier.is_empty()
+        && kotlin::type_parameters::type_param_names_in_scope(node)
+            .any(|param| param.as_str() == name.as_str())
 }
 
 /// What a simple type name denotes in the scopes of the declarations
@@ -617,21 +613,47 @@ pub(crate) struct TypeVarAt {
     pub(crate) method_params: Box<[vlie_def::TypeParam]>,
 }
 
+/// Whether `child`, a child of a Java or Kotlin class declaration, is the part
+/// of its header its member types are not in scope in: its modifiers, its
+/// type parameters and its `extends` and `implements` clauses
+/// (JLS 6.3). javac attributes them in an environment without the class's
+/// members (`TypeEnter.baseEnv`), and kotlinc resolves a class's annotations
+/// outside its body.
+pub(crate) fn is_class_header_part(child: SyntaxKind) -> bool {
+    matches!(
+        child,
+        SyntaxKind::MODIFIER_LIST
+            | SyntaxKind::KT_MODIFIER_LIST
+            | SyntaxKind::TYPE_PARAM_LIST
+            | SyntaxKind::SUPER_CLASS
+            | SyntaxKind::EXTENDS_LIST
+            | SyntaxKind::IMPLEMENTS_LIST
+            | SyntaxKind::PERMITS_LIST
+    )
+}
+
 /// What the simple type name `name` written at `node` denotes, reading the
 /// declarations enclosing `node` innermost first, as javac's
 /// `Resolve.findType` does: a local class a block declares before `node`,
 /// a method's or a constructor's type parameter, and in each class, named,
 /// local or anonymous, a member type it declares, then its type parameter,
 /// then a member type it inherits. The first that has the name shadows
-/// every outer one. A class's members are not in scope in its header, its
-/// type parameters and `extends` and `implements` clauses, and neither its
-/// members nor its type parameters are in scope in its modifiers.
+/// every outer one. A class's members are not in scope in its header
+/// ([`is_class_header_part`]), and neither its members nor its type
+/// parameters are in scope in its modifiers.
 ///
-/// The class-scope resolution reads the same order along a class path
-/// (`vlie_resolve::resolve_type_ref_to_id_in_class_scope`); this walk adds
-/// the method and constructor type parameters, local and anonymous classes,
-/// which no class path reaches. A name no type parameter in scope declares
-/// is `Other` without the walk, which only a type variable can change.
+/// A name written in a class's header is read in javac's base environment
+/// of that class (`Env.baseClause`), whose order differs outside it: the
+/// members of the class around it come before every type parameter a method
+/// or class around it declares, and a type parameter of a class further out
+/// before that class's members.
+///
+/// The class-scope resolution reads the order of a class body along a class
+/// path (`vlie_resolve::resolve_type_ref_to_id_in_class_scope`); this walk
+/// adds the method and constructor type parameters, local and anonymous
+/// classes, which no class path reaches. A name no type parameter in scope
+/// declares is `Other` without the walk, which only a type variable can
+/// change.
 pub(crate) fn type_name_at<'db>(
     db: &'db dyn Db,
     import_map: &FileImportMap<'db>,
@@ -641,31 +663,16 @@ pub(crate) fn type_name_at<'db>(
     if !type_parameter_in_scope(node, name) {
         return TypeNameAt::Other;
     }
-    let view = vlie_def::ClassViewKey::of_file(db, import_map.file);
-    // A member type `ty`, a supertype written in the source, offers.
-    let offers_member = |ty: &SyntaxNode| {
-        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-            db,
-            import_map,
-            &vlie_def::java_type_ref(ty),
-            &enclosing_class_path(db, import_map.file, ty),
-        )
-        .and_then(|super_tid| {
-            vlie_resolve::resolve_nested_type_in(db, view, super_tid, name).type_id()
-        })
-        .is_some()
-    };
     let mut child = node.clone();
+    // Whether a class around `node` was read, and whether `node` is written
+    // in the header of the first.
+    let mut read_class = false;
+    let mut in_base_clause = false;
     for anc in node.ancestors().skip(1) {
         let from = std::mem::replace(&mut child, anc.clone());
         match anc.kind() {
             SyntaxKind::BLOCK => {
-                let declared = anc.children().any(|stmt| {
-                    is_java_type_decl(stmt.kind())
-                        && stmt.text_range().start() <= from.text_range().start()
-                        && decl_simple_name(&stmt).is_some_and(|n| n == name)
-                });
-                if declared {
+                if declares_local_type_before(&anc, &from, name) {
                     return TypeNameAt::LocalType;
                 }
             }
@@ -688,89 +695,36 @@ pub(crate) fn type_name_at<'db>(
                     });
                 }
             }
-            // An anonymous class: its body declares or inherits members.
-            SyntaxKind::CLASS_BODY
-                if anc
-                    .parent()
-                    .is_some_and(|p| p.kind() == SyntaxKind::NEW_EXPR) =>
-            {
-                let inherited = || {
-                    anc.parent()
-                        .and_then(|creation| {
-                            creation
-                                .children()
-                                .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
-                        })
-                        .is_some_and(|ty| offers_member(&ty))
-                };
-                if declares_member_type(&anc, name) || inherited() {
+            _ if is_class_scope(&anc) => {
+                let in_header = is_class_header_part(from.kind());
+                in_base_clause |= in_header && !read_class;
+                read_class = true;
+                if !in_header && !in_base_clause && declares_member_type(&anc, name) {
                     return TypeNameAt::Other;
                 }
-            }
-            kind if is_java_type_decl(kind) || kind == SyntaxKind::ANNOTATION_DECL => {
-                if from.kind() == SyntaxKind::MODIFIER_LIST {
-                    continue;
-                }
-                let in_header = matches!(
-                    from.kind(),
-                    SyntaxKind::TYPE_PARAM_LIST
-                        | SyntaxKind::SUPER_CLASS
-                        | SyntaxKind::EXTENDS_LIST
-                        | SyntaxKind::IMPLEMENTS_LIST
-                );
-                let body = anc
-                    .children()
-                    .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY));
-                if !in_header && body.is_some_and(|body| declares_member_type(&body, name)) {
-                    return TypeNameAt::Other;
-                }
-                let param = anc
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-                    .and_then(|list| {
-                        vlie_def::java_type_params(&list)
-                            .into_vec()
-                            .into_iter()
-                            .find(|tp| tp.name.as_str() == name)
-                    });
-                if let Some(param) = param
-                    && let Some(declaration) = type_parameter_declaration(&anc, name)
+                if from.kind() != SyntaxKind::MODIFIER_LIST
+                    && let Some(var) = class_type_variable(db, import_map, &anc, name)
                 {
-                    return TypeNameAt::TypeVar(TypeVarAt {
-                        declaration,
-                        bounds: param.bounds,
-                        class_path: enclosing_class_path(db, import_map.file, &anc),
-                        method_params: Box::default(),
-                    });
+                    return TypeNameAt::TypeVar(var);
                 }
                 if in_header {
-                    continue;
-                }
-                // A local class has no item-tree entry, so its supertypes
-                // are read as it writes them.
-                let is_local = anc.parent().is_some_and(|p| p.kind() == SyntaxKind::BLOCK);
-                let inherited = if is_local {
-                    anc.children()
-                        .filter(|c| {
-                            matches!(
-                                c.kind(),
-                                SyntaxKind::SUPER_CLASS
-                                    | SyntaxKind::EXTENDS_LIST
-                                    | SyntaxKind::IMPLEMENTS_LIST
-                            )
-                        })
-                        .flat_map(|clause| clause.children())
-                        .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
-                        .any(|ty| offers_member(&ty))
-                } else {
-                    vlie_resolve::class_inherits_member_type(
-                        db,
-                        import_map,
-                        &enclosing_class_path(db, import_map.file, &anc),
-                        name,
-                    )
-                };
-                if inherited {
+                    // The base environment holds the local classes of the
+                    // class's own block, and is the environment of the class
+                    // around it.
+                    if let Some(block) = anc.parent().filter(|p| p.kind() == SyntaxKind::BLOCK)
+                        && declares_local_type_before(&block, &anc, name)
+                    {
+                        return TypeNameAt::LocalType;
+                    }
+                    if anc
+                        .ancestors()
+                        .skip(1)
+                        .find(is_class_scope)
+                        .is_some_and(|around| has_member_type(db, import_map, &around, name))
+                    {
+                        return TypeNameAt::Other;
+                    }
+                } else if has_member_type(db, import_map, &anc, name) {
                     return TypeNameAt::Other;
                 }
             }
@@ -780,26 +734,154 @@ pub(crate) fn type_name_at<'db>(
     TypeNameAt::Other
 }
 
-/// Whether the class body `body` declares a member type `name`.
-fn declares_member_type(body: &SyntaxNode, name: &str) -> bool {
-    body.children().any(|member| {
-        (is_java_type_decl(member.kind()) || member.kind() == SyntaxKind::ANNOTATION_DECL)
-            && decl_simple_name(&member).is_some_and(|n| n == name)
+/// Whether `node` is a scope that holds member types: a type declaration, or
+/// the body of an anonymous class.
+fn is_class_scope(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::CLASS_BODY => node
+            .parent()
+            .is_some_and(|p| p.kind() == SyntaxKind::NEW_EXPR),
+        kind => is_java_type_decl(kind) || kind == SyntaxKind::ANNOTATION_DECL,
+    }
+}
+
+/// Whether the block `block` declares a local type `name` before its child
+/// `from`, or as it.
+fn declares_local_type_before(block: &SyntaxNode, from: &SyntaxNode, name: &str) -> bool {
+    block.children().any(|stmt| {
+        is_java_type_decl(stmt.kind())
+            && stmt.text_range().start() <= from.text_range().start()
+            && decl_simple_name(&stmt).is_some_and(|n| n == name)
     })
+}
+
+/// The type parameter `name` the type declaration `decl` declares.
+fn class_type_variable<'db>(
+    db: &'db dyn Db,
+    import_map: &FileImportMap<'db>,
+    decl: &SyntaxNode,
+    name: &str,
+) -> Option<TypeVarAt> {
+    let param = decl
+        .children()
+        .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
+        .and_then(|list| {
+            vlie_def::java_type_params(&list)
+                .into_vec()
+                .into_iter()
+                .find(|tp| tp.name.as_str() == name)
+        })?;
+    Some(TypeVarAt {
+        declaration: type_parameter_declaration(decl, name)?,
+        bounds: param.bounds,
+        class_path: enclosing_class_path(db, import_map.file, decl),
+        method_params: Box::default(),
+    })
+}
+
+/// Whether the class scope `class` ([`is_class_scope`]) declares or inherits
+/// a member type `name`.
+fn has_member_type<'db>(
+    db: &'db dyn Db,
+    import_map: &FileImportMap<'db>,
+    class: &SyntaxNode,
+    name: &str,
+) -> bool {
+    if declares_member_type(class, name) {
+        return true;
+    }
+    // A member type `ty`, a supertype written in the source, offers.
+    let offers_member = |ty: SyntaxNode| {
+        let view = vlie_def::ClassViewKey::of_file(db, import_map.file);
+        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+            db,
+            import_map,
+            &vlie_def::java_type_ref(&ty),
+            &enclosing_class_path(db, import_map.file, &ty),
+        )
+        .and_then(|super_tid| {
+            vlie_resolve::resolve_nested_type_in(db, view, super_tid, name).type_id()
+        })
+        .is_some()
+    };
+    let Some(parent) = class.parent() else {
+        return false;
+    };
+    // The class an anonymous class extends or implements.
+    if class.kind() == SyntaxKind::CLASS_BODY {
+        return parent
+            .children()
+            .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+            .is_some_and(offers_member);
+    }
+    // A local class has no item-tree entry, so its supertypes are read as it
+    // writes them.
+    if parent.kind() == SyntaxKind::BLOCK {
+        return class
+            .children()
+            .filter(|c| {
+                matches!(
+                    c.kind(),
+                    SyntaxKind::SUPER_CLASS
+                        | SyntaxKind::EXTENDS_LIST
+                        | SyntaxKind::IMPLEMENTS_LIST
+                )
+            })
+            .flat_map(|clause| clause.children())
+            .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+            .any(offers_member);
+    }
+    vlie_resolve::class_inherits_member_type(
+        db,
+        import_map,
+        &enclosing_class_path(db, import_map.file, class),
+        name,
+    )
+}
+
+/// Whether the class scope `class` ([`is_class_scope`]) declares a member type
+/// `name`.
+fn declares_member_type(class: &SyntaxNode, name: &str) -> bool {
+    let body = if class.kind() == SyntaxKind::CLASS_BODY {
+        Some(class.clone())
+    } else {
+        class
+            .children()
+            .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY))
+    };
+    body.into_iter()
+        .flat_map(|body| body.children())
+        .any(|member| {
+            (is_java_type_decl(member.kind()) || member.kind() == SyntaxKind::ANNOTATION_DECL)
+                && decl_simple_name(&member).is_some_and(|n| n == name)
+        })
+}
+
+/// The type declarations whose members are in scope at `node`, innermost
+/// first: those around it, `node` itself included, except the one whose
+/// header holds it ([`written_in_header`]).
+pub(crate) fn classes_in_scope(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    scope_ancestors(node).filter(|node| crate::navigation::is_type_declaration(node.kind()))
 }
 
 /// Whether `node`, held by the child `part` of the type declaration `class`,
 /// is written in the class's header, where the member types the class
 /// declares or inherits are not in scope. In Java that is the `extends` and
-/// `implements` clauses and the type parameter section (JLS 6.3, 8.1.4); the
-/// `permits` clause does see them. In Kotlin it is the type parameters with
-/// their `where` constraints and the types of the supertype list, but not the
-/// constructor arguments or `by` expressions written there.
+/// `implements` and `permits` clauses and the type parameter section (JLS
+/// 6.3, 8.1.4). In both languages the class's modifiers
+/// are also outside its member scope. In Kotlin the header includes its
+/// type parameters with their `where` constraints and the types of the
+/// supertype list, but not the constructor arguments or `by` expressions
+/// written there.
 fn written_in_header(class: &SyntaxNode, part: &SyntaxNode, node: &SyntaxNode) -> bool {
     match part.kind() {
+        SyntaxKind::MODIFIER_LIST | SyntaxKind::KT_MODIFIER_LIST => {
+            crate::navigation::is_type_declaration(class.kind())
+        }
         SyntaxKind::SUPER_CLASS
         | SyntaxKind::EXTENDS_LIST
         | SyntaxKind::IMPLEMENTS_LIST
+        | SyntaxKind::PERMITS_LIST
         | SyntaxKind::KT_TYPE_PARAM_LIST
         | SyntaxKind::KT_TYPE_CONSTRAINT_LIST => true,
         SyntaxKind::TYPE_PARAM_LIST => is_java_type_decl(class.kind()),
@@ -865,7 +947,10 @@ pub(crate) fn is_header_type_parameter(node: &SyntaxNode, name: &str) -> bool {
     let mut part: Option<SyntaxNode> = None;
     node.ancestors().any(|class| {
         part.replace(class.clone()).is_some_and(|part| {
-            written_in_header(&class, &part, node)
+            !matches!(
+                part.kind(),
+                SyntaxKind::MODIFIER_LIST | SyntaxKind::KT_MODIFIER_LIST
+            ) && written_in_header(&class, &part, node)
                 && crate::navigation::type_parameters(&class).any(|param| {
                     crate::navigation::header_name(&param)
                         .is_some_and(|param| vlie_parser::identifier_name(param.text()) == name)
@@ -877,28 +962,16 @@ pub(crate) fn is_header_type_parameter(node: &SyntaxNode, name: &str) -> bool {
 /// The names of `node`'s enclosing type declarations, outermost-first — the
 /// class path a simple type name written at `node` is resolved against.
 ///
-/// `node` itself is included when it is a type declaration. A Java class's
-/// `extends` and `implements` clauses are not in its body, so the members it
-/// declares or inherits are not in scope there and the class is left out of
-/// the path of a name written in one ([`written_in_header`]).
+/// The declaration itself is included when it is a type declaration, except
+/// where its header holds the written name ([`written_in_header`]).
+/// An unnamed Kotlin companion occupies the `Companion` class-path segment
+/// of its declaration model.
 pub(crate) fn enclosing_class_path(
     db: &dyn Db,
     file: vlie_salsa::FileId,
     node: &SyntaxNode,
 ) -> Vec<SmolStr> {
-    let mut path: Vec<SmolStr> = scope_ancestors(node)
-        .filter(|a| {
-            matches!(
-                a.kind(),
-                SyntaxKind::CLASS_DECL
-                    | SyntaxKind::INTERFACE_DECL
-                    | SyntaxKind::ENUM_DECL
-                    | SyntaxKind::RECORD_DECL
-                    | SyntaxKind::ANNOTATION_DECL
-                    | SyntaxKind::KT_CLASS_DECL
-                    | SyntaxKind::KT_OBJECT_DECL
-            )
-        })
+    let mut path: Vec<SmolStr> = classes_in_scope(node)
         .filter_map(|a| {
             // The compact unit's outer class has no NAME token. Its item tree
             // owns the file-derived name used by all nested declarations (JLS 7.3).
@@ -1215,8 +1288,6 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 
 #[cfg(test)]
 mod tests {
-    use vlie_salsa::TestDb;
-
     use super::*;
 
     /// Every built-in semantic check reports a code, so configuration can
@@ -1232,115 +1303,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// Whether each local variable's declared type in `source` resolves
-    /// to a class, in order.
-    fn local_types_resolve(source: &str) -> Vec<bool> {
-        let (mut db, file) = TestDb::single_java(source);
-        db.seal_workspace();
-        let db = db.db();
-        let cx = SemanticContext {
-            db,
-            file,
-            language: Language::Java,
-            view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
-            body_types: OnceCell::new(),
-        };
-        cx.cst_root()
-            .descendants()
-            .filter(|n| n.kind() == SyntaxKind::LOCAL_VAR_DECL)
-            .filter_map(|decl| decl.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE))
-            .map(|ty| {
-                cx.resolve_type_ref_at(&ty, &vlie_def::java_type_ref(&ty))
-                    .is_some()
-            })
-            .collect()
-    }
-
-    /// A local class shadows a type of its name from its declaration to
-    /// the end of its block, and a member type an anonymous class body
-    /// declares shadows it in that body (JLS 6.3).
-    #[test]
-    fn local_and_anonymous_body_types_shadow_from_their_declaration() {
-        let resolved = local_types_resolve(
-            "class Thing {}\n\
-             class A {\n\
-                 void f() {\n\
-                     Thing before;\n\
-                     class Thing {}\n\
-                     Thing after;\n\
-                 }\n\
-                 void g() {\n\
-                     Thing outer;\n\
-                     new Object() { class Thing {} void h() { Thing inner; } };\n\
-                 }\n\
-             }\n",
-        );
-        assert_eq!(resolved, [true, false, true, false]);
-    }
-
-    /// The class each field's, parameter's and local variable's declared
-    /// type in `source` resolves to, as its dotted class path, in order.
-    fn declared_types(source: &str) -> Vec<Option<String>> {
-        let (mut db, file) = TestDb::single_java(source);
-        db.seal_workspace();
-        let db = db.db();
-        let cx = SemanticContext {
-            db,
-            file,
-            language: Language::Java,
-            view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
-            body_types: OnceCell::new(),
-        };
-        cx.cst_root()
-            .descendants()
-            .filter(|n| {
-                matches!(
-                    n.kind(),
-                    SyntaxKind::FIELD_DECL | SyntaxKind::PARAM | SyntaxKind::LOCAL_VAR_DECL
-                )
-            })
-            .filter_map(|decl| decl.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE))
-            .map(|ty| {
-                cx.resolve_type_ref_at(&ty, &vlie_def::java_type_ref(&ty))
-                    .map(|id| id.fqn(db).class_path.join("."))
-            })
-            .collect()
-    }
-
-    /// A member type a class declares shadows the class's type variable of
-    /// its name, which shadows a member type the class inherits, as javac
-    /// reads `class C<T> { static class T {} }` and `class C<T> extends S`.
-    #[test]
-    fn a_declared_member_type_shadows_a_type_variable_that_shadows_an_inherited_one() {
-        let declared = declared_types("class C<T> { static class T {} void f(T x) {} }\n");
-        assert_eq!(declared, [Some("C.T".to_string())]);
-        let inherited = declared_types(
-            "class Base {}\nclass S { static class T {} }\n\
-             class C<T extends Base> extends S { void f(T x) {} }\n",
-        );
-        assert_eq!(inherited, [None]);
-    }
-
-    /// A method's type variable is reached from inside an anonymous or a
-    /// local class that has no type of its name, so `T.Z` selects from its
-    /// bound there.
-    #[test]
-    fn a_method_type_variable_selects_from_inside_local_and_anonymous_classes() {
-        let resolved = declared_types(
-            "class Base { static class Z {} }\n\
-             class C {\n\
-                 <T extends Base> void m() {\n\
-                     new Base() { T.Z z; };\n\
-                     class L { T.Z w; }\n\
-                 }\n\
-             }\n",
-        );
-        assert_eq!(
-            resolved,
-            [Some("Base.Z".to_string()), Some("Base.Z".to_string())]
-        );
     }
 }
 

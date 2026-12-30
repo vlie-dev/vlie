@@ -16,7 +16,7 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 | Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                                  |
 | Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                                         |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
-| Gold fixtures     | `69` (`K20001`: 19, `K20002`: 9, `K20003`: 14, both `K20001` and `K20003`: 1, none of the three: 26)        |
+| Gold fixtures     | Source fixtures under the theme directory                                                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`, `src/kotlin_jumps.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`) |
 
 ## Scope
@@ -199,6 +199,7 @@ warning (`K20003`).
 | `K20001` | `java-exit-call`                        | `binary`     | `System.exit` returns `void`, so the path completes                                                              |
 | `K20001` | `jump-to-no-loop`                       | `recovery`   | a jump with no loop is its own error and no missing return                                                       |
 | `K20001` | `syntax-error-in-other-body`            | `recovery`   | only the body with the syntax error is silent                                                                    |
+| `K20001` | `aliases-in-scope`                      | `near-miss`  | a return type spelled with a type alias in scope                                                                 |
 | `K20002` | `explicit-type-gate`                    | `gate`       | a written return type reports at 2.2 and is accepted at 2.3                                                      |
 | `K20002` | `implicit-local-property`               | `gate`       | a local initializer of an implicit type reports from 2.5                                                         |
 | `K20002` | `inline-lambda`                         | `gate`       | a return through an inline lambda reports from 2.5                                                               |

@@ -22,11 +22,9 @@ fn find_expr<'db>(
         .into_iter()
         .find_map(|func| {
             let hir = vlie_hir::function_body(db, func);
-            let (_, &expr) = hir
-                .source_map
-                .expr_map
-                .iter()
-                .find(|(ptr, _)| spells(ptr.range.into()))?;
+            let (_, &expr) = hir.source_map.expr_sources().find(|(ptr, _)| {
+                spells(ptr.file_range(vlie_hir::body_base_offset(db, func)).into())
+            })?;
             Some((func, expr))
         })
         .unwrap_or_else(|| panic!("`{text}` lowers to no expression"))

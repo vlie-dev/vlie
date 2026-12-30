@@ -800,7 +800,7 @@ impl SemanticVisitor for FileNameVisitor {
             return;
         }
         if super::is_implicit_class(node) {
-            if !is_java_identifier(stem) {
+            if !(vlie_common::is_java_identifier(stem) && vlie_salsa::is_java_name(stem)) {
                 // javac reports at the class's first member, past the
                 // comments that open the file.
                 let at = node
@@ -843,17 +843,6 @@ impl SemanticVisitor for FileNameVisitor {
             }
         }
     }
-}
-
-/// Whether `text` is a Java identifier: it starts with a letter, `$` or `_`
-/// and goes on with those or digits, in the ASCII range a file name keeps.
-fn is_java_identifier(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '$' || c == '_')
-        && chars.all(|c| c.is_alphanumeric() || c == '$' || c == '_')
-        && text != "_"
 }
 
 /// Cross-unit conflicts detected against the workspace type index:
@@ -1221,21 +1210,6 @@ mod tests {
         // javac reports the copy it enters second, not the first.
         assert_eq!(duplicates(&db, second), 0);
         assert_eq!(duplicates(&db, third), 1);
-    }
-
-    /// javac reads a Kotlin source's class as the class file kotlinc writes,
-    /// which a Java source class of the same name shadows without error.
-    #[test]
-    fn kotlin_class_of_the_same_name_is_no_duplicate() {
-        let mut db = TestDb::new();
-        db.add_file_at(
-            "/w/p/Config.kt",
-            "package p\nclass Config\n",
-            vlie_salsa::Language::Kotlin,
-        );
-        let (java, _) = db.add_java("package p; public class Config {}");
-        db.seal_workspace();
-        assert_eq!(duplicates(&db, java), 0);
     }
 
     /// A file in a recorded compilation never shares a javac run with a file

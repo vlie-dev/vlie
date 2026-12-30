@@ -41,7 +41,7 @@ pub(super) fn lex_char_literal(
         diag = Some(DiagnosticKind::JEmptyCharLiteral);
     } else {
         let ch = cursor.advance(); // the character
-        // E0062 — MultipleSurrogates: char literal contains supplementary char (> 1 UTF-16 code unit)
+        // A supplementary character takes two UTF-16 code units, and a `char` holds one.
         if ch.len_utf16() > 1 {
             diag = Some(DiagnosticKind::JMultipleSurrogates);
         }
@@ -105,7 +105,7 @@ fn lex_string_body(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<Diagnosti
             }
             '\\' => {
                 cursor.advance();
-                // J00030 — line continuation is illegal in standard string literals
+                // Only a text block may continue a line with `\`.
                 if cursor.first() == '\n' || cursor.first() == '\r' {
                     return (
                         SyntaxKind::STRING_LITERAL,
@@ -139,12 +139,21 @@ fn lex_text_block(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<Diagnostic
     }
     skip_line_terminator(cursor);
 
-    // Where an unclosed text block's content resumes as code: after its
-    // first line, as javac resumes, so one missing delimiter doesn't swallow
-    // the rest of the file.
+    // An unclosed text block ends after the first line of its content, as
+    // javac resumes, so one missing delimiter doesn't swallow the rest of the
+    // file.
+    if cursor.has_unclosed_text_block() {
+        cursor.eat_while(|c| c != '\n' && c != '\r');
+        skip_line_terminator(cursor);
+        return (
+            SyntaxKind::TEXT_BLOCK,
+            Some(DiagnosticKind::JUnterminatedTextBlock),
+        );
+    }
     let mut resume_at = None;
     loop {
         if cursor.is_eof() {
+            cursor.mark_unclosed_text_block();
             if let Some(position) = resume_at {
                 cursor.reset(position);
             }
@@ -158,13 +167,8 @@ fn lex_text_block(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<Diagnostic
                 skip_line_terminator(cursor);
                 resume_at.get_or_insert(cursor.position());
             }
+            // The first unescaped `"""` closes the block (JLS 3.10.6).
             '"' if cursor.second() == '"' && cursor.third() == '"' => {
-                // TODO(#text-block): The closing delimiter always closes per JLS
-                // §3.10.6. An unescaped `"""` inside the content is impossible
-                // because the first `"""` encountered after the opening always
-                // ends the text block. The old `closing_block` heuristic treated
-                // `"""` on a non-empty line as content rather than closing, which
-                // broke text blocks used as method arguments and in assignments.
                 cursor.advance();
                 cursor.advance();
                 cursor.advance();
@@ -176,10 +180,6 @@ fn lex_text_block(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<Diagnostic
                     let escape_diag = lex_escape(cursor);
                     diag = diag.or(escape_diag);
                 }
-            }
-            ' ' | '\t' => {
-                cursor.advance();
-                // whitespace doesn't count as content
             }
             _ => {
                 cursor.advance();

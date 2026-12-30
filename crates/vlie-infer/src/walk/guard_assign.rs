@@ -25,10 +25,9 @@ pub(crate) fn check_guard_assignments(ctx: &mut InferenceContext<'_>) {
     let range_of = |ctx: &InferenceContext<'_>, e: ExprId<'_>| -> Option<TextRange> {
         ctx.bwsm
             .source_map
-            .expr_map_back
-            .get(e)?
+            .expr_source(e)?
             .as_ref()
-            .map(|p| p.range)
+            .map(|p| p.range_in_body())
     };
     let guards: Vec<TextRange> = ctx
         .bwsm
@@ -61,10 +60,9 @@ pub(crate) fn check_guard_assignments(ctx: &mut InferenceContext<'_>) {
         let declared_in_guard = |b: vlie_hir::BindingId<'_>| {
             ctx.bwsm
                 .source_map
-                .binding_map_back
-                .get(b)
+                .binding_source(b)
                 .and_then(|p| p.as_ref())
-                .is_some_and(|p| guard.contains_range(p.range))
+                .is_some_and(|p| p.is_within_range_in_body(*guard))
         };
         let name = match &ctx.bwsm.body.exprs[*target] {
             Expr::LocalRef(b) if !declared_in_guard(*b) => ctx.bwsm.body.bindings[*b].name.clone(),

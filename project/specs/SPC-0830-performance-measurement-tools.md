@@ -44,6 +44,8 @@ states:
     REQ-7427,
     REQ-7928,
     REQ-7929,
+    REQ-8077,
+    REQ-8127,
     REQ-8132,
     REQ-8530,
     REQ-8539,
@@ -52,6 +54,7 @@ states:
     REQ-8875,
     REQ-8876,
     REQ-8877,
+    REQ-8934,
     REQ-8960,
     REQ-8973,
     REQ-9885,
@@ -272,20 +275,25 @@ Each pipeline crate declares phase work counters using
 (`vlie-parser`, `vlie-def`, `vlie-hir`, `vlie-resolve`, `vlie-infer`,
 `vlie-cfg`, `vlie-analysis`) in phase and crate order:
 
-| Phase             | Crate(s)                       | Counters                                                                                                                                   |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lexing`          | `vlie-parser`                  | `files_lexed`, `tokens_lexed`                                                                                                              |
-| `parsing`         | `vlie-parser`                  | `full_parses`, `diet_parses`, `parse_events`, `position_steps`                                                                             |
-| `item-tree`       | `vlie-def`, `vlie-hir`         | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                 |
-| `resolution`      | `vlie-hir`, `vlie-resolve`     | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                  |
-| `inference`       | `vlie-infer`                   | `bodies_inferred`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
-| `flow`            | `vlie-cfg`                     | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                       |
-| `semantic-checks` | `vlie-parser`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                  |
-| `collection`      | `vlie-analysis`                | `files_collected`, `diagnostics_collected`                                                                                                 |
+| Phase             | Crate(s)                       | Counters                                                                                                                                                            |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexing`          | `vlie-parser`                  | `files_lexed`, `tokens_lexed`                                                                                                                                       |
+| `parsing`         | `vlie-parser`                  | `full_parses`, `diet_parses`, `parse_events`, `rollbacks`, `events_discarded`, `position_steps`                                                                     |
+| `item-tree`       | `vlie-def`, `vlie-hir`         | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                                          |
+| `resolution`      | `vlie-hir`, `vlie-resolve`     | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                                           |
+| `inference`       | `vlie-infer`                   | `bodies_inferred`, `lowering_facts_bodies`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
+| `flow`            | `vlie-cfg`                     | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                                                |
+| `semantic-checks` | `vlie-parser`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                                           |
+| `collection`      | `vlie-analysis`                | `files_collected`, `diagnostics_collected`                                                                                                                          |
 
 The `lexing` phase counts full-file and standalone lex runs in
-`files_lexed` and every lexed token (full runs, incremental token-cache
-windows, and standalone body-reparse slices) in `tokens_lexed`. The
+`files_lexed` and every lexed token (full runs and incremental
+token-cache windows) in `tokens_lexed`. In the `parsing` phase,
+`rollbacks` counts the speculative parses `Parser::rollback` takes back
+and `events_discarded` the events they had emitted; `parse_events`
+counts the events of finished parses alone. The `item_trees` counter
+counts live declaration extractions. Shared and persisted tree hits
+increment none of `item_trees`, `top_level_items`, or `imports`. The
 `collection` phase counts each full-stage diagnostic composition. The
 composer runs outside Salsa and reads the stage memos.
 
@@ -320,7 +328,10 @@ collects per-file diagnostics.
   isolate process-wide atomics) over self-contained Java and Kotlin
   fixtures under `tests/counting/` with no JDK wired in, and asserts
   exact equality against `tests/counting/counts.txt` (`REQ-3912`,
-  `REQ-3916`). Regenerate with
+  `REQ-3916`). A lexer or parser change that adds work fails it
+  (`REQ-8077`, `REQ-8934`). The same test parses the Kotlin fixture on
+  its own and fails when `events_discarded` reaches 5% of the events
+  emitted (`REQ-8127`). Regenerate with
   `UPDATE_EXPECT=1 cargo test --workspace --test counts`.
 - **Supertype memoization** keeps the computation count per generic call
   site independent of type-argument arity (`REQ-7415`). Computations per
@@ -824,7 +835,8 @@ flowchart LR
   per-iteration durations (`Unit::Seconds`), counted workload metadata
   (`iterations`, `files`, and `bytes` as `Unit::Count`, never judged as
   memory regressions), and conditions.
-- **`bench keystroke`:** Measures `vlie_parser::incremental_reparse` for
+- **`bench keystroke`:** Measures `TokenCache::edit` followed by
+  `vlie_parser::incremental_reparse`, as one keystroke runs them, for
   both `ParseMode::Full` and `ParseMode::Diet` over `--keystrokes`
   (default `200`, at least `1`) space-insert/delete edits inside body
   lines, comparing minimum, p50 and p95 against whole parses and

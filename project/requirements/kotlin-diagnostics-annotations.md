@@ -12,8 +12,8 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/hir/kotlin/optin.rs,
-  tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
+- tests:
+  [tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
   tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/DataCopyInGenericCallbacksIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/InheritedPublicMemberFromExperimentalSuperclassIsClean.kt,
@@ -26,6 +26,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_file_opt_in.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_function_opt_in.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_implicit_member_call.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_level_of_another_enum.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_nested_classpath_marker.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_propagated_marker.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_top_level_call.kt,

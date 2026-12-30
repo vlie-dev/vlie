@@ -13,11 +13,11 @@
 //! check owns, not a counterpart question, so it is left out here.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use vlie_common::{Counterpart, DiagnosticKind, javac_column_offset};
+use vlie_common::{CompilerKeyMap, Counterpart, DiagnosticKind, javac_column_offset};
 use vlie_gold::FixtureHeader;
-use vlie_gold::annotations::parse_annotations;
+use vlie_gold::annotations::{Expectation, parse_annotations};
 use vlie_gold::layer::{collect_fixtures, workspace_root};
 
 use crate::markdown::unwrapped;
@@ -57,19 +57,16 @@ fn every_java_code_names_the_key_javac_reports() {
         // A position no line can carry is stated with `at:`, and its target
         // is the code a `tests:` line names, because `at:` takes no condition.
         let tested: BTreeSet<&str> = header.tests.iter().map(|(c, _)| c.as_str()).collect();
-        let targeted: Vec<(String, usize)> = expectations
-            .iter()
-            .filter(|e| e.condition.is_some())
-            .map(|e| (e.code.clone(), e.line))
-            .chain(
-                header
-                    .at
-                    .iter()
-                    .filter(|e| tested.contains(e.code.as_str()))
-                    .map(|e| (e.code.clone(), e.line)),
-            )
-            .collect();
-        for (code, line) in targeted {
+        let targeted = expectations.iter().filter(|e| e.condition.is_some()).chain(
+            header
+                .at
+                .iter()
+                .filter(|e| tested.contains(e.code.as_str())),
+        );
+        let rows = fixture_gold_rows(&fixture);
+        for expectation in targeted {
+            let code = expectation.code.clone();
+            let line = reported_line(expectation, &rows);
             let keys: BTreeSet<String> = verdict
                 .diagnostics
                 .iter()
@@ -151,6 +148,7 @@ fn every_java_code_reports_on_the_line_javac_reports() {
             continue;
         };
         let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
+        let rows = fixture_gold_rows(&fixture);
         for expectation in expectations.iter().filter(|e| e.condition.is_some()) {
             let Some(kind) = DiagnosticKind::ALL
                 .iter()
@@ -165,21 +163,19 @@ fn every_java_code_reports_on_the_line_javac_reports() {
                 .iter()
                 .map(|k| k.split(['(', '[']).next().unwrap_or(k))
                 .collect();
-            let on_line = verdict
-                .diagnostics
-                .iter()
-                .any(|d| d.line == expectation.line);
+            let line = reported_line(expectation, &rows);
+            let on_line = verdict.diagnostics.iter().any(|d| d.line == line);
             let elsewhere: Vec<usize> = verdict
                 .diagnostics
                 .iter()
-                .filter(|d| d.line != expectation.line && named.contains(bare(&d.key)))
+                .filter(|d| d.line != line && named.contains(bare(&d.key)))
                 .map(|d| d.line)
                 .collect();
             if !on_line && !elsewhere.is_empty() {
                 problems.push(format!(
                     "{}:{} {} where javac reports it on line {:?}",
                     relative.display(),
-                    expectation.line,
+                    line,
                     expectation.code,
                     elsewhere
                 ));
@@ -211,6 +207,39 @@ impl GoldRow {
         (self.start <= position && position < self.end)
             || (self.start == self.end && position == self.start)
             || self.reported == Some(position)
+    }
+}
+
+/// The gold rows, if the fixture has a diagnostic snapshot.
+fn fixture_gold_rows(fixture: &Path) -> Vec<GoldRow> {
+    let mut path = fixture.as_os_str().to_os_string();
+    path.push(".gold");
+    std::fs::read_to_string(path)
+        .map(|gold| gold_rows(&gold))
+        .unwrap_or_default()
+}
+
+/// The position javac reports may differ from the start of the displayed
+/// diagnostic that a fixture's annotation marks. Only a gold row matching
+/// the annotation's own code and start can supply that reported position.
+fn reported_line(expectation: &Expectation, rows: &[GoldRow]) -> usize {
+    let mut matching = rows.iter().filter(|row| {
+        row.code == expectation.code
+            && row.start.0 == expectation.line
+            && expectation
+                .column
+                .is_none_or(|column| row.start.1 == column)
+    });
+    let Some(row) = matching.next() else {
+        return expectation.line;
+    };
+    let line = row.reported.map_or(expectation.line, |position| position.0);
+    // Line-only annotations may match several diagnostics. Use an alternate
+    // line only when every compatible row agrees on it.
+    if matching.all(|row| row.reported.map_or(expectation.line, |position| position.0) == line) {
+        line
+    } else {
+        expectation.line
     }
 }
 
@@ -282,6 +311,7 @@ fn supplementary_characters_use_scalar_gold_columns() {
 #[test]
 fn every_java_range_contains_the_position_javac_reports() {
     let root = workspace_root();
+    let keys = CompilerKeyMap::from_descriptors();
     let mut problems = Vec::new();
     for fixture in collect_fixtures(&root.join("tests/diagnostics/java")) {
         let Ok(source) = vlie_gold::read_fixture(&fixture) else {
@@ -294,7 +324,7 @@ fn every_java_range_contains_the_position_javac_reports() {
         };
         let relative = fixture.strip_prefix(root).unwrap_or(&fixture);
         problems.extend(
-            misplaced_ranges(&source, &gold)
+            misplaced_ranges(&source, &gold, &keys)
                 .into_iter()
                 .map(|problem| format!("{} {problem}", relative.display())),
         );
@@ -319,7 +349,7 @@ fn every_java_range_contains_the_position_javac_reports() {
 /// A `no-jdk` fixture hides the JDK from Vlie and not from javac, so a name
 /// that Vlie can't resolve for that reason has no position of its own. There,
 /// a position another row holds is that row's and no candidate for the name.
-fn misplaced_ranges(source: &str, gold: &str) -> Vec<String> {
+fn misplaced_ranges(source: &str, gold: &str, keys: &CompilerKeyMap) -> Vec<String> {
     let Ok(header) = FixtureHeader::parse(source) else {
         return Vec::new();
     };
@@ -331,18 +361,19 @@ fn misplaced_ranges(source: &str, gold: &str) -> Vec<String> {
     let rows = gold_rows(gold);
     // The verdict's positions of the row's keys, on any line.
     let positions = |kind: DiagnosticKind| -> Vec<(usize, usize)> {
-        let Counterpart::Javac(keys) = kind.counterpart() else {
+        if !matches!(kind.counterpart(), Counterpart::Javac(_)) {
             return Vec::new();
-        };
-        let named: BTreeSet<&str> = keys
-            .iter()
-            .map(|k| k.split(['(', '[']).next().unwrap_or(k))
-            .collect();
+        }
         verdict
             .diagnostics
             .iter()
             // An error without a position has no line.
-            .filter(|d| d.line > 0 && named.contains(bare(&d.key)))
+            .filter(|d| {
+                d.line > 0
+                    && keys
+                        .codes_narrowed(&d.key, d.fragment.as_deref(), d.kind.as_deref())
+                        .is_some_and(|codes| codes.iter().any(|code| code == kind.code()))
+            })
             .map(|d| {
                 let text = lines.get(d.line - 1).copied().unwrap_or("");
                 (d.line, gold_column(text, d.column))
@@ -364,7 +395,10 @@ fn misplaced_ranges(source: &str, gold: &str) -> Vec<String> {
         };
         let candidates: Vec<(usize, usize)> = positions(kind)
             .into_iter()
-            .filter(|(line, _)| (row.start.0..=row.end.0).contains(line))
+            .filter(|(line, _)| {
+                (row.start.0..=row.end.0).contains(line)
+                    || row.reported.is_some_and(|at| at.0 == *line)
+            })
             .filter(|position| {
                 !(hides_the_jdk && kind.is_unresolved_name() && held_by_another(position))
             })
@@ -384,7 +418,7 @@ fn misplaced_ranges(source: &str, gold: &str) -> Vec<String> {
 #[test]
 fn a_hidden_jdk_leaves_a_name_without_a_javac_position() {
     let verdict = "//! verdict: javac 27.0.1.1 reject h=4d6999db11d11cdc \
-                   compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@3:20\n";
+                   compiler.err.cant.resolve.location@3:20\n";
     let class = "class C { String v = missing; }\n";
     let hidden = format!("//! workspace-classpath: no-jdk\n{verdict}{class}");
     let visible = format!("//! tests: J06004 name\n{verdict}{class}");
@@ -395,14 +429,23 @@ fn a_hidden_jdk_leaves_a_name_without_a_javac_position() {
              J06004    UnresolvedName       Cannot find symbol.   {name}    \"missing\"\n"
         )
     };
+    let keys = CompilerKeyMap::from_descriptors();
     let right = gold("3:20..3:27");
-    assert_eq!(misplaced_ranges(&hidden, &right), Vec::<String>::new());
     assert_eq!(
-        misplaced_ranges(&visible, &right),
+        misplaced_ranges(&hidden, &right, &keys),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        misplaced_ranges(&visible, &right, &keys),
         ["J06007 3:11..3:17 misses javac's [(3, 20)]"]
     );
+    let narrowed = visible.replace(
+        "compiler.err.cant.resolve.location@",
+        "compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@",
+    );
+    assert!(misplaced_ranges(&narrowed, &right, &keys).is_empty());
     let wrong = gold("3:18..3:19");
-    assert_eq!(misplaced_ranges(&hidden, &wrong).len(), 2);
+    assert_eq!(misplaced_ranges(&hidden, &wrong, &keys).len(), 2);
 }
 
 /// The diagnostic codes (`J` and five digits) in `text`, each with its byte

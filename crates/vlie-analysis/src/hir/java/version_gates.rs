@@ -24,7 +24,7 @@ impl HirFileCheck for JavaUnconditionalInstanceofPatternCheck {
         "JavaUnconditionalInstanceofPatternCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::JFeatureBelowMinVersion]
     }
 
@@ -71,7 +71,7 @@ impl HirFileCheck for JavaReifiableInstanceofTypeCheck {
         "JavaReifiableInstanceofTypeCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::JFeatureBelowMinVersion]
     }
 
@@ -114,6 +114,7 @@ fn non_reifiable_instanceof_keywords<'db>(
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     bwsm.body
         .exprs
@@ -124,7 +125,7 @@ fn non_reifiable_instanceof_keywords<'db>(
                 .type_ref_resolution(&vlie_hir::TypeRefSource::TypeCheck { expr: *expr_id })
                 .is_some_and(|tested| !tested.is_reifiable(db))
         })
-        .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id))
+        .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id, body_base))
         .collect()
 }
 
@@ -133,13 +134,13 @@ fn instanceof_keyword<'db>(
     bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     root: &SyntaxNode,
     expr_id: vlie_hir::ExprId<'db>,
+    body_base: rowan::TextSize,
 ) -> Option<rowan::TextRange> {
     let range = bwsm
         .source_map
-        .expr_map_back
-        .get(expr_id)
+        .expr_source(expr_id)
         .and_then(|ptr| ptr.as_ref())
-        .map(|ptr| ptr.range)?;
+        .map(|ptr| ptr.file_range(body_base))?;
     let covering = match root.covering_element(range) {
         rowan::NodeOrToken::Node(n) => Some(n),
         rowan::NodeOrToken::Token(t) => t.parent(),
@@ -169,7 +170,7 @@ impl HirFileCheck for JavaPatternSwitchSelectorCheck {
         "JavaPatternSwitchSelectorCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::JPatternMatchingSwitchBelowMinVersion,
             DiagnosticKind::JPreviewFeatureDisabled,
@@ -236,7 +237,7 @@ impl HirFileCheck for JavaPrimitivePatternsGateCheck {
         "JavaPrimitivePatternsGateCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::JPrimitivePatternsUnsupported,
             DiagnosticKind::JPreviewFeatureDisabled,
@@ -296,6 +297,7 @@ fn unswitchable_selectors<'db>(
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let mut found = Vec::new();
     for (expr_id, expr) in bwsm.body.exprs.iter() {
@@ -315,10 +317,9 @@ fn unswitchable_selectors<'db>(
         }
         let Some(range) = bwsm
             .source_map
-            .expr_map_back
-            .get(expr_id)
+            .expr_source(expr_id)
             .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| ptr.range)
+            .map(|ptr| ptr.file_range(body_base))
         else {
             continue;
         };
@@ -334,17 +335,20 @@ pub(super) fn parenthesized_selector(
     root: &SyntaxNode,
     switch: rowan::TextRange,
 ) -> Option<rowan::TextRange> {
-    let switch = root.descendants().find(|n| {
+    if !root.text_range().contains_range(switch) {
+        return None;
+    }
+    let covering = match root.covering_element(switch) {
+        rowan::NodeOrToken::Node(n) => Some(n),
+        rowan::NodeOrToken::Token(t) => t.parent(),
+    };
+    let switch = covering?.ancestors().find(|n| {
         matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR)
             && n.text_range() == switch
     })?;
-    let token = |kind: SyntaxKind| {
-        switch
-            .children_with_tokens()
-            .filter_map(|c| c.into_token())
-            .find(|t| t.kind() == kind)
-    };
-    let (open, close) = (token(SyntaxKind::L_PAREN)?, token(SyntaxKind::R_PAREN)?);
+    let mut tokens = switch.children_with_tokens().filter_map(|c| c.into_token());
+    let open = tokens.find(|t| t.kind() == SyntaxKind::L_PAREN)?;
+    let close = tokens.find(|t| t.kind() == SyntaxKind::R_PAREN)?;
     Some(rowan::TextRange::new(
         open.text_range().start(),
         close.text_range().end(),
@@ -401,6 +405,7 @@ fn unconditional_instanceof_keywords<'db>(
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
     let mut checker = vlie_infer::SubtypeChecker::new(db, cx.view());
     let mut found = Vec::new();
@@ -433,31 +438,45 @@ fn unconditional_instanceof_keywords<'db>(
         if !checker.is_subtype(operand_ty, pattern_ty) {
             continue;
         }
-        let Some(range) = bwsm
-            .source_map
-            .expr_map_back
-            .get(expr_id)
-            .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| ptr.range)
-        else {
-            continue;
-        };
-        let covering = match root.covering_element(range) {
-            rowan::NodeOrToken::Node(n) => Some(n),
-            rowan::NodeOrToken::Token(t) => t.parent(),
-        };
-        let keyword = covering
-            .into_iter()
-            .flat_map(|n| n.ancestors())
-            .find(|n| n.kind() == SyntaxKind::INSTANCEOF_EXPR)
-            .and_then(|n| {
-                n.children_with_tokens()
-                    .filter_map(|c| c.into_token())
-                    .find(|t| t.kind() == SyntaxKind::INSTANCEOF_KW)
-            });
-        if let Some(keyword) = keyword {
-            found.push(keyword.text_range());
+        if let Some(keyword) = instanceof_keyword(&bwsm, root, expr_id, body_base) {
+            found.push(keyword);
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parenthesized_selector_returns_none_on_reversed_parens() {
+        // Recovery no longer creates a switch node for the reversed
+        // header. Exercise the helper's malformed-tree path directly.
+        let raw = |kind: SyntaxKind| rowan::SyntaxKind(kind as u16);
+        let mut builder = rowan::GreenNodeBuilder::new();
+        builder.start_node(raw(SyntaxKind::SWITCH_STMT));
+        builder.token(raw(SyntaxKind::SWITCH_KW), "switch");
+        builder.token(raw(SyntaxKind::R_PAREN), ")");
+        builder.token(raw(SyntaxKind::L_PAREN), "(");
+        builder.finish_node();
+        let malformed = SyntaxNode::new_root(builder.finish());
+        assert!(parenthesized_selector(&malformed, malformed.text_range()).is_none());
+
+        let (db, file) = vlie_salsa::TestDb::single_java(
+            "class A { void f(int x) { switch (x) { default: break; } } }",
+        );
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let switch = root
+            .descendants()
+            .find(|n| matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR))
+            .expect("valid switch node");
+        let valid = parenthesized_selector(&root, switch.text_range())
+            .expect("valid switch should have parenthesized selector");
+        let text = file.content(db.db());
+        assert_eq!(
+            &text[usize::from(valid.start())..usize::from(valid.end())],
+            "(x)"
+        );
+    }
 }

@@ -88,6 +88,7 @@ fn check_function<'db>(
     out: &mut Vec<String>,
 ) {
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let body = &bwsm.body;
     if body.body_expr.is_none() || body.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)) {
         return;
@@ -129,14 +130,24 @@ fn check_function<'db>(
             if let Some(e) = judged(stmt)
                 && dead.contains(&e)
             {
-                out.push(place.describe(&bwsm, e, "reached by 14.22, dead in the graph"));
+                out.push(place.describe(
+                    &bwsm,
+                    body_base,
+                    e,
+                    "reached by 14.22, dead in the graph",
+                ));
             }
         }
         for &stmt in &walk.unreachable {
             if let Some(e) = judged(stmt)
                 && !dead.contains(&e)
             {
-                out.push(place.describe(&bwsm, e, "unreachable by 14.22, live in the graph"));
+                out.push(place.describe(
+                    &bwsm,
+                    body_base,
+                    e,
+                    "unreachable by 14.22, live in the graph",
+                ));
             }
         }
     }
@@ -149,6 +160,7 @@ fn check_function<'db>(
         let root = body.body_expr.expect("checked above");
         out.push(place.describe(
             &bwsm,
+            body_base,
             root,
             &format!(
                 "body completes normally: 14.22 says {}, the graph says {graph_completes}",
@@ -174,17 +186,27 @@ fn excluded_ranges(bwsm: &BodyWithSourceMap<'_>) -> Vec<rowan::TextRange> {
 
 fn range_of(bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>) -> Option<rowan::TextRange> {
     bwsm.source_map
-        .expr_map_back
-        .get(expr)
+        .expr_source(expr)
         .and_then(|p| p.as_ref())
-        .map(|p| p.range)
+        .map(|p| p.range_in_body())
 }
 
 impl Place<'_> {
     /// `what` with the position of `expr` in the whole fixture.
-    fn describe(&self, bwsm: &BodyWithSourceMap<'_>, expr: ExprId<'_>, what: &str) -> String {
+    fn describe(
+        &self,
+        bwsm: &BodyWithSourceMap<'_>,
+        body_base: rowan::TextSize,
+        expr: ExprId<'_>,
+        what: &str,
+    ) -> String {
         let file = self.label.map_or(String::new(), |name| format!("{name}: "));
-        match range_of(bwsm, expr) {
+        let range = bwsm
+            .source_map
+            .expr_source(expr)
+            .and_then(Option::as_ref)
+            .map(|ptr| ptr.file_range(body_base));
+        match range {
             Some(range) => format!(
                 "{file}{what} at {}..{}",
                 self.text.line_col(range.start().into()),

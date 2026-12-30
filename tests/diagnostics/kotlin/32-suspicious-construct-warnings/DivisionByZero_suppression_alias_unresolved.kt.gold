@@ -1,0 +1,13 @@
+## Source
+//! tests: K32001 beside-suppression-annotation
+typealias Suppress = missing.Other
+//                           ^^^^^ K06001 alias-of-unknown-type
+
+@Suppress("DIVISION_BY_ZERO") val other = 1 / 0
+//                                        ^^^^^ K32001 beside-suppression-annotation
+@kotlin.Suppress("DIVISION_BY_ZERO") val qualified = 1 / 0
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Other' in type position. Import the type, add the dependency, or correct the name.  2:30..2:35    "Other"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  5:43..5:48    "1 / 0"

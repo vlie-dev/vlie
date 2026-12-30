@@ -6,7 +6,7 @@ fun f() {
 ## Diagnostics
   (count: 3)
 K06004    KUnresolvedReference                 Unresolved reference 'x'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:29..2:30    "x"
-K01046    KUnexpectedInWhenCondition           This token is not valid in a 'when' condition. Use an expression, 'is Type', 'in range', or 'else'.  2:34..2:35    "<"
+K01025    KUnexpectedInWhenBody                This token is not valid in a 'when' body. Entries take the form 'condition -> body' or 'else -> body'.  2:34..2:35    "<"
 K06004    KUnresolvedReference                 Unresolved reference 'STUCK'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:36..2:41    "STUCK"
 
 ## Lexer
@@ -89,8 +89,9 @@ KT_SOURCE_FILE
         KT_FUN_DECL
           WHITESPACE " "
           KT_FUN_KW "fun"
-          WHITESPACE " "
-          IDENT "f"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "f"
           KT_PARAM_LIST
             L_PAREN "("
             R_PAREN ")"

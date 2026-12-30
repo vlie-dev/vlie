@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2900,
@@ -26,12 +26,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                      | State                                                                                                             | Owning crates / modules                                                                                       |
-| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                                           | Implemented                                                                                                       | `crates/vlie-parser/src/analysis/`                                                                            |
-| Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                                 | Implemented                                                                                                       | `crates/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                             |
-| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/vlie-analysis/src/hir.rs`, `crates/vlie-hir/src/walk.rs`                                              |
-| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/vlie-analysis/src/{lib,driver,suppression,compilation,class_files,external}.rs`, `driver/schedule.rs` |
+| Aspect                                                                                                      | State                                                                                                             | Owning crates / modules                                                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                                           | Implemented                                                                                                       | `crates/vlie-parser/src/analysis/`                                                                                    |
+| Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                                 | Implemented                                                                                                       | `crates/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                                     |
+| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/vlie-analysis/src/hir.rs`, `crates/vlie-hir/src/walk.rs`                                                      |
+| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/vlie-analysis/src/{composition,driver,suppression,compilation,class_files,external}.rs`, `driver/schedule.rs` |
 
 ## Scope
 
@@ -121,6 +121,11 @@ as qualifiers (`REQ-2901`):
 | `Cfg`                 | `cfg`                                  | `vlie-cfg`      | `flow_diagnostics` / `file_flow_diagnostics`                  |
 | `ModuleGraph`         | `module_graph`                         | `vlie-analysis` | `module_diagnostics`                                          |
 
+The workspace module graph reads structural descriptor and package
+projections. Descriptor trivia and source body edits preserve its
+memoized declaration facts, while compilation diagnostics consume the
+package-independent descriptor catalog (see `SPC-0630`).
+
 ### Three analysis tiers
 
 | Tier              | Walks                                                            | Check trait                | Visitor                                  | Context                                               | Crate / Query                                                                  |
@@ -135,26 +140,28 @@ as qualifiers (`REQ-2901`):
   `WalkEvent::{Enter(SyntaxNode), Exit(TraversalFrame)}` stack (matching
   `SPC-0480`), dispatching by `interested_kinds` to `SyntaxCheck::visit`
   / `visit_with_context` and skipping configurable checks disabled via
-  `SyntaxCheck::codes`. `REQ-2913` is enforced at compile time:
+  their declared `codes`. `REQ-2913` is enforced at compile time:
   `crates/vlie-parser/Cargo.toml` depends only on `vlie-common` and
   `vlie-salsa` (no resolution, declaration, HIR, or inference crates)
   and `SyntaxCheck::visit`/`visit_with_context` receive no `&dyn Db`.
 - **Semantic analysis (`crates/vlie-analysis/src/semantic.rs`)**:
   Instantiates per-language `builtin_semantic_checks(language)` visitors
-  (`java::checks` / `kotlin::checks`), builds a kind-indexed `Dispatch`
-  table (`universal` + `by_kind`), walks `cx.cst_root.descendants` once
-  calling `visit`, then calls `finish` on every visitor.
-  `SemanticContext` exposes `db`, `file`, `language`, `view`
-  (`ClassViewKey`), `check_enabled`, `type_decl`, `functions` (for the
-  checks that read lowered bodies without inference, such as constant
-  folding), `cst_root`, `import_map`, `resolve_type_ref_at` (with
-  enclosing class/type-parameter scoping), `lexical_type_declaration`
-  (source identity for members of local and anonymous classes), and
-  `member_type_is_ambiguous`. Under `REQ-2912`, semantic checks read
-  declarations, resolution, and declaration-level type helpers
-  (`SubtypeChecker`, `parameterized_supertypes`, `direct_supertypes`,
-  `MemberParameters`, `ReturnSubstitution`, `TypePrinter`,
-  `potentially_ambiguous`, `parameterized_collisions`,
+  (`java::checks` / `kotlin::checks`). Every registered Kotlin semantic
+  diagnostic code has one check owner, verified by
+  `kotlin_semantic_codes_have_unique_owners`. The driver builds a
+  kind-indexed `Dispatch` table (`universal` + `by_kind`), walks
+  `cx.cst_root.descendants` once calling `visit`, then calls `finish` on
+  every visitor. `SemanticContext` exposes `db`, `file`, `language`,
+  `view` (`ClassViewKey`), `check_enabled`, `type_decl`, `functions`
+  (for the checks that read lowered bodies without inference, such as
+  constant folding), `cst_root`, `import_map`, `resolve_type_ref_at`
+  (with enclosing class/type-parameter scoping),
+  `lexical_type_declaration` (source identity for members of local and
+  anonymous classes), and `member_type_is_ambiguous`. Under `REQ-2912`,
+  semantic checks read declarations, resolution, and declaration-level
+  type helpers (`SubtypeChecker`, `parameterized_supertypes`,
+  `direct_supertypes`, `MemberParameters`, `ReturnSubstitution`,
+  `TypePrinter`, `potentially_ambiguous`, `parameterized_collisions`,
   `inherited_interface_conflicts`, `erased_parameter_names`) rather than
   body `inference`, because calling `vlie_infer::inference` inside
   file-level `semantic_diagnostics` ties every semantic check to every
@@ -174,15 +181,19 @@ as qualifiers (`REQ-2901`):
   (`builtin_hir_checks(language)`: Java `DivisionByZero`, and the Kotlin
   `DivisionByZero`, `EmptyRange` and `TrimMarginBlankPrefix` checks of
   `SPC-1932`, and `KotlinOptInUsageCheck` of `SPC-1660`) gets a
-  `HirContext` over `Body`, `BodySourceMap`, and `InferenceResult`
-  (without `BodyScopes`, `Cfg`, or `check_enabled` accessors), and every
-  applicable `HirVisitor` is driven in one non-recursive walk via
-  `vlie_hir::walk_body`. `HirContext` exposes `db`, `func`, `file`,
-  `language`, `body`, `expr`, `stmt`, `type_of` (applying
+  `HirContext` over `Body`, `BodySourceMap`, `BodyScopes`, and
+  `InferenceResult`, and every applicable `HirVisitor` is driven in one
+  non-recursive walk via `vlie_hir::walk_body`. `HirContext` is the
+  built-in Layer 2 facade over a finished body model (no separate
+  `SemanticModel` type exists) and exposes `db`, `func`, `file`,
+  `language`, `check_enabled` (delegating to
+  `vlie_salsa::check_enabled`), `body`, `scopes` (`&BodyScopes`), `cfg`
+  (computed lazily once per body walk from the same inputs flow analysis
+  passes to `vlie_cfg::cfg`), `expr`, `stmt`, `type_of` (applying
   `capture_upper_bound`), `call_resolution`, `path_resolution`,
-  `field_resolution`, `inference`, and
-  `expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
-  (`builtin_hir_file_checks(language)`, in
+  `field_resolution`, `inference`, `source_map`, and
+  `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
+  file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per
   file with the `SemanticContext` for the declarations it reads and
   calls `vlie_infer::inference` itself; it carries the rules that
@@ -233,7 +244,11 @@ explicit pattern worklists in `collect_pat_bindings` and
 `pat_is_irrefutable`. The binding walk visits patterns in source order
 and takes the bindings of the first `Or` alternative. The Java capture
 collector uses a task worklist for HIR visits and lambda and guard
-frames, with a separate operand worklist for guard bindings.
+frames, with a separate operand worklist for guard bindings. JPMS
+exported API signature traversal in
+`module_graph/exports_leaks/type_syntax.rs` uses explicit worklists for
+nested class qualifiers, generic arguments, wildcard bounds, and array
+element types, visiting nested type arguments before the enclosing name.
 Definite-assignment reads, effective finality, and declaration
 collection use worklists over nested CFGs (SPC-0620).
 
@@ -284,23 +299,24 @@ flowchart LR
  ALL --> DRV["driver: diagnostics_for / diagnostics_for_streaming / diagnostics_resuming (Serial / Pool)"]
 ```
 
-- **`all_diagnostics(db, file)` (`crates/vlie-analysis/src/lib.rs`)**:
-  Composes the independently memoized stage queries outside Salsa. It
-  combines all seven stage diagnostic streams plus
-  `external::file_diagnostics`, skips source-path-only files, trims
-  ranges, applies javac parser-error parity filtering for Java
-  (`drop_syntax_errors_javac_drops`, `keep_first_use_of_each_feature`,
-  `keep_first_source_path_miss`), drops unresolved-symbol and
-  missing-import-target diagnostics for files and compilation views with
-  incomplete classpaths (catch-all files, convention-detected Maven or
-  Gradle sources in workspaces with no loadable synced model, and synced
-  compilation views whose model is incomplete, while preserving full
-  diagnostics on complete sibling compilation views of the same file,
-  `SPC-0150`), applies file-local source suppressions
-  (`suppression::suppressions`: `@SuppressWarnings`, `@Suppress`,
-  `@file:Suppress`, `@SuppressLint`, `@Deprecated`/`@deprecated`,
-  `// noinspection`, same-line markers, Checkstyle ranges, and XML
-  `tools:ignore`), and sorts results by source range.
+- **`all_diagnostics(db, file)`
+  (`crates/vlie-analysis/src/composition.rs`)**: Composes the
+  independently memoized stage queries outside Salsa. It combines all
+  seven stage diagnostic streams plus `external::file_diagnostics`,
+  skips source-path-only files, trims ranges, applies javac parser-error
+  parity filtering for Java (`drop_syntax_errors_javac_drops`,
+  `keep_first_use_of_each_feature`, `keep_first_source_path_miss`),
+  drops unresolved-symbol and missing-import-target diagnostics for
+  files and compilation views with incomplete classpaths (catch-all
+  files, convention-detected Maven or Gradle sources in workspaces with
+  no loadable synced model, and synced compilation views whose model is
+  incomplete, while preserving full diagnostics on complete sibling
+  compilation views of the same file, `SPC-0150`), applies file-local
+  source suppressions (`suppression::suppressions`: `@SuppressWarnings`,
+  `@Suppress`, `@file:Suppress`, `@SuppressLint`,
+  `@Deprecated`/`@deprecated`, `// noinspection`, same-line markers,
+  Checkstyle ranges, and XML `tools:ignore`), and sorts results by
+  source range.
 - **Batch driver (`crates/vlie-analysis/src/driver.rs`,
   `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three
   kinds of entry point: `diagnostics_for` (used by `vlie check` and

@@ -13,7 +13,7 @@
 //! ones its entry summarizes, in its order.
 
 use rowan::NodeOrToken;
-use text_size::{TextRange, TextSize};
+use text_size::TextRange;
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::ast::java::{ParamList, modifier_annotations};
 use vlie_parser::ast::kotlin::{KtParamList, KtPrimaryConstructor};
@@ -35,22 +35,39 @@ pub fn kotlin_node_annotations(node: &SyntaxNode) -> Box<[crate::Annotation]> {
     annotations.into_boxed_slice()
 }
 
+/// The modifier lists in a Kotlin declaration's prefix, including lists
+/// on either side of a context clause. A type's modifiers can also be
+/// direct children of the declaration, after its signature begins.
+pub(crate) fn kotlin_declaration_modifier_lists(
+    decl: &SyntaxNode,
+) -> impl Iterator<Item = SyntaxNode> {
+    decl.children_with_tokens()
+        .take_while(|part| {
+            part.kind().is_trivia()
+                || matches!(
+                    part.kind(),
+                    SyntaxKind::KT_MODIFIER_LIST | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
+                )
+        })
+        .filter_map(NodeOrToken::into_node)
+        .filter(|node| node.kind() == SyntaxKind::KT_MODIFIER_LIST)
+}
+
 /// The annotation nodes written as modifiers of the declaration `decl`, in
 /// source order: Java `ANNOTATION` nodes, and Kotlin `KT_ANNOTATION_ENTRY`
 /// nodes, one per annotation of a `@[A B]` group. A Java record component
-/// holds its annotations as children of its own, with no modifier list.
+/// holds its declaration annotations before the type, with no modifier
+/// list.
 pub fn annotation_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode> {
     match language {
         Language::Java if decl.kind() == SyntaxKind::RECORD_COMPONENT => decl
             .children()
-            .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
+            .take_while(|c| c.kind() == SyntaxKind::ANNOTATION)
             .collect(),
         Language::Java => modifier_annotations(decl)
             .map(|a| a.syntax().clone())
             .collect(),
-        Language::Kotlin | Language::KotlinScript => decl
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        Language::Kotlin | Language::KotlinScript => kotlin_declaration_modifier_lists(decl)
             .flat_map(|list| list.children())
             .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
             .flat_map(|annotation| annotation.children())
@@ -175,10 +192,14 @@ pub(crate) fn kotlin_body(fun_decl: &SyntaxNode) -> Option<KotlinBody> {
         .filter(|t| t.kind() == SyntaxKind::EQ)
         .last();
     if let Some(eq) = eq {
-        // A full parse's expression body is reported from one byte before
-        // its `=`.
-        let body_start = eq.text_range().start().checked_sub(TextSize::new(1));
-        let body_start = body_start.unwrap_or_else(|| eq.text_range().start());
+        // The diet stub owns the trivia before its `=`. In a full parse
+        // that trivia belongs directly to the function declaration.
+        let mut body_start = eq.text_range().start();
+        let mut previous = eq.prev_sibling_or_token();
+        while let Some(trivia) = previous.filter(|part| part.kind().is_trivia()) {
+            body_start = trivia.text_range().start();
+            previous = trivia.prev_sibling_or_token();
+        }
         let body_end = fun_decl
             .children()
             .find(|c| c.text_range().start() >= eq.text_range().end() && !is_signature(c.kind()))
@@ -243,7 +264,7 @@ mod tests {
     #[test]
     fn java_declarations_find_their_annotations_parameters_and_defaults() {
         let java = "@A(1) class C { @B @D(x = 2) void m(C this, @E int p, int q) {} }\n\
-                    record R(@F int x, int y) {}\n\
+                    record R(@F int x, @H String @G ... y) {}\n\
                     @interface Ann { int v() default 3; String w(); }";
         let root = root(java, Language::Java, ParseMode::Diet);
         let nodes = declaration_nodes(&root, Language::Java);
@@ -266,6 +287,10 @@ mod tests {
         assert_eq!(
             texts(&annotation_nodes(&components[0], Language::Java)),
             ["@F"]
+        );
+        assert_eq!(
+            texts(&annotation_nodes(&components[1], Language::Java)),
+            ["@H"]
         );
         assert!(parameter_nodes(ann, Language::Java).is_empty());
         let default = default_value_node(v, Language::Java).map(|n| texts(&[n]).concat());
@@ -302,6 +327,23 @@ mod tests {
         assert_eq!(default(&parameters[1]), None);
     }
 
+    #[test]
+    fn kotlin_declaration_annotations_exclude_type_modifiers() {
+        let kotlin = "typealias A = @Use () -> Unit\n\
+                      @Decl typealias B = @Use suspend () -> Unit\n\
+                      context(x: Int) @Decl fun f(): @Use () -> Unit = {}";
+        for mode in [ParseMode::Diet, ParseMode::Full] {
+            let root = root(kotlin, Language::Kotlin, mode);
+            let nodes = declaration_nodes(&root, Language::Kotlin);
+            let [a, b, f] = &nodes[..] else {
+                panic!("unexpected declarations: {nodes:?}");
+            };
+            assert!(annotation_nodes(a, Language::Kotlin).is_empty());
+            assert_eq!(texts(&annotation_nodes(b, Language::Kotlin)), ["Decl"]);
+            assert_eq!(texts(&annotation_nodes(f, Language::Kotlin)), ["Decl"]);
+        }
+    }
+
     /// A diet and a full parse give an expression body one range, so a
     /// diagnostic reported at it doesn't depend on which tree read it.
     #[test]
@@ -328,5 +370,23 @@ mod tests {
             &kotlin[usize::from(a.start())..usize::from(a.end())],
             " = listOf(1, 2).sum()"
         );
+
+        for (source, body) in [
+            ("fun f()=1", "=1"),
+            ("fun f()   =1", "   =1"),
+            ("fun f() /* comment */ =1", " /* comment */ =1"),
+            ("fun f(): Τ=1", "=1"),
+        ] {
+            for mode in [ParseMode::Diet, ParseMode::Full] {
+                let root = root(source, Language::Kotlin, mode);
+                let nodes = declaration_nodes(&root, Language::Kotlin);
+                let range = kt_expression_body_range(&nodes[0]).expect("expression body");
+                assert_eq!(
+                    source.get(usize::from(range.start())..usize::from(range.end())),
+                    Some(body),
+                    "{source}, {mode:?}"
+                );
+            }
+        }
     }
 }

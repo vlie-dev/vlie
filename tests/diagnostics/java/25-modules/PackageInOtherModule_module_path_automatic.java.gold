@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=064df6d50174525d compiler.err.package.in.other.module@7:1
+// ===== file: modulepath/auto/pkg/A.java =====
+package pkg; public class A {}
+// ===== file: m/module-info.java =====
+module m { requires auto; }
+// ===== file: m/pkg/C.java =====
+package pkg; class C {}
+//~^ J25016 package-exported-by-automatic-module
+
+## Diagnostics
+  (count: 1)
+J25016    PackageInOtherModule                 Package 'pkg' is also exported by module 'auto', which this module reads. Rename the package, or stop reading 'auto'.  7:1..7:13     "package pkg;"

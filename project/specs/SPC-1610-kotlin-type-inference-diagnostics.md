@@ -266,7 +266,9 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   `override`, whose return type is the overridden function's. An object
   expression's function takes part in K10001 and K10002 as a declared
   one does, and a call of it reads the type its expression body gives
-  it. (REQ-6052)
+  it. The expression body's source range is derived from the current
+  syntax tree, including zero or multiple spaces before the equals token
+  (SPC-0710). (REQ-6052)
 - Message:
   `"Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR

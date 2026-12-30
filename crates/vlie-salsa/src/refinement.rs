@@ -257,4 +257,29 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn cyclic_kmp_depends_on_terminates_and_empty_graph_stays_empty() {
+        let fixture = TestDb::new();
+        let plain = graph(&fixture, &[("app", &[("main", Jvm, &[])])]);
+        let empty = plain.refinement(fixture.db());
+        assert!(empty.is_empty());
+        assert!(empty.ancestors(&id("app", "main")).is_empty());
+        assert!(!empty.covers((&id("app", "main"), Jvm), &id("lib", "commonMain")));
+
+        let cyclic = graph(
+            &fixture,
+            &[("bad", &[("a", Common, &["b"]), ("b", Common, &["a"])])],
+        );
+        let refinement = cyclic.refinement(fixture.db());
+        assert!(!refinement.is_empty());
+        assert_eq!(
+            refinement.ancestors(&id("bad", "a")).as_ref(),
+            &[id("bad", "b")]
+        );
+        assert_eq!(
+            refinement.ancestors(&id("bad", "b")).as_ref(),
+            &[id("bad", "a")]
+        );
+    }
 }

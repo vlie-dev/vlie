@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use vlie_common::SyntaxKind;
-use vlie_hir::{BodyWithSourceMap, CstPtr, Expr, FunctionLoc, ScopeIdx, ScopeKind};
+use vlie_hir::{BodyWithSourceMap, Expr, FunctionLoc, ScopeIdx, ScopeKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
@@ -66,24 +66,30 @@ pub(crate) fn cursor_scope<'db>(
             continue;
         }
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let root_range = body
             .body
             .body_expr
-            .and_then(|root| body.source_map.expr_map_back.get(root))
+            .and_then(|root| body.source_map.expr_source(root))
             .and_then(Option::as_ref)
-            .map(|ptr| ptr.range);
+            .map(|ptr| ptr.file_range(body_base));
         if root_range.is_some_and(|range| !holds(range, at)) {
             continue;
         }
         let innermost = body
             .source_map
-            .expr_map
-            .iter()
+            .expr_sources()
             .filter(|(ptr, expr)| {
-                holds(ptr.range, at)
-                    && (ptr.range.start() < gap.start() || Some(**expr) == body.body.body_expr)
+                holds(ptr.file_range(body_base), at)
+                    && (ptr.file_range(body_base).start() < gap.start()
+                        || Some(**expr) == body.body.body_expr)
             })
-            .filter_map(|(ptr, expr)| Some((ptr.range, *body.scopes.expr_scopes.get(expr)?)))
+            .filter_map(|(ptr, expr)| {
+                Some((
+                    ptr.file_range(body_base),
+                    *body.scopes.expr_scopes.get(expr)?,
+                ))
+            })
             .reduce(|a, b| if inner(&body, b, a) { b } else { a });
         let Some((range, scope)) = innermost else {
             continue;
@@ -94,7 +100,7 @@ pub(crate) fn cursor_scope<'db>(
         {
             continue;
         }
-        let scope = scope_in(&body, (range, scope), root, gap);
+        let scope = scope_in(&body, (range, scope), root, gap, body_base);
         best = Some((range, CursorScope { func, body, scope }));
     }
     best.map(|(_, found)| found)
@@ -156,23 +162,27 @@ fn scope_in<'db>(
     (outer, outer_scope): (TextRange, ScopeIdx<'db>),
     root: &SyntaxNode,
     gap: TextRange,
+    body_base: TextSize,
 ) -> ScopeIdx<'db> {
     let at = gap.end();
     let arm = enclosing_arm(root, outer, gap.start());
     let bounds = arm.as_ref().map_or(outer, SyntaxNode::text_range);
     let inside = |range: TextRange| bounds.contains_range(range) && range != outer;
-    let nodes =
-        || {
-            let exprs =
-                body.source_map.expr_map.iter().filter_map(|(ptr, expr)| {
-                    Some((ptr.range, *body.scopes.expr_scopes.get(expr)?))
-                });
-            let stmts =
-                body.source_map.stmt_map.iter().filter_map(|(ptr, stmt)| {
-                    Some((ptr.range, *body.scopes.stmt_scopes.get(stmt)?))
-                });
-            exprs.chain(stmts).filter(move |(range, _)| inside(*range))
-        };
+    let nodes = || {
+        let exprs = body.source_map.expr_sources().filter_map(|(ptr, expr)| {
+            Some((
+                ptr.file_range(body_base),
+                *body.scopes.expr_scopes.get(expr)?,
+            ))
+        });
+        let stmts = body.source_map.stmt_sources().filter_map(|(ptr, stmt)| {
+            Some((
+                ptr.file_range(body_base),
+                *body.scopes.stmt_scopes.get(stmt)?,
+            ))
+        });
+        exprs.chain(stmts).filter(move |(range, _)| inside(*range))
+    };
     // At a shared start, take the widest node and its outermost scope.
     let next = nodes()
         .filter(|(range, _)| range.start() >= gap.start())
@@ -183,23 +193,22 @@ fn scope_in<'db>(
                 .then_with(|| scope_order(body, *x, *y))
         });
     if let Some((range, scope)) = next {
-        return scope_before(body, outer_scope, scope, range);
+        return scope_before(body, outer_scope, scope, range, body_base);
     }
     // Labels are lowered before the switch statements. A label constant
     // alone therefore cannot tell us which declarations reached this case.
     let carried = arm
         .as_ref()
         .filter(|node| node.kind() == SyntaxKind::SWITCH_CASE)
-        .and_then(|case| carried_declarations(body, case));
+        .and_then(|case| carried_declarations(body, case, body_base));
     let declared = declaring_scopes(body);
     // The last node before it, the outermost of those ending together; a
     // binding counts as a node lowered in the scope that declares it.
     let bindings = body
         .source_map
-        .binding_names
-        .iter()
+        .binding_name_ranges_at(body_base)
         .filter_map(|(binding, range)| {
-            Some((*range, *declared.get(&binding)?)).filter(|(range, _)| inside(*range))
+            Some((range, *declared.get(&binding)?)).filter(|(range, _)| inside(*range))
         });
     let last = nodes()
         .chain(bindings)
@@ -222,7 +231,7 @@ fn scope_in<'db>(
                 && data
                     .bindings
                     .iter()
-                    .any(|&id| body.source_map.binding_name_range(id) == Some(range))
+                    .any(|&id| body.source_map.binding_name_range_at(id, body_base) == Some(range))
             {
                 return scope;
             }
@@ -241,8 +250,8 @@ fn scope_in<'db>(
                 })
                 .map(|n| n.text_range())
                 .filter(|r| inside(*r) && r.end() <= at);
-            let before = scope_before(body, outer_scope, scope, range);
-            scope_after(body, before, range, declaration)
+            let before = scope_before(body, outer_scope, scope, range, body_base);
+            scope_after(body, before, range, declaration, body_base)
         }
         None => carried.unwrap_or(outer_scope),
     }
@@ -254,15 +263,15 @@ fn scope_in<'db>(
 fn carried_declarations<'db>(
     body: &BodyWithSourceMap<'db>,
     case: &SyntaxNode,
+    body_base: TextSize,
 ) -> Option<ScopeIdx<'db>> {
     let switch = case.parent()?.parent()?;
-    let ptr = CstPtr::new(switch.text_range(), switch.kind());
-    let expr = body.source_map.expr_map.get(&ptr)?;
-    let Expr::Match { arms, .. } = &body.body.exprs[*expr] else {
+    let expr = body.source_map.expr_for_node(&switch, body_base)?;
+    let Expr::Match { arms, .. } = &body.body.exprs[expr] else {
         return None;
     };
     arms.iter().rev().find_map(|arm| {
-        let keyword = body.source_map.statement_keywords.get(&arm.body)?;
+        let keyword = body.source_map.statement_keyword_at(&arm.body, body_base)?;
         if keyword.start() >= case.text_range().start() {
             return None;
         }
@@ -271,7 +280,7 @@ fn carried_declarations<'db>(
         (data.kind == ScopeKind::Declaration
             && data.bindings.iter().any(|&id| {
                 body.source_map
-                    .binding_name_range(id)
+                    .binding_name_range_at(id, body_base)
                     .is_some_and(|name| name.end() <= case.text_range().start())
             }))
         .then_some(scope)
@@ -286,6 +295,7 @@ fn scope_before<'db>(
     outer: ScopeIdx<'db>,
     mut scope: ScopeIdx<'db>,
     node: TextRange,
+    body_base: TextSize,
 ) -> ScopeIdx<'db> {
     while scope != outer
         && body.scopes.encloses(outer, scope)
@@ -308,7 +318,7 @@ fn scope_before<'db>(
         let first = data
             .bindings
             .iter()
-            .filter_map(|&id| body.source_map.binding_name_range(id))
+            .filter_map(|&id| body.source_map.binding_name_range_at(id, body_base))
             .min_by_key(|name| name.start());
         if !first.is_some_and(|name| node.contains_range(name)) {
             break;
@@ -327,6 +337,7 @@ fn scope_after<'db>(
     mut scope: ScopeIdx<'db>,
     node: TextRange,
     declaration: Option<TextRange>,
+    body_base: TextSize,
 ) -> ScopeIdx<'db> {
     while let Some((opened, _)) = body.scopes.iter().find(|(_, data)| {
         if data.parent() != Some(scope) {
@@ -340,9 +351,8 @@ fn scope_after<'db>(
         };
         data.bindings.iter().any(|&binding| {
             body.source_map
-                .binding_names
-                .get(binding)
-                .is_some_and(|name| range.contains_range(*name))
+                .binding_name_range_at(binding, body_base)
+                .is_some_and(|name| range.contains_range(name))
         })
     }) {
         scope = opened;

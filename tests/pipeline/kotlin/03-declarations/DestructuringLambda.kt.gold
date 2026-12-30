@@ -249,7 +249,8 @@ KT_SOURCE_FILE
                 WHITESPACE " "
                 L_PAREN "("
                 KT_DESTRUCTURING_COMPONENT
-                  KT_VAL_KW "val"
+                  KT_MODIFIER_LIST
+                    KT_VAL_KW "val"
                   KT_NAME
                     WHITESPACE " "
                     IDENT "a"

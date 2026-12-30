@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use crate::{LibrarySymbol, SymbolKind};
 use vlie_salsa::{Language, TestDb};
 
 #[test]
@@ -353,4 +354,57 @@ fn local_class_targets_round_trip_at_the_name() {
         let nav = def_target(db, &declaration).unwrap();
         assert!(crate::navigation::declaration_for_target(db, &nav) == Some(declaration));
     }
+}
+
+#[test]
+fn default_package_target_has_no_leading_slash_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = crate::library_jar::library_jar(dir.path(), "Solo", &[("run", "()V")]);
+    let mut db = TestDb::new();
+    db.add_java("class User {}");
+    db.seal_workspace();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![jar].into());
+    db.db_mut().set_classpath(classpath);
+    let db = db.db();
+    let ty = resolve_target(db, "Solo").unwrap();
+    let ty_forms = forms(db, ty);
+    assert!(
+        ty_forms.iter().all(|form| !form.starts_with('/')),
+        "{ty_forms:?}"
+    );
+    assert_eq!(canonical_target(db, ty).unwrap(), "Solo");
+
+    let method = resolve_target(db, "Solo#run").unwrap();
+    let method_forms = forms(db, method);
+    assert!(
+        method_forms.iter().all(|form| !form.starts_with('/')),
+        "{method_forms:?}"
+    );
+    assert_eq!(canonical_target(db, method).unwrap(), "Solo#run");
+}
+
+#[test]
+fn indexed_declarations_fallback_ignores_workspace_and_is_deterministic() {
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "one/Util.kt",
+        "@file:JvmName(\"Util\")\npackage p\nfun helper() = 1\n",
+        Language::Kotlin,
+    );
+    db.add_file_at(
+        "two/Util.kt",
+        "@file:JvmName(\"Util\")\npackage p\nfun helper() = 2\n",
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let symbol = LibrarySymbol {
+        name: "helper".into(),
+        container: "p".into(),
+        fqn: "p.helper".into(),
+        kind: SymbolKind::Function,
+    };
+    // Workspace declarations with the same qualified name must not leak into
+    // the library-index fallback.
+    assert!(library::indexed_declarations(db, &symbol).is_empty());
 }

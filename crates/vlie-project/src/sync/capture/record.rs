@@ -18,13 +18,16 @@ pub const CAPTURED_VERSION: u32 = 1;
 /// `.vlie/captured.json` holds them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CapturedModel {
+    /// The format of the record, [`CAPTURED_VERSION`].
     pub version: u32,
     /// The sync that captured them, the model's `synced_at`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub synced_at: Option<String>,
+    /// The compilations that reported or generated anything.
     #[serde(default)]
     pub compilations: Vec<CapturedCompilation>,
-    /// Why the capture was off for some or all of the sync's compilations:
+    /// Each distinct reason the capture was off for some or all of the
+    /// sync's compilations:
     /// the plugin couldn't be built, or it turned itself off on a javac
     /// whose internals it doesn't know. Empty when every compilation was
     /// captured.
@@ -47,11 +50,9 @@ impl CapturedModel {
         if self.off.is_empty() {
             return None;
         }
-        let mut reasons = self.off.clone();
-        reasons.dedup();
         Some(format!(
             "the build's javac diagnostics were not captured: {}",
-            reasons.join("; ")
+            self.off.join("; ")
         ))
     }
 
@@ -96,6 +97,7 @@ pub struct CapturedCompilation {
     /// The processors `-processor` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub processors: Vec<String>,
+    /// What javac reported, in its order.
     #[serde(default)]
     pub diagnostics: Vec<CapturedDiagnostic>,
     /// The class files the compilation's processors generated, which javac
@@ -138,6 +140,7 @@ pub struct CapturedDiagnostic {
     /// (`vlie_common::ContentHash`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_hash: Option<String>,
+    /// The message, bounded and free of control characters.
     pub message: String,
     /// The processor whose call reported it, by binary name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,12 +152,14 @@ fn is_zero(n: &u32) -> bool {
 }
 
 /// Writes `model` as the project's `.vlie/captured.json`.
-pub fn write_captured(root: &Path, model: &CapturedModel) -> Option<()> {
+///
+/// # Errors
+/// What making the directory or writing the file gives.
+pub fn write_captured(root: &Path, model: &CapturedModel) -> std::io::Result<()> {
     let path = root.join(".vlie").join(CAPTURED_FILE);
     vlie_common::fs::write_atomic(&path, |file| {
         serde_json::to_writer_pretty(file, model).map_err(std::io::Error::other)
     })
-    .ok()
 }
 
 /// Removes `.vlie/captured.json` under `root`, if there is one.

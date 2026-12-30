@@ -1,0 +1,47 @@
+## Source
+//! cst: both
+private const val A = "x"
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_MODIFIER_LIST
+      IDENT "private"
+      WHITESPACE " "
+      IDENT "const"
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    WHITESPACE " "
+    EQ "="
+    KT_STRING_TEMPLATE_EXPR
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\""
+      STRING_TEMPLATE_PART "x"
+      STRING_TEMPLATE_END "\""
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_MODIFIER_LIST
+      IDENT "private"
+      WHITESPACE " "
+      IDENT "const"
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    WHITESPACE " "
+    EQ "="
+    KT_STRING_TEMPLATE_EXPR
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\""
+      STRING_TEMPLATE_PART "x"
+      STRING_TEMPLATE_END "\""
+
+## CST Diet diagnostics (count: 0)

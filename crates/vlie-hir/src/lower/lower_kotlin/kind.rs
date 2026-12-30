@@ -30,6 +30,8 @@ pub(super) fn kt_type_ref(node: &SyntaxNode) -> TypeRef {
     vlie_def::kotlin_type_ref(node)
 }
 
+/// The type written after `node`'s own colon. A missing type is an error
+/// type, so nothing infers a type in its place; no colon gives `None`.
 pub(super) fn kt_type_after_colon(node: &SyntaxNode) -> Option<TypeRef> {
     let mut past_colon = false;
     for child in node.children_with_tokens() {
@@ -37,13 +39,15 @@ pub(super) fn kt_type_after_colon(node: &SyntaxNode) -> Option<TypeRef> {
             rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::COLON => {
                 past_colon = true;
             }
-            rowan::NodeOrToken::Node(n) if past_colon && is_kt_type(n.kind()) => {
+            rowan::NodeOrToken::Node(n)
+                if past_colon && (is_kt_type(n.kind()) || n.kind() == SyntaxKind::ERROR) =>
+            {
                 return Some(kt_type_ref(&n));
             }
             _ => {}
         }
     }
-    None
+    past_colon.then_some(TypeRef::Error)
 }
 
 /// The type arguments written in `node`'s own `KT_TYPE_ARG_LIST`.

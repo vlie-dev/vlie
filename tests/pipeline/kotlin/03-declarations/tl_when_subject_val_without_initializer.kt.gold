@@ -3,7 +3,7 @@ fun f() { when (val y: Any) { else -> 1 } }
 
 ## Diagnostics
   (count: 1)
-K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  1:17..1:27    "val y: Any"
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  1:17..1:20    "val"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

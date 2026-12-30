@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-/// Maps between byte offsets and line/column positions.
-///
-/// Built during lexing as a zero-cost side-effect. Provides O(log n)
-/// offset ↔ line/column conversion needed by every LSP request.
+//! The line starts of a text.
+
+/// Maps between byte offsets and line/column positions of one text, with one
+/// binary search for each offset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineIndex {
     /// Byte offset of the start of each line. `line_starts[0] == 0` always.
@@ -38,33 +38,38 @@ impl LineIndex {
         (line as u32, col)
     }
 
-    /// Convert (line, column) → byte offset.
-    pub fn offset(&self, line: u32, col: u32) -> u32 {
-        self.line_starts[line as usize] + col
-    }
-
     /// Number of lines in the file.
     pub fn line_count(&self) -> u32 {
         self.line_starts.len() as u32
     }
 
     /// Byte offset of a line's start.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `line >= self.line_count()`.
     pub fn line_start(&self, line: u32) -> u32 {
         self.line_starts[line as usize]
     }
 
-    /// Convert byte column to UTF-16 column for LSP responses.
+    /// Convert byte column to UTF-16 column for LSP responses. A column that
+    /// ends no character of `source` comes back as it is.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `line >= self.line_count()`.
     pub fn to_utf16_col(&self, source: &str, line: u32, byte_col: u32) -> u32 {
-        let line_start = self.line_starts[line as usize] as usize;
-        let end = line_start + byte_col as usize;
-        if end > source.len() {
-            return byte_col;
-        }
-        let slice = &source[line_start..end];
-        slice.encode_utf16().count() as u32
+        let start = self.line_start(line) as usize;
+        source
+            .get(start..start + byte_col as usize)
+            .map_or(byte_col, |before| before.encode_utf16().count() as u32)
     }
 
     /// Convert UTF-16 column (from LSP request) to byte column.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `line >= self.line_count()`.
     pub fn from_utf16_col(&self, source: &str, line: u32, utf16_col: u32) -> u32 {
         let line_start = self.line_starts[line as usize] as usize;
         let line_text = &source[line_start..];
@@ -128,13 +133,6 @@ mod tests {
     }
 
     #[test]
-    fn offset_roundtrip() {
-        let idx = LineIndex::new("ab\ncd\nef");
-        assert_eq!(idx.offset(1, 1), 4); // 'd'
-        assert_eq!(idx.line_col(4), (1, 1));
-    }
-
-    #[test]
     fn utf16_col_ascii() {
         let source = "hello";
         let idx = LineIndex::new(source);
@@ -150,5 +148,8 @@ mod tests {
         assert_eq!(idx.to_utf16_col(source, 0, 5), 3); // a=1 + 😀=2 = 3 UTF-16 units
         // UTF-16 col 3 → byte col 5
         assert_eq!(idx.from_utf16_col(source, 0, 3), 5);
+        // A column inside the character or past the text has no conversion.
+        assert_eq!(idx.to_utf16_col(source, 0, 2), 2);
+        assert_eq!(idx.to_utf16_col(source, 0, 9), 9);
     }
 }

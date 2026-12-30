@@ -270,6 +270,17 @@ pub(crate) fn remove_folder(state: &mut ServerState, root: &Path) {
 }
 
 fn start_sync(state: &mut ServerState, root: PathBuf) {
+    if !state.roots.contains(&root) {
+        return;
+    }
+    if !state.is_folder_trusted(&root) {
+        let refusal = vlie_project::untrusted_refusal(&root);
+        window::log_error(
+            &state.client,
+            format!("project sync of {} refused: {refusal}", root.display()),
+        );
+        return;
+    }
     let title = format!("Syncing {}", root.display());
     let generation = state.syncs.start(root.clone());
     window::start_progress(state, &title, Sync { root, generation });
@@ -399,6 +410,12 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
     );
     router.event::<ProgressReady<Sync>>(|state, ProgressReady { progress, work }| {
         let Sync { root, generation } = work;
+        // The progress request may have outlived the folder or this
+        // generation of its sync. Do not start a superseded build.
+        if state.syncs.running.get(&root) != Some(&generation) {
+            progress.end("Cancelled");
+            return ControlFlow::Continue(());
+        }
         let trust_policy = state.client_trust;
         let trust_config_dir = state.trust_config_dir.clone();
         let capture_mode =
@@ -538,6 +555,14 @@ mod tests {
         let second = syncs.start(PathBuf::from("/w/a"));
         assert_eq!(syncs.end(Path::new("/w/a"), first, true), Ended::Superseded);
         assert_eq!(syncs.end(Path::new("/w/a"), second, true), Ended::Reload);
+    }
+
+    #[test]
+    fn a_delayed_sync_acceptance_cannot_start_after_folder_removal() {
+        let mut state = ServerState::for_test();
+        let root = PathBuf::from("/w/removed");
+        start_sync(&mut state, root);
+        assert!(!state.syncs.in_flight());
     }
 
     /// REQ-8698: a model with a failed build is reported with each failed

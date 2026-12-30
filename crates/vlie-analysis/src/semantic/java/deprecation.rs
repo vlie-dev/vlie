@@ -349,9 +349,9 @@ impl SemanticVisitor for DeprecatedAnnotationElementVisitor {
         if elements.is_empty() {
             return;
         }
-        let Some(tid) = super::annotations::annotation_type_ref(node).and_then(|r| {
-            cx.resolve_type_ref_at(&super::annotations::annotation_scope_anchor(node), &r)
-        }) else {
+        let Some(tid) = super::annotations::annotation_type_ref(node)
+            .and_then(|r| cx.resolve_type_ref_at(node, &r))
+        else {
             return;
         };
         let decl = cx.type_decl(tid);

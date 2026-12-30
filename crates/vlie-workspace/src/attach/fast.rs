@@ -312,7 +312,7 @@ pub(super) fn apply_fast_attach<D: Db>(
             vfs.intern_file_with_id(&target_path, file.language, Some(file.file_id))
         };
         vfs.install(file_id, file.read);
-        if !file.interned.has_item_tree() {
+        if !file.interned.has_item_tree(vfs.file_path(file_id)) {
             uncached_files.push(file_id);
         }
         let shared = Some(file.interned.shared_content());

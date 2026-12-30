@@ -12,9 +12,11 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs,
-  tests/it/daemon/management.rs, crates/vlie-workspace/tests/changes.rs,
-  crates/vlie-workspace/src/bootstrap/layout.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
+  crates/vlie-workspace/src/lib.rs, tests/it/daemon/management.rs,
+  crates/vlie-workspace/tests/changes.rs]
 
 Workspace bootstrap MUST analyze every recognized source file under the
 workspace root, including files that neither the synced project model
@@ -51,10 +53,13 @@ module, the check MUST NOT report a diagnostic.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/completeness.rs,
-  crates/vlie-workspace/src/lib.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-workspace/src/bootstrap/layout.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs, tests/it/smoke.rs]
+  crates/vlie-project/src/sync/nested/ownership_tests.rs,
+  crates/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/generator_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
+  crates/vlie-workspace/src/lib.rs, tests/it/smoke.rs]
 
 When a file's owning module was discovered only by the workspace-root
 catch-all, was detected by convention for a Maven or Gradle workspace
@@ -74,8 +79,9 @@ continue to report them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs,
-  crates/vlie-def/src/decl_queries.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
+  crates/vlie-def/src/decl_queries/tests/classpath.rs,
+  crates/vlie-workspace/src/lib.rs, tests/it/smoke.rs]
 
 For a file marked classpath-incomplete, the analyzer MUST still report
 syntax, structural, and non-classpath semantic diagnostics.
@@ -98,7 +104,9 @@ The classpath-incomplete suppression MUST apply identically to
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
+  crates/vlie-workspace/src/lib.rs]
 
 The workspace bootstrap MUST retain each of two byte-identical source
 files whenever their location gives them distinct semantic meaning: two
@@ -122,7 +130,10 @@ dropping an identical descriptor would hide both diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/src/lib.rs]
 
 When Vlie cannot read the runtime image of the Java Development Kit
 (JDK) named by a compilation's toolchain, Vlie MUST report a warning
@@ -138,7 +149,10 @@ errors on standard platform classes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/src/lib.rs]
 
 When Vlie cannot read the runtime image of the Java Development Kit
 (JDK) named by a compilation's toolchain, the compilation MUST fall back
@@ -156,8 +170,9 @@ class into an error.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [ tests/it/smoke.rs, tests/it/base_overlay.rs,
+- tests: [tests/it/smoke.rs, tests/it/base_overlay.rs,
   crates/vlie-def/src/persist/tests.rs,
+  crates/vlie-def/tests/warm_types.rs,
   crates/vlie-store/tests/processes.rs,
   crates/vlie-store/src/references/tests.rs,
   crates/vlie-store/src/reclaim/tests.rs,
@@ -173,7 +188,7 @@ class into an error.
   crates/vlie-workspace/src/ref_overlay/tests.rs,
   crates/vlied/src/daemon/host.rs,
   crates/vlied/src/daemon/root_watch.rs,
-  crates/vlied/tests/it/worktrees.rs, tests/it/daemon/worktrees.rs, ]
+  crates/vlied/tests/it/worktrees.rs, tests/it/daemon/worktrees.rs]
 
 Vlie MUST share immutable stub, bytecode, and build-fingerprint caches
 across sibling Git worktrees via content-addressed storage keyed by

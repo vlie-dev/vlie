@@ -36,7 +36,7 @@ impl HirFileCheck for InapplicableOperatorModifier {
         "KotlinInapplicableOperatorModifier"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::KInapplicableOperatorModifier]
     }
 

@@ -11,8 +11,9 @@ fun test() {
 }
 
 ## Diagnostics
-  (count: 3)
+  (count: 4)
 K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  2:13..2:20    "package"
+K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  6:25..6:27    "in"
 K06004    KUnresolvedReference                 Unresolved reference 'foo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:13..7:16    "foo"
 K06004    KUnresolvedReference                 Unresolved reference 'bar'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  8:13..8:16    "bar"
 

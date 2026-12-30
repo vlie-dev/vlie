@@ -29,7 +29,14 @@ ReifiedWithoutInline.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsNotAllowed_type-parameter-head.kt,
+  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_annotation_before_variance.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_second_name.kt,
+  tests/diagnostics/kotlin/01-syntax/ListElementsAfterMissingComma.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeArgumentList_missing_argument.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ForbiddenOuterArgumentsReportOnce.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NonInnerClassTypeParameterScopeArityIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsNotAllowed_type-parameter-head.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_non-generic-recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_unknown-head.kt,
@@ -38,7 +45,10 @@ ReifiedWithoutInline.
 
 When a written Kotlin type whose base resolves supplies a number of type
 arguments different from the base's declared type parameters, the
-semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
+semantic analysis MUST report K09002 WrongNumberOfTypeArguments when
+those arguments are permitted. An outer class's forbidden arguments
+before a non-`inner` nested class are diagnosed by K09003 alone for the
+arity condition.
 
 ## REQ-6003
 
@@ -51,6 +61,10 @@ semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_outer-class-type-arguments.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsNotAllowed_type-parameter-head.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsNotAllowed_generic-head.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/QuotedTypeParameterArity.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NonInnerClassTypeParameterScopeIsClean.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ForbiddenOuterArgumentsReportOnce.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_invariant_inner_extension_receivers.kt]
 
 When Kotlin type arguments are written on a type parameter, the semantic
@@ -95,7 +109,8 @@ LocalVariableWithTypeParameters.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_binary-bound.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_binary-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_class-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_in-where-clause.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_on-second-arg.kt,
@@ -132,7 +147,8 @@ analysis MUST report K09007 ProjectionConflict.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_binary-bounds.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_binary-bounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_two-class-bounds-among-multiple-type-params.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_two-class-bounds-on-class-type-param.kt,
@@ -150,7 +166,8 @@ ConflictingUpperBounds.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_direct-cyclic-type-parameter-bound.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_direct-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_indirect-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_self-cyclic-type-parameter-bound.kt]
@@ -182,7 +199,8 @@ report K09010 NameInConstraintIsNotATypeParameter.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_bounded-by-type-parameter-with-additional-bound.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_bounded-by-type-parameter-with-additional-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_bounded-by-type-parameter-with-additional-interface-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_class-bounded-by-type-parameter-with-additional-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_recovery.kt]
@@ -198,7 +216,8 @@ BoundedByTypeParameterWithAdditionalBounds.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_among-multiple-bounds.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericExtensionBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_among-multiple-bounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_on-class.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_on-function.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_recovery.kt]
@@ -214,7 +233,8 @@ UpperBoundIsExtensionFunctionType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_nullable-type-argument-to-k-class-on-property.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_nullable-type-argument-to-k-class-on-property.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_nullable-type-argument-to-k-class-via-import.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_nullable-type-argument-to-k-class.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_recovery.kt,
@@ -246,8 +266,8 @@ TypeParameterInCatchClause.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_continues-after-companion-receiver.kt,
+- tests: [crates/vlie-analysis/src/semantic/kotlin/mod.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_continues-after-companion-receiver.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_own-type-parameter.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-extension-property-receiver-is-outer-type-param.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-extension-receiver-is-outer-type-param.kt,
@@ -257,12 +277,15 @@ TypeParameterInCatchClause.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-object-shadows-outer-type-param.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-typealias-shadows-outer-type-param.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_unrelated-own-type-param.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowsOuterTypeParamIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_factory-object-expression-override.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_local-extension-in-companion-method.kt]
 
 When an extension function or property in a Kotlin companion object has
 the outer class's type parameter as its receiver type, the semantic
-analysis MUST report K09015 CompanionExtensionReceiverIsTypeParameter.
+analysis MUST report K09015 CompanionExtensionReceiverIsTypeParameter. A
+nearer type parameter, classifier, or typealias in scope with the same
+name shadows the outer parameter and does not trigger this diagnostic.
 
 ## REQ-6016
 
@@ -290,9 +313,15 @@ a `reified` type parameter MUST NOT be reported.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ExpansiveInheritance_doubled-self-reference-via-interface.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedDirectSelfSupertypeReportsCycleOnly.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericInheritance.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ExpansiveInheritance_doubled-self-reference-via-interface.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ExpansiveInheritance_doubled-self-reference-via-superclass.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ExpansiveInheritance_recovery.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TransparentTypeArgumentsDoNotGrow.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/QualifiedSelfReferenceIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/QualifiedNamesakeIsClean.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/FunctionSupertypeExpansionIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ExpansiveInheritance_triple-nested-self-reference.kt]
 
 When a Kotlin class's supertype clause references the class itself with
@@ -300,7 +329,10 @@ one of its type parameters wrapped in a further type application, the
 semantic analysis MUST report K09017 ExpansiveInheritance. The analyzer
 MUST NOT report K09017 for the curiously recurring generic pattern where
 the type parameter is passed without further wrapping, such as
-`abstract class Node<T>: Comparable<Node<T>>`.
+`abstract class Node<T>: Comparable<Node<T>>`. Annotations, projections,
+and definitely-non-null wrappers alone do not add a type application. A
+classifier qualifier that binds an inner class's captured parameters is
+part of the inner class application.
 
 ## REQ-6041
 

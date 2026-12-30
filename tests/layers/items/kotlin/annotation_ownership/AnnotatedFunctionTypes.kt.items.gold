@@ -1,0 +1,526 @@
+## Source
+@Target(AnnotationTarget.VALUE_PARAMETER)
+annotation class Decl
+@Target(AnnotationTarget.TYPE)
+annotation class Use
+
+typealias Callback = @Use () -> Unit
+typealias SuspendedCallback = @Use suspend () -> Unit
+typealias ParameterCallback = (@Use Int) -> Unit
+typealias NamedParameter = (@Decl value: @Use Int) -> Unit
+
+@Target(AnnotationTarget.TYPEALIAS, AnnotationTarget.FUNCTION)
+annotation class Signature
+@Signature typealias DeclaredCallback = @Use () -> Unit
+context(value: Int)
+@Signature fun callback(): @Use () -> Unit = {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Decl",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "VALUE_PARAMETER",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "Use",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "TYPE",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Name(
+                    "Callback",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Annotated {
+                    annotations: [
+                        Annotation {
+                            name: Name(
+                                "Use",
+                            ),
+                            qualifier: None,
+                            arguments: [],
+                            use_site: None,
+                        },
+                    ],
+                    outward: 0,
+                    inner: Function {
+                        context: [],
+                        receiver: None,
+                        params: [],
+                        ret: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Unit",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        suspend: false,
+                        nullable: NotNull,
+                    },
+                },
+                annotations: [],
+            },
+        ),
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Name(
+                    "SuspendedCallback",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Annotated {
+                    annotations: [
+                        Annotation {
+                            name: Name(
+                                "Use",
+                            ),
+                            qualifier: None,
+                            arguments: [],
+                            use_site: None,
+                        },
+                    ],
+                    outward: 0,
+                    inner: Function {
+                        context: [],
+                        receiver: None,
+                        params: [],
+                        ret: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Unit",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        suspend: true,
+                        nullable: NotNull,
+                    },
+                },
+                annotations: [],
+            },
+        ),
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Name(
+                    "ParameterCallback",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Function {
+                    context: [],
+                    receiver: None,
+                    params: [
+                        Annotated {
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "Use",
+                                    ),
+                                    qualifier: None,
+                                    arguments: [],
+                                    use_site: None,
+                                },
+                            ],
+                            outward: 0,
+                            inner: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Int",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        },
+                    ],
+                    ret: Named {
+                        qualifier: [],
+                        name: Name(
+                            "Unit",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                    suspend: false,
+                    nullable: NotNull,
+                },
+                annotations: [],
+            },
+        ),
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    5,
+                ),
+                name: Name(
+                    "NamedParameter",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Function {
+                    context: [],
+                    receiver: None,
+                    params: [
+                        Annotated {
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "Use",
+                                    ),
+                                    qualifier: None,
+                                    arguments: [],
+                                    use_site: None,
+                                },
+                            ],
+                            outward: 0,
+                            inner: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Int",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        },
+                    ],
+                    ret: Named {
+                        qualifier: [],
+                        name: Name(
+                            "Unit",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                    suspend: false,
+                    nullable: NotNull,
+                },
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    6,
+                ),
+                name: Some(
+                    Name(
+                        "Signature",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "TYPEALIAS",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "FUNCTION",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    7,
+                ),
+                name: Name(
+                    "DeclaredCallback",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Annotated {
+                    annotations: [
+                        Annotation {
+                            name: Name(
+                                "Use",
+                            ),
+                            qualifier: None,
+                            arguments: [],
+                            use_site: None,
+                        },
+                    ],
+                    outward: 0,
+                    inner: Function {
+                        context: [],
+                        receiver: None,
+                        params: [],
+                        ret: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Unit",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        suspend: false,
+                        nullable: NotNull,
+                    },
+                },
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Signature",
+                        ),
+                        qualifier: None,
+                        arguments: [],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    8,
+                ),
+                name: Name(
+                    "callback",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: Some(
+                    Annotated {
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Use",
+                                ),
+                                qualifier: None,
+                                arguments: [],
+                                use_site: None,
+                            },
+                        ],
+                        outward: 0,
+                        inner: Function {
+                            context: [],
+                            receiver: None,
+                            params: [],
+                            ret: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Unit",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                            suspend: false,
+                            nullable: NotNull,
+                        },
+                    },
+                ),
+                receiver_type: None,
+                context_params: [
+                    ParamItem {
+                        name: Name(
+                            "value",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Int",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Signature",
+                        ),
+                        qualifier: None,
+                        arguments: [],
+                        use_site: None,
+                    },
+                ],
+                has_body: true,
+                has_expression_body: true,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

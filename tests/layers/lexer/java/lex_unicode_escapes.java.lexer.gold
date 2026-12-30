@@ -1,0 +1,35 @@
+## Source
+\u0070ublic \uuuu0063lass \u002f\u002f hello
+\u0022hello\u0022 \u0061\u0062\u0063! a\u000Ab
+\uD801\uDC00 \u005c\u0041 \\\u0041
+
+## Lexer
+PUBLIC_KW                   11  "\u0070ublic"
+WHITESPACE                   1  " "
+CLASS_KW                    13  "\uuuu0063lass"
+WHITESPACE                   1  " "
+LINE_COMMENT                18  "\u002f\u002f hello"
+NEWLINE                      1  "\n"
+STRING_LITERAL              17  "\u0022hello\u0022"
+WHITESPACE                   1  " "
+IDENT                       18  "\u0061\u0062\u0063"
+BANG                         1  "!"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+NEWLINE                      6  "\u000A"
+IDENT                        1  "b"
+NEWLINE                      1  "\n"
+IDENT                       12  "\uD801\uDC00"
+WHITESPACE                   1  " "
+ERROR                        6  "\u005c"
+IDENT                        6  "\u0041"
+WHITESPACE                   1  " "
+ERROR                        1  "\"
+ERROR                        1  "\"
+IDENT                        6  "\u0041"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+J00001 JUnexpectedChar 105..111
+J00001 JUnexpectedChar 118..119
+J00001 JUnexpectedChar 119..120

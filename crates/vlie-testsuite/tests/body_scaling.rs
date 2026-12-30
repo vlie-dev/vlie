@@ -172,7 +172,8 @@ const SHAPES: &[Shape] = &[
         format!("val v{i} = {i}; add(v{i})")
     }),
     shape(Lang::Kotlin, "local functions", |i| {
-        format!("fun h{i}(x: Int): Int = x; s += h{i}({i})")
+        // An expression-bodied local function consumes its first `;`.
+        format!("fun h{i}(x: Int): Int = x;\ns += h{i}({i})")
     }),
     Shape {
         prelude: "var q: P? = P(1)\n",

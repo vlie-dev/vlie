@@ -427,6 +427,50 @@ fn fixpoint_skips_syntax_error_and_generated_files() {
     assert_eq!(result.fixed_count, 0);
 }
 
+/// REQ-3418: a syntax warning that a language feature makes an error stops
+/// the fixes of the file whose compilation enables the feature, and of no
+/// other.
+#[test]
+fn fixpoint_skips_a_syntax_warning_the_language_version_makes_an_error() {
+    use std::collections::BTreeMap;
+    use vlie_common::{KotlinFeatures, TargetVersions};
+
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "/ws/src/p.kt",
+        "package p\n\nclass Unused\n",
+        Language::Kotlin,
+    );
+    let source = "import p.Unused\n\nfun f() {\n    var x = 1\n    (x) = 2\n    println(x)\n}\n";
+    let (_, plain_id) = db.add_file_at("/ws/src/plain.kt", source, Language::Kotlin);
+    let (_, strict_id) = db.add_file_at("/ws/src/strict.kt", source, Language::Kotlin);
+    db.seal_workspace();
+    let strict = TargetVersions {
+        kotlin_features: KotlinFeatures::default()
+            .with("ForbidParenthesizedLhsInAssignments", true),
+        ..TargetVersions::default()
+    };
+    let versions = vlie_salsa::LanguageVersions::new(
+        db.db(),
+        BTreeMap::from([(strict_id, strict)]),
+        TargetVersions::default(),
+    );
+    db.db_mut().set_language_versions(versions);
+
+    let targets = [plain_id, strict_id].map(|view| FixpointTarget {
+        views: vec![view],
+        format: FormatOptions::default(),
+    });
+    let result = run_fixpoint(
+        db.db_mut(),
+        &targets,
+        &FixpointOptions::default(),
+        analyze_full,
+    );
+    let changed: Vec<FileId> = result.changed_files.iter().map(|f| f.file).collect();
+    assert_eq!(changed, [plain_id]);
+}
+
 #[test]
 fn fixpoint_skips_initial_and_newly_partial_files() {
     let mut db = TestDb::new();

@@ -416,13 +416,19 @@ fn offset(text: &str, position: &Value, encoding: Encoding) -> Option<usize> {
 }
 
 fn apply_changes(document: &mut Value, params: &Value, encoding: Encoding) {
-    let Some(mut text) = document["text"].as_str().map(str::to_owned) else {
-        return;
-    };
     let Some(version) = params["textDocument"]["version"]
         .as_i64()
         .and_then(|version| i32::try_from(version).ok())
     else {
+        return;
+    };
+    if document["version"]
+        .as_i64()
+        .is_none_or(|current| i64::from(version) <= current)
+    {
+        return;
+    }
+    let Some(mut text) = document["text"].as_str().map(str::to_owned) else {
         return;
     };
     let Some(changes) = params["contentChanges"].as_array() else {
@@ -483,6 +489,57 @@ mod tests {
                 json!({"textDocument":{"uri":"file:///A.kt"}}),
             ));
             assert!(mirror.replay().is_empty());
+        }
+    }
+
+    #[test]
+    fn replay_ignores_stale_changes_and_accepts_reopened_documents() {
+        for (uri, language) in [("file:///A.java", "java"), ("file:///A.kt", "kotlin")] {
+            let mut mirror = Mirror::default();
+            let open = |text: &str| {
+                notification(
+                    "textDocument/didOpen",
+                    json!({"textDocument": {
+                        "uri": uri, "languageId": language, "version": 1, "text": text
+                    }}),
+                )
+            };
+            let change = |version, changes| {
+                notification(
+                    "textDocument/didChange",
+                    json!({"textDocument": {"uri": uri, "version": version},
+                           "contentChanges": changes}),
+                )
+            };
+            mirror.record(&open("class A {}"));
+            mirror.record(&change(3, json!([{"text": "class Edited {}"}])));
+            mirror.record(&change(2, json!([{"text": "class Old {}"}])));
+            mirror.record(&change(
+                3,
+                json!([{
+                    "range": {"start": {"line": 0, "character": 6},
+                              "end": {"line": 0, "character": 12}},
+                    "text": "Duplicate"
+                }]),
+            ));
+            let replay = mirror.replay();
+            assert_eq!(
+                replay[0]["params"]["textDocument"]["text"],
+                "class Edited {}"
+            );
+            assert_eq!(replay[0]["params"]["textDocument"]["version"], 3);
+
+            // The version sequence belongs to an opened document, so opening
+            // it again can safely start a new sequence at version 1.
+            mirror.record(&notification(
+                "textDocument/didClose",
+                json!({"textDocument": {"uri": uri}}),
+            ));
+            mirror.record(&open("class Reopened {}"));
+            mirror.record(&change(2, json!([{"text": "class Next {}"}])));
+            let replay = mirror.replay();
+            assert_eq!(replay[0]["params"]["textDocument"]["text"], "class Next {}");
+            assert_eq!(replay[0]["params"]["textDocument"]["version"], 2);
         }
     }
 

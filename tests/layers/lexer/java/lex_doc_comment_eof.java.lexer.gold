@@ -1,0 +1,8 @@
+## Source
+/** doc
+
+## Lexer
+DOC_COMMENT                  7  "/** doc"
+
+## Lexer diagnostics
+J00005 JUnterminatedBlockComment 0..7

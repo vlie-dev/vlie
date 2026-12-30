@@ -81,7 +81,7 @@ impl<'db> InlineArgument<'_, 'db> {
         else {
             return Some(arg_index);
         };
-        let trailing = if self.source_map.trailing_lambda_calls.contains(&call_expr) {
+        let trailing = if self.source_map.has_trailing_lambda(&call_expr) {
             vlie_def::LastArgument::ToLastParameter
         } else {
             vlie_def::LastArgument::InOrder

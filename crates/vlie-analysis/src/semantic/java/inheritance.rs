@@ -507,8 +507,7 @@ fn names_java_lang_override(cx: &SemanticContext<'_>, annotation: &SyntaxNode) -
     let Some(type_ref) = super::annotations::annotation_type_ref(annotation) else {
         return true;
     };
-    let anchor = super::annotations::annotation_scope_anchor(annotation);
-    match cx.resolve_type_ref_at(&anchor, &type_ref) {
+    match cx.resolve_type_ref_at(annotation, &type_ref) {
         Some(tid) => tid
             .fqn(cx.db())
             .is_annotation(WellKnownAnnotation::Override),
@@ -943,7 +942,9 @@ pub(crate) fn anonymous_classes<'db>(cx: &SemanticContext<'db>) -> Vec<Anonymous
             let Some(at) = info
                 .declaration_site
                 .as_ref()
-                .and_then(|site| site.to_node(&root))
+                .and_then(|site| {
+                    site.node_in_file(&root, vlie_hir::body_base_offset(db, declaring))
+                })
                 .and_then(|creation| anonymous_class_position(&creation))
             else {
                 continue;
@@ -1752,20 +1753,6 @@ fn additional_bounds_are_interfaces(
     cx: &SemanticContext<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let type_vars: Vec<SmolStr> = bound
-        .ancestors()
-        .filter_map(|a| {
-            a.children()
-                .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-        })
-        .flat_map(|l| {
-            l.children()
-                .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-                .filter_map(|p| p.children().find(|c| c.kind() == SyntaxKind::NAME))
-                .filter_map(|n| last_ident(&n))
-                .collect::<Vec<_>>()
-        })
-        .collect();
     for ty in bound
         .children()
         .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
@@ -1778,7 +1765,7 @@ fn additional_bounds_are_interfaces(
             qualifier, name, ..
         } = &qualified
             && qualifier.is_empty()
-            && type_vars.iter().any(|v| v.as_str() == name.as_str())
+            && cx.names_type_variable(bound, name.as_str())
         {
             continue;
         }

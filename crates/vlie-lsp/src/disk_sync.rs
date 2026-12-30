@@ -33,6 +33,7 @@ mod command;
 mod rescan;
 
 pub(crate) use command::refresh_for_command;
+pub(crate) use rescan::OperationWait;
 
 /// What waits for work off the main loop: the files a discovery of the
 /// folders places or rejects, and the directories a rescan reads.
@@ -57,9 +58,18 @@ impl Membership {
         self.rescans.forget();
     }
 
-    /// Whether a discovery must settle before a shutdown flush takes its snapshot.
+    /// Whether a discovery or file-operation stage must settle before a
+    /// finite or shutdown turn takes its snapshot.
     pub(crate) fn discovery_pending(&self) -> bool {
-        self.discovery_pending
+        self.discovery_pending || self.rescans.required()
+    }
+
+    pub(crate) fn begin_file_operations(&mut self) {
+        self.rescans.require_operations();
+    }
+
+    pub(crate) fn wait_for_file_operations(&self) -> Option<OperationWait> {
+        self.rescans.wait_for_operations()
     }
 
     /// Whether `file` waits for a discovery to place or reject it.
@@ -95,13 +105,24 @@ pub(crate) fn sync_paths(
     state: &mut ServerState,
     changes: impl IntoIterator<Item = (PathBuf, ChangeKind)>,
 ) {
-    let (rescans, events): (Vec<RawFileEvent>, Vec<RawFileEvent>) = changes
+    let events: Vec<RawFileEvent> = changes
         .into_iter()
         .map(|(path, kind)| RawFileEvent { path, kind })
-        .partition(|event| event.kind == ChangeKind::Created && event.path.is_dir());
+        .collect();
+    let is_directory =
+        |event: &RawFileEvent| event.kind == ChangeKind::Created && event.path.is_dir();
+    // A file-operation notification is one transaction. If a directory
+    // needs a walk, keep its deletions and creations together, including
+    // subsequent reports received before the stage lands.
+    if state.workspace.membership.rescans.required()
+        && (state.workspace.membership.rescans.in_flight() || events.iter().any(is_directory))
+    {
+        rescan::later(state, events);
+        return;
+    }
+    let (rescans, events): (Vec<_>, Vec<_>) = events.into_iter().partition(is_directory);
+    let mut result = Ok(());
     if !events.is_empty() {
-        // The rescan in flight may have read these paths before this
-        // report, so its reads of them are the older ones.
         state
             .workspace
             .membership
@@ -111,15 +132,52 @@ pub(crate) fn sync_paths(
             .workspace
             .vfs
             .validate_disk_events(&events, |_| FileDurability::Medium);
+        result = operation_result(&validated);
         apply(state, validated);
     }
-    if !rescans.is_empty() {
-        rescan::later(state, rescans.into_iter().map(|event| event.path));
+    if rescans.is_empty() {
+        finish_operations(state, result);
+    } else {
+        rescan::later(state, rescans);
+    }
+}
+
+/// A failed source read cannot establish a complete result for a request
+/// waiting on the file operation.
+fn operation_result(validated: &DiskValidation) -> Result<(), String> {
+    if let Some(path) = validated.unread.first() {
+        Err(format!(
+            "could not read {}; retry after workspace discovery",
+            path.display()
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn finish_operations(state: &mut ServerState, result: Result<(), String>) {
+    if state.workspace.membership.rescans.finish_operations(result) {
+        crate::executor::resume_waiting(state);
     }
 }
 
 /// Apply what a report's validation changed to the database, in one batch.
-fn apply(state: &mut ServerState, validated: DiskValidation) {
+fn apply(state: &mut ServerState, mut validated: DiskValidation) {
+    if let Some(first) = validated.unread.first() {
+        crate::window::log_error(
+            &state.client,
+            format!(
+                "could not read {} changed paths (first: {}); \
+                 workspace discovery will retry unread paths",
+                validated.unread.len(),
+                first.display()
+            ),
+        );
+        state
+            .workspace
+            .layout
+            .record_unread(std::mem::take(&mut validated.unread));
+    }
     let Some(summary) = apply_changes(state, validated) else {
         return;
     };
@@ -332,6 +390,26 @@ mod tests {
             .unwrap()
             .files(&state.workspace.db)
             .to_vec()
+    }
+
+    #[test]
+    fn unread_disk_events_are_retained_for_discovery() {
+        let mut state = ServerState::for_test();
+        let unread = PathBuf::from("src/A.kt");
+        apply(
+            &mut state,
+            DiskValidation {
+                unread: vec![unread.clone()],
+                ..DiskValidation::default()
+            },
+        );
+        assert!(
+            state
+                .workspace
+                .layout
+                .unread_paths()
+                .any(|path| path == unread.as_path())
+        );
     }
 
     /// REQ-8259, REQ-8266: a rename chain, `B` to `C` then `A` to `B`, as

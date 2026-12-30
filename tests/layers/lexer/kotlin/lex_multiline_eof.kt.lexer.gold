@@ -1,0 +1,9 @@
+## Source
+"""hello
+
+## Lexer
+STRING_TEMPLATE_START        3  """""
+STRING_TEMPLATE_PART         5  "hello"
+
+## Lexer diagnostics
+K00030 KUnterminatedMultilineString 7..8

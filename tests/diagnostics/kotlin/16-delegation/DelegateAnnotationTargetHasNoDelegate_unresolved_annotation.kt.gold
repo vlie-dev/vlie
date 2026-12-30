@@ -12,5 +12,9 @@ class Holder {
     @delegate:Missing var delegated: Int by Cell
 }
 
+annotation class Tag
+
+@delegate:Tag val <Tag> Tag.property: Int get() = 0
+
 ## Diagnostics
   (count: 0)

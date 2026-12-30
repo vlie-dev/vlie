@@ -81,6 +81,12 @@ compilation settings per file:
   `LanguageVersions` per file and module, changing one module's release
   or `java_preview` flag reruns only that module's version gates without
   re-parsing.
+- **Words that are names below a release**: The parser reads such a word
+  by its place alone. A field or a local variable of a type named
+  `record` has the same tree at every release, and syntax analysis
+  reports the type as `J01087` from Java 16 on and warns with `J27016`
+  below. A method whose result type is named `record` is read as a
+  record at every release (`SPC-0430`).
 - **Script routing and Kotlin flags**: `builtin_syntax_checks`
   (`crates/vlie-parser/src/analysis/mod.rs`) returns the Kotlin checks
   for `Language::KotlinScript` as for `Language::Kotlin`, so `.kts`

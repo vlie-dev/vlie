@@ -33,13 +33,21 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                              |
-| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`, `delta.rs`, `git_scope.rs`, `interner.rs`, `attach.rs`) |
-| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                              |
+| Field                | Value                                                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                            |
+| Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`, `delta.rs`, `git_scope.rs`, `interner.rs`, `attach.rs`) |
+| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                            |
 
 ## Scope
+
+Bootstrap is exposed through `bootstrap.rs` and implemented by stage
+under `bootstrap/`: `model.rs` and `synced.rs` resolve roots and
+compilations, `discovery.rs`, `walk.rs`, and `dedup.rs` select and read
+sources, `scan.rs` holds scan records, `classpath.rs`, `platform.rs`,
+and `archives.rs` resolve the library pool, and `apply.rs` and
+`inputs.rs` install the scanned workspace. `layout.rs` retains source
+claims for subsequent changes.
 
 This specification defines how a workspace on disk is discovered,
 scanned, and installed as Salsa inputs in `vlie-workspace`: project
@@ -102,7 +110,7 @@ thread, alongside synchronous convenience wrappers:
 | `bootstrap_without_sources`                                             | Single check          | Bootstraps a root without reading any source file under it, for a text checked outside any workspace.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `apply_validated_changes`                                               | Incremental update    | `apply_disk_changes` followed, when a file arrived or left or an edit may have formed or broken a group of copies that decode to the same text, by `reconcile_membership` over a fresh `Discovery`, for a caller with no main loop, such as `vlie check --watch`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `discover_sources` / `DiscoveredWorkspace::source_files`                | Off-loop scan         | The source files `discover_workspace` would index under each root, after its pruning and deduplication of files that decode alike, as the background scanner's discovery walk (SPC-0140).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `prepare_sibling_attach` / `apply_prepared_attach`                      | Off-loop + apply      | Attaches a worktree against an optional warm `SiblingBase` and `ContentInterner` partitioned by `(TenantId, RepoGroupId)`. Unchanged files reuse `Arc<str>` source text, `Arc<ItemTree>`, and `Arc<WordFilter>` without disk reads, preserving base `FileId` assignments so shared item trees apply zero-copy; only delta files are read from disk. Returns `AttachReport` with the published disk-only `SiblingBase` and `SessionRetention`.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `prepare_sibling_attach` / `apply_prepared_attach`                      | Off-loop + apply      | Attaches a worktree against an optional warm `SiblingBase` and `ContentInterner` partitioned by `(TenantId, RepoGroupId)`. Unchanged files reuse `Arc<str>` source text, `Arc<ItemTree>`, and `Arc<WordFilter>` without disk reads, preserving base `FileId` assignments so matching ordinary item trees apply zero-copy. The cache selects the Java parser entry point and adopts compact units to the reading file without reparsing; only delta files are read from disk. Returns `AttachReport` with the published disk-only `SiblingBase` and `SessionRetention`.                                                                                                                                                                                                                                                                                                                     |
 | `bootstrap_workspace_interned` / `attach_sibling_workspace`             | Sync convenience      | Runs `prepare_sibling_attach` followed by `apply_prepared_attach` for cold interned bootstrap or delta sibling attach.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `refresh_sibling_base`                                                  | Incremental refresh   | Rebuilds a session's disk-only `SiblingBase` and `SessionRetention` after post-bootstrap disk updates without exposing open editor overlays to siblings.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -186,9 +194,9 @@ flowchart LR
 
 ### Source-root union and deduplication
 
-`resolve_modules` (`crates/vlie-workspace/src/bootstrap.rs`) unions up
-to three sources of source roots in priority order, with first writer
-winning for per-path metadata (`path_versions`, `path_modules`,
+`resolve_modules` (`crates/vlie-workspace/src/bootstrap/model.rs`)
+unions up to three sources of source roots in priority order, with first
+writer winning for per-path metadata (`path_versions`, `path_modules`,
 `path_compilations`, `path_placements`):
 
 1. **Synced project model (`.vlie/project.json`)**: Uses the build
@@ -226,6 +234,8 @@ REQ-7029):
   `JavaModulePlacement` (`SourcePath` or `Patch`), so identical
   descriptors in distinct `--module-source-path` or `--patch-module`
   directories are preserved (REQ-1117).
+- Only admitted files can keep copies. An excluded path cannot suppress
+  an admitted source that decodes to the same text.
 - Unreadable files are treated as new so I/O failures surface downstream
   rather than silently dropping files.
 - `WorkspaceScan::model_fingerprint` captures the loaded project model
@@ -257,7 +267,10 @@ REQ-7029):
   arrivals. `Discovery::into_layout` merges the layouts of all
   discovered folders in order. A finite check rejects an incomplete
   layout and a subsequent call discovers it again so restored access
-  brings the source into the workspace.
+  brings the source into the workspace. A sibling attach rebases layout
+  claims onto its own root, including the logical directory in each JPMS
+  source-path placement, so a newly arrived file is placed in the
+  destination worktree's module.
 - A duplicate is skipped only when `shares_copy` confirms the current
   compilation can safely rely on the keeper's copy: either side has no
   compilation (catch-all or unstated edges), or the current compilation
@@ -274,22 +287,21 @@ Salsa inputs from the resolved roots:
   deterministic discovery order, accessed through `Db::workspace` and
   installed via `Db::set_workspace`. Deterministic ordering ensures
   earlier declarations win within the same visibility rank.
-- **`ModuleAssignments`**: An additive standalone Salsa singleton
-  modeled on `LanguageVersions` rather than extending unpopulated
-  `vlie_salsa::SourceRoot` or `ProjectConfig` scaffolding. It maps each
-  `FileId` to its module ID (the synced module's `id` or a convention
-  module's root directory), records inter-module `dependencies` edges,
-  and stores `declared_modules` (REQ-6964). In `apply_workspace_scan`,
-  `path_modules` entries resolve through `vfs.lookup(path)` rather than
-  matching canonicalized `vfs.file_path(file_id)` so `ModuleAssignments`
-  never silently ends up empty and leaves cross-module checks inert.
-  Files discovered only by the catch-all remain unassigned (REQ-1111).
-  Sealed-type hierarchy checks use this map to verify same-module
-  inheritors (REQ-7904). Revisit this standalone singleton if a unified
-  project-model Salsa input supersedes the parallel per-concern
-  singletons (`ModuleAssignments`, `FileCompilations`,
-  `LanguageVersions`, `CompilerOptions`), or if cross-module analyses
-  need richer graph structure beyond file-to-module membership and
+- **`ModuleAssignments`**: A standalone Salsa singleton modeled on
+  `LanguageVersions`. It maps each `FileId` to its module ID (the synced
+  module's `id` or a convention module's root directory), records
+  inter-module `dependencies` edges, and stores `declared_modules`
+  (REQ-6964). In `apply_workspace_scan`, `path_modules` entries resolve
+  through `vfs.lookup(path)` rather than matching canonicalized
+  `vfs.file_path(file_id)` so `ModuleAssignments` never silently ends up
+  empty and leaves cross-module checks inert. Files discovered only by
+  the catch-all remain unassigned (REQ-1111). Sealed-type hierarchy
+  checks use this map to verify same-module inheritors (REQ-7904).
+  Revisit this standalone singleton if a unified project-model Salsa
+  input supersedes the parallel per-concern singletons
+  (`ModuleAssignments`, `FileCompilations`, `LanguageVersions`,
+  `CompilerOptions`), or if cross-module analyses need richer graph
+  structure beyond file-to-module membership and
   `dependencies`/`declared_modules` maps.
 - **Own-project dependency**: A module dependency on the module itself
   (a `module_deps` entry whose id is the module's) gives each
@@ -459,20 +471,21 @@ compiled root:
   workspace roots and is recomputed on re-index, so files claimed by a
   complete synced compilation, including a merged nested build
   (REQ-9762), regain full classpath diagnostics. At the shared
-  diagnostic emission boundary in `vlie_analysis::process_diagnostics`,
-  only the 12 unresolved-symbol and import diagnostics
-  (`UnresolvedImport`, `PackageDoesNotExist`,
-  `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,
-  `UnresolvedName`, `UnresolvedMethod`, `UnresolvedField`,
-  `UnresolvedTypeRef`, `KUnresolvedImport`, `KUnresolvedTypeRef`,
-  `KUnresolvedReference`, `KUnresolvedReferenceWrongReceiver`) are
-  suppressed identically across `vlie check` and `vlie lsp` (REQ-1113,
-  REQ-1115), while syntax, structural, and intra-file semantic
-  diagnostics plus navigation and outline remain active (REQ-1114).
-  Keeping catch-all and incomplete synced views rather than excluding
-  them preserves navigation and local checks for partial syncs and
-  unrecognized layouts (REQ-1110), accepting the trade-off that genuine
-  unresolved references in classpath-incomplete views go unreported.
+  diagnostic emission boundary, `process_diagnostics` in
+  `crates/vlie-analysis/src/composition.rs`, only the 12
+  unresolved-symbol and import diagnostics (`UnresolvedImport`,
+  `PackageDoesNotExist`, `StaticImportNotFromClassOrInterface`,
+  `UnresolvedQualifierSegment`, `UnresolvedName`, `UnresolvedMethod`,
+  `UnresolvedField`, `UnresolvedTypeRef`, `KUnresolvedImport`,
+  `KUnresolvedTypeRef`, `KUnresolvedReference`,
+  `KUnresolvedReferenceWrongReceiver`) are suppressed identically across
+  `vlie check` and `vlie lsp` (REQ-1113, REQ-1115), while syntax,
+  structural, and intra-file semantic diagnostics plus navigation and
+  outline remain active (REQ-1114). Keeping catch-all and incomplete
+  synced views rather than excluding them preserves navigation and local
+  checks for partial syncs and unrecognized layouts (REQ-1110),
+  accepting the trade-off that genuine unresolved references in
+  classpath-incomplete views go unreported.
 - **Configuration advisories:** `J33061` reports the number of
   classpath-incomplete source files per workspace root. `J33062` reports
   missing JVM JDK or Kotlin stdlib libraries once per workspace,
@@ -489,11 +502,12 @@ compiled root:
   such as a Maven reactor containing only an aggregator POM. Convention
   and catch-all files in that workspace are outside the default build.
   The scan and the stored source layout for subsequent file arrivals use
-  the same model-presence decision. In
-  `vlie_analysis::process_diagnostics`, `ClasspathCompleteness` filters
-  the unresolved-symbol and missing-import-target kinds first, and
-  `DefaultBuild` then drops remaining default-`Error` diagnostics,
-  retaining findings of other default severities. In an unsynced
+  the same model-presence decision. In `process_diagnostics`,
+  `ClasspathCompleteness` filters the unresolved-symbol and
+  missing-import-target kinds first, and `DefaultBuild` then drops the
+  remaining diagnostics whose level in the file
+  (`vlie_salsa::diagnostic_level`) is `Error`, a warning that a language
+  feature makes an error included, and keeps the others. In an unsynced
   workspace, only `ClasspathCompleteness` applies, so syntax,
   structural, and non-classpath semantic errors remain active alongside
   warnings.
@@ -510,7 +524,12 @@ compiled root:
   `[project]` defaults from `.vlie.toml` so unoverridden files inherit
   workspace configuration. The detected compiler is retained across
   reloads, and an unpinned default compiler is raised to at least the
-  resolved Java target.
+  resolved Java target. For prospective paths,
+  `SourceLayout::source_targets_at` uses the same placement and
+  compilation claims as incremental creation. It supplies each owning
+  compilation's deepest source root and language levels, substituting
+  the current default for unpinned claims. File operation requests use
+  these records before the destination exists.
 - **`CompilerOptions`**: Stores per-module (`by_module`) and
   per-compilation (`by_compilation`) parsed `JavacOptions`, build
   descriptors, and fingerprinted annotation-processor archives
@@ -659,25 +678,31 @@ stable order.
 3. **Kotlin JVM platforms**: A JVM compilation with Kotlin sources reads
    `ct.sym` at its `-Xjdk-release` (`KotlincOptions::jdk_release`) when
    set (and served by `ct.sym`), else its toolchain JDK's runtime image,
-   or the detected host JDK's runtime image when `java_home` is unset,
-   matches the host, or lacks a readable `release` file, rather than
-   inheriting `javac`'s `--release` view. Both `scan_classpath` and
-   `synced_modules` call the same helper so `scan_classpath` always
+   or the detected host JDK's runtime image when `java_home` is unset or
+   names a JDK with the same known feature version as the host. A home
+   with no readable `release` file is still inspected for its runtime
+   image. An unreadable image warns and uses the fallback below,
+   independently of `javac`'s `--release` view. Both `scan_classpath`
+   and `synced_modules` call the same helper so `scan_classpath` always
    places the archive assigned to `Compilation::kotlin_platform` (when
    it differs from `Compilation::platform`) in the pool.
-4. **Alternate toolchain JDKs**: For a compilation without `--release`
-   whose toolchain specifies a JDK home of a different feature version
-   than the detected JDK, `scan_classpath` attempts to open that JDK's
-   runtime image first. When `check_jdk_readable` fails,
+4. **Alternate toolchain JDKs**: When a compilation reads a runtime
+   image and names a toolchain JDK whose feature version differs from
+   the detected JDK's or is unknown, `scan_classpath` attempts to open
+   that JDK's runtime image. When `check_jdk_readable` fails,
    `toolchain_platform` returns an
-   `UnreadableToolchain { home: PathBuf, reason: String }` warning
-   (deduplicated per toolchain `home`, printed as `warning: ...` by
-   `vlie check`, and logged via `tracing::warn!` by `vlie lsp`) and
-   falls back in order to the detected JDK's `ct.sym` at the
-   compilation's `-source` level, else at the toolchain JDK's own
-   `jdk_feature_version(home)`, else to the detected JDK's runtime image
-   — never silently producing an empty platform or aborting bootstrap
-   (REQ-6038, REQ-6039).
+   `UnreadableToolchain { home: PathBuf, reason: String }` warning,
+   including when the home has been removed. The warning names the
+   missing runtime image paths or the cause of the read failure. It is
+   deduplicated per toolchain `home`, printed as `warning: ...` by
+   `vlie check`, and logged via `tracing::warn!` by `vlie lsp`. It
+   suggests repairing or installing the JDK and running
+   `vlie sync --resync`. Bootstrap uses the detected JDK's `ct.sym` at
+   the Java compilation's `-source` level, or at the toolchain's known
+   feature version when no source level is supplied. Kotlin uses the
+   known feature version since its JVM target does not restrict JDK
+   APIs. When there is no such release or `ct.sym` view, bootstrap uses
+   the detected JDK's runtime image (REQ-6038, REQ-6039).
 5. **Libraries and patches**: Adds the Kotlin standard library, resolved
    dependency JARs (with `.with_sources` source JAR associations),
    unanalyzed module outputs, and `--patch-module` archive files
@@ -753,7 +778,9 @@ source sets.
   `vlie sync --resync`, and bootstrap proceeds as unsynced, with
   convention detection and no synced classpath. A model whose `version`
   is newer than `PROJECT_CONFIG_VERSION` returns a warning naming both
-  versions and loads with every field this Vlie knows (REQ-1127).
+  versions, suggesting updating Vlie or running `vlie sync --resync`
+  with this version, and loads with every field this Vlie knows
+  (REQ-1127).
 - **Incomplete model**: A model with a non-empty `failed_builds` loads,
   returns a warning listing each failed build's path and error in
   `BootstrapReport::model_warning` for the caller to report (REQ-8661).

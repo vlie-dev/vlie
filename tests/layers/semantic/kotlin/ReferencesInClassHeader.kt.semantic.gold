@@ -1,0 +1,24 @@
+## Source
+// ===== file: p/Marker.kt =====
+package p
+
+annotation class Marker
+// ===== file: p/Outer.kt =====
+package p
+
+// The members of a class are not in scope in its annotations.
+@Marker
+class Outer {
+    @Marker val own = 1
+
+    annotation class Marker
+}
+
+## Semantic
+  (count: 0)
+
+## References [p/Marker.kt]
+
+## References [p/Outer.kt]
+4:2 type `Marker` -> Marker in p/Marker.kt
+6:6 type `Marker` -> Marker in p/Outer.kt

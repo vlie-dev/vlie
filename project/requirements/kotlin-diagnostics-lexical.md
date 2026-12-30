@@ -13,7 +13,11 @@ revised: 2026-12-29
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/00-lexical/UnexpectedChar_nonascii_space.kt,
+  [tests/diagnostics/kotlin/00-lexical/UnexpectedChar_identifier_part.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_identifier_part_negative.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_line_separator.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_nonascii_space.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_number_form.kt,
   tests/diagnostics/kotlin/00-lexical/UnexpectedChar_unexpected_character.kt,
   tests/diagnostics/kotlin/00-lexical/UnexpectedChar_unicode_letter.kt]
 
@@ -30,7 +34,8 @@ UnexpectedChar.
 - tests:
   [tests/diagnostics/kotlin/00-lexical/IllegalChar_ascii_whitespace.kt,
   tests/diagnostics/kotlin/00-lexical/IllegalChar_control_character.kt,
-  tests/diagnostics/kotlin/00-lexical/IllegalChar_nul_character.kt]
+  tests/diagnostics/kotlin/00-lexical/IllegalChar_nul_character.kt,
+  tests/diagnostics/kotlin/00-lexical/IllegalChar_vertical_tab.kt]
 
 When a NUL byte or a control character that is not Kotlin whitespace
 appears outside a literal, the lexer MUST report K00002 IllegalChar.
@@ -61,6 +66,7 @@ would begin, the lexer MUST report K00003 IllegalNonAsciiDigit.
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_closed_literals.kt,
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_multiple_character_literal.kt,
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_newline_in_string.kt,
+  tests/diagnostics/kotlin/00-lexical/UnterminatedString_next_line_is_a_new_statement.kt,
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_string_at_eof.kt]
 
 When a single-line Kotlin string literal is not closed before a newline
@@ -90,6 +96,7 @@ UnterminatedBlockComment.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/00-lexical/IllegalLineEndInCharLit_escaped_line_end.kt,
+  tests/diagnostics/kotlin/00-lexical/InvalidEscape_before_line_end.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_form_feed_escape.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_raw_backslash.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_supported_escapes.kt,
@@ -164,15 +171,17 @@ one UTF-16 code unit, the lexer MUST report K00010 MultipleSurrogates.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_bare_hex_prefix.kt,
+- tests:
+  [tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_bare_hex_prefix.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_binary_prefix_at_eof.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_binary_prefix_before_letter.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_empty_radix_before_punctuation.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_empty_radix_with_suffix.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_hex_prefix_at_eof.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_populated_radix.kt,
-  tests/layers/lexer/kotlin/BinaryLiteralBoundaries.kt]
+  tests/layers/lexer/kotlin/BinaryLiteralBoundaries.kt,
+  tests/layers/lexer/kotlin/lex_binary_prefix_eof.kt,
+  tests/layers/lexer/kotlin/lex_numeric_boundaries.kt]
 
 The Kotlin lexer MUST report K00011 InvalidNumericLiteral when a `0b` or
 `0B` prefix has no digits or underscores, regardless of what follows
@@ -401,9 +410,10 @@ UnterminatedInterpolation.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_literal_dollar.kt,
-  tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_multidollar_closed.kt]
+- tests:
+  [tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_literal_dollar.kt,
+  tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_multidollar_closed.kt,
+  tests/layers/lexer/kotlin/lex_interpolation_dollars.kt]
 
 The lexer MUST treat dollar signs as ordinary Kotlin string content
 unless they form the interpolation prefix immediately before an

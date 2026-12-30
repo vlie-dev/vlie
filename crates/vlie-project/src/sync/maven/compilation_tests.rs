@@ -304,8 +304,8 @@ fn sync_in(
     options.offline = offline;
     options.build = mode == crate::sync::CaptureMode::Disabled;
     if mode == crate::sync::CaptureMode::Enabled {
-        options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
-        assert!(options.capture.is_some(), "the capture plugin didn't build");
+        let kit = crate::sync::capture::CaptureKit::prepare(java_home, &options);
+        options.capture = Some(kit.expect("the capture plugin didn't build"));
     }
     crate::sync::sync(root, &options).map_err(|error| Unbuilt {
         lacks_an_artifact: matches!(

@@ -419,11 +419,12 @@ whichever worker ran the project.
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-workspace/tests/kotlin_compilations.rs,
   crates/vlie-project/src/sync/maven/generated.rs,
   crates/vlie-project/src/sync/maven/processor_availability_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/generator_tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
 The source set a corpus project is checked against MUST include the
@@ -444,8 +445,9 @@ including Kotlin source-set refinement.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/changes.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
+  crates/vlie-workspace/tests/changes.rs]
 
 A source file whose content is identical to a file already analyzed in
 the same project from another source root SHOULD be analyzed once.
@@ -714,8 +716,9 @@ classpath with holes.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/project.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+- tests:
+  [crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
+  crates/vlie-oracle/src/oracle/project.rs]
 
 When a compilation's model names a toolchain Java Development Kit (JDK)
 of another feature version than the reference javac's,
@@ -798,6 +801,8 @@ the run has a warning and no error.
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs,
   crates/vlie-project/src/sync/config.rs,
+  crates/vlie-project/tests/it/nested_builds.rs,
+  crates/vlie-project/src/sync/nested/merge_tests.rs,
   crates/vlie-project/src/sync/nested.rs]
 
 When the sync of a nested build fails, the model `vlie sync` writes MUST

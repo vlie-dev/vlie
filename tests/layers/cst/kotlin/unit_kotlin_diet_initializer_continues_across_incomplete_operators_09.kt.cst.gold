@@ -1,0 +1,145 @@
+## Source
+//! cst: both
+val r = try {
+    1
+} catch (e: E) {
+    2
+} finally {
+    3
+}
+fun l() {}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "r"
+    WHITESPACE " "
+    EQ "="
+    KT_TRY_EXPR
+      WHITESPACE " "
+      KT_TRY_KW "try"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_LITERAL_EXPR
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_LITERAL "1"
+        NEWLINE "\n"
+        R_BRACE "}"
+      KT_CATCH_CLAUSE
+        WHITESPACE " "
+        IDENT "catch"
+        KT_PARAM_LIST
+          WHITESPACE " "
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "e"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "E"
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_LITERAL_EXPR
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_LITERAL "2"
+          NEWLINE "\n"
+          R_BRACE "}"
+      KT_FINALLY_CLAUSE
+        WHITESPACE " "
+        IDENT "finally"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_LITERAL_EXPR
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_LITERAL "3"
+          NEWLINE "\n"
+          R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "l"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "r"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      KT_TRY_KW "try"
+      WHITESPACE " "
+      L_BRACE "{"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      INT_LITERAL "1"
+      NEWLINE "\n"
+      R_BRACE "}"
+      WHITESPACE " "
+      IDENT "catch"
+      WHITESPACE " "
+      L_PAREN "("
+      IDENT "e"
+      COLON ":"
+      WHITESPACE " "
+      IDENT "E"
+      R_PAREN ")"
+      WHITESPACE " "
+      L_BRACE "{"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      INT_LITERAL "2"
+      NEWLINE "\n"
+      R_BRACE "}"
+      WHITESPACE " "
+      IDENT "finally"
+      WHITESPACE " "
+      L_BRACE "{"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      INT_LITERAL "3"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "l"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    BLOCK_STUB
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

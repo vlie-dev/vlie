@@ -1,0 +1,154 @@
+## Source
+@Mark(true, 12, "one\ntwo", Child(7), intArrayOf(1,2)) class K
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "K",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Mark",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: Some(
+                                    true,
+                                ),
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: Some(
+                                    "12",
+                                ),
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: Some(
+                                    "one\ntwo",
+                                ),
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: Some(
+                                    Annotation {
+                                        name: Name(
+                                            "Child",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [
+                                            AnnotationArgument {
+                                                name: None,
+                                                class_literal: None,
+                                                enum_constant: None,
+                                                boolean: None,
+                                                number: Some(
+                                                    "7",
+                                                ),
+                                                string_value: None,
+                                                elements: None,
+                                                annotation: None,
+                                            },
+                                        ],
+                                        use_site: None,
+                                    },
+                                ),
+                            },
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: Some(
+                                    [
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: Some(
+                                                "1",
+                                            ),
+                                            string_value: None,
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: Some(
+                                                "2",
+                                            ),
+                                            string_value: None,
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                    ],
+                                ),
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

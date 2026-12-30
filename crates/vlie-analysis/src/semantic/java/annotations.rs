@@ -125,44 +125,6 @@ fn annotation_range(node: &SyntaxNode) -> rowan::TextRange {
     node.text_range()
 }
 
-/// The node an annotation use's type name resolves against.
-///
-/// JLS §6.3: a member type's scope is the **body** of its class. An annotation
-/// that modifies a type declaration sits *outside* that body, so the annotated
-/// type's own members are not in scope for it — only the enclosing types'.
-/// Anchoring at the annotation itself would include the annotated type, and
-/// elasticsearch's
-///
-/// ```java
-/// @TestCaseOrdering(Foo.TestCaseOrdering.class)   // the imported annotation
-/// public abstract class Foo … {
-///     public static class TestCaseOrdering implements Comparator<…> { … }
-/// }
-/// ```
-///
-/// then resolved `@TestCaseOrdering` to the nested *class* it declares instead
-/// of the single-type-imported annotation, and reported J15005 on code javac
-/// accepts. An annotation on any other declaration — a method, field, parameter
-/// — *is* inside the enclosing class's body, and keeps that scope.
-pub(super) fn annotation_scope_anchor(node: &SyntaxNode) -> SyntaxNode {
-    let annotated = node
-        .parent()
-        .filter(|p| p.kind() == SyntaxKind::MODIFIER_LIST)
-        .and_then(|m| m.parent())
-        .unwrap_or_else(|| node.clone());
-    if matches!(
-        annotated.kind(),
-        SyntaxKind::CLASS_DECL
-            | SyntaxKind::INTERFACE_DECL
-            | SyntaxKind::ENUM_DECL
-            | SyntaxKind::RECORD_DECL
-            | SyntaxKind::ANNOTATION_DECL
-    ) {
-        return annotated.parent().unwrap_or(annotated);
-    }
-    annotated
-}
-
 /// Build a bare `TypeRef::Named` from a simple name for resolution.
 fn named_ref(name: &str) -> TypeRef {
     TypeRef::named([], Name::new(name))
@@ -839,8 +801,7 @@ impl SemanticVisitor for AnnotationMissingElementVisitor {
         let Some(name) = annotation_type_name(node) else {
             return;
         };
-        let Some(tid) = annotation_type_ref(node)
-            .and_then(|r| cx.resolve_type_ref_at(&annotation_scope_anchor(node), &r))
+        let Some(tid) = annotation_type_ref(node).and_then(|r| cx.resolve_type_ref_at(node, &r))
         else {
             return;
         };
@@ -893,8 +854,7 @@ impl SemanticVisitor for NotAnAnnotationTypeVisitor {
         let Some(name) = annotation_type_name(node) else {
             return;
         };
-        let Some(tid) = annotation_type_ref(node)
-            .and_then(|r| cx.resolve_type_ref_at(&annotation_scope_anchor(node), &r))
+        let Some(tid) = annotation_type_ref(node).and_then(|r| cx.resolve_type_ref_at(node, &r))
         else {
             return;
         };
@@ -951,33 +911,9 @@ fn target_element_types(annotation_decl: &SyntaxNode) -> Option<rustc_hash::FxHa
     if set.is_empty() { None } else { Some(set) }
 }
 
-/// The declaration an annotation is written as a modifier of, or `None` when
-/// it stands in a type position or is another annotation's element value.
-///
-/// The tree keeps a declaration's annotations, a pattern's and a lambda
-/// parameter's included, in its `MODIFIER_LIST`, except that a package,
-/// module, type parameter or record component takes them as direct children.
-/// There only an annotation ahead of every other child node modifies the
-/// declaration: one after the declared type, as in `int @A ... values`,
-/// annotates the type. An annotation between a method's type parameters and
-/// its result modifies the method.
+/// [`Annotation::annotated_declaration`] of the node `annotation`.
 fn annotated_declaration(annotation: &SyntaxNode) -> Option<SyntaxNode> {
-    if let Some(decl) = Annotation::cast(annotation.clone()).and_then(|a| a.modified_declaration())
-    {
-        return Some(decl);
-    }
-    let parent = annotation.parent()?;
-    match parent.kind() {
-        SyntaxKind::PACKAGE_DECL
-        | SyntaxKind::MODULE_DECL
-        | SyntaxKind::TYPE_PARAM
-        | SyntaxKind::RECORD_COMPONENT => {
-            std::iter::successors(annotation.prev_sibling(), |n| n.prev_sibling())
-                .all(|n| n.kind() == SyntaxKind::ANNOTATION)
-                .then_some(parent)
-        }
-        _ => None,
-    }
+    Annotation::cast(annotation.clone())?.annotated_declaration()
 }
 
 /// The `ElementType` of the declaration a declaration annotation modifies
@@ -1071,8 +1007,7 @@ impl SemanticVisitor for AnnotationTargetVisitor {
             return;
         };
         // Must resolve to a genuine annotation type.
-        let Some(tid) = annotation_type_ref(node)
-            .and_then(|r| cx.resolve_type_ref_at(&annotation_scope_anchor(node), &r))
+        let Some(tid) = annotation_type_ref(node).and_then(|r| cx.resolve_type_ref_at(node, &r))
         else {
             return;
         };
@@ -1133,8 +1068,8 @@ struct TypeAnnotationVisitor;
 
 /// The source declaration of the annotation interface `annotation` names.
 fn source_annotation_decl(cx: &SemanticContext<'_>, annotation: &SyntaxNode) -> Option<SyntaxNode> {
-    let tid = annotation_type_ref(annotation)
-        .and_then(|r| cx.resolve_type_ref_at(&annotation_scope_anchor(annotation), &r))?;
+    let tid =
+        annotation_type_ref(annotation).and_then(|r| cx.resolve_type_ref_at(annotation, &r))?;
     if !matches!(cx.type_decl(tid).kind(cx.db()), DeclKind::AnnotationDecl) {
         return None;
     }
@@ -1679,10 +1614,8 @@ impl SemanticVisitor for RepeatableAnnotationVisitor {
         let Some((siblings, on_declaration)) = sibling_annotations(node) else {
             return;
         };
-        let resolve = |n: &SyntaxNode| {
-            annotation_type_ref(n)
-                .and_then(|r| cx.resolve_type_ref_at(&annotation_scope_anchor(n), &r))
-        };
+        let resolve =
+            |n: &SyntaxNode| annotation_type_ref(n).and_then(|r| cx.resolve_type_ref_at(n, &r));
         let Some(tid) = resolve(node) else {
             return;
         };

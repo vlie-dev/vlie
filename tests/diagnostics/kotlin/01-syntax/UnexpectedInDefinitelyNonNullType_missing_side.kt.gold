@@ -1,0 +1,7 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=3d25ca377cf0ec22 INCORRECT_RIGHT_COMPONENT_OF_INTERSECTION@2:24 SYNTAX@2:24 SYNTAX@2:24
+fun <T> missing(x: T & ) {} //~ K01059 missing-side
+
+## Diagnostics
+  (count: 1)
+K01059    KUnexpectedInDefinitelyNonNullType   A definitely-non-nullable type takes the form 'T & Any'. Provide valid type names on both sides of '&'.  2:24..2:25    ")"

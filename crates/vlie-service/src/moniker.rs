@@ -13,10 +13,17 @@
 //! give the two sides different identifiers.
 
 use rowan::TextSize;
-use vlie_def::{MemberItem, PrimitiveType, TypeRef, Visibility};
+use vlie_def::{MemberItem, TypeRef, Visibility};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+
+mod erasure;
+pub(crate) use erasure::{
+    array_element_in, descriptor, erased_parameters, kotlin_function_descriptor, kotlin_primitive,
+    named_kotlin_function_arity, open_parameter_erasure, param_erasures, parameter_erasure,
+    primitive_letter, resolve_in, same_erasure, type_descriptor,
+};
 
 use crate::navigation::{def_target, symbol_at, type_decl, use_at};
 
@@ -241,287 +248,6 @@ pub(crate) fn param_type_refs<'db>(
     }
 }
 
-/// The type `ty` is an array of, or `ty` itself, with the number of array
-/// dimensions around it.
-pub(crate) fn array_element(ty: &TypeRef) -> (&TypeRef, usize) {
-    let mut element = ty;
-    let mut dimensions = 0;
-    loop {
-        element = match element {
-            TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => inner,
-            TypeRef::Array { element, .. } => {
-                dimensions += 1;
-                element
-            }
-            _ => return (element, dimensions),
-        };
-    }
-}
-
-/// The erased descriptor of each parameter of member `index` of `owner`,
-/// `None` for a parameter whose type is a type variable or an array of one,
-/// which an override may give any type.
-pub(crate) fn param_erasures<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    index: u32,
-) -> Vec<Option<String>> {
-    param_type_refs(db, view, owner, index)
-        .iter()
-        .map(|ty| open_parameter_erasure(db, owner, ty))
-        .collect()
-}
-
-/// Erase a parameter type, leaving type variables open for override checks.
-pub(crate) fn open_parameter_erasure(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    ty: &TypeRef,
-) -> Option<String> {
-    let variable = match array_element(ty).0 {
-        TypeRef::TypeVariable { .. } => true,
-        named @ TypeRef::Named { .. } => resolve_in(db, owner, named).is_none(),
-        _ => false,
-    };
-    (!variable).then(|| {
-        let mut out = String::new();
-        descriptor(db, owner, ty, &mut out);
-        out
-    })
-}
-
-/// The parameters of member `index` of `owner` as the JVM tells two methods
-/// apart (JLS 8.4.2): each with its erasure, a type variable's being its
-/// leftmost bound or `Object`, or `None` where it doesn't resolve.
-pub(crate) fn erased_parameters<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    index: u32,
-) -> Vec<(Option<String>, TypeRef)> {
-    param_type_refs(db, view, owner, index)
-        .into_iter()
-        .map(|ty| (parameter_erasure(db, owner, index, &ty), ty))
-        .collect()
-}
-
-/// Erase a parameter type in its member's scope, including a type
-/// variable's leftmost bound or Object.
-pub(crate) fn parameter_erasure(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    index: u32,
-    ty: &TypeRef,
-) -> Option<String> {
-    open_parameter_erasure(db, owner, ty).or_else(|| {
-        let (element, dimensions) = array_element(ty);
-        let (TypeRef::Named { name, .. } | TypeRef::TypeVariable { name, .. }) = element else {
-            return None;
-        };
-        let bound = type_variable_erasure(db, owner, index, name.as_str())?;
-        Some("[".repeat(dimensions) + &bound)
-    })
-}
-
-/// Whether two parameter lists erase alike. A parameter whose erasure
-/// doesn't resolve is compared as written, and two that neither resolves nor
-/// spells count as alike, so an unsure edit is refused.
-pub(crate) fn same_erasure(
-    mine: &[(Option<String>, TypeRef)],
-    theirs: &[(Option<String>, TypeRef)],
-) -> bool {
-    mine.len() == theirs.len()
-        && mine
-            .iter()
-            .zip(theirs)
-            .all(|((a, a_ref), (b, b_ref))| match (a, b) {
-                (Some(a), Some(b)) => a == b,
-                _ => match (written_erasure(a_ref), written_erasure(b_ref)) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => true,
-                },
-            })
-}
-
-/// The erasure of `ty` as the source spells it, without type arguments, for
-/// a parameter whose type doesn't resolve; `None` for a form it can't spell.
-fn written_erasure(ty: &TypeRef) -> Option<String> {
-    match ty.unannotated() {
-        TypeRef::Named {
-            qualifier, name, ..
-        } => Some(
-            qualifier
-                .iter()
-                .chain(std::iter::once(name))
-                .map(|segment| segment.as_str())
-                .collect::<Vec<_>>()
-                .join("."),
-        ),
-        TypeRef::Array { element, .. } => written_erasure(element).map(|e| e + "[]"),
-        TypeRef::Primitive(primitive) => Some(format!("{primitive:?}")),
-        _ => None,
-    }
-}
-
-/// The erased descriptor of the type variable `name` that a parameter of
-/// member `index` of `owner` is written with: its leftmost bound's, or
-/// `Object` without one (JLS 4.6). `None` when neither the member nor its
-/// class declares a type variable of that name, as for a type that
-/// doesn't resolve.
-pub(crate) fn type_variable_erasure(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    index: u32,
-    name: &str,
-) -> Option<String> {
-    let DeclOrigin::Source(file) = owner.origin(db) else {
-        return None;
-    };
-    let source = db.lookup_file(file)?;
-    let tree = vlie_def::queries::item_tree(db, source);
-    let (own, class_params) =
-        if let Some(class) = vlie_def::class_item_for_fqn(tree, &owner.fqn(db)) {
-            let own = match class.members.get(index as usize) {
-                Some(MemberItem::Method(f)) => &f.type_params[..],
-                Some(MemberItem::Constructor(c)) => &c.type_params[..],
-                _ => &[],
-            };
-            (own, &class.type_params[..])
-        } else {
-            let vlie_def::Item::Function(function) = tree.items.get(index as usize)? else {
-                return None;
-            };
-            (&function.type_params[..], &[][..])
-        };
-    let variable = own
-        .iter()
-        .chain(class_params)
-        .find(|p| p.name.as_str() == name)?;
-    let mut out = String::new();
-    match variable.bounds.first() {
-        Some(bound) => descriptor(db, owner, bound, &mut out),
-        None => out.push_str("Ljava/lang/Object;"),
-    }
-    Some(out)
-}
-
-/// Append the JVM field descriptor of `ty`, as it reads in `owner`'s scope.
-pub(crate) fn descriptor(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef, out: &mut String) {
-    match ty {
-        TypeRef::Primitive(p) => out.push(primitive_letter(*p)),
-        TypeRef::Array { element, .. } => {
-            out.push('[');
-            descriptor(db, owner, element, out);
-        }
-        // A class file's type variable, which a `Named` one below also
-        // writes as `Object` when nothing resolves it.
-        TypeRef::TypeVariable { .. } => out.push_str("Ljava/lang/Object;"),
-        TypeRef::Named {
-            qualifier,
-            name,
-            nullable,
-            ..
-        } => {
-            let resolved = resolve_in(db, owner, ty);
-            let Some(tid) = resolved else {
-                // A type variable, or a name nothing resolves.
-                out.push_str("Ljava/lang/Object;");
-                return;
-            };
-            let fqn = tid.fqn(db);
-            // A Kotlin primitive compiles to the JVM primitive, or to its
-            // box when it is nullable.
-            if fqn.package == "kotlin"
-                && qualifier.len() <= 1
-                && let Some((letter, boxed)) = kotlin_primitive(name.as_str())
-            {
-                if *nullable == vlie_types::Nullability::NotNull {
-                    out.push(letter);
-                } else {
-                    out.push_str("Ljava/lang/");
-                    out.push_str(boxed);
-                    out.push(';');
-                }
-                return;
-            }
-            out.push('L');
-            out.push_str(&binary_name(db, tid));
-            out.push(';');
-        }
-        TypeRef::Function { .. } => out.push_str("Lkotlin/jvm/functions/Function;"),
-        // A type annotation and `T & Any` leave the erased descriptor alone.
-        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
-            descriptor(db, owner, inner, out);
-        }
-        TypeRef::Wildcard { .. } | TypeRef::Intersection(_) | TypeRef::Error => {
-            out.push_str("Ljava/lang/Object;");
-        }
-    }
-}
-
-/// The type `ty` names in `owner`'s scope.
-pub(crate) fn resolve_in<'db>(
-    db: &'db dyn Db,
-    owner: TypeId<'db>,
-    ty: &TypeRef,
-) -> Option<TypeId<'db>> {
-    let (DeclOrigin::Source(file)
-    | DeclOrigin::Anonymous { file, .. }
-    | DeclOrigin::Local { file, .. }) = owner.origin(db)
-    else {
-        // A class file names its types fully qualified.
-        let TypeRef::Named {
-            qualifier, name, ..
-        } = ty.unannotated()
-        else {
-            return None;
-        };
-        let package: Vec<&str> = qualifier.iter().map(|n| n.as_str()).collect();
-        return vlie_def::resolve_type_id(db, &package.join("."), name.as_str());
-    };
-    let source = db.lookup_file(file)?;
-    let imports = vlie_resolve::file_import_map(db, source);
-    let enclosing = crate::hierarchy::body_class_target(db, owner)
-        .and_then(|target| {
-            let root = vlie_parser::queries::full_cst(db, source).cst();
-            vlie_parser::positioning::token_at_offset(&root, target.full_range.start())
-                .right_biased()
-        })
-        .map(|token| crate::navigation::enclosing_class_path(&token))
-        .unwrap_or_else(|| owner.fqn(db).class_path.to_vec());
-    vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, ty, &enclosing)
-}
-
-pub(crate) fn primitive_letter(p: PrimitiveType) -> char {
-    match p {
-        PrimitiveType::Boolean => 'Z',
-        PrimitiveType::Byte => 'B',
-        PrimitiveType::Short => 'S',
-        PrimitiveType::Int => 'I',
-        PrimitiveType::Long => 'J',
-        PrimitiveType::Float => 'F',
-        PrimitiveType::Double => 'D',
-        PrimitiveType::Char => 'C',
-        PrimitiveType::Void => 'V',
-    }
-}
-
-/// A Kotlin primitive's JVM descriptor letter and its box in `java.lang`.
-pub(crate) fn kotlin_primitive(name: &str) -> Option<(char, &'static str)> {
-    Some(match name {
-        "Boolean" => ('Z', "Boolean"),
-        "Byte" => ('B', "Byte"),
-        "Short" => ('S', "Short"),
-        "Int" => ('I', "Integer"),
-        "Long" => ('J', "Long"),
-        "Float" => ('F', "Float"),
-        "Double" => ('D', "Double"),
-        "Char" => ('C', "Character"),
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use vlie_salsa::TestDb;
@@ -597,5 +323,40 @@ mod tests {
         assert_eq!(box_shout.identifier, "k/ExtKt#shout(Lk/Box;I)");
         let bag_shout = moniker(db.db(), file, at(text, "shout", 1)).unwrap();
         assert_eq!(bag_shout.identifier, "k/ExtKt#shout(Lk/Bag;I)");
+    }
+
+    #[test]
+    fn kotlin_arrays_typealiases_and_function_arity_match_jvm_descriptors() {
+        let text = "package k\n\
+                    typealias Num = Int\n\
+                    typealias MaybeInt = Int?\n\
+                    typealias Ints = Array<Int>\n\
+                    typealias Boxed<A> = Array<A>\n\
+                    typealias Callback = (Int) -> Unit\n\
+                    class Box {\n\
+                      fun take(\n\
+                        a: IntArray,\n\
+                        b: Array<Int>,\n\
+                        c: Num,\n\
+                        d: Num?,\n\
+                        e: MaybeInt,\n\
+                        f: Ints,\n\
+                        g: Boxed<Num>,\n\
+                        h: Callback,\n\
+                        fn1: kotlin.Function1<Int, Int>,\n\
+                        sfn1: kotlin.coroutines.SuspendFunction1<Int, Int>,\n\
+                        s: suspend (Int) -> Int,\n\
+                        many: (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Unit,\n\
+                        manySuspend: suspend (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Unit\n\
+                      ) {}\n\
+                    }";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let found = moniker(db.db(), file, at(text, "take", 0)).unwrap();
+        assert_eq!(
+            found.identifier,
+            "k/Box#take([I[Ljava/lang/Integer;ILjava/lang/Integer;Ljava/lang/Integer;[Ljava/lang/Integer;[Ljava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/FunctionN;Lkotlin/jvm/functions/FunctionN;)"
+        );
     }
 }

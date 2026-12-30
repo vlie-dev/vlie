@@ -1,0 +1,849 @@
+## Source
+//! cst: full
+// multiplicative binds tighter than additive.
+val e1 = 1 + 2 * 3
+val e2 = 1 * 2 + 3
+
+// binary operators are left associative.
+val e3 = 1 - 2 - 3
+val e4 = a / b * c
+
+// range is below additive.
+val e5 = a..b + c
+val e6 = a + b..c
+
+// infix call is below range and above elvis.
+val e7 = a shl b..c
+val e8 = a ?: b shl c
+
+// elvis is below infix and above named checks.
+val e9 = a in b ?: c
+
+// comparison is below named checks.
+val e10 = a < b in c
+
+// equality is below comparison.
+val e11 = a == b < c
+val e12 = a < b == c
+
+// conjunction binds tighter than disjunction.
+val e13 = a || b && c
+val e14 = a && b == c
+val e15 = a == b && c
+val e16 = a && b || c
+
+// unary binds tighter than binary.
+val e17 = -a * b
+val e18 = !a && b
+val e19 = -a as Int
+
+// postfix binds tighter than prefix.
+val e20 = -a++
+val e21 = a++ * b
+
+// is checks sit between elvis and equality.
+val e22 = a ?: b is C
+val e23 = a is C == b
+val e24 = a !is C && b
+
+// elvis infix and range chains group to the left.
+val e25 = a ?: b ?: c
+val e26 = a shl b shr c
+val e27 = a..b..c
+
+// assignment is below every binary operator.
+fun s28() { a = b || c }
+fun s29() { a += b ?: c }
+
+// as binds tighter than multiplicative.
+val e30 = a * b as Int
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    LINE_COMMENT "// multiplicative binds tighter than additive."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e1"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+      WHITESPACE " "
+      PLUS "+"
+      KT_BINARY_EXPR
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "2"
+        WHITESPACE " "
+        STAR "*"
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "3"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e2"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_BINARY_EXPR
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "1"
+        WHITESPACE " "
+        STAR "*"
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "2"
+      WHITESPACE " "
+      PLUS "+"
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "3"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// binary operators are left associative."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e3"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_BINARY_EXPR
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "1"
+        WHITESPACE " "
+        MINUS "-"
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "2"
+      WHITESPACE " "
+      MINUS "-"
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "3"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e4"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        SLASH "/"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      STAR "*"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// range is below additive."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e5"
+    WHITESPACE " "
+    EQ "="
+    KT_RANGE_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      RANGE ".."
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "b"
+        WHITESPACE " "
+        PLUS "+"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e6"
+    WHITESPACE " "
+    EQ "="
+    KT_RANGE_EXPR
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        PLUS "+"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      RANGE ".."
+      KT_NAME_EXPR
+        KT_NAME_REF
+          IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// infix call is below range and above elvis."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e7"
+    WHITESPACE " "
+    EQ "="
+    KT_INFIX_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      IDENT "shl"
+      KT_RANGE_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        RANGE ".."
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e8"
+    WHITESPACE " "
+    EQ "="
+    KT_ELVIS_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      ELVIS "?:"
+      KT_INFIX_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        WHITESPACE " "
+        IDENT "shl"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// elvis is below infix and above named checks."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e9"
+    WHITESPACE " "
+    EQ "="
+    KT_IN_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      KT_IN_KW "in"
+      KT_ELVIS_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        WHITESPACE " "
+        ELVIS "?:"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// comparison is below named checks."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e10"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      LT "<"
+      KT_IN_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// equality is below comparison."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e11"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      EQ_EQ "=="
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        WHITESPACE " "
+        LT "<"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e12"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        LT "<"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      EQ_EQ "=="
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// conjunction binds tighter than disjunction."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e13"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      PIPE_PIPE "||"
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        WHITESPACE " "
+        AMP_AMP "&&"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e14"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      AMP_AMP "&&"
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        WHITESPACE " "
+        EQ_EQ "=="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e15"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        EQ_EQ "=="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      AMP_AMP "&&"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e16"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_BINARY_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        AMP_AMP "&&"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      PIPE_PIPE "||"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// unary binds tighter than binary."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e17"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_UNARY_EXPR
+        WHITESPACE " "
+        MINUS "-"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "a"
+      WHITESPACE " "
+      STAR "*"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "b"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e18"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_UNARY_EXPR
+        WHITESPACE " "
+        BANG "!"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "a"
+      WHITESPACE " "
+      AMP_AMP "&&"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "b"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e19"
+    WHITESPACE " "
+    EQ "="
+    KT_AS_EXPR
+      KT_UNARY_EXPR
+        WHITESPACE " "
+        MINUS "-"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "a"
+      WHITESPACE " "
+      KT_AS_KW "as"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// postfix binds tighter than prefix."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e20"
+    WHITESPACE " "
+    EQ "="
+    KT_UNARY_EXPR
+      WHITESPACE " "
+      MINUS "-"
+      KT_POSTFIX_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "a"
+        PLUS_PLUS "++"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e21"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_POSTFIX_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        PLUS_PLUS "++"
+      WHITESPACE " "
+      STAR "*"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "b"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// is checks sit between elvis and equality."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e22"
+    WHITESPACE " "
+    EQ "="
+    KT_IS_EXPR
+      KT_ELVIS_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        ELVIS "?:"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      KT_IS_KW "is"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "C"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e23"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_IS_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        KT_IS_KW "is"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "C"
+      WHITESPACE " "
+      EQ_EQ "=="
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "b"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e24"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_IS_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        BANG "!"
+        KT_IS_KW "is"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "C"
+      WHITESPACE " "
+      AMP_AMP "&&"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "b"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// elvis infix and range chains group to the left."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e25"
+    WHITESPACE " "
+    EQ "="
+    KT_ELVIS_EXPR
+      KT_ELVIS_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        ELVIS "?:"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      ELVIS "?:"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e26"
+    WHITESPACE " "
+    EQ "="
+    KT_INFIX_EXPR
+      KT_INFIX_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        IDENT "shl"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      IDENT "shr"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e27"
+    WHITESPACE " "
+    EQ "="
+    KT_RANGE_EXPR
+      KT_RANGE_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        RANGE ".."
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "b"
+      RANGE ".."
+      KT_NAME_EXPR
+        KT_NAME_REF
+          IDENT "c"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// assignment is below every binary operator."
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "s28"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ASSIGNMENT_STMT
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        EQ "="
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "b"
+          WHITESPACE " "
+          PIPE_PIPE "||"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "c"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "s29"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ASSIGNMENT_STMT
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        WHITESPACE " "
+        PLUS_EQ "+="
+        KT_ELVIS_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "b"
+          WHITESPACE " "
+          ELVIS "?:"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "c"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// as binds tighter than multiplicative."
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e30"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      WHITESPACE " "
+      STAR "*"
+      KT_AS_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+        WHITESPACE " "
+        KT_AS_KW "as"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

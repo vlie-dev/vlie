@@ -15,7 +15,7 @@
 //! definition.
 
 use rowan::{TextRange, TextSize};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
@@ -47,10 +47,39 @@ pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destin
         return imported;
     }
     let from = Some(file.file_id(db));
-    lookup_symbols(db, file, offset, true)
-        .iter()
-        .filter_map(|symbol| destination(db, from, symbol))
-        .collect()
+    let mut out = Vec::new();
+    let mut seen = FxHashSet::default();
+    for symbol in lookup_symbols(db, file, offset, true) {
+        if let Some(found) = destination(db, from, &symbol)
+            && seen.insert(destination_key(&found))
+        {
+            out.push(found);
+        }
+    }
+    out
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum DestinationKey {
+    Workspace(NavTarget),
+    Library(
+        String,
+        TextRange,
+        TextRange,
+        Option<crate::symbol::SymbolId>,
+    ),
+}
+
+fn destination_key(destination: &Destination) -> DestinationKey {
+    match destination {
+        Destination::Workspace(target) => DestinationKey::Workspace(target.clone()),
+        Destination::Library(location) => DestinationKey::Library(
+            location.document.path(),
+            location.full_range,
+            location.focus_range,
+            location.symbol.clone(),
+        ),
+    }
 }
 
 /// Where `kind` is declared: its source declaration, or else its
@@ -1274,6 +1303,18 @@ pub(crate) mod tests {
         db.seal_workspace();
         let targets = definition(db.db(), file, at(text, "run", 0));
         assert_eq!(target_text(text, &targets), ["run"]);
+    }
+
+    #[test]
+    fn definition_deduplicates_duplicate_destinations() {
+        // Compound assignment on a Kotlin property resolves read+write access
+        // to the same property declaration; `definition` must return it once.
+        let kt = "class Counter { var value: Int = 0 }\nfun bump(c: Counter) { c.value += 1 }\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(kt).0;
+        db.seal_workspace();
+        let targets = definition(db.db(), file, at(kt, "value += 1", 0));
+        assert_eq!(targets.len(), 1, "{targets:?}");
     }
 }
 

@@ -13,7 +13,8 @@ use vlie_common::TargetPlatform;
 use super::super::super::config::{
     ClasspathItem, CompilationConfig, DependencyConfig, ModuleConfig,
 };
-use super::graph::{DeclaredDependency, MatchedSibling, ModuleWiringPlan};
+use super::graph::{MatchedSibling, ModuleWiringPlan};
+use super::pom::DeclaredDependency;
 
 /// Consumer-visible classpath items exported by an outer Gradle module,
 /// together with whether that exported API closure is incomplete (`REQ-8661`).

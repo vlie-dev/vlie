@@ -25,7 +25,7 @@ impl HirFileCheck for AnonymousConstructorVarargsCheck {
         "AnonymousConstructorVarargsCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::PossibleHeapPollutionVarargs]
     }
 

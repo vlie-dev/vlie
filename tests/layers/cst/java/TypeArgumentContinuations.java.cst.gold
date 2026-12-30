@@ -1,4 +1,5 @@
 ## Source
+//! cst: full
 class TypeArgumentContinuations {
     Object comparisons = a < b > c;
     Object shifts = a < b >> c[0] || a < b >>> c[0];
@@ -6,7 +7,7 @@ class TypeArgumentContinuations {
     Object reference = Box<String>.Inner<Integer>::get;
 }
 
-## CST
+## CST Full
 SOURCE_FILE
   CLASS_DECL
     MODIFIER_LIST
@@ -200,3 +201,5 @@ SOURCE_FILE
       NEWLINE "\n"
       R_BRACE "}"
   NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

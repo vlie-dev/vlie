@@ -439,7 +439,11 @@ fn erased_receiver(
             Some(SmolStr::new_static(ANY_RECEIVER))
         }
         named => {
-            let class = class_named(db, file.file_id(db), &[], named)?;
+            let class = class_named(
+                db,
+                crate::TypeScope::in_classes(db, file.file_id(db), &[]),
+                named,
+            )?;
             Some(receiver_key(db, class))
         }
     }

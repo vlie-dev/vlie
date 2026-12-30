@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Salsa inputs: SourceFile, SourceRoot, ProjectConfig, DiagnosticsConfig, ClasspathInput.
+//! Salsa inputs: SourceFile, DiagnosticsConfig, ClasspathInput, and workspace metadata.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 
 use vlie_common::{
@@ -60,6 +60,12 @@ pub struct SourceFile {
     #[default]
     #[returns(clone)]
     pub shared: Option<SharedContent>,
+    /// Whether body inference for this file should retain opt-in lowering facts
+    /// in the same inference pass (`body_lowering_facts`). Defaults to `false`
+    /// so batch `vlie check` never computes or retains lowering facts.
+    #[default]
+    #[returns(copy)]
+    pub collect_lowering_facts: bool,
 }
 
 impl SourceFile {
@@ -122,11 +128,13 @@ impl SourceFile {
 /// Values are type-erased as `Arc<dyn Any + Send + Sync>` so `vlie-salsa`
 /// remains below `vlie-def` and `vlie-service`.
 pub trait SharedArtifacts: Send + Sync {
-    /// Cached `Arc<ItemTree>`, if already extracted for this `(content_hash, language)`.
-    fn item_tree(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
+    /// Cached path-independent `Arc<ItemTree>` for this content and parser
+    /// entry point. `module_info` selects the Java module descriptor grammar.
+    fn item_tree(&self, module_info: bool) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
 
-    /// Record `Arc<ItemTree>` for this `(content_hash, language)` if not already present.
-    fn set_item_tree(&self, tree: Arc<dyn std::any::Any + Send + Sync>);
+    /// Record the path-independent tree for this content and parser entry
+    /// point if not already present.
+    fn set_item_tree(&self, module_info: bool, tree: Arc<dyn std::any::Any + Send + Sync>);
 
     /// Cached `Arc<WordFilter>`, if already built for this `(content_hash, language)`.
     fn word_filter(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
@@ -300,59 +308,6 @@ pub struct ReparseBase {
     pub tokens: Option<Arc<TokenCacheSnapshot>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SourceRootId(pub u32);
-
-impl SourceRootId {
-    pub const INVALID: Self = Self(u32::MAX);
-    pub fn new(id: u32) -> Self {
-        Self(id)
-    }
-    pub fn index(self) -> u32 {
-        self.0
-    }
-}
-
-#[salsa::input]
-pub struct SourceRoot {
-    #[returns(clone)]
-    pub id: SourceRootId,
-    #[returns(ref)]
-    pub file_set: FileSet,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FileSet {
-    files: FxHashSet<FileId>,
-}
-
-impl FileSet {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn insert(&mut self, file: FileId) {
-        self.files.insert(file);
-    }
-
-    pub fn contains(&self, file: FileId) -> bool {
-        self.files.contains(&file)
-    }
-}
-
-#[salsa::input]
-pub struct ProjectConfig {
-    #[returns(ref)]
-    pub config: ProjectModel,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ProjectModel {
-    pub name: String,
-    pub version: String,
-    pub source_roots: Vec<SourceRootId>,
-}
-
 #[salsa::input]
 pub struct DiagnosticsConfig {
     #[returns(ref)]
@@ -425,14 +380,31 @@ impl DiagnosticsConfig {
                     .or_insert_with(|| kind.default_severity());
             }
         }
-        self.set_severity_overrides(db).to(overrides);
-        self.set_disabled_rules(db).to(BTreeSet::new());
-        self.set_disabled_categories(db).to(BTreeSet::new());
-        self.set_group_overrides(db).to(BTreeMap::new());
-        self.set_lint_enabled(db).to(true);
-        self.set_min_severity(db).to(None);
-        self.set_lint_generated(db).to(true);
-        self.set_path_lints(db).to(PathLints::default());
+        let durability = salsa::Durability::MEDIUM;
+        self.set_severity_overrides(db)
+            .with_durability(durability)
+            .to(overrides);
+        self.set_disabled_rules(db)
+            .with_durability(durability)
+            .to(BTreeSet::new());
+        self.set_disabled_categories(db)
+            .with_durability(durability)
+            .to(BTreeSet::new());
+        self.set_group_overrides(db)
+            .with_durability(durability)
+            .to(BTreeMap::new());
+        self.set_lint_enabled(db)
+            .with_durability(durability)
+            .to(true);
+        self.set_min_severity(db)
+            .with_durability(durability)
+            .to(None);
+        self.set_lint_generated(db)
+            .with_durability(durability)
+            .to(true);
+        self.set_path_lints(db)
+            .with_durability(durability)
+            .to(PathLints::default());
     }
 }
 
@@ -469,8 +441,6 @@ impl LanguageVersions {
 
 /// Per-file Gradle/Maven build-module identity, when known.
 ///
-/// This is additive, standalone infrastructure: it does not replace or extend
-/// [`SourceRoot`]/[`ProjectConfig`], which have no production populator.
 /// `vlie_workspace::bootstrap_workspace` fills it from the synced or
 /// convention modules, one id per build module, and gold fixtures from their
 /// `// MODULE:` lines. A file with no entry, such as one only the workspace
@@ -1274,534 +1244,4 @@ fn is_jdk_platform(path: &std::path::Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[salsa::tracked(returns(copy))]
-    fn path_for_trace_only(db: &dyn crate::Db, file: SourceFile) -> usize {
-        let _path = file.trace_path(db);
-        file.content(db).len()
-    }
-
-    #[test]
-    fn tracing_path_does_not_add_a_query_dependency() {
-        use salsa::Setter as _;
-        let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-        let mut db = crate::TestDb::with_logs(Arc::clone(&logs));
-        let (file, _) = db.add_file_at("A.java", "class A {}", Language::Java);
-        let length = path_for_trace_only(db.db(), file);
-        assert_eq!(file.trace_path(db.db()), "A.java");
-        file.set_path(db.db_mut()).to("Moved.java".into());
-        assert_eq!(file.trace_path(db.db()), "Moved.java");
-        *logs.lock() = Some(Vec::new());
-        assert_eq!(path_for_trace_only(db.db(), file), length);
-        assert!(logs.lock().as_ref().unwrap().is_empty());
-    }
-
-    /// A file reads the source path of its compilation, which is its own,
-    /// else its build module's. The default belongs to what no build module
-    /// owns, so a build module given no source path has none, also when a
-    /// default exists.
-    #[test]
-    fn a_compilation_of_no_build_module_reads_the_default_source_path() {
-        let mut db = crate::TestDb::new();
-        let compilation = |module: &str| CompilationId {
-            module: module.into(),
-            name: "main".into(),
-        };
-        let cases = [
-            ("Own.java", ":own", Some("own")),
-            ("Absent.java", ":absent", None),
-            ("Module.java", ":module", Some("module")),
-            ("Bare.java", ":bare", None),
-            ("Unowned.java", ":unowned", Some("default")),
-        ]
-        .map(|(name, module, expected)| {
-            let (_, file) = db.add_file_at(name, "", Language::Java);
-            (file, module, expected)
-        });
-        let (_, loose) = db.add_file_at("Loose.java", "", Language::Java);
-        let entries = |name: &str| vec![SmolStr::new(name)];
-
-        let assigned = cases
-            .iter()
-            .filter(|(_, module, _)| *module != ":unowned")
-            .map(|&(file, module, _)| (file, module.into()))
-            .collect();
-        let assignments = ModuleAssignments::new(
-            db.db(),
-            assigned,
-            BTreeMap::from([(":dependent".into(), Vec::new())]),
-        );
-        db.db_mut().set_module_assignments(assignments);
-        let compilations = FileCompilations::new(
-            db.db(),
-            cases
-                .iter()
-                .map(|&(file, module, _)| (file, compilation(module)))
-                .collect(),
-            BTreeMap::new(),
-        );
-        db.db_mut().set_file_compilations(compilations);
-        let modules = [":own", ":absent", ":module"];
-        let paths = SourcePaths::builder(
-            modules.map(|m| (m.into(), entries("module"))).into(),
-            Some(entries("default")),
-            BTreeSet::new(),
-        )
-        .by_compilation(BTreeMap::from([
-            (compilation(":own"), Some(entries("own"))),
-            (compilation(":absent"), None),
-        ]))
-        .new(db.db());
-
-        let db = db.db();
-        for (file, module, expected) in cases {
-            let expected = expected.map(entries);
-            assert_eq!(paths.entries_of(db, file), expected, "{module}");
-            assert_eq!(
-                paths.entries_of_compilation(db, &compilation(module)),
-                expected.as_deref(),
-                "{module}"
-            );
-        }
-        assert_eq!(paths.entries_of(db, loose), Some(entries("default")));
-        assert_eq!(
-            paths.entries_of_compilation(db, &compilation(":dependent")),
-            None
-        );
-    }
-
-    #[test]
-    fn a_jdk_archive_is_marked_platform_when_made() {
-        for path in [
-            "/usr/lib/jvm/java/lib/modules",
-            "/usr/lib/jvm/java/lib/ct.sym",
-            "/usr/lib/jvm/java/jre/lib/rt.jar",
-        ] {
-            assert!(JarEntry::new(path.into(), [0; 16]).jdk_platform, "{path}");
-        }
-        let library = "/home/user/.m2/repository/org/cactoos/cactoos-matchers-0.25.jar";
-        assert!(!JarEntry::at_release(library.into(), [0; 16], 17).jdk_platform);
-    }
-
-    /// A JDK 8 boot JAR is platform only where the bootstrap marks it, so a
-    /// library named `resources.jar` stays a library wherever it sits.
-    #[test]
-    fn a_boot_jar_is_platform_only_when_marked() {
-        for name in ["jce.jar", "jsse.jar", "charsets.jar", "resources.jar"] {
-            let path = std::path::Path::new("/usr/lib/jvm/java-8/jre/lib").join(name);
-            assert!(
-                JarEntry::jdk_companion(path.clone(), [0; 16]).jdk_platform,
-                "{name}"
-            );
-            assert!(!JarEntry::new(path, [0; 16]).jdk_platform, "{name}");
-        }
-    }
-
-    #[test]
-    fn language_from_extension() {
-        assert_eq!(Language::from_extension("java"), Language::Java);
-        assert_eq!(Language::from_extension("kt"), Language::Kotlin);
-        assert_eq!(Language::from_extension("kts"), Language::KotlinScript);
-        assert_eq!(Language::from_extension("groovy"), Language::Groovy);
-        assert_eq!(Language::from_extension("gradle"), Language::Groovy);
-        assert_eq!(Language::from_extension("unknown"), Language::Unknown);
-    }
-
-    #[test]
-    fn language_default() {
-        let lang = Language::default();
-        assert_eq!(lang, Language::Unknown);
-    }
-
-    #[test]
-    fn language_copy() {
-        let lang = Language::Java;
-        let copy = lang;
-        assert_eq!(lang, copy);
-    }
-
-    #[test]
-    fn file_set_operations() {
-        let mut fs = FileSet::new();
-        let id = FileId::new(42);
-        fs.insert(id);
-        assert!(fs.contains(id));
-        assert!(!fs.contains(FileId::new(99)));
-    }
-
-    #[test]
-    fn file_set_default() {
-        let fs = FileSet::default();
-        assert!(!fs.contains(FileId::new(0)));
-    }
-
-    #[test]
-    fn file_set_multiple_inserts() {
-        let mut fs = FileSet::new();
-        let id1 = FileId::new(1);
-        let id2 = FileId::new(2);
-        let id3 = FileId::new(3);
-
-        fs.insert(id1);
-        fs.insert(id2);
-        fs.insert(id3);
-
-        assert!(fs.contains(id1));
-        assert!(fs.contains(id2));
-        assert!(fs.contains(id3));
-        assert!(!fs.contains(FileId::new(4)));
-    }
-
-    #[test]
-    fn source_root_id_new() {
-        let id = SourceRootId::new(1);
-        let index = id.index();
-        assert_eq!(index, 1);
-        assert_ne!(id, SourceRootId::INVALID);
-    }
-
-    #[test]
-    fn source_root_id_invalid() {
-        assert_eq!(SourceRootId::INVALID, SourceRootId(u32::MAX));
-    }
-
-    #[test]
-    fn source_root_id_copy() {
-        let id = SourceRootId::new(42);
-        let copy = id;
-        assert_eq!(id.index(), copy.index());
-    }
-
-    #[test]
-    fn source_root_id_partial_eq() {
-        let id1 = SourceRootId::new(10);
-        let id2 = SourceRootId::new(10);
-        let id3 = SourceRootId::new(20);
-
-        assert_eq!(id1, id2);
-        assert_ne!(id1, id3);
-    }
-
-    #[test]
-    fn jar_entry_new() {
-        let path = std::path::PathBuf::from("/path/to/jar.jar");
-        let hash = [1u8; 16];
-        let entry = JarEntry::new(path.clone(), hash);
-
-        assert_eq!(entry.path, path);
-        assert_eq!(entry.hash, hash);
-    }
-
-    #[test]
-    fn severity_ordering() {
-        assert!(Severity::Error < Severity::Warning);
-        assert!(Severity::Warning < Severity::Information);
-        assert!(Severity::Information < Severity::Hint);
-    }
-
-    #[test]
-    fn severity_copy() {
-        let sev = Severity::Warning;
-        let copy = sev;
-        assert_eq!(sev, copy);
-    }
-
-    /// REQ-6227: a code whose level a Kotlin feature turns into an error is
-    /// fixed there, whatever the configuration says.
-    #[test]
-    fn a_configured_state_follows_the_level_at_its_versions() {
-        let db = crate::VlieDatabase::new();
-        let kind = vlie_common::DiagnosticKind::KWrappedLhsInAssignment;
-        let config = DiagnosticsConfig::builder(
-            BTreeSet::from([kind.code().to_owned()]),
-            BTreeSet::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            true,
-            None,
-            None,
-        )
-        .new(&db);
-        let before = vlie_common::TargetVersions::default();
-        let after = vlie_common::TargetVersions {
-            kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(&[
-                "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
-            ]),
-            ..before
-        };
-        assert_eq!(
-            crate::configured_state(&db, config, kind, &before),
-            vlie_common::SeverityDecision {
-                level: None,
-                tier: vlie_common::DecidingTier::Rule,
-            }
-        );
-        assert_eq!(
-            crate::configured_state(&db, config, kind, &after),
-            vlie_common::SeverityDecision {
-                level: Some(Severity::Error),
-                tier: vlie_common::DecidingTier::Fixed,
-            }
-        );
-    }
-
-    /// The check for a configurable diagnostic runs in a generated file only
-    /// where `[lint].generated` is on, and the answer follows the setting on a
-    /// warm database; a diagnostic that isn't configurable runs in every file.
-    #[test]
-    fn generated_files_run_configurable_checks_only_when_the_setting_is_on() {
-        use salsa::Setter as _;
-        use vlie_common::DiagnosticKind;
-        let mut db = crate::VlieDatabase::new();
-        let mut add = |id: u32, path: &str| {
-            let id = FileId::new(id);
-            let file = SourceFile::new(
-                &db,
-                id,
-                crate::SourceText::from("class A {}"),
-                ContentHash::of("class A {}"),
-                Language::Java,
-                path.into(),
-            );
-            db.insert_file(id, file);
-            id
-        };
-        let written = add(0, "src/main/java/A.java");
-        let conventional = add(1, "target/generated-sources/annotations/A.java");
-        let declared = add(2, "gen/java/A.java");
-        db.set_module_assignments(
-            ModuleAssignments::builder(BTreeMap::new(), BTreeMap::new())
-                .generated_roots(BTreeSet::from([SmolStr::new("gen/java")]))
-                .new(&db),
-        );
-        let config = DiagnosticsConfig::builder(
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            true,
-            None,
-            None,
-        )
-        .new(&db);
-        db.set_diagnostics_config(config);
-
-        let lint = DiagnosticKind::UnusedImport;
-        let hard = DiagnosticKind::TypeMismatch;
-        let runs = |db: &crate::VlieDatabase, kind, file| crate::check_enabled(db, file, kind);
-        for file in [conventional, declared] {
-            assert!(!runs(&db, lint, file), "{file:?} is generated");
-            assert!(runs(&db, hard, file), "a hard error is reported there");
-        }
-        assert!(runs(&db, lint, written));
-
-        config.set_lint_generated(&mut db).to(true);
-        for file in [written, conventional, declared] {
-            assert!(runs(&db, lint, file), "{file:?} with the setting on");
-        }
-        config.set_lint_generated(&mut db).to(false);
-        assert!(!runs(&db, lint, conventional));
-
-        // A change to the declared roots changes the memoized answer.
-        let assignments = db.module_assignments().unwrap();
-        assignments
-            .set_generated_roots(&mut db)
-            .to(BTreeSet::from([SmolStr::new("src/main/java")]));
-        assert!(!runs(&db, lint, written));
-        assert!(runs(&db, lint, declared));
-    }
-
-    /// The conventional generated-source directories are matched below the
-    /// workspace root, so a checkout under one of them is hand-written.
-    #[test]
-    fn generated_directories_are_matched_below_the_workspace_root() {
-        use salsa::Setter as _;
-        let mut db = crate::VlieDatabase::new();
-        let mut add = |id: u32, path: &str| {
-            let id = FileId::new(id);
-            let file = SourceFile::new(
-                &db,
-                id,
-                crate::SourceText::from("class A {}"),
-                ContentHash::of("class A {}"),
-                Language::Java,
-                path.into(),
-            );
-            db.insert_file(id, file);
-            file
-        };
-        let written = add(0, "/x/build/generated/proj/src/A.java");
-        let generated = add(1, "/x/build/generated/proj/build/generated/A.java");
-        db.set_module_assignments(ModuleAssignments::new(
-            &db,
-            BTreeMap::new(),
-            BTreeMap::new(),
-        ));
-        assert!(crate::is_generated(&db, written), "no root is known yet");
-
-        let assignments = db.module_assignments().unwrap();
-        assignments
-            .set_workspace_roots(&mut db)
-            .to(BTreeSet::from([SmolStr::new("/x/build/generated/proj")]));
-        assert!(!crate::is_generated(&db, written));
-        assert!(crate::is_generated(&db, generated));
-        assert!(!crate::is_generated_path(
-            &db,
-            "/x/build/generated/proj/src/N.java"
-        ));
-        assert!(crate::is_generated_path(
-            &db,
-            "/x/build/generated/proj/build/generated/N.java"
-        ));
-    }
-
-    #[test]
-    fn enable_all_turns_every_configurable_check_on_over_a_restrictive_config() {
-        use salsa::Setter as _;
-        let mut db = crate::VlieDatabase::new();
-        let id = FileId::new(0);
-        let generated = SourceFile::new(
-            &db,
-            id,
-            crate::SourceText::from("class A {}"),
-            ContentHash::of("class A {}"),
-            Language::Java,
-            "target/generated-sources/annotations/A.java".into(),
-        );
-        db.insert_file(id, generated);
-        let configurable = || {
-            vlie_common::DiagnosticKind::ALL
-                .iter()
-                .copied()
-                .filter(|kind| kind.configurable())
-        };
-        let first = configurable().next().map(|kind| kind.code().to_string());
-        let kept = configurable().nth(1).map(|kind| kind.code().to_string());
-        let (Some(first), Some(kept)) = (first, kept) else {
-            panic!("two configurable kinds");
-        };
-        let config = DiagnosticsConfig::new(
-            &db,
-            BTreeSet::from([first]),
-            configurable().map(|kind| kind.category()).collect(),
-            BTreeMap::from([(kept.clone(), Severity::Hint)]),
-            BTreeMap::new(),
-            false,
-            None,
-            Some(Severity::Error),
-        );
-        db.set_diagnostics_config(config);
-        config.set_lint_generated(&mut db).to(false);
-
-        config.enable_all(&mut db);
-
-        for kind in configurable() {
-            assert!(crate::check_enabled(&db, id, kind), "{}", kind.code());
-        }
-        assert!(configurable().any(|kind| kind.javac_lint().is_some()));
-        assert_eq!(
-            config.severity_overrides(&db).get(&kept),
-            Some(&Severity::Hint)
-        );
-    }
-
-    #[test]
-    fn diagnostics_config_resolve_severity_defaults() {
-        let db = crate::VlieDatabase::new();
-        let config = DiagnosticsConfig::new(
-            &db,
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            true,
-            None,
-            None,
-        );
-        let kind = vlie_common::DiagnosticKind::TypeMismatch;
-        let resolved = config.resolve_severity(&db, kind, kind.default_severity());
-        assert_eq!(resolved, Some(Severity::Error));
-    }
-
-    /// A configurable (non-`E`-coded) diagnostic can be disabled by category;
-    /// `TypeMismatch` is used in [`diagnostics_config_resolve_severity_defaults`]
-    /// above precisely because it is *not* configurable (a hard compiler
-    /// error) — this test needs a code that actually is.
-    #[test]
-    fn diagnostics_config_resolve_severity_disabled_category() {
-        let db = crate::VlieDatabase::new();
-        let mut disabled_categories = BTreeSet::new();
-        disabled_categories.insert(Category::Nullability);
-        let config = DiagnosticsConfig::new(
-            &db,
-            BTreeSet::new(),
-            disabled_categories,
-            BTreeMap::new(),
-            BTreeMap::new(),
-            true,
-            None,
-            None,
-        );
-        let kind = vlie_common::DiagnosticKind::KNullableTypeMultiple;
-        let resolved = config.resolve_severity(&db, kind, kind.default_severity());
-        assert_eq!(resolved, None);
-    }
-
-    #[test]
-    fn diagnostics_config_resolve_severity_global_disable() {
-        let db = crate::VlieDatabase::new();
-        let config = DiagnosticsConfig::new(
-            &db,
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            false,
-            None,
-            None,
-        );
-        let kind = vlie_common::DiagnosticKind::KPlatformTypeCoercion;
-        let resolved = config.resolve_severity(&db, kind, kind.default_severity());
-        assert_eq!(resolved, None);
-    }
-
-    #[test]
-    fn diagnostics_config_resolve_severity_global_default_severity() {
-        let db = crate::VlieDatabase::new();
-        let config = DiagnosticsConfig::new(
-            &db,
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            true,
-            Some(Severity::Hint),
-            None,
-        );
-        let kind = vlie_common::DiagnosticKind::KNullableTypeMultiple;
-        let resolved = config.resolve_severity(&db, kind, kind.default_severity());
-        assert_eq!(resolved, Some(Severity::Hint));
-    }
-
-    #[test]
-    fn project_model_default() {
-        let model = ProjectModel::default();
-        assert!(model.name.is_empty());
-        assert!(model.version.is_empty());
-        assert!(model.source_roots.is_empty());
-    }
-
-    #[test]
-    fn project_model_with_values() {
-        let model = ProjectModel {
-            name: "test-project".to_string(),
-            version: "1.0.0".to_string(),
-            ..Default::default()
-        };
-
-        assert_eq!(model.name, "test-project");
-        assert_eq!(model.version, "1.0.0");
-    }
-}
+mod tests;

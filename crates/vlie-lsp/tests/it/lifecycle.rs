@@ -395,6 +395,141 @@ async fn a_restart_replaces_the_watchers_it_registered() {
     assert_eq!(seen, ["register", "unregister", "register"]);
 }
 
+/// REQ-8633: refusing unregistration leaves the old registration live.
+/// Complete native coverage remains active even after another refresh.
+#[tokio::test]
+async fn refused_watcher_unregistration_keeps_native_coverage() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path();
+    let (java, _) = document_sync::write_java_kotlin_model(path);
+    let source = java.join("A.java");
+    let text = "class A extends Missing {}\n";
+    std::fs::write(&source, text).unwrap();
+    let uri = vlie_lsp::uri::from_path(&source).0;
+    let root = vlie_lsp::uri::from_path(path);
+    let mut client = initialize_with(
+        json!({
+            "rootUri": root.0,
+            "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+        }),
+        |state| {
+            state.set_scan_trigger(vlie_vfs::ScanTrigger::new());
+        },
+    )
+    .await;
+
+    let initial = tokio::time::timeout(
+        Duration::from_secs(10),
+        client.server_request("client/registerCapability"),
+    )
+    .await
+    .expect("initial watch registration");
+    assert_eq!(
+        initial["params"]["registrations"][0]["id"],
+        "vlie:watched-files"
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut indexed = false;
+        let mut recovered = false;
+        while !indexed || !recovered {
+            let trace = client.notification("$/logTrace").await;
+            if let Some(message) = trace["params"]["message"].as_str() {
+                indexed |= message.starts_with("indexed");
+                recovered |= message.starts_with("rescan finished");
+            }
+        }
+    })
+    .await
+    .expect("initial indexing and handoff recovery");
+    client.skipped.clear();
+    client
+        .withheld
+        .push("client/unregisterCapability".to_owned());
+
+    // A baseline configuration adds a file that the existing patterns
+    // don't cover. Change the configuration, then refuse the removal.
+    std::fs::write(path.join("baseline.jsonl"), "").unwrap();
+    let config = path.join(".vlie.toml");
+    std::fs::write(&config, "[lint]\nbaseline = \"baseline.jsonl\"\n").unwrap();
+    let change = json!({
+        "changes": [{"uri": vlie_lsp::uri::from_path(&config).0, "type": 2}]
+    });
+    client
+        .notify("workspace/didChangeWatchedFiles", change.clone())
+        .await;
+    let removal = tokio::time::timeout(
+        Duration::from_secs(10),
+        client.server_request("client/unregisterCapability"),
+    )
+    .await
+    .expect("replacement watch removal");
+    assert_eq!(
+        removal["params"]["unregisterations"][0]["id"],
+        "vlie:watched-files"
+    );
+    client
+        .send(json!({
+            "jsonrpc": "2.0",
+            "id": removal["id"],
+            "error": {"code": -32603, "message": "refused"}
+        }))
+        .await;
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let log = client.notification("window/logMessage").await;
+            if log["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.contains("could not unregister file watchers"))
+            {
+                assert_eq!(log["params"]["type"], 1);
+                assert!(
+                    log["params"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("using native watchers")
+                );
+                break;
+            }
+        }
+    })
+    .await
+    .expect("registration refusal is logged");
+
+    // Refreshing coverage cannot reuse the still-confirmed identifier
+    // after its removal was refused. The native watcher supplies changes.
+    client
+        .notify("workspace/didChangeWatchedFiles", change)
+        .await;
+    tokio::time::timeout(Duration::from_secs(10), client.traced("rescan finished"))
+        .await
+        .expect("native fallback recovery");
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": text}}),
+        )
+        .await;
+    let initial = document_sync::publish_for(&mut client, &uri, "missing Java dependency").await;
+    assert!(!codes(&initial).is_empty(), "{initial}");
+    std::fs::write(java.join("Missing.java"), "class Missing {}\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if codes(&client.published_for(&uri).await).is_empty() {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("native watcher must deliver the source after removal refusal");
+    let metrics = client.request(52, "vlie/metrics", Value::Null).await;
+    assert!(metrics.get("error").is_none(), "{metrics}");
+    assert!(!client.skipped.iter().any(|message| matches!(
+        message["method"].as_str(),
+        Some("client/registerCapability" | "client/unregisterCapability")
+    )));
+}
+
 /// REQ-9824: `vlie.sync` with no document syncs every folder, and each
 /// folder's result counts, a failure included.
 #[tokio::test]
@@ -1236,4 +1371,187 @@ async fn vlie_metrics_keeps_two_roots_working_sets_in_folder_order() {
         json!([":other:*"]),
         "{metrics}"
     );
+}
+
+/// Held registration and removal replies must not stall a restart. A late
+/// registration acknowledgment is removed before the current one is sent.
+#[tokio::test]
+async fn watch_coverage_superseded_registration_is_removed() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let mut client = start(None);
+    client.withheld.extend([
+        "client/registerCapability".to_owned(),
+        "client/unregisterCapability".to_owned(),
+    ]);
+    client.request(1, "initialize", json!({
+        "processId": null, "rootUri": root.0, "trace": "messages",
+        "capabilities": {"window": {"workDoneProgress": true}, "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    })).await;
+    client.notify("initialized", json!({})).await;
+    let first = tokio::time::timeout(
+        Duration::from_secs(60),
+        client.server_request("client/registerCapability"),
+    )
+    .await
+    .unwrap();
+    client
+        .skipped
+        .retain(|message| message["method"] != "window/workDoneProgress/create");
+    client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({"command": "vlie.restart"}),
+        )
+        .await;
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        client.server_request("window/workDoneProgress/create"),
+    )
+    .await
+    .unwrap();
+    client.answer(&first, Value::Null).await;
+    let removal = tokio::time::timeout(
+        Duration::from_secs(60),
+        client.server_request("client/unregisterCapability"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        removal["params"]["unregisterations"][0]["id"],
+        first["params"]["registrations"][0]["id"]
+    );
+    client.answer(&removal, Value::Null).await;
+    let next = tokio::time::timeout(
+        Duration::from_secs(60),
+        client.server_request("client/registerCapability"),
+    )
+    .await
+    .unwrap();
+    client.answer(&next, Value::Null).await;
+}
+
+/// An installation refused by the client leaves native source coverage.
+#[tokio::test]
+async fn watch_coverage_refused_registration_keeps_native_sources() {
+    let workspace = tempfile::tempdir().unwrap();
+    let (java, _) = document_sync::write_java_kotlin_model(workspace.path());
+    let path = java.join("Use.java");
+    let text = "class Use extends Missing {}";
+    std::fs::write(&path, text).unwrap();
+    let uri = vlie_lsp::uri::from_path(&path).0;
+    let mut client = start_with(None, |state| {
+        state.set_scan_trigger(vlie_vfs::ScanTrigger::new());
+    });
+    client.withheld.push("client/registerCapability".to_owned());
+    client.request(1, "initialize", json!({
+        "processId": null, "rootUri": vlie_lsp::uri::from_path(workspace.path()).0,
+        "trace": "messages", "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    })).await;
+    client.notify("initialized", json!({})).await;
+    let request = client.server_request("client/registerCapability").await;
+    client.send(json!({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32603, "message": "refused"}})).await;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let mut indexed = false;
+        let mut rescanned = false;
+        while !indexed || !rescanned {
+            let trace = client.notification("$/logTrace").await;
+            if let Some(message) = trace["params"]["message"].as_str() {
+                indexed |= message.starts_with("indexed");
+                rescanned |= message.starts_with("rescan finished");
+            }
+        }
+    })
+    .await
+    .unwrap();
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": text}}),
+        )
+        .await;
+    let initial = document_sync::publish_for(&mut client, &uri, "missing Java dependency").await;
+    assert!(!codes(&initial).is_empty(), "{initial}");
+    std::fs::write(java.join("Missing.java"), "class Missing {}").unwrap();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if codes(&client.published_for(&uri).await).is_empty() {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("native watcher must deliver the Java source after registration refusal");
+}
+
+/// A shared writer rehomes its disk sources when the connection holding
+/// a registration request disconnects. The surviving client needs no
+/// watched-file notifications to see subsequent Kotlin source changes.
+#[tokio::test]
+async fn watch_coverage_disconnect_rehomes_shared_workspace() {
+    use vlie_lsp::session::{SessionEndpoint, WorkspaceActor};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = vlie_lsp::uri::from_path(workspace.path()).0;
+    let (_, kotlin) = document_sync::write_java_kotlin_model(workspace.path());
+    let path = kotlin.join("Use.kt");
+    let text = "class Use : Missing()\n";
+    std::fs::write(&path, text).unwrap();
+    let uri = vlie_lsp::uri::from_path(&path).0;
+    let actor = WorkspaceActor::new().unwrap();
+    let attach = |actor: std::sync::Arc<WorkspaceActor>| {
+        move |state: &mut vlie_lsp::server::ServerState| {
+            state.set_scan_trigger(vlie_vfs::ScanTrigger::new());
+            let endpoint = SessionEndpoint::new(move |endpoint, _, _| {
+                endpoint.set_actor(actor.clone());
+                Ok(())
+            });
+            endpoint.attach(state);
+        }
+    };
+    let mut first = start_with(None, attach(actor.clone()));
+    first.withheld.push("client/registerCapability".to_owned());
+    first.request(1, "initialize", json!({
+        "processId": null, "rootUri": root, "trace": "messages",
+        "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    })).await;
+    first.notify("initialized", json!({})).await;
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        first.server_request("client/registerCapability"),
+    )
+    .await
+    .unwrap();
+    let mut second = initialize_with(json!({"rootUri": root}), attach(actor)).await;
+    // The request is a barrier after initialized, so both clients have
+    // joined the actor before the watching connection leaves.
+    let metrics = second.request(2, "vlie/metrics", Value::Null).await;
+    assert!(metrics.get("error").is_none(), "{metrics}");
+    drop(first);
+    tokio::time::timeout(Duration::from_secs(60), second.indexed())
+        .await
+        .unwrap();
+    second
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": uri, "languageId": "kotlin", "version": 1, "text": text
+            }}),
+        )
+        .await;
+    let initial =
+        document_sync::publish_for(&mut second, &uri, "missing Kotlin dependency after rehome")
+            .await;
+    assert!(!codes(&initial).is_empty(), "{initial}");
+    std::fs::write(kotlin.join("Missing.kt"), "open class Missing\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if codes(&second.published_for(&uri).await).is_empty() {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("native watcher must deliver the Kotlin source after rehome");
 }

@@ -104,12 +104,22 @@ pub enum ConfigError {
         #[source]
         source: std::io::Error,
     },
-    #[error("failed to parse {path}")]
-    Toml {
-        path: PathBuf,
-        #[source]
-        source: Box<toml::de::Error>,
-    },
+    /// The message never quotes the line of the error, which may hold the
+    /// secret value of a build property.
+    #[error("failed to parse {path}: {message}")]
+    Toml { path: PathBuf, message: String },
+}
+
+/// What `error` says of `text`, and where, without the line that its own
+/// display quotes.
+fn toml_message(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message();
+    let Some(before) = error.span().and_then(|span| text.get(..span.start)) else {
+        return message.to_owned();
+    };
+    let line = before.matches('\n').count() + 1;
+    let column = before.chars().rev().take_while(|c| *c != '\n').count() + 1;
+    format!("TOML parse error at line {line}, column {column}: {message}")
 }
 
 /// Loads the user configuration, or the default when the user has none.
@@ -127,9 +137,9 @@ pub fn load() -> Result<UserConfig, ConfigError> {
 fn load_in(dir: &Path) -> Result<UserConfig, ConfigError> {
     let path = dir.join(USER_CONFIG_FILE_NAME);
     match fs::read_to_string(&path) {
-        Ok(text) => parse_user_config(&text).map_err(|source| ConfigError::Toml {
+        Ok(text) => parse_user_config(&text).map_err(|error| ConfigError::Toml {
             path,
-            source: Box::new(source),
+            message: toml_message(&text, &error),
         }),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(UserConfig::default()),
         Err(source) => Err(ConfigError::Io { path, source }),
@@ -265,6 +275,17 @@ mod tests {
             );
             assert_eq!(effective.log_level, Some(level));
         }
+    }
+
+    #[test]
+    fn a_parse_error_names_the_position_and_never_a_property_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "[sync.gradle.properties]\ntoken = \"hunter2\n";
+        fs::write(dir.path().join(USER_CONFIG_FILE_NAME), text).unwrap();
+        let error = load_in(dir.path()).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(shown.contains("at line 2, column "), "{shown}");
+        assert!(!shown.contains("hunter2"), "{shown}");
     }
 
     #[test]

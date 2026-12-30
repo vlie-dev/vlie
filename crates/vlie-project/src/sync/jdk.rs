@@ -218,6 +218,28 @@ pub fn inspect_launcher_jvm_in(
     LauncherJvm::Unresolved(java)
 }
 
+/// Whether both paths name one directory, through any link.
+pub(super) fn same_directory(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// The home of an installed JDK of version `feature`, for a test: the one
+/// `VLIE_TEST_JDK_<feature>` names, else one beside `JAVA_HOME`.
+#[cfg(test)]
+pub(super) fn installed(feature: u32) -> Option<PathBuf> {
+    let named = std::env::var_os(format!("VLIE_TEST_JDK_{feature}")).map(PathBuf::from);
+    let beside = std::env::var_os("JAVA_HOME")
+        .and_then(|home| std::fs::read_dir(Path::new(&home).parent()?).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()));
+    named
+        .into_iter()
+        .chain(beside)
+        .find(|home| vlie_common::jdk_feature_version(home) == Some(feature))
+        .and_then(|home| home.canonicalize().ok())
+}
+
 fn has_javac(home: &Path) -> bool {
     let bin = home.join("bin");
     bin.join("javac").is_file() || bin.join("javac.exe").is_file()

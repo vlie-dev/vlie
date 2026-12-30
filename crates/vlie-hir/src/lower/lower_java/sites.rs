@@ -15,11 +15,12 @@ use vlie_parser::positioning::{
     catch_clause_header, javac_tree_position, member_selection, significant_range,
 };
 
-use crate::source_map::{
-    CaseLabelSite, CatchSite, CreationSite, CstPtr, ImplicitVariable, IntersectionCastSite,
-    JavaSites, JavacSite, LocalClassSite, MethodRefSite, SafeVarargsParameter, SwitchCaseSite,
-};
 use crate::{BindingId, Body, BodySourceMap, Expr, ExprId, Pat, PatId, Stmt};
+use crate::{
+    CaseLabelRange, CaseLabelSite, CatchSite, CreationSite, CstPtr, ImplicitVariable,
+    IntersectionCastSite, JavaSites, JavacSite, LocalClassSite, MethodRefSite,
+    SafeVarargsParameter, SwitchCaseSite,
+};
 
 use self::invocation::{record_invocation, record_type_arguments};
 
@@ -28,12 +29,13 @@ pub(crate) fn record<'db>(
     body: &Body<'db>,
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
+    body_base: TextSize,
 ) -> JavaSites<'db> {
-    let node = |id: ExprId<'db>| -> Option<SyntaxNode> {
-        source_map.expr_map_back.get(id)?.as_ref()?.to_node(root)
-    };
+    let node =
+        |id: ExprId<'db>| -> Option<SyntaxNode> { source_map.expr_node(id, root, body_base) };
     let mut sites = JavaSites::default();
     for (&id, &name) in &source_map.member_names {
+        let name = crate::source_map::to_file_range(name, body_base);
         let selection = member_selection(root, name);
         if selection != name {
             sites.member_selections.insert(id, selection);
@@ -42,7 +44,7 @@ pub(crate) fn record<'db>(
     for (id, expr) in body.exprs.iter() {
         match expr {
             Expr::Path(_) => {
-                let name = source_map.expr_diagnostic_range(body, id);
+                let name = source_map.expr_diagnostic_range_at(body, id, body_base);
                 let selection = member_selection(root, name);
                 if selection != name {
                     sites.member_selections.insert(id, selection);
@@ -58,19 +60,35 @@ pub(crate) fn record<'db>(
                 // breaks the chain.
                 if source_map.member_names.contains_key(&id)
                     && (matches!(body.exprs[*receiver], Expr::Path(_))
-                        || sites.name_chains.contains(receiver))
+                        || sites.is_name_chain(receiver))
                 {
-                    sites.name_chains.insert(id);
+                    sites.record_name_chain(id);
                 }
             }
             Expr::Call { args, .. } => {
                 let call = node(id);
-                record_invocation(&mut sites, source_map, root, id, call.as_ref(), args);
+                record_invocation(
+                    &mut sites,
+                    source_map,
+                    root,
+                    id,
+                    call.as_ref(),
+                    args,
+                    body_base,
+                );
                 record_type_arguments(&mut sites, root, id, call.as_ref());
             }
             Expr::New { args, .. } | Expr::NewAnonymous { args, .. } => {
                 let created = node(id);
-                record_invocation(&mut sites, source_map, root, id, created.as_ref(), args);
+                record_invocation(
+                    &mut sites,
+                    source_map,
+                    root,
+                    id,
+                    created.as_ref(),
+                    args,
+                    body_base,
+                );
                 record_type_arguments(&mut sites, root, id, created.as_ref());
                 if let Some(created) = created.filter(|n| n.kind() == SyntaxKind::NEW_EXPR) {
                     sites.creations.insert(id, creation(root, &created));
@@ -125,7 +143,7 @@ pub(crate) fn record<'db>(
                 }
             }
             Expr::ClassLiteral(_) => {
-                let literal = source_map.expr_diagnostic_range(body, id);
+                let literal = source_map.expr_diagnostic_range_at(body, id, body_base);
                 let last_name = root
                     .covering_element(literal)
                     .into_node()
@@ -144,7 +162,13 @@ pub(crate) fn record<'db>(
             }
             Expr::Try { catches, .. } => {
                 for clause in catches.iter() {
-                    let site = catch_site(source_map, root, clause.binding, node(clause.body));
+                    let site = catch_site(
+                        source_map,
+                        root,
+                        clause.binding,
+                        node(clause.body),
+                        body_base,
+                    );
                     if site.header.is_some() || !site.alternatives.is_empty() {
                         sites.catch_clauses.insert(clause.body, site);
                     }
@@ -175,9 +199,8 @@ pub(crate) fn record<'db>(
                     // Before Java 14, the argument list of the ambiguous
                     // `yield(...)` call is a PAREN_EXPR in the CST.
                     SyntaxKind::YIELD_STMT => source_map
-                        .expr_map
-                        .get(&CstPtr::new(parent.text_range(), parent.kind()))
-                        .is_some_and(|&call| {
+                        .expr_for_node(&parent, body_base)
+                        .is_some_and(|call| {
                             matches!(&body.exprs[call],
                             Expr::Call { args, .. } if args.contains(&id))
                         }),
@@ -187,7 +210,9 @@ pub(crate) fn record<'db>(
                 }
             }
             Expr::Match { .. } => {
-                if let Some(cases) = node(id).and_then(|switch| switch_cases(source_map, &switch)) {
+                if let Some(cases) =
+                    node(id).and_then(|switch| switch_cases(source_map, &switch, body_base))
+                {
                     sites.switch_cases.insert(id, cases);
                 }
             }
@@ -207,31 +232,32 @@ pub(crate) fn record<'db>(
         // Whether a declared type asks for the initializer's type, as `var`
         // and a processor plugin's `val` do, depends on the release and the
         // plugins, so every local's header is recorded.
-        if let Some(start) = local_header_start(source_map, root, *pat) {
+        if let Some(start) = local_header_start(source_map, root, *pat, body_base) {
             sites.local_header_starts.insert(*pat, start);
         }
         let typed = type_ref.as_ref().is_some_and(|t| !t.is_var());
-        if typed && initializer.is_some() && sole_declarator(source_map, root, *pat) {
+        if typed && initializer.is_some() && sole_declarator(source_map, root, *pat, body_base) {
             sites.sole_declarators.insert(*pat);
         }
         let var = type_ref
             .as_ref()
             .is_some_and(|t| t.innermost_element().is_var());
-        if var && follows_a_declarator(source_map, root, *pat) {
+        if var && follows_a_declarator(source_map, root, *pat, body_base) {
             sites.later_var_declarators.insert(*pat);
         }
     }
     for (binding, _) in body.bindings.iter() {
-        if let Some(variable) = implicit_variable(source_map, root, binding) {
+        if let Some(variable) = implicit_variable(source_map, root, binding, body_base) {
             sites.implicit_variables.insert(binding, variable);
         }
     }
-    sites.inferred_type_variables = inferred_type_variables(body, source_map, root).into();
-    sites.safe_varargs = safe_varargs(body, source_map, root);
+    sites.inferred_type_variables =
+        inferred_type_variables(body, source_map, root, body_base).into();
+    sites.safe_varargs = safe_varargs(body, source_map, root, body_base);
     sites.local_classes = body
         .local_classes
         .iter()
-        .map(|class| local_class(root, &class.declaration_site))
+        .map(|class| local_class(root, &class.declaration_site, body_base))
         .collect();
     sites
 }
@@ -320,13 +346,13 @@ fn catch_site<'db>(
     root: &SyntaxNode,
     binding: BindingId<'db>,
     block: Option<SyntaxNode>,
+    body_base: TextSize,
 ) -> CatchSite {
     let header = block
         .and_then(|b| b.ancestors().find(|n| n.kind() == SyntaxKind::CATCH_CLAUSE))
         .map(|clause| catch_clause_header(&clause));
     let alternatives: Box<[TextRange]> = source_map
-        .catch_keywords
-        .get(&binding)
+        .catch_keyword_at(&binding, body_base)
         .and_then(|keyword| {
             vlie_parser::positioning::token_at_offset(root, keyword.start())
                 .right_biased()
@@ -372,16 +398,13 @@ fn guard_node(case: &SyntaxNode) -> Option<SyntaxNode> {
 fn switch_cases<'db>(
     source_map: &BodySourceMap<'db>,
     switch: &SyntaxNode,
+    body_base: TextSize,
 ) -> Option<Box<[SwitchCaseSite<'db>]>> {
     let body = switch
         .children()
         .find(|c| c.kind() == SyntaxKind::SWITCH_BODY)?;
-    let pat_at = |node: &SyntaxNode| -> Option<PatId<'db>> {
-        source_map
-            .pat_map
-            .get(&CstPtr::new(node.text_range(), node.kind()))
-            .copied()
-    };
+    let pat_at =
+        |node: &SyntaxNode| -> Option<PatId<'db>> { source_map.pat_for_node(node, body_base) };
     let cases = body
         .children()
         .filter(|c| matches!(c.kind(), SyntaxKind::SWITCH_CASE | SyntaxKind::SWITCH_RULE))
@@ -392,13 +415,18 @@ fn switch_cases<'db>(
                 match e.kind() {
                     SyntaxKind::ARROW | SyntaxKind::COLON => break,
                     SyntaxKind::IDENT if e.as_token().is_some_and(|t| t.text() == "when") => break,
-                    SyntaxKind::DEFAULT_KW => labels.push(CaseLabelSite::Default(e.text_range())),
+                    SyntaxKind::DEFAULT_KW => {
+                        labels.push(CaseLabelSite::Default(CaseLabelRange(e.text_range())));
+                    }
                     SyntaxKind::RECORD_PATTERN | SyntaxKind::UNNAMED_PATTERN => {}
                     SyntaxKind::TYPE_PATTERN => {
                         if let Some(node) = e.as_node()
                             && let Some(pat) = pat_at(node)
                         {
-                            labels.push(CaseLabelSite::TypePattern(pat, node.text_range()));
+                            labels.push(CaseLabelSite::TypePattern(
+                                pat,
+                                CaseLabelRange(node.text_range()),
+                            ));
                         }
                     }
                     _ => {
@@ -416,12 +444,7 @@ fn switch_cases<'db>(
                     .find(|e| e.kind() == SyntaxKind::CASE_KW)
                     .map(|e| e.text_range()),
                 guarded: guard.is_some(),
-                guard: guard.and_then(|g| {
-                    source_map
-                        .expr_map
-                        .get(&CstPtr::new(g.text_range(), g.kind()))
-                        .copied()
-                }),
+                guard: guard.and_then(|g| source_map.expr_for_node(&g, body_base)),
                 labels: labels.into(),
             }
         })
@@ -435,12 +458,13 @@ fn local_header_start<'db>(
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
     pat: PatId<'db>,
+    body_base: TextSize,
 ) -> Option<TextSize> {
     let name = source_map
         .pat_map_back
         .get(pat)
         .and_then(|p| p.as_ref())
-        .map(|p| p.range)
+        .map(|p| p.file_range(body_base))
         .unwrap_or_default();
     let covering = match root.covering_element(name) {
         rowan::NodeOrToken::Node(node) => node,
@@ -473,8 +497,12 @@ fn pattern_node<'db>(
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
     pat: PatId<'db>,
+    body_base: TextSize,
 ) -> Option<SyntaxNode> {
-    source_map.pat_map_back.get(pat)?.as_ref()?.to_node(root)
+    source_map
+        .pat_source(pat)?
+        .as_ref()?
+        .node_in_file(root, body_base)
 }
 
 /// Whether the variable of `pat` is declared after another one by the same
@@ -483,8 +511,9 @@ fn follows_a_declarator<'db>(
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
     pat: PatId<'db>,
+    body_base: TextSize,
 ) -> bool {
-    pattern_node(source_map, root, pat).is_some_and(|declarator| {
+    pattern_node(source_map, root, pat, body_base).is_some_and(|declarator| {
         std::iter::successors(declarator.prev_sibling(), SyntaxNode::prev_sibling)
             .any(|before| before.kind() == SyntaxKind::DECLARATOR)
     })
@@ -497,8 +526,9 @@ fn sole_declarator<'db>(
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
     pat: PatId<'db>,
+    body_base: TextSize,
 ) -> bool {
-    let Some(decl) = pattern_node(source_map, root, pat).and_then(|node| {
+    let Some(decl) = pattern_node(source_map, root, pat, body_base).and_then(|node| {
         node.ancestors()
             .find(|a| a.kind() == SyntaxKind::LOCAL_VAR_DECL)
     }) else {
@@ -520,16 +550,17 @@ fn implicit_variable<'db>(
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
     binding: BindingId<'db>,
+    body_base: TextSize,
 ) -> Option<ImplicitVariable> {
     // A `for` variable has no node of its own, only its name.
     let node = source_map
         .binding_map_back
         .get(binding)
         .and_then(|p| p.as_ref())
-        .and_then(|p| p.to_node(root))
+        .and_then(|p| p.node_in_file(root, body_base))
         .or_else(|| {
-            let name = source_map.binding_names.get(binding)?;
-            match root.covering_element(*name) {
+            let name = source_map.binding_name_range_at(binding, body_base)?;
+            match root.covering_element(name) {
                 rowan::NodeOrToken::Node(n) => Some(n),
                 rowan::NodeOrToken::Token(t) => t.parent(),
             }
@@ -560,8 +591,7 @@ fn implicit_variable<'db>(
         .find(|t| !(skip_header && matches!(t.kind(), SyntaxKind::FOR_KW | SyntaxKind::L_PAREN)))?
         .text_range();
     let range = source_map
-        .binding_names
-        .get(binding)
+        .binding_name_range_at(binding, body_base)
         .map_or(first, |name| TextRange::new(first.start(), name.end()));
     let scope_start = decl.parent().map_or(range.start(), |p| {
         significant_range(root, p.text_range()).start()
@@ -598,6 +628,7 @@ fn inferred_type_variables<'db>(
     body: &Body<'db>,
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
+    body_base: TextSize,
 ) -> Vec<(BindingId<'db>, TextRange)> {
     let mut variables = Vec::new();
     for (_, expr) in body.exprs.iter() {
@@ -613,7 +644,7 @@ fn inferred_type_variables<'db>(
             let Pat::Bind { binding, .. } = body.pats[*pat] else {
                 continue;
             };
-            let Some(name) = source_map.binding_name_range(binding) else {
+            let Some(name) = source_map.binding_name_range_at(binding, body_base) else {
                 continue;
             };
             let at = match param_types.get(index) {
@@ -627,7 +658,7 @@ fn inferred_type_variables<'db>(
         }
     }
     for (binding, _) in body.bindings.iter() {
-        let Some(name) = source_map.binding_name_range(binding) else {
+        let Some(name) = source_map.binding_name_range_at(binding, body_base) else {
             continue;
         };
         let in_for_each = root
@@ -664,13 +695,14 @@ fn safe_varargs<'db>(
     body: &Body<'db>,
     source_map: &BodySourceMap<'db>,
     root: &SyntaxNode,
+    body_base: TextSize,
 ) -> Option<SafeVarargsParameter<'db>> {
     use vlie_parser::AstNode;
     let &last = body.params.last()?;
     let Pat::Bind { binding, .. } = body.pats[last] else {
         return None;
     };
-    let at = source_map.binding_range(binding);
+    let at = source_map.binding_range_at(binding, body_base);
     if at.is_empty() {
         return None;
     }
@@ -744,8 +776,12 @@ fn names_safe_varargs(segments: &[SmolStr]) -> bool {
                 .eq(annotation.package().split('.')))
 }
 
-fn local_class(root: &SyntaxNode, declaration: &CstPtr) -> Option<LocalClassSite> {
-    let node = declaration.to_node(root)?;
+fn local_class(
+    root: &SyntaxNode,
+    declaration: &CstPtr,
+    body_base: TextSize,
+) -> Option<LocalClassSite> {
+    let node = declaration.node_in_file(root, body_base)?;
     let annotations = node
         .children()
         .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)

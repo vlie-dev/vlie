@@ -1,0 +1,56 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=54ae1c6772e2c7a6 compiler.err.missing.meth.body.or.decl.abstract@5:18 compiler.err.missing.meth.body.or.decl.abstract@6:17 compiler.err.missing.meth.body.or.decl.abstract@7:18 compiler.err.missing.meth.body.or.decl.abstract@8:25 compiler.err.missing.meth.body.or.decl.abstract@12:14 compiler.err.missing.meth.body.or.decl.abstract@20:18 compiler.err.missing.meth.body.or.decl.abstract@24:17 compiler.err.missing.meth.body.or.decl.abstract@30:22 compiler.err.missing.meth.body.or.decl.abstract@33:10
+// `default`, `static` and `private` make an interface method concrete, so it
+// has a body whatever type the interface is in.
+interface Actions {
+    default void run(); //~ J02016 concrete-interface-method-without-body
+    static void of(); //~ J02016 concrete-interface-method-without-body
+    private void hidden(); //~ J02016 concrete-interface-method-without-body
+    private static void shared(); //~ J02016 concrete-interface-method-without-body
+    void act();
+
+    class Nested {
+        void inClass(); //~ J02016 nested-type-decides-the-body
+        native void bound();
+    }
+
+    @interface Marker {
+        int value();
+
+        class Holder {
+            void inHolder(); //~ J02016 nested-type-decides-the-body
+        }
+    }
+
+    static void afterNested(); //~ J02016 concrete-interface-method-without-body
+}
+
+class Owner {
+    interface Nested {
+        void act();
+        default void run(); //~ J02016 concrete-interface-method-without-body
+    }
+
+    void afterNested(); //~ J02016 concrete-method-without-body
+}
+
+## Diagnostics
+  (count: 9)
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  5:23..5:24    ";"
+          reported  5:18
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  6:21..6:22    ";"
+          reported  6:17
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  7:26..7:27    ";"
+          reported  7:18
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  8:33..8:34    ";"
+          reported  8:25
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  12:23..12:24  ";"
+          reported  12:14
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  20:28..20:29  ";"
+          reported  20:18
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  24:30..24:31  ";"
+          reported  24:17
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  30:27..30:28  ";"
+          reported  30:22
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  33:23..33:24  ";"
+          reported  33:10

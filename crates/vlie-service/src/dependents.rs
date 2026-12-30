@@ -132,6 +132,7 @@ pub fn dependent_files(db: &dyn Db, changes: &[ChangedFile]) -> Dependents {
     let files = workspace
         .into_iter()
         .filter(|(id, file)| {
+            db.unwind_if_revision_cancelled();
             !changed_paths.contains(file.path(db).as_str())
                 && (subtype_files.contains(id)
                     || (!names.is_empty() && crate::may_spell(db, *file, &names)))

@@ -1,0 +1,100 @@
+## Source
+@file:JvmName("Foo")
+package com.example.app
+import kotlin.collections.List
+import java.util.ArrayList as JList
+import kotlin.collections.*
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [],
+    imports: [
+        Named {
+            path: [
+                Name(
+                    "kotlin",
+                ),
+                Name(
+                    "collections",
+                ),
+                Name(
+                    "List",
+                ),
+            ],
+            alias: None,
+        },
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "util",
+                ),
+                Name(
+                    "ArrayList",
+                ),
+            ],
+            alias: Some(
+                Name(
+                    "JList",
+                ),
+            ),
+        },
+        Star {
+            path: [
+                Name(
+                    "kotlin",
+                ),
+                Name(
+                    "collections",
+                ),
+            ],
+        },
+    ],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+                Name(
+                    "app",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [
+        Annotation {
+            name: Name(
+                "JvmName",
+            ),
+            qualifier: None,
+            arguments: [
+                AnnotationArgument {
+                    name: None,
+                    class_literal: None,
+                    enum_constant: None,
+                    boolean: None,
+                    number: None,
+                    string_value: Some(
+                        "Foo",
+                    ),
+                    elements: None,
+                    annotation: None,
+                },
+            ],
+            use_site: Some(
+                Name(
+                    "file",
+                ),
+            ),
+        },
+    ],
+}

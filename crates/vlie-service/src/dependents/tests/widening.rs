@@ -613,3 +613,68 @@ fn widening_follows_member_declared_types_across_forms() {
         ]
     );
 }
+
+#[test]
+fn widening_follows_outer_class_type_parameter_bounds_for_inner_sam_method() {
+    // `Use.java` spells neither `Sam` nor `Outer`/`Inner`; only widening
+    // through `Outer<T extends Sam>` -> `Inner.invoke` can reach it.
+    let files = [
+        (
+            "p/Outer.java",
+            "package p; class Outer<T extends Sam> { class Inner { void invoke(T fn) {} } }",
+        ),
+        (
+            "p/Factory.java",
+            "package p; class Factory { static Outer<Sam>.Inner make() { return null; } }",
+        ),
+        (
+            "p/Use.java",
+            "package p; class Use { void f() { Factory.make().invoke(() -> {}); } }",
+        ),
+        OTHER,
+    ];
+    assert_eq!(
+        edit(
+            "p/Sam.java",
+            "package p; interface Sam { void run(); }",
+            "package p; interface Sam { void run(); void extra(); }",
+            &files,
+        ),
+        ["p/Outer.java", "p/Factory.java", "p/Use.java"]
+    );
+}
+
+#[test]
+fn widening_respects_shadowed_and_chained_enclosing_sam_bounds() {
+    // `chained` declares its own `<T>`, shadowing `Outer`'s `T`, while `Inner`'s
+    // `U extends T` still refers to `Outer`'s `T extends Sam`. `shadowed` uses
+    // its own unbounded `<T>` and must not widen through `Outer`'s `T`.
+    let files = [
+        (
+            "p/Outer.java",
+            "package p; class Outer<T extends Sam> { class Inner<U extends T> { <T> void chained(U fn) {} <T> void shadowed(T fn) {} } }",
+        ),
+        (
+            "p/Factory.java",
+            "package p; class Factory { static Outer<Sam>.Inner<Sam> make() { return null; } }",
+        ),
+        (
+            "p/ChainedUse.java",
+            "package p; class ChainedUse { void f() { Factory.make().chained(() -> {}); } }",
+        ),
+        (
+            "p/ShadowedUse.java",
+            "package p; class ShadowedUse { void f() { Factory.make().shadowed(1); } }",
+        ),
+        OTHER,
+    ];
+    assert_eq!(
+        edit(
+            "p/Sam.java",
+            "package p; interface Sam { void run(); }",
+            "package p; interface Sam { void run(); void extra(); }",
+            &files,
+        ),
+        ["p/Outer.java", "p/Factory.java", "p/ChainedUse.java"]
+    );
+}

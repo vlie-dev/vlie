@@ -78,7 +78,7 @@ fn missing_when_branches<'db>(
         if (!used && !finite) || (used && arms.is_empty()) {
             continue;
         }
-        if let Some(&keyword) = bwsm.source_map.statement_keywords.get(&when) {
+        if let Some(&keyword) = bwsm.source_map.statement_keyword(&when) {
             out.push(Diagnostic::new(DiagnosticKind::KNoElseInWhen, keyword));
         }
     }
@@ -92,7 +92,7 @@ fn lambda_results<'db>(bwsm: &BodyWithSourceMap<'db>) -> FxHashSet<ExprId<'db>> 
         .exprs
         .iter()
         .filter_map(|(id, expr)| match expr {
-            Expr::Lambda { body, .. } if !bwsm.source_map.local_funs.contains(&id) => Some(*body),
+            Expr::Lambda { body, .. } if !bwsm.source_map.is_local_fun(&id) => Some(*body),
             _ => None,
         })
         .collect();
@@ -553,10 +553,9 @@ fn is_destructuring_component<'db>(
     binding: vlie_hir::BindingId<'db>,
 ) -> bool {
     source_map
-        .binding_map_back
-        .get(binding)
+        .binding_source(binding)
         .and_then(|ptr| ptr.as_ref())
-        .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_DESTRUCTURING_COMPONENT)
+        .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_DESTRUCTURING_COMPONENT)
 }
 
 /// Whether a Kotlin body's end is reachable from its entry along a path that

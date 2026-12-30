@@ -23,7 +23,7 @@ impl HirFileCheck for PatternRedeclarationCheck {
         "PatternRedeclarationCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::VariableAlreadyDefined,
             DiagnosticKind::DuplicatePatternVariable,
@@ -53,6 +53,7 @@ fn pattern_variables<'db>(
     out: &mut Vec<Diagnostic>,
 ) {
     let bwsm = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
     let scopes = &bwsm.scopes;
     if !scopes.iter().any(|(_, s)| s.kind == ScopeKind::Pattern) {
         return;
@@ -86,18 +87,14 @@ fn pattern_variables<'db>(
     }
     // Source order, because lowering allocates a switch's case-label pattern
     // variables before the statements of the groups above them.
-    let written_at = |b: BindingId<'db>| {
-        (
-            bwsm.source_map.binding_name_range(b).map(|r| r.start()),
-            b.into_raw(),
-        )
-    };
+    let written_at =
+        |b: BindingId<'db>| (bwsm.source_map.binding_name_start_in_body(b), b.into_raw());
     let report = |kind: Option<DiagnosticKind>,
                   binding: BindingId<'db>,
                   name: &SmolStr,
                   out: &mut Vec<Diagnostic>| {
         if let Some(kind) = kind
-            && let Some(at) = bwsm.source_map.binding_name_range(binding)
+            && let Some(at) = bwsm.source_map.binding_name_range_at(binding, body_base)
         {
             out.push(Diagnostic::with_args(kind, at, [name.clone()]));
         }
@@ -196,10 +193,10 @@ fn pattern_variables<'db>(
         }
         report(kind, binding, name, out);
     }
-    for (at, name) in &bwsm.source_map.conflicting_pattern_variables {
+    for (at, name) in bwsm.source_map.conflicting_pattern_variables_at(body_base) {
         out.push(Diagnostic::with_args(
             DiagnosticKind::DuplicatePatternVariable,
-            *at,
+            at,
             [name.clone()],
         ));
     }

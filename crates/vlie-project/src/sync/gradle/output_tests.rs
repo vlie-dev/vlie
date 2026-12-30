@@ -50,7 +50,7 @@ fn gradle_sync_records_java_and_forked_class_output_dirs() {
            options.forkOptions.executable = '/opt/jdk/bin/javac'\n\
            destinationDirectory.convention((org.gradle.api.file.Directory) null)\n\
            destinationDirectory.set((org.gradle.api.file.Directory) null)\n\
-           options.compilerArgs += ['-d', 'forked-out']\n\
+           options.compilerArgs += ['-d', 'earlier-out', '-d', 'forked-out']\n\
          }\n\
          tasks.named('compileForkedEmptyDJava') {\n\
            options.fork = true\n\
@@ -1215,4 +1215,220 @@ fn gradle_sync_shared_generated_root_keeps_main_and_test_with_dependency() {
         "{:?}",
         test.depends_on
     );
+}
+
+/// REQ-8702: a module with no source or bytecode still resolves project
+/// variant edges. The local Maven repository observes metadata requests
+/// but must receive no requests for either binary or source archives.
+#[test]
+fn source_less_gradle_module_reads_variant_metadata_without_artifacts() {
+    let Ok(gradle) = which::which("gradle") else {
+        lacks("gradle on PATH", false);
+        return;
+    };
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'metadata-edges'\ninclude 'producer', 'transitive', 'aggregator'\n",
+    );
+    write(
+        "producer/build.gradle",
+        "plugins { id 'java-library'; id 'java-test-fixtures' }\n\
+         dependencies { testFixturesApi(testFixtures(project(':transitive'))) }\n",
+    );
+    write(
+        "transitive/build.gradle",
+        "plugins { id 'java-library'; id 'java-test-fixtures' }\n",
+    );
+    write("transitive/src/main/java/T.java", "class T {}\n");
+    write("transitive/src/testFixtures/java/TF.java", "class TF {}\n");
+    write("producer/src/main/java/A.java", "class A {}\n");
+    write("producer/src/testFixtures/java/F.java", "class F {}\n");
+    write(
+        "aggregator/build.gradle",
+        r#"
+import com.sun.net.httpserver.HttpServer
+
+plugins { id 'java' }
+
+def requests = Collections.synchronizedList([])
+def server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+server.createContext('/') { exchange ->
+    try {
+        def path = exchange.requestURI.path
+        requests << path
+        if (path.endsWith('/external-1.pom')) {
+            def pom = ('<project><modelVersion>4.0.0</modelVersion>' +
+                '<groupId>fixture</groupId><artifactId>external</artifactId>' +
+                '<version>1</version></project>').getBytes('UTF-8')
+            exchange.responseHeaders.set('Content-Type', 'application/xml')
+            if (exchange.requestMethod == 'HEAD') {
+                exchange.responseHeaders.set('Content-Length', pom.length.toString())
+                exchange.sendResponseHeaders(200, -1)
+            } else {
+                exchange.sendResponseHeaders(200, pom.length)
+                exchange.responseBody.write(pom)
+            }
+        } else if (path.endsWith('.jar')) {
+            // Supply any archive the old model reader tries to resolve.
+            exchange.sendResponseHeaders(200, -1)
+        } else {
+            exchange.sendResponseHeaders(404, -1)
+        }
+    } finally {
+        exchange.close()
+    }
+}
+server.start()
+gradle.buildFinished { server.stop(0) }
+repositories {
+    maven {
+        // The build's unique directory name avoids reusing prior metadata.
+        url = uri("http://127.0.0.1:${server.address.port}/${rootProject.projectDir.name}/")
+        allowInsecureProtocol = true
+    }
+}
+dependencies {
+    implementation 'fixture:external:1'
+    implementation(testFixtures(project(':producer')))
+}
+rootProject.tasks.named('vlieProjectModel').configure {
+    doLast {
+        assert requests.any { it.endsWith('/external-1.pom') }
+        assert !requests.any { it.contains('.jar') }: requests
+    }
+}
+"#,
+    );
+    let script = bundled_gradle_init_script().unwrap();
+    let output = Command::new(gradle)
+        .current_dir(&root)
+        .args(script.model_args(None))
+        .args([
+            "--no-daemon",
+            "--max-workers=1",
+            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let model: ProjectConfig =
+        serde_json::from_slice(&std::fs::read(root.join(SYNC_OUTPUT)).unwrap()).unwrap();
+    assert!(model.is_complete(), "{:?}", model.failed_builds);
+    let aggregator = model
+        .modules
+        .iter()
+        .find(|m| m.id == ":aggregator")
+        .unwrap();
+    assert!(aggregator.source_roots.is_empty());
+    assert!(aggregator.compilations.is_empty());
+    assert!(aggregator.dependency_refs.is_empty());
+    assert!(aggregator.exported_classpath.is_empty());
+    for producer in [":producer", ":transitive"] {
+        assert!(
+            aggregator.module_deps.iter().any(|dep| {
+                dep.id == producer && dep.compilation.as_deref() == Some("testFixtures")
+            }),
+            "{:?}",
+            aggregator.module_deps
+        );
+    }
+}
+
+/// A missing optional Kotlin getter is normal, while an existing getter
+/// that throws a missing-property error within its own implementation
+/// must report its cause against the compilation that reads it.
+#[test]
+fn optional_kotlin_api_absence_is_silent_but_getter_failure_is_incomplete() {
+    let Ok(gradle) = which::which("gradle") else {
+        lacks("gradle on PATH", false);
+        return;
+    };
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("settings.gradle", "rootProject.name = 'optional-getter'\n");
+    write(
+        "build.gradle",
+        r#"
+configurations.create('jvmApiElements') {
+    canBeConsumed = true
+    canBeResolved = false
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API))
+    attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+}
+class PlainSourceSet {
+    String name
+    Object kotlin
+    List dependsOn = []
+}
+class BrokenSourceSet extends PlainSourceSet {
+    Object getLanguageSettings() {
+        throw new MissingPropertyException('inside existing getter', BrokenSourceSet)
+    }
+}
+def main = new PlainSourceSet(name: 'main',
+    kotlin: new Expando(srcDirs: [file('src/main/kotlin')]))
+def test = new BrokenSourceSet(name: 'test',
+    kotlin: new Expando(srcDirs: [file('src/test/kotlin')]))
+extensions.add('kotlin', new Expando(kotlinPluginVersion: '2.0.21',
+    targets: [], sourceSets: [main, test]))
+"#,
+    );
+    write("src/main/kotlin/A.kt", "class A\n");
+    write("src/test/kotlin/B.kt", "class B\n");
+    let script = bundled_gradle_init_script().unwrap();
+    let output = Command::new(gradle)
+        .current_dir(&root)
+        .args(script.model_args(None))
+        .args([
+            "--offline",
+            "--no-daemon",
+            "--max-workers=1",
+            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let model: ProjectConfig =
+        serde_json::from_slice(&std::fs::read(root.join(SYNC_OUTPUT)).unwrap()).unwrap();
+    assert_eq!(model.failed_builds.len(), 1, "{:?}", model.failed_builds);
+    let report = &model.failed_builds[0];
+    assert!(report.unresolved_only);
+    assert!(
+        report.error.contains("languageSettings"),
+        "{}",
+        report.error
+    );
+    assert!(
+        report.error.contains("inside existing getter"),
+        "{}",
+        report.error
+    );
+    assert_eq!(report.error.lines().count(), 1, "{}", report.error);
+    let module = model.modules.iter().find(|m| m.id == ":").unwrap();
+    let comp = |name| module.compilations.iter().find(|c| c.name == name).unwrap();
+    assert!(!comp("main").classpath_incomplete, "{:?}", comp("main"));
+    assert!(comp("test").classpath_incomplete, "{:?}", comp("test"));
+    assert!(!comp("test").source_roots.is_empty());
 }

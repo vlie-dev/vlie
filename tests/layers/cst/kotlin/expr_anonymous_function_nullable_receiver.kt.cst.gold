@@ -30,8 +30,9 @@ KT_SOURCE_FILE
         KT_FUN_DECL
           WHITESPACE " "
           KT_FUN_KW "fun"
-          WHITESPACE " "
-          IDENT "f"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "f"
           KT_PARAM_LIST
             L_PAREN "("
             R_PAREN ")"
@@ -51,11 +52,12 @@ KT_SOURCE_FILE
                 WHITESPACE " "
                 KT_FUN_KW "fun"
                 KT_RECEIVER_TYPE
-                  KT_USER_TYPE
-                    KT_NAME_REF
+                  KT_NULLABLE_TYPE
+                    KT_USER_TYPE
                       WHITESPACE " "
                       IDENT "Any"
-                SAFE_DOT "?."
+                    QUESTION "?"
+                DOT "."
                 KT_PARAM_LIST
                   L_PAREN "("
                   R_PAREN ")"

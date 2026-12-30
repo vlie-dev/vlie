@@ -2,7 +2,7 @@
 id: SPC-1580
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ---
 
@@ -11,9 +11,8 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ## Status
 
 - **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all
-  emitted, all with `Counterpart::Kotlinc`, with 73 gold fixtures under
-  `tests/diagnostics/kotlin/07-context-and-receivers/`, 33 of which fire
-  a `K07*` code.
+  emitted, all with `Counterpart::Kotlinc`, with gold fixtures under
+  `tests/diagnostics/kotlin/07-context-and-receivers/`.
 - **Reserved cards:** 0.
 - **Emitting crates:**
 - `vlie-analysis` (`semantic/kotlin/receivers.rs`): `K07001`–`K07003`.
@@ -87,11 +86,12 @@ Every descriptor in this theme has severity `Error` and carries
 
 - Trigger: `KotlinSuperNotAvailableCheck` flags a `super.member`
   expression (`KT_SUPER_EXPR` acting as the receiver of a `KT_DOT_EXPR`)
-  whose ancestor chain contains no enclosing class, object, or anonymous
-  object literal. Inside any class or object, `super` is available
-  through the implicit `Any` supertype; a bare `super` value is owned by
-  `K01064`, as is a `super.` with no member after it, so the two never
-  double-report. (REQ-5902)
+  whose ancestor chain enters no class, object, or anonymous object
+  literal through its body. A supertype-list expression runs in the
+  enclosing receiver scope. Inside a class or object body, `super` is
+  available through the implicit `Any` supertype; a bare `super` value
+  is owned by `K01064`, as is a `super.` with no member after it, so the
+  two never double-report. (REQ-5902)
 - Message:
   `"No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype."`
 - Emission: semantic analysis
@@ -102,8 +102,11 @@ Every descriptor in this theme has severity `Error` and carries
 
 - Trigger: `KotlinAmbiguousSuperCheck` flags an unqualified `super.m`
   (no `<Type>` qualifier child on `KT_SUPER_EXPR`) inside a
-  `KT_CLASS_DECL` or `KT_OBJECT_DECL` when two or more resolved direct
-  supertypes in the explicit supertype list are candidates for it.
+  `KT_CLASS_DECL`, `KT_OBJECT_DECL`, or `KT_OBJECT_LITERAL` when two or
+  more resolved direct supertypes of the selected classifier are
+  candidates for it. The classifier is the innermost one entered through
+  its body, or the named enclosing classifier selected by `super@Label`.
+  Type annotations on direct supertypes preserve their candidacy.
   Qualified `super<Type>.m` and unresolved supertypes are skipped.
   (REQ-5903)
 - Candidates: `vlie_infer::kotlin_super_candidates`, which follows FIR's
@@ -212,6 +215,7 @@ The receiver rules have the following fixture coverage (`REQ-9433`).
 | `K07002` | `syntax-recovery`                     | recovery  | Receiver checks still report after incomplete syntax elsewhere in the file.                               |
 | `K07002` | `top-level-function`                  | fires     | A top-level function selects a member through super.                                                      |
 | `K07002` | `top-level-property`                  | fires     | A top-level property initializer selects a member through super.                                          |
+| `K07002` | `anonymous-object-header`             | fires     | the super reference in an anonymous object header                                                         |
 | `K07003` | -                                     | gate      | The receiver rule does not depend on a language level.                                                    |
 | `K07003` | `abstract-base-concrete-interface`    | near-miss | A concrete default method wins over an abstract superclass declaration.                                   |
 | `K07003` | `abstract-candidates`                 | fires     | Two supertypes declare the name without an implementation.                                                |
@@ -244,6 +248,7 @@ The receiver rules have the following fixture coverage (`REQ-9433`).
 | `K07003` | `two-interfaces`                      | fires     | Two interfaces implement the selected function.                                                           |
 | `K07003` | `unreadable-parameters`               | fires     | The supertype candidates share a name despite unresolved parameter types.                                 |
 | `K07003` | `unresolved-supertype`                | unknown   | An unresolved direct supertype cannot establish another candidate.                                        |
+| `K07003` | `anonymous-object-body`               | fires     | the super reference in an anonymous object body                                                           |
 | `K07004` | -                                     | gate      | The receiver rule does not depend on a language level.                                                    |
 | `K07004` | `available-binding`                   | near-miss | A local, parameter, receiver, package member, companion or object binds the name.                         |
 | `K07004` | `binary-inherited-member`             | binary    | The enclosing type inherits an instance method from a JDK class.                                          |

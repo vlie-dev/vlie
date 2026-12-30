@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5869,
@@ -562,17 +562,17 @@ The experimental edit calls are declared with the rest of the script
 API. Each returns `None` and reads the same snapshot as the other host
 calls in the pass:
 
-| Call                            | Effect                                                                                          |
-| ------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `rename(declaration, new_name)` | Uses service rename with its eligibility, conflict and cross-language JVM spelling rules.       |
-| `move_package(file, package)`   | Uses the file-move service to change the package declaration and references, including imports. |
-| `add_import(file, name)`        | Adds a dotted type or wildcard import with the file's import layout.                            |
-| `remove_import(file, name)`     | Removes imports of the given dotted path.                                                       |
-| `replace(location, text)`       | Replaces the host-issued source range.                                                          |
-| `insert_before(location, text)` | Inserts before the source text, preserving leading whitespace and its line indentation.         |
-| `insert_after(location, text)`  | Inserts after the source text, preserving trailing whitespace and its line indentation.         |
-| `delete(location)`              | Deletes the source range.                                                                       |
-| `next_pass()`                   | Requests evaluation again on the staged output.                                                 |
+| Call                            | Effect                                                                                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rename(declaration, new_name)` | Uses service rename with its eligibility, conflict and cross-language JVM spelling rules.                                                                   |
+| `move_package(file, package)`   | Checks the new package against every current compilation view, then uses the file-move service to change the declaration and references, including imports. |
+| `add_import(file, name)`        | Adds a dotted type or wildcard import with the file's import layout.                                                                                        |
+| `remove_import(file, name)`     | Removes imports of the given dotted path.                                                                                                                   |
+| `replace(location, text)`       | Replaces the host-issued source range.                                                                                                                      |
+| `insert_before(location, text)` | Inserts before the source text, preserving leading whitespace and its line indentation.                                                                     |
+| `insert_after(location, text)`  | Inserts after the source text, preserving trailing whitespace and its line indentation.                                                                     |
+| `delete(location)`              | Deletes the source range.                                                                                                                                   |
+| `next_pass()`                   | Requests evaluation again on the staged output.                                                                                                             |
 
 A location is an immutable host value of type `Location`, with path and
 character coordinates used by the read API and its JSON form. It owns
@@ -1253,7 +1253,7 @@ feed every downstream Java stage:
   returns.
 - `java_declarations(db, file)`: reads the file's normalized declaration
   view from its `ItemTree` (persisted at
-  `ItemTreeIndex::FORMAT_VERSION = 24`), applies `modify` facts in
+  `ItemTreeIndex::FORMAT_VERSION = 26`), applies `modify` facts in
   place, appends synthetic members after source members (preserving
   source slot indices), and records `SyntheticMember` (including
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),
@@ -1326,15 +1326,23 @@ to terminate cycles (`REQ-1498`).
 
 In `crates/vlie-lsp/src/watch.rs`, the language server watches both the
 declared configuration file names under every workspace folder and any
-imported configuration files located outside workspace folders (through
-either dynamic `workspace/didChangeWatchedFiles` or the native watcher).
-Startup watchers cover bundled manifest configuration names before
-indexing installs the host, then use the installed host descriptors. On
-any change, `reload_extension_config` re-reads the configuration,
-updates `ExtensionConfigFiles` in place only when files or imports
-changed, re-registers watchers if the imported path set changed, and
-triggers a configuration refresh (`REQ-1497`). A change to any one
-configuration file re-reads all of them.
+imported configuration files, including files of other names located
+inside or outside workspace folders and explicitly named missing files
+(through dynamic `workspace/didChangeWatchedFiles` or the native
+watcher). Startup watchers cover bundled manifest configuration names
+before indexing installs the host, then use the installed host
+descriptors. On any change, `reload_extension_config` re-reads the
+configuration, updates `ExtensionConfigFiles` in place only when files
+or imports changed, re-registers watchers if the imported path set
+changed, and triggers a configuration refresh (`REQ-1497`). A change to
+any one configuration file re-reads all of them. A named missing import
+has no text in the configuration delivered to the plugin, but keeps its
+path in the watch set so creation and recreation are observable. For a
+missing import, lexical dot components are normalized before resolving
+the deepest existing ancestor. The watch set uses native filesystem
+paths converted from the logical paths of the input. Full watch coverage
+recovery rereads all extension configurations on a disk job and installs
+only the current generation and revision (`SPC-0266`).
 
 ### Checked-exception exemption annotations (interface 1.5.0)
 

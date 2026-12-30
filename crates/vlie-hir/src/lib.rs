@@ -29,6 +29,7 @@ mod contracts;
 pub mod counters;
 mod def_id;
 mod expr;
+mod function_loc;
 mod inference;
 mod java_body_class_signature;
 mod local_anon_lookup;
@@ -41,10 +42,9 @@ pub use local_anon_lookup::{
     anonymous_class_type_id, body_class_type_id, class_type_params, declaring_body,
     inner_class_type_id, inner_member_function, inner_method_member, inner_method_owner_class,
     inner_method_type_params, is_inner_body_class, is_local_or_anonymous, local_class_item,
-    local_class_type_id, local_field_type_ref, local_or_anon_declared_methods,
-    local_or_anon_member_field, local_or_anon_member_method, local_or_anon_member_type,
-    local_or_anon_members, local_or_anon_method_item, local_or_anon_methods,
-    method_type_param_owner, method_type_param_owner_in_view,
+    local_class_type_id, local_or_anon_declared_methods, local_or_anon_member_field,
+    local_or_anon_member_method, local_or_anon_member_type, local_or_anon_members,
+    local_or_anon_methods, method_type_param_owner, method_type_param_owner_in_view,
 };
 pub use lower::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,
@@ -55,15 +55,18 @@ pub use lower::{
 mod pat;
 mod scope_index;
 mod scopes;
+mod sites;
 mod source_map;
 mod sparse;
 mod stmt;
+mod validate;
 mod walk;
 
 pub use binding::{AnnotationRef, Binding, CatchClause, Label, MatchArm};
 pub use bodies::{
-    annotation_sites, class_init_property_values, declared_bodies, file_annotation_bodies,
-    file_field_initializers, file_functions, inner_class_bodies,
+    annotation_sites, body_base_offset, body_offset_in_ancestor, body_syntax,
+    class_init_property_values, declared_bodies, file_annotation_bodies, file_field_initializers,
+    file_functions, inner_class_bodies,
 };
 pub use contracts::{file_contracts, function_contract};
 pub use def_id::{DefId, DefKind, MemberId};
@@ -71,6 +74,7 @@ pub use expr::{
     BinaryOp, ClassRefTarget, Expr, ForEachOp, FunctionSignature, Literal, LiteralKind,
     MISSING_NAME, Path, UnaryOp,
 };
+pub use function_loc::{Annotated, BodyOwner, FunctionLoc, InnerClass, InnerMember, InnerStep};
 pub use inference::{
     CapturedIt, ClassImplicitParams, CompoundAssignOperator, ExprTypeMap, ImplicitParam,
     ImplicitReturnRead, InferenceExtras, InferenceResult, LambdaReceiverEntry, LoopJump,
@@ -82,14 +86,19 @@ pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, IntroductionRule, PatternIntroduction,
     ScopeData, ScopeIdx, ScopeKind,
 };
+pub use sites::{
+    BodySites, CaseLabelRange, CaseLabelSite, CatchSite, CreationSite, ExplicitTypeArgument,
+    IMPLICIT_PARAMETER, ImplicitVariable, IntersectionCastSite, JavaSites, JavacSite, KotlinSites,
+    LocalClassScope, LocalClassSite, MethodRefSite, ParameterlessLambda, SafeVarargsParameter,
+    SwitchCaseSite,
+};
 pub use source_map::{
-    BodySites, BodySourceMap, CaseLabelSite, CatchSite, ConventionSite, ConventionSiteKind,
-    CreationSite, CstPtr, ExplicitTypeArgument, IMPLICIT_PARAMETER, ImplicitVariable,
-    IntersectionCastSite, JavaSites, JavacSite, KotlinSites, LocalClassSite, MethodRefSite,
-    ParameterlessLambda, ResourceClose, SafeVarargsParameter, SwitchCaseSite,
+    BodySourceMap, ConventionSite, ConventionSiteKind, CstPtr, ResourceClose, diagnostic_at,
+    range_in_body,
 };
 pub use sparse::{SparseKey, SparseMap, SparseSet};
 pub use stmt::Stmt;
+pub use validate::validate_body;
 pub use walk::{HirNode, WalkStep, each_child, each_pat_expr, walk_body};
 
 pub use vlie_common::FileId;
@@ -103,310 +112,6 @@ pub type PatId<'db> = la_arena::Idx<Pat<'db>>;
 pub type StmtId<'db> = la_arena::Idx<Stmt<'db>>;
 pub type BindingId<'db> = la_arena::Idx<Binding<'db>>;
 pub type LabelId = la_arena::Idx<Label>;
-pub type MatchArmId<'db> = la_arena::Idx<MatchArm<'db>>;
-pub type CatchClauseId<'db> = la_arena::Idx<CatchClause<'db>>;
-
-/// The address of a body: the file, the class or top-level function the
-/// body is in, what within it the body belongs to, and the path through the
-/// classes declared inside bodies to the body itself. Two bodies with the
-/// same address intern to one `FunctionLoc`.
-///
-/// An annotation body's owner, [`BodyOwner::Annotations`], or a script's
-/// executable statement body, [`BodyOwner::Script`], may stand in
-/// the file's own scope: a [`BodyOwner::Member`],
-/// [`BodyOwner::DefaultConstructor`] or [`BodyOwner::ClassInit`] owner needs
-/// a class or function, so its `item_loc` is `Some`.
-/// [`FunctionLoc::of_member`], [`FunctionLoc::class_init`] and
-/// [`FunctionLoc::annotations`] build only valid addresses; a caller of
-/// `FunctionLoc::new` keeps the rule itself, and lowering yields the empty
-/// body for an address that breaks it.
-///
-/// The address is injective: [`function_body`] lowers exactly one body for
-/// each, so a [`ScopeIdx`] minted by `function_body(db, func)` always indexes
-/// that body's scope tree.
-#[salsa::interned(debug)]
-pub struct FunctionLoc {
-    #[returns(clone)]
-    pub file: FileId,
-    /// The class whose member the body is, or the top-level function it is;
-    /// `None` for the file's own scope, which names no class and holds
-    /// annotation bodies or executable script statements. `as_ref`
-    /// avoids cloning the heap-allocated nesting inside `ItemLoc` on every
-    /// getter call.
-    #[returns(as_ref)]
-    pub item_loc: Option<ItemLoc>,
-    /// What within [`FunctionLoc::item_loc`] the body belongs to.
-    #[returns(copy)]
-    pub owner: BodyOwner,
-    /// The path from the item-tree member's body to this body, `None` for
-    /// the member's own and never empty otherwise. Each [`InnerStep`] names a
-    /// class the previous body declares, an anonymous class or object literal
-    /// or a local class, by its index in `Body.anonymous_classes` or
-    /// `Body.local_classes`, and the member of it whose body is the next: a
-    /// method or constructor, a field's initializer or an initializer block.
-    /// [`FunctionLoc::child`] builds a path.
-    #[returns(ref)]
-    pub inner_path: Option<Box<[InnerStep]>>,
-}
-
-pub use vlie_salsa::{Annotated, BodyOwner, InnerClass, InnerMember, InnerStep};
-
-impl<'db> FunctionLoc<'db> {
-    /// Trace execution for this body using its immutable address and its file's
-    /// observational path, without forcing any declaration or body query.
-    #[inline]
-    pub fn stage_span(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        stage: &'static str,
-        query: &'static str,
-    ) -> Option<vlie_common::stage_spans::StageSpan<'db>> {
-        vlie_common::stage_spans::stage_span(stage, query, || {
-            let file = db.lookup_file(self.file(db));
-            let path = file.map_or("<missing>", |file| file.trace_path(db));
-            let function = format!(
-                "{:?}/{:?}/{:?}",
-                self.item_loc(db),
-                self.owner(db),
-                self.inner_path(db)
-            );
-            (path, Some(function))
-        })
-    }
-
-    /// [`FunctionLoc::inner_path`] as a slice, empty for a member of a class
-    /// the item tree declares.
-    pub fn inner(self, db: &'db dyn vlie_salsa::Db) -> &'db [InnerStep] {
-        self.inner_path(db).as_deref().unwrap_or_default()
-    }
-
-    /// The last step of [`FunctionLoc::inner`]: the class declared inside a
-    /// body that this body is a member of, and which member. `None` for a
-    /// member of a class the item tree declares.
-    pub fn inner_step(self, db: &'db dyn vlie_salsa::Db) -> Option<InnerStep> {
-        self.inner(db).last().copied()
-    }
-
-    /// The body that declares the class this body is a member of: `self`
-    /// without its last step, or `self` for a member of a class the item
-    /// tree declares.
-    pub fn parent(self, db: &'db dyn vlie_salsa::Db) -> FunctionLoc<'db> {
-        let inner = self.inner(db);
-        let Some((_, outer)) = inner.split_last() else {
-            return self;
-        };
-        FunctionLoc::new(
-            db,
-            self.file(db),
-            self.item_loc(db).cloned(),
-            self.owner(db),
-            (!outer.is_empty()).then(|| outer.into()),
-        )
-    }
-
-    /// The same body as the file that declares it addresses it: `self` in
-    /// [`vlie_salsa::declaring_file`], so the views of one common file agree.
-    pub fn declared(self, db: &'db dyn vlie_salsa::Db) -> FunctionLoc<'db> {
-        let file = self.file(db);
-        let declaring = vlie_salsa::declaring_file(db, file);
-        if declaring == file {
-            return self;
-        }
-        FunctionLoc::new(
-            db,
-            declaring,
-            self.item_loc(db).cloned(),
-            self.owner(db),
-            self.inner_path(db).clone(),
-        )
-    }
-
-    /// The body of member `index` of the class `item_loc` names, or of the
-    /// top-level function it names when `index` is 0.
-    pub fn of_member(
-        db: &'db dyn vlie_salsa::Db,
-        file: FileId,
-        item_loc: ItemLoc,
-        index: u32,
-    ) -> FunctionLoc<'db> {
-        FunctionLoc::new(db, file, Some(item_loc), BodyOwner::Member(index), None)
-    }
-
-    /// The executable statements of a Kotlin script in its own file scope.
-    pub fn script(db: &'db dyn vlie_salsa::Db, file: FileId) -> FunctionLoc<'db> {
-        FunctionLoc::new(db, file, None, BodyOwner::Script, None)
-    }
-
-    /// The initialization body of the Kotlin class `item_loc` names: its
-    /// property initializers, property delegates and `init` blocks, which
-    /// [`function_body`] lowers as one block with the primary constructor's
-    /// parameters as parameters.
-    pub fn class_init(
-        db: &'db dyn vlie_salsa::Db,
-        file: FileId,
-        item_loc: ItemLoc,
-    ) -> FunctionLoc<'db> {
-        FunctionLoc::new(db, file, Some(item_loc), BodyOwner::ClassInit, None)
-    }
-
-    /// The body of the getter or, when `setter`, of the setter of the
-    /// Kotlin property at `property` of the class `item_loc` names, or of the
-    /// top-level property it names when `property` is 0.
-    pub fn accessor(
-        db: &'db dyn vlie_salsa::Db,
-        file: FileId,
-        item_loc: ItemLoc,
-        property: u32,
-        setter: bool,
-    ) -> FunctionLoc<'db> {
-        FunctionLoc::new(
-            db,
-            file,
-            Some(item_loc),
-            BodyOwner::Accessor { property, setter },
-            None,
-        )
-    }
-
-    /// The Kotlin property whose value or accessor this body is, in `tree`,
-    /// the item tree of the body's file; `None` for any other body.
-    pub fn property_item<'t>(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        tree: &'t vlie_def::ItemTree,
-    ) -> Option<&'t vlie_def::PropertyItem> {
-        if self.inner_path(db).is_some() {
-            return None;
-        }
-        let loc = self.item_loc(db)?;
-        if loc.nesting.is_empty()
-            && let Some(vlie_def::Item::Property(property)) = tree.items.get(loc.top_level as usize)
-        {
-            return Some(property);
-        }
-        match self.class_member(db, tree)? {
-            vlie_def::MemberItem::Property(property) => Some(property),
-            _ => None,
-        }
-    }
-
-    /// The index of the member whose body or accessor, or whose inner
-    /// class's body, this is; `None` for a default constructor's, a class initialization or an
-    /// annotation body.
-    pub fn member(self, db: &'db dyn vlie_salsa::Db) -> Option<u32> {
-        match self.owner(db) {
-            BodyOwner::Member(index) => Some(index),
-            BodyOwner::Accessor { property, .. } => Some(property),
-            BodyOwner::Script
-            | BodyOwner::DefaultConstructor
-            | BodyOwner::ClassInit
-            | BodyOwner::Annotations(_) => None,
-        }
-    }
-
-    /// The member [`FunctionLoc::member`] names in `tree`, the item tree of
-    /// the body's file; `None` for a body of no member.
-    pub fn class_member<'t>(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        tree: &'t vlie_def::ItemTree,
-    ) -> Option<&'t vlie_def::MemberItem> {
-        vlie_def::class_member(tree, self.item_loc(db)?, self.member(db)?)
-    }
-
-    /// The method [`FunctionLoc::member`] names in `tree`, the item tree of
-    /// the body's file, or the top-level function the body is; `None` for a
-    /// body of no method.
-    pub fn function_item<'t>(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        tree: &'t vlie_def::ItemTree,
-    ) -> Option<&'t vlie_def::FunctionItem> {
-        vlie_def::function_item(tree, self.item_loc(db)?, self.member(db)?)
-    }
-
-    /// The declaration of the function whose body this is: the item tree's
-    /// for a top-level function or a member method, read from `tree`, the
-    /// item tree of the body's file, and the method's own for a member of a
-    /// class declared inside a body. `None` for a body of no function.
-    pub fn declaration<'t>(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        tree: &'t vlie_def::ItemTree,
-    ) -> Option<std::borrow::Cow<'t, vlie_def::FunctionItem>> {
-        if self.inner_step(db).is_some() {
-            return anonymous_method_item(db, self).map(std::borrow::Cow::Owned);
-        }
-        self.function_item(db, tree).map(std::borrow::Cow::Borrowed)
-    }
-
-    /// The class declared inside a body that this body is a member of.
-    pub fn inner_class(self, db: &'db dyn vlie_salsa::Db) -> Option<InnerClass> {
-        self.inner_step(db).map(|step| step.class)
-    }
-
-    /// The position among its class's methods of the method this body is,
-    /// when it is one of a class declared inside a body.
-    pub fn inner_method_index(self, db: &'db dyn vlie_salsa::Db) -> Option<u32> {
-        match self.inner_step(db)?.member {
-            InnerMember::Method(index) => Some(index),
-            InnerMember::Field(_)
-            | InnerMember::Initializer(_)
-            | InnerMember::DefaultConstructor
-            | InnerMember::ClassInit
-            | InnerMember::Property(_)
-            | InnerMember::Accessor { .. }
-            | InnerMember::Annotations => None,
-        }
-    }
-
-    /// The body of annotation element values that `annotated`, in the class
-    /// `scope` names, writes, or in the file's own scope when `scope` is
-    /// `None` (ADR-0766).
-    pub fn annotations(
-        db: &'db dyn vlie_salsa::Db,
-        file: FileId,
-        scope: Option<ItemLoc>,
-        annotated: Annotated,
-    ) -> FunctionLoc<'db> {
-        FunctionLoc::new(db, file, scope, BodyOwner::Annotations(annotated), None)
-    }
-
-    /// What this body holds the annotation element values of, or `None`
-    /// when it is no annotation body.
-    pub fn annotated(self, db: &'db dyn vlie_salsa::Db) -> Option<Annotated> {
-        if self.inner_path(db).is_some() {
-            return None;
-        }
-        match self.owner(db) {
-            BodyOwner::Annotations(annotated) => Some(annotated),
-            BodyOwner::Member(_)
-            | BodyOwner::Script
-            | BodyOwner::DefaultConstructor
-            | BodyOwner::ClassInit
-            | BodyOwner::Accessor { .. } => None,
-        }
-    }
-
-    /// Whether the body's scope is its file's own, which names no class.
-    pub fn in_file_scope(self, db: &'db dyn vlie_salsa::Db) -> bool {
-        self.item_loc(db).is_none()
-    }
-
-    /// The body `self` extended by `step`: a member of a class this body
-    /// declares.
-    pub fn child(self, db: &'db dyn vlie_salsa::Db, step: InnerStep) -> FunctionLoc<'db> {
-        let mut inner = self.inner(db).to_vec();
-        inner.push(step);
-        FunctionLoc::new(
-            db,
-            self.file(db),
-            self.item_loc(db).cloned(),
-            self.owner(db),
-            Some(inner.into_boxed_slice()),
-        )
-    }
-}
 
 /// A set of a body's expressions, kept sorted, so asking whether an
 /// expression is in it is a binary search rather than a scan: the CFG
@@ -419,6 +124,10 @@ impl<'db> ExprSet<'db> {
     /// Whether `expr` is in the set.
     pub fn contains(&self, expr: &ExprId<'db>) -> bool {
         self.0.binary_search(expr).is_ok()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = ExprId<'db>> + '_ {
+        self.0.iter().copied()
     }
 }
 
@@ -631,6 +340,9 @@ impl<'db> Body<'db> {
     /// Whether `binding` is one of the member properties this body
     /// initializes.
     pub fn is_property(&self, binding: BindingId<'db>) -> bool {
+        if (binding.into_raw().into_u32() as usize) >= self.bindings.len() {
+            return false;
+        }
         let key = |b: BindingId<'db>| (self.bindings[b].name.as_str(), b);
         let wanted = key(binding);
         self.properties
@@ -684,9 +396,16 @@ pub struct InnerPropertyInfo {
     /// Whether the property's initializer or delegate determines its omitted type.
     pub implicit_value: bool,
     /// The range of its getter with a body, [`InnerMember::Accessor`].
-    pub getter: Option<rowan::TextRange>,
+    pub(crate) getter: Option<rowan::TextRange>,
     /// The range of its setter with a body.
-    pub setter: Option<rowan::TextRange>,
+    pub(crate) setter: Option<rowan::TextRange>,
+}
+
+impl InnerPropertyInfo {
+    /// Whether the property implements a getter of its own.
+    pub fn has_getter(&self) -> bool {
+        self.getter.is_some()
+    }
 }
 
 /// The bodies an anonymous or local class declares besides its methods: a
@@ -706,21 +425,46 @@ pub struct InnerBodies {
     /// The range of each part of the class that creating a Kotlin instance
     /// runs, in that order, which together are the one body
     /// [`InnerMember::ClassInit`] names. Empty when there is none.
-    pub class_init: Box<[rowan::TextRange]>,
+    pub(crate) class_init: Box<[rowan::TextRange]>,
     /// The range of each annotation whose values are in the one body
     /// [`InnerMember::Annotations`] names. Empty when there is none.
-    pub annotations: Box<[rowan::TextRange]>,
+    pub(crate) annotations: Box<[rowan::TextRange]>,
 }
 
 impl InnerBodies {
+    fn make_relative(&mut self, base: rowan::TextSize) {
+        for field in &mut self.fields {
+            field.cst_ptr.make_relative(base);
+        }
+        for ptr in &mut self.initializers {
+            ptr.make_relative(base);
+        }
+        for property in &mut self.properties {
+            property.cst_ptr.make_relative(base);
+            if let Some(range) = &mut property.getter {
+                *range -= base;
+            }
+            if let Some(range) = &mut property.setter {
+                *range -= base;
+            }
+        }
+        for range in &mut self.class_init {
+            *range -= base;
+        }
+        for range in &mut self.annotations {
+            *range -= base;
+        }
+    }
+
     /// Each body of a class with these bodies and `methods`, but a default
     /// constructor, with the range of the source it is lowered from: the
     /// methods and constructors, the field initializers, the initializer
     /// blocks, each part of a Kotlin class's initialization, the accessors,
     /// then the annotations on the declarations that are none of these.
-    pub fn sites(
+    pub fn sites_at(
         &self,
         methods: &[AnonMethodInfo],
+        body_base: rowan::TextSize,
     ) -> impl Iterator<Item = (InnerMember, rowan::TextRange)> {
         let methods = (0..)
             .zip(methods)
@@ -752,6 +496,7 @@ impl InnerBodies {
                     .iter()
                     .map(|&annotation| (InnerMember::Annotations, annotation)),
             )
+            .map(move |(member, range)| (member, source_map::to_file_range(range, body_base)))
     }
 }
 
@@ -859,6 +604,36 @@ pub struct BodyWithSourceMap<'db> {
     pub scopes: BodyScopes<'db>,
 }
 
+impl BodyWithSourceMap<'_> {
+    pub(crate) fn make_relative(&mut self, base: rowan::TextSize) {
+        if base == rowan::TextSize::default() {
+            return;
+        }
+        self.source_map.make_relative(base);
+        for (_, expr) in self.body.exprs.iter_mut() {
+            if let Expr::Foreign(ptr) = expr {
+                ptr.make_relative(base);
+            }
+        }
+        for class in &mut self.body.local_classes {
+            class.declaration_site.make_relative(base);
+            for method in &mut class.methods {
+                method.cst_ptr.make_relative(base);
+            }
+            class.bodies.make_relative(base);
+        }
+        for class in &mut self.body.anonymous_classes {
+            if let Some(ptr) = &mut class.declaration_site {
+                ptr.make_relative(base);
+            }
+            for method in &mut class.methods {
+                method.cst_ptr.make_relative(base);
+            }
+            class.bodies.make_relative(base);
+        }
+    }
+}
+
 /// The range of each declaration's name in `file`, indexed by the
 /// [`vlie_def::FileAstId`] the item tree gives the declaration.
 ///
@@ -948,410 +723,6 @@ pub fn body_sites<'db>(db: &'db dyn vlie_salsa::Db, func: FunctionLoc<'db>) -> A
     Arc::new(lower::record_sites(db, func, &body))
 }
 
-/// Validate HIR arena consistency: every `ExprId`/`PatId`/`StmtId`/`BindingId`/`LabelId`
-/// referenced from any node must resolve within the corresponding arena, and every
-/// `Expr::SafeCall::call` must have one of the shapes of [`SafeSelector`].
-///
-/// Used by corpus verification and strict CLI checks.
-/// Returns a list of human-readable violation strings; empty means the body is consistent.
-pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
-    let mut violations: Vec<String> = Vec::new();
-
-    macro_rules! check_expr {
-        ($id:expr, $ctx:expr) => {
-            if $id.into_raw().into_u32() as usize >= body.exprs.len() {
-                violations.push(format!(
-                    "{}: ExprId {:?} out of range (len={})",
-                    $ctx,
-                    $id,
-                    body.exprs.len()
-                ));
-            }
-        };
-    }
-    macro_rules! check_pat {
-        ($id:expr, $ctx:expr) => {
-            if $id.into_raw().into_u32() as usize >= body.pats.len() {
-                violations.push(format!(
-                    "{}: PatId {:?} out of range (len={})",
-                    $ctx,
-                    $id,
-                    body.pats.len()
-                ));
-            }
-        };
-    }
-    macro_rules! check_stmt {
-        ($id:expr, $ctx:expr) => {
-            if $id.into_raw().into_u32() as usize >= body.stmts.len() {
-                violations.push(format!(
-                    "{}: StmtId {:?} out of range (len={})",
-                    $ctx,
-                    $id,
-                    body.stmts.len()
-                ));
-            }
-        };
-    }
-    macro_rules! check_binding {
-        ($id:expr, $ctx:expr) => {
-            if $id.into_raw().into_u32() as usize >= body.bindings.len() {
-                violations.push(format!(
-                    "{}: BindingId {:?} out of range (len={})",
-                    $ctx,
-                    $id,
-                    body.bindings.len()
-                ));
-            }
-        };
-    }
-    macro_rules! check_label {
-        ($id:expr, $ctx:expr) => {
-            if $id.into_raw().into_u32() as usize >= body.labels.len() {
-                violations.push(format!(
-                    "{}: LabelId {:?} out of range (len={})",
-                    $ctx,
-                    $id,
-                    body.labels.len()
-                ));
-            }
-        };
-    }
-
-    // body_expr — None is valid (abstract / no-body function)
-    if let Some(body_expr) = body.body_expr {
-        check_expr!(body_expr, "body_expr");
-    }
-
-    // params
-    for (i, &pat_id) in body.params.iter().enumerate() {
-        check_pat!(pat_id, format!("params[{i}]"));
-    }
-    for (i, &value) in body.annotation_values.iter().enumerate() {
-        check_expr!(value, format!("annotation_values[{i}]"));
-    }
-    for (i, &(pat_id, default)) in body.param_defaults.iter().enumerate() {
-        check_pat!(pat_id, format!("param_defaults[{i}]"));
-        check_expr!(default, format!("param_defaults[{i}]"));
-    }
-
-    // Kotlin properties and constructor delegations
-    for (i, &binding) in body.properties.iter().enumerate() {
-        check_binding!(binding, format!("properties[{i}]"));
-    }
-    for (i, &binding) in body.lateinit_locals.iter().enumerate() {
-        check_binding!(binding, format!("lateinit_locals[{i}]"));
-    }
-    if let Some(field) = body.backing_field {
-        check_binding!(field, "backing_field");
-    }
-    for (i, (call, _)) in body.constructor_delegations.iter().enumerate() {
-        check_expr!(*call, format!("constructor_delegations[{i}]"));
-    }
-
-    // Walk all expressions
-    for (expr_id, expr) in body.exprs.iter() {
-        let ctx = format!("expr[{expr_id:?}]");
-        match expr {
-            Expr::Missing
-            | Expr::Literal(_)
-            | Expr::Path(_)
-            | Expr::This { .. }
-            | Expr::Super { .. }
-            | Expr::ClassLiteral(_)
-            | Expr::ClassRef(ClassRefTarget::Type(_))
-            | Expr::Foreign(_) => {}
-            Expr::LocalRef(b) => check_binding!(*b, ctx),
-            Expr::Call {
-                receiver,
-                args,
-                outer,
-                ..
-            } => {
-                if let Some(o) = outer {
-                    check_expr!(*o, ctx);
-                }
-                if let Some(r) = receiver {
-                    check_expr!(*r, ctx);
-                }
-                for &a in args.iter() {
-                    check_expr!(a, ctx);
-                }
-            }
-            Expr::FieldAccess { receiver, .. } => check_expr!(*receiver, ctx),
-            Expr::Index { base, index } => {
-                check_expr!(*base, ctx);
-                check_expr!(*index, ctx);
-            }
-            Expr::MethodRef { receiver, .. } => {
-                if let Some(r) = receiver {
-                    check_expr!(*r, ctx);
-                }
-            }
-            Expr::BinaryOp { lhs, rhs, .. }
-            | Expr::Assign {
-                target: lhs,
-                value: rhs,
-            }
-            | Expr::CompoundAssign {
-                target: lhs,
-                value: rhs,
-                ..
-            }
-            | Expr::Elvis {
-                expr: lhs,
-                fallback: rhs,
-            }
-            | Expr::Synchronized {
-                lock: lhs,
-                body: rhs,
-            } => {
-                check_expr!(*lhs, ctx);
-                check_expr!(*rhs, ctx);
-            }
-            Expr::SafeCall { receiver, call } => {
-                check_expr!(*receiver, ctx);
-                check_expr!(*call, ctx);
-                if (call.into_raw().into_u32() as usize) < body.exprs.len()
-                    && body.safe_selector(*receiver, *call).is_none()
-                {
-                    violations.push(format!(
-                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess on its receiver {receiver:?}, or an invoke call that passes it first"
-                    ));
-                }
-            }
-            Expr::UnaryOp { expr: e, .. }
-            | Expr::Throw(e)
-            | Expr::NotNullAssert(e)
-            | Expr::SuspendPoint(e)
-            | Expr::Dynamic(e)
-            | Expr::Opaque { expr: e, .. }
-            | Expr::Spread(e)
-            | Expr::Yield { value: e }
-            | Expr::Cast { expr: e, .. }
-            | Expr::PreIncrement { target: e }
-            | Expr::PreDecrement { target: e }
-            | Expr::PostIncrement { target: e }
-            | Expr::PostDecrement { target: e } => {
-                check_expr!(*e, ctx);
-            }
-            Expr::TypeCheck {
-                expr: e,
-                binding,
-                pattern,
-                ..
-            } => {
-                check_expr!(*e, ctx);
-                if let Some(b) = binding {
-                    check_binding!(*b, ctx);
-                }
-                if let Some(p) = pattern {
-                    check_pat!(*p, ctx);
-                }
-            }
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                check_expr!(*condition, ctx);
-                check_expr!(*then_branch, ctx);
-                if let Some(e) = else_branch {
-                    check_expr!(*e, ctx);
-                }
-            }
-            Expr::Loop {
-                body: b,
-                step,
-                label,
-            } => {
-                check_expr!(*b, ctx);
-                if let Some(s) = step {
-                    check_expr!(*s, ctx);
-                }
-                if let Some(l) = label {
-                    check_label!(*l, ctx);
-                }
-            }
-            Expr::Break { label, value } => {
-                if let Some(l) = label {
-                    check_label!(*l, ctx);
-                }
-                if let Some(v) = value {
-                    check_expr!(*v, ctx);
-                }
-            }
-            Expr::Continue { label }
-            | Expr::Return {
-                target: label,
-                value: None,
-            } => {
-                if let Some(l) = label {
-                    check_label!(*l, ctx);
-                }
-            }
-            Expr::Return {
-                value: Some(v),
-                target,
-            } => {
-                check_expr!(*v, ctx);
-                if let Some(l) = target {
-                    check_label!(*l, ctx);
-                }
-            }
-            Expr::Block { stmts, tail, label } => {
-                for &s in stmts.iter() {
-                    check_stmt!(s, ctx);
-                }
-                if let Some(t) = tail {
-                    check_expr!(*t, ctx);
-                }
-                if let Some(l) = label {
-                    check_label!(*l, ctx);
-                }
-            }
-            Expr::Match {
-                scrutinee, arms, ..
-            } => {
-                check_expr!(*scrutinee, ctx);
-                for arm in arms.iter() {
-                    check_pat!(arm.pat, ctx);
-                    if let Some(g) = arm.guard {
-                        check_expr!(g, ctx);
-                    }
-                    check_expr!(arm.body, ctx);
-                }
-            }
-            Expr::New { args, outer, .. } => {
-                if let Some(o) = outer {
-                    check_expr!(*o, ctx);
-                }
-                for &a in args.iter() {
-                    check_expr!(a, ctx);
-                }
-            }
-            Expr::ArrayNew {
-                dimensions,
-                initializer,
-                ..
-            } => {
-                for &a in dimensions.iter().chain(initializer.iter()) {
-                    check_expr!(a, ctx);
-                }
-            }
-            Expr::NewAnonymous { args, .. }
-            | Expr::ArrayInit { elements: args, .. }
-            | Expr::StringConcat(args) => {
-                for &a in args.iter() {
-                    check_expr!(a, ctx);
-                }
-            }
-            Expr::WhenIn {
-                subject, container, ..
-            } => {
-                check_expr!(*subject, ctx);
-                check_expr!(*container, ctx);
-            }
-            Expr::Lambda {
-                params,
-                body: b,
-                label,
-                ..
-            } => {
-                for &p in params.iter() {
-                    check_pat!(p, ctx);
-                }
-                if let Some(l) = label {
-                    check_label!(*l, ctx);
-                }
-                check_expr!(*b, ctx);
-            }
-            Expr::Assert { condition, message } => {
-                check_expr!(*condition, ctx);
-                if let Some(m) = message {
-                    check_expr!(*m, ctx);
-                }
-            }
-            Expr::ForEach { source, .. } => check_expr!(*source, ctx),
-            Expr::Try {
-                body: b,
-                catches,
-                finally,
-                resource,
-            } => {
-                check_expr!(*b, ctx);
-                if let Some(r) = resource {
-                    check_binding!(*r, ctx);
-                }
-                for c in catches.iter() {
-                    check_binding!(c.binding, ctx);
-                    check_expr!(c.body, ctx);
-                }
-                if let Some(f) = finally {
-                    check_expr!(*f, ctx);
-                }
-            }
-            Expr::Annotated { expr: e, .. } | Expr::ClassRef(ClassRefTarget::Expr(e)) => {
-                check_expr!(*e, ctx);
-            }
-        }
-    }
-
-    // Walk all statements
-    for (stmt_id, stmt) in body.stmts.iter() {
-        let ctx = format!("stmt[{stmt_id:?}]");
-        match stmt {
-            Stmt::Let {
-                pat,
-                initializer,
-                delegate,
-                ..
-            } => {
-                check_pat!(*pat, ctx);
-                if let Some(i) = initializer {
-                    check_expr!(*i, ctx);
-                }
-                if let Some(d) = delegate {
-                    check_expr!(*d, ctx);
-                }
-            }
-            Stmt::Expr(e) => check_expr!(*e, ctx),
-        }
-    }
-
-    // Walk all patterns
-    for (pat_id, pat) in body.pats.iter() {
-        let ctx = format!("pat[{pat_id:?}]");
-        match pat {
-            Pat::Missing | Pat::Wild | Pat::Path(_) => {}
-            Pat::Bind { binding, subpat } => {
-                check_binding!(*binding, ctx);
-                if let Some(s) = subpat {
-                    check_pat!(*s, ctx);
-                }
-            }
-            Pat::Literal(e) => check_expr!(*e, ctx),
-            Pat::TypeTest { binding, .. } => {
-                if let Some(b) = binding {
-                    check_binding!(*b, ctx);
-                }
-            }
-            Pat::Destructure { fields, .. } => {
-                for &f in fields.iter() {
-                    check_pat!(f, ctx);
-                }
-            }
-            Pat::Or(pats) => {
-                for &p in pats.iter() {
-                    check_pat!(p, ctx);
-                }
-            }
-        }
-    }
-
-    violations
-}
-
 /// Size this crate's memo capacities for `budget`.
 pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoBudget) {
     let Some(cap) = budget.capacity(128, 8) else {
@@ -1361,6 +732,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
     contracts::set_memo_capacity(db, cap);
     body_sites::set_lru_capacity(db, cap);
     decl_name_ranges::set_lru_capacity(db, cap);
+    bodies::set_memo_capacity(db, cap);
 }
 
 #[cfg(test)]

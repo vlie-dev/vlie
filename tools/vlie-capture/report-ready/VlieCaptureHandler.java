@@ -17,12 +17,14 @@ import com.sun.tools.javac.util.Log;
 final class VlieCaptureHandler extends Log.DiagnosticHandler {
     static final boolean REPORT_READY = true;
 
+    private final Log log;
     private final Consumer<JCDiagnostic> seen;
     private final boolean popped;
 
     /** {@code popped}: the handler is taken off before javac is done. */
     VlieCaptureHandler(Log log, Consumer<JCDiagnostic> seen, boolean popped) {
         log.super();
+        this.log = log;
         this.seen = seen;
         this.popped = popped;
     }
@@ -35,12 +37,24 @@ final class VlieCaptureHandler extends Log.DiagnosticHandler {
         prev.report(d);
     }
 
+    /** Flush the waiting warnings of the handlers below this one too. */
+    @Override
+    public void flushLintWaiters() {
+        super.flushLintWaiters();
+        prev.flushLintWaiters();
+    }
+
     @Override
     protected void addLintWaiter(JavaFileObject file, JCDiagnostic d) {
         if (popped) {
             // Held here, the diagnostic would be lost with the handler.
             seen.accept(d);
-            prev.report(d);
+            JavaFileObject current = log.useSource(file);
+            try {
+                prev.report(d);
+            } finally {
+                log.useSource(current);
+            }
         } else {
             super.addLintWaiter(file, d);
         }

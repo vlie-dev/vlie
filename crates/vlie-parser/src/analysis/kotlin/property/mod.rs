@@ -260,7 +260,7 @@ impl SyntaxCheck for PropertyDeclCheck {
                 ));
             }
         }
-        if summary.has_const && !summary.has_initializer {
+        if summary.has_const && !summary.has_initializer && !summary.has_delegate {
             out.push(Diagnostic::new(
                 DiagnosticKind::KConstWithoutInitializer,
                 node.text_range(),
@@ -272,11 +272,10 @@ impl SyntaxCheck for PropertyDeclCheck {
                 node.text_range(),
             ));
         }
+        // A delegated declaration has its own diagnostic (K16008).
         if summary.has_abstract
-            && (summary.has_initializer
-                || summary.has_delegate
-                || summary.has_getter_body
-                || summary.has_setter_body)
+            && !summary.has_delegate
+            && (summary.has_initializer || summary.has_getter_body || summary.has_setter_body)
         {
             out.push(Diagnostic::new(
                 DiagnosticKind::KAbstractPropertyWithInitializer,
@@ -580,24 +579,15 @@ impl SyntaxCheck for GetterWithExplicitParameters {
         if node.kind() != SyntaxKind::KT_GETTER {
             return;
         }
-        // A getter cannot have explicit parameters. The Kotlin parser rejects parameters in
-        // getter param lists as errors; detect any non-whitespace token inside the KT_PARAM_LIST
-        // that isn't the parentheses themselves.
+        // The parser leaves whatever stands between the parentheses to this check, in an
+        // `ERROR` node.
         for param_list in node
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
         {
             let has_content = param_list.children_with_tokens().any(|e| {
-                match e.into_token() {
-                    Some(tok) => !matches!(
-                        tok.kind(),
-                        SyntaxKind::L_PAREN
-                            | SyntaxKind::R_PAREN
-                            | SyntaxKind::WHITESPACE
-                            | SyntaxKind::NEWLINE
-                    ),
-                    None => true, // child nodes (KT_PARAM or ERROR) also count
-                }
+                let kind = e.kind();
+                !kind.is_trivia() && !matches!(kind, SyntaxKind::L_PAREN | SyntaxKind::R_PAREN)
             });
             if has_content {
                 out.push(Diagnostic::new(

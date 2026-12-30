@@ -9,7 +9,6 @@
 //! expression type, so it lives in the semantic tier (not inference).
 
 use rustc_hash::FxHashSet;
-
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{TypeRef, Variance};
@@ -18,10 +17,16 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeKind};
 
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at};
 
-use super::modifiers::has_modifier;
-use super::resolution::in_scope_type_param_names;
+mod bounds;
+mod parameter_uses;
+
+pub(super) use bounds::KotlinTypeParamBoundErrorsCheck;
+pub(super) use parameter_uses::{
+    KotlinCompanionExtensionReceiverCheck, KotlinTypeParameterInCatchClauseCheck,
+    companion_receiver_type_parameter,
+};
 
 /// A bare `Applied` type for `tid` with no type arguments — enough for a
 /// subtype comparison against a class-kind bound.
@@ -67,39 +72,49 @@ impl SemanticVisitor for KotlinGenericsArityVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let forbidden = forbidden_outer_arguments(node, cx);
         for (type_ref, arg_list) in applied_segments(node) {
-            check_arity(node, &type_ref, &arg_list, cx, out);
+            if forbidden.contains(&arg_list.text_range()) {
+                out.push(Diagnostic::new(
+                    DiagnosticKind::KTypeArgumentsNotAllowed,
+                    arg_list.text_range(),
+                ));
+            } else {
+                check_arity(node, &type_ref, &arg_list, cx, out);
+            }
         }
-        check_outer_arguments(node, cx, out);
     }
 }
 
-/// K09003 for arguments written on a class whose member the type goes on to
+/// The forbidden argument lists written on a class whose member the type goes on to
 /// name when that member isn't `inner`: `Outer<Int>.Nested`, whose `Nested`
-/// has none of `Outer`'s type parameters.
-fn check_outer_arguments(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+/// has none of `Outer`'s type parameters. Their arity is immaterial, so only
+/// K09003 can report an arity error on one of these lists.
+fn forbidden_outer_arguments(
+    node: &SyntaxNode,
+    cx: &SemanticContext<'_>,
+) -> FxHashSet<rowan::TextRange> {
+    let mut forbidden = FxHashSet::default();
     let mut member = vlie_def::kotlin_type_ref(node);
     let mut lists = segment_arguments(node);
     lists.pop();
     for list in lists.into_iter().rev() {
         let Some(owner) = member.qualifier_type_ref() else {
-            return;
+            break;
         };
         if let Some(list) = list
+            && supplied_type_arguments(&list) != 0
             && let Some(class) = cx.resolve_type_ref_at(node, &member)
-            && cx.type_alias_at(node, &member).is_none()
+            && cx.type_alias_loc_at(node, &member).is_none()
             && !cx.type_decl(class).is_inner_class(cx.db())
             && let Some(outer) = cx.resolve_type_ref_at(node, &owner)
             && !vlie_hir::class_type_params(cx.db(), cx.view(), outer).is_empty()
         {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KTypeArgumentsNotAllowed,
-                list.text_range(),
-                [],
-            ));
+            forbidden.insert(list.text_range());
         }
         member = owner;
     }
+    forbidden
 }
 
 /// The type argument list of each name of the possibly qualified type
@@ -142,6 +157,41 @@ fn applied_segments(user_type: &SyntaxNode) -> Vec<(TypeRef, SyntaxNode)> {
     segments
 }
 
+/// Number of complete argument entries in a written list.
+fn supplied_type_arguments(arg_list: &SyntaxNode) -> usize {
+    arg_list
+        .children()
+        .filter(|c| is_type_argument_entry(c.kind()))
+        .count()
+}
+
+fn is_type_argument_entry(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::KT_TYPE_PROJECTION
+            | SyntaxKind::KT_USER_TYPE
+            | SyntaxKind::KT_NULLABLE_TYPE
+            | SyntaxKind::KT_FUNCTION_TYPE
+    )
+}
+
+/// Count the argument slots established by commas. A recovered argument
+/// following another without a comma may belong to the same slot. Empty
+/// comma-separated projections still count as arguments.
+fn minimum_supplied_type_arguments(arg_list: &SyntaxNode) -> usize {
+    let mut count = 0;
+    let mut new_slot = true;
+    for element in arg_list.children_with_tokens() {
+        if element.kind() == SyntaxKind::COMMA {
+            new_slot = true;
+        } else if new_slot && is_type_argument_entry(element.kind()) {
+            count += 1;
+            new_slot = false;
+        }
+    }
+    count
+}
+
 /// K09002/K09003 for the arguments `arg_list` that `type_ref`, a segment of
 /// the type at `node`, writes.
 fn check_arity(
@@ -151,30 +201,16 @@ fn check_arity(
     cx: &SemanticContext<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let supplied = arg_list
-        .children()
-        .filter(|c| {
-            matches!(
-                c.kind(),
-                SyntaxKind::KT_TYPE_PROJECTION
-                    | SyntaxKind::KT_USER_TYPE
-                    | SyntaxKind::KT_NULLABLE_TYPE
-                    | SyntaxKind::KT_FUNCTION_TYPE
-            )
-        })
-        .count();
+    let supplied = supplied_type_arguments(arg_list);
     if supplied == 0 {
         return;
     }
 
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = type_ref
-    else {
+    let TypeRef::Named { name, .. } = type_ref.unannotated() else {
         return;
     };
     // A type parameter takes no arguments at all, whatever their number.
-    if qualifier.is_empty() && in_scope_type_param_names(node).contains(name.as_str()) {
+    if kotlin_type_parameter_at(node, type_ref) {
         out.push(Diagnostic::with_args(
             DiagnosticKind::KTypeArgumentsNotAllowed,
             arg_list.text_range(),
@@ -194,7 +230,9 @@ fn check_arity(
     } else {
         return;
     };
-    if supplied == declared {
+    if supplied == declared
+        || (declared < supplied && declared >= minimum_supplied_type_arguments(arg_list))
+    {
         return;
     }
 
@@ -308,7 +346,7 @@ impl KotlinTypeArgBoundsVisitor {
                 continue;
             };
             let arg_ref = vlie_def::kotlin_type_ref(&arg_node);
-            let TypeRef::Named { name: arg_name, .. } = &arg_ref else {
+            let TypeRef::Named { name: arg_name, .. } = arg_ref.unannotated() else {
                 continue;
             };
             let Some(arg_tid) = cx.resolve_type_ref_at(&arg_node, &arg_ref) else {
@@ -508,97 +546,11 @@ impl KotlinProjectionConflictVisitor {
     }
 }
 
-/// A single declared type parameter as read off the CST: its name, the range to
-/// report at, and every bound written for it — the inline `<T : Bound>` form
-/// plus any `where T : Bound` constraints, merged in declaration order.
-struct DeclaredTypeParam {
-    name: SmolStr,
-    range: rowan::TextRange,
-    bounds: Vec<TypeRef>,
-}
-
 pub(super) fn is_kotlin_bound_type_node(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_NULLABLE_TYPE | SyntaxKind::KT_FUNCTION_TYPE
     )
-}
-
-/// Read a declaration's own type parameters (name + inline bounds) plus its
-/// `where`-clause constraints, merged into the same-named parameter's bounds —
-/// straight off the CST, no decl-model lookup needed (function and property type
-/// parameters are not indexed as `TypeId`s the way class type parameters are).
-/// A constraint naming no listed parameter is reported through `unmatched`
-/// rather than merged.
-fn declared_type_params_with_bounds(
-    decl: &SyntaxNode,
-    unmatched: &mut Vec<(SmolStr, rowan::TextRange)>,
-) -> Vec<DeclaredTypeParam> {
-    let Some(list) = decl
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-    else {
-        return Vec::new();
-    };
-    let mut params: Vec<DeclaredTypeParam> = list
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
-        .filter_map(|tp| {
-            let name_node = tp.children().find(|c| c.kind() == SyntaxKind::KT_NAME)?;
-            let name = name_node
-                .children_with_tokens()
-                .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))?;
-            let bounds = tp
-                .children()
-                .filter(|c| is_kotlin_bound_type_node(c.kind()))
-                .map(|c| vlie_def::kotlin_type_ref(&c))
-                .collect();
-            Some(DeclaredTypeParam {
-                name,
-                range: name_node.text_range(),
-                bounds,
-            })
-        })
-        .collect();
-
-    if let Some(constraints) = decl
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_TYPE_CONSTRAINT_LIST)
-    {
-        for constraint in constraints
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_TYPE_CONSTRAINT)
-        {
-            let Some(name_ref) = constraint
-                .children()
-                .find(|c| c.kind() == SyntaxKind::KT_NAME_REF)
-            else {
-                continue;
-            };
-            let Some(name) = name_ref
-                .children_with_tokens()
-                .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-            else {
-                continue;
-            };
-            let Some(bound_node) = constraint
-                .children()
-                .find(|c| is_kotlin_bound_type_node(c.kind()))
-            else {
-                continue;
-            };
-            let bound = vlie_def::kotlin_type_ref(&bound_node);
-            if let Some(tp) = params.iter_mut().find(|p| p.name == name) {
-                tp.bounds.push(bound);
-            } else {
-                unmatched.push((name, name_ref.text_range()));
-            }
-        }
-    }
-
-    params
 }
 
 /// If `bound` is a bare reference to one of the declaration's own type
@@ -613,7 +565,7 @@ fn type_param_bound_target(bound: &TypeRef, declared_names: &[SmolStr]) -> Optio
         name,
         type_args,
         ..
-    } = bound
+    } = bound.unannotated()
     else {
         return None;
     };
@@ -624,175 +576,6 @@ fn type_param_bound_target(bound: &TypeRef, declared_names: &[SmolStr]) -> Optio
         .iter()
         .any(|n| n.as_str() == name.as_str())
         .then(|| SmolStr::new(name.as_str()))
-}
-
-/// K09008 / K09009 / K09010 — a type parameter's declared bounds are
-/// malformed: more than one bound resolves to a class type
-/// (`CONFLICTING_UPPER_BOUNDS`, K09008), the bound chain cycles back to the
-/// parameter through sibling type parameters (`CYCLIC_GENERIC_UPPER_BOUND`,
-/// K09009), or a `where`-clause constraint names an identifier that is not one
-/// of the declaration's own type parameters
-/// (`NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER`, K09010). This is the
-/// declaration-model subset of the reserved `TypeParameterBoundErrors` card —
-/// the extension/context-function-type bound, the
-/// bounded-by-a-type-parameter-cannot-have-additional-bounds restriction, the
-/// substitution-time inconsistency variant, and `dynamic` bounds (Vlie's Kotlin
-/// front end targets the JVM only and has no `dynamic`-type grammar production)
-/// stay reserved.
-pub struct KotlinTypeParamBoundErrorsCheck;
-
-impl SemanticCheck for KotlinTypeParamBoundErrorsCheck {
-    fn name(&self) -> &'static str {
-        "KotlinTypeParamBoundErrorsCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[
-            DiagnosticKind::KNameInConstraintIsNotATypeParameter,
-            DiagnosticKind::KCyclicUpperBound,
-            DiagnosticKind::KConflictingUpperBounds,
-            DiagnosticKind::KBoundedByTypeParameterWithAdditionalBounds,
-            DiagnosticKind::KUpperBoundIsExtensionFunctionType,
-        ]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinTypeParamBoundErrorsVisitor)
-    }
-}
-
-struct KotlinTypeParamBoundErrorsVisitor;
-
-impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[
-            SyntaxKind::KT_CLASS_DECL,
-            SyntaxKind::KT_FUN_DECL,
-            SyntaxKind::KT_PROPERTY_DECL,
-        ]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let mut unmatched = Vec::new();
-        let params = declared_type_params_with_bounds(node, &mut unmatched);
-        for (name, range) in unmatched {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KNameInConstraintIsNotATypeParameter,
-                range,
-                [name],
-            ));
-        }
-        if params.is_empty() {
-            return;
-        }
-        let names: Vec<SmolStr> = params.iter().map(|p| p.name.clone()).collect();
-
-        // Cyclic upper bound: following each sibling-type-parameter bound edge
-        // from `p` eventually returns to `p` itself.
-        for p in &params {
-            let mut visited: FxHashSet<SmolStr> = FxHashSet::default();
-            let mut cur = p.name.clone();
-            let mut first_hop: Option<SmolStr> = None;
-            let cyclic = loop {
-                let Some(cur_param) = params.iter().find(|q| q.name == cur) else {
-                    break false;
-                };
-                let Some(next) = cur_param
-                    .bounds
-                    .iter()
-                    .find_map(|b| type_param_bound_target(b, &names))
-                else {
-                    break false;
-                };
-                if first_hop.is_none() {
-                    first_hop = Some(next.clone());
-                }
-                if next == p.name {
-                    break true;
-                }
-                if !visited.insert(next.clone()) {
-                    break false;
-                }
-                cur = next;
-            };
-            if cyclic && let Some(first) = first_hop {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KCyclicUpperBound,
-                    p.range,
-                    [p.name.clone(), first],
-                ));
-            }
-        }
-
-        // Conflicting upper bounds: more than one non-type-parameter bound
-        // resolves to a class declaration — at most one class bound is allowed,
-        // the rest must be interfaces.
-        // The bounds are written in the declaration's header.
-        let written = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-            .unwrap_or_else(|| node.clone());
-        for p in &params {
-            let mut class_bound_names: Vec<SmolStr> = Vec::new();
-            for bound in &p.bounds {
-                if type_param_bound_target(bound, &names).is_some() {
-                    continue;
-                }
-                let TypeRef::Named { name, .. } = bound else {
-                    continue;
-                };
-                let Some(tid) = cx.resolve_type_ref_at(&written, bound) else {
-                    continue;
-                };
-                if cx.type_decl(tid).kind(cx.db()).is_class_like() {
-                    class_bound_names.push(SmolStr::new(name.as_str()));
-                }
-            }
-            if class_bound_names.len() > 1 {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KConflictingUpperBounds,
-                    p.range,
-                    [class_bound_names[0].clone(), class_bound_names[1].clone()],
-                ));
-            }
-        }
-
-        // A type parameter bounded by a sibling type parameter cannot declare
-        // any additional bound.
-        for p in &params {
-            if let Some(target) = p
-                .bounds
-                .iter()
-                .find_map(|b| type_param_bound_target(b, &names))
-                && p.bounds.len() > 1
-            {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KBoundedByTypeParameterWithAdditionalBounds,
-                    p.range,
-                    [p.name.clone(), target],
-                ));
-            }
-        }
-
-        // An extension function type is never a valid upper bound.
-        for p in &params {
-            if p.bounds.iter().any(|b| {
-                matches!(
-                    b,
-                    TypeRef::Function {
-                        receiver: Some(_),
-                        ..
-                    }
-                )
-            }) {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KUpperBoundIsExtensionFunctionType,
-                    p.range,
-                    [p.name.clone()],
-                ));
-            }
-        }
-    }
 }
 
 /// K09013 — a `kotlin.reflect.KClass<T>` signature position whose type argument
@@ -854,7 +637,7 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
         }
 
         let type_ref = vlie_def::kotlin_type_ref(node);
-        if !matches!(type_ref, TypeRef::Named { .. }) {
+        if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
             return;
         }
         let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
@@ -868,7 +651,8 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
             .and_then(|inner| {
-                if let TypeRef::Named { name, .. } = vlie_def::kotlin_type_ref(&inner) {
+                if let TypeRef::Named { name, .. } = vlie_def::kotlin_type_ref(&inner).unannotated()
+                {
                     Some(SmolStr::new(name.as_str()))
                 } else {
                     None
@@ -880,109 +664,5 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
             arg_node.text_range(),
             [arg_name],
         ));
-    }
-}
-
-/// The names of the type parameters declared by `decl`'s own
-/// `KT_TYPE_PARAM_LIST`, if any — no bounds, no `where`-clause merge.
-pub(super) fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
-    let Some(list) = decl
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-    else {
-        return Vec::new();
-    };
-    list.children()
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
-        .filter_map(|tp| {
-            tp.children()
-                .find(|c| c.kind() == SyntaxKind::KT_NAME)
-                .and_then(|name_node| {
-                    name_node
-                        .children_with_tokens()
-                        .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                })
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-        })
-        .collect()
-}
-
-/// The names of the type parameters in scope at `node`: those of each
-/// enclosing class, function and property, out to the first class that
-/// doesn't capture what surrounds it, which is a member class that isn't
-/// `inner` or a member object.
-pub(super) fn type_param_names_in_scope(node: &SyntaxNode) -> Vec<SmolStr> {
-    let mut names = Vec::new();
-    for decl in node.ancestors() {
-        match decl.kind() {
-            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL => {
-                names.extend(own_type_param_names(&decl));
-            }
-            SyntaxKind::KT_OBJECT_DECL => {}
-            _ => continue,
-        }
-        let is_member = decl
-            .parent()
-            .is_some_and(|p| p.kind() == SyntaxKind::KT_CLASS_BODY);
-        let is_classifier = matches!(
-            decl.kind(),
-            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
-        );
-        if is_member && is_classifier && !has_modifier(&decl, "inner") {
-            break;
-        }
-    }
-    names
-}
-
-/// K09014 — a type parameter used as a `catch` clause's exception type
-/// (`catch (e: T)`). Only a concrete `Throwable` subtype can be caught; a type
-/// parameter — reified or not — is never a valid catch type.
-pub struct KotlinTypeParameterInCatchClauseCheck;
-
-impl SemanticCheck for KotlinTypeParameterInCatchClauseCheck {
-    fn name(&self) -> &'static str {
-        "KotlinTypeParameterInCatchClauseCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KTypeParameterInCatchClause]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinTypeParameterInCatchClauseVisitor)
-    }
-}
-
-struct KotlinTypeParameterInCatchClauseVisitor;
-
-impl SemanticVisitor for KotlinTypeParameterInCatchClauseVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_CATCH_CLAUSE]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(param) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
-            .and_then(|list| list.children().find(|c| c.kind() == SyntaxKind::KT_PARAM))
-        else {
-            return;
-        };
-        let Some(type_node) = param
-            .children()
-            .find(|c| is_kotlin_bound_type_node(c.kind()))
-        else {
-            return;
-        };
-        let type_ref = vlie_def::kotlin_type_ref(&type_node);
-        let names = type_param_names_in_scope(node);
-        if let Some(target) = type_param_bound_target(&type_ref, &names) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KTypeParameterInCatchClause,
-                type_node.text_range(),
-                [target],
-            ));
-        }
     }
 }

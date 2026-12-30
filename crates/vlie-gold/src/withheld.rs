@@ -96,6 +96,33 @@ impl GoldWriter {
         {
             return Some(FOLLOW_ON);
         }
+        // A structural creation check needs the type that the parser already
+        // found missing. javac also asks for its arguments at the next token.
+        if diagnostic.key == "compiler.err.expected2"
+            && codes.iter().any(|code| code == "J01090")
+            && self.creation_type_missing(file, at, &errors)
+        {
+            return Some(FOLLOW_ON);
+        }
+        if diagnostic.key == "compiler.err.mod.not.allowed.here"
+            && codes.iter().any(|code| code == "J02010")
+            && self.reported_record_component_modifier(file, at, &errors)
+        {
+            return Some("REQ-4815");
+        }
+        if matches!(
+            diagnostic.key.as_str(),
+            "compiler.err.illegal.start.of.type" | "compiler.err.expected3"
+        ) && self.reported_restricted_record_header(file, at, &diagnostic.key, &errors)
+        {
+            return Some("REQ-4187");
+        }
+        if diagnostic.key == "compiler.err.feature.not.supported.in.source.plural"
+            && diagnostic.fragment.as_deref() == Some("compiler.misc.feature.records")
+            && self.uses_record_as_a_type_before_records(file, at, &reported[index])
+        {
+            return Some("REQ-4187");
+        }
         if codes.iter().any(|code| code == "J00001")
             && errors
                 .iter()
@@ -169,9 +196,14 @@ impl GoldWriter {
             .into_iter()
             .flat_map(|func| {
                 let body = function_body(db, func);
+                let body_base = vlie_hir::body_base_offset(db, func);
                 let switches = body.body.exprs.iter().filter_map(|(id, expr)| match expr {
                     Expr::Match { scrutinee, .. } => {
-                        let switch = body.source_map.expr_map_back.get(id)?.as_ref()?.range;
+                        let switch = body
+                            .source_map
+                            .expr_source(id)?
+                            .as_ref()?
+                            .file_range(body_base);
                         switch
                             .contains(at)
                             .then_some((switch.len(), func, *scrutinee))
@@ -321,6 +353,17 @@ impl GoldWriter {
         };
         let reported_whole =
             |node: &SyntaxNode| errors.iter().any(|d| d.range == written_range(node));
+        // Tokens discarded inside an explicit recovery node have no value
+        // for attribution. Only a recovery node whose syntax error is
+        // actually reported can explain this missing diagnostic.
+        if token.parent_ancestors().any(|node| {
+            node.kind() == SyntaxKind::ERROR
+                && errors.iter().any(|d| {
+                    !follows_a_parse(d.kind.code()) && node.text_range().contains_range(d.range)
+                })
+        }) {
+            return true;
+        }
         let names_an_error = |node: &SyntaxNode| match node.kind() {
             SyntaxKind::ERROR => true,
             SyntaxKind::NAME_EXPR | SyntaxKind::FIELD_ACCESS_EXPR => holds_unresolved(node, errors),
@@ -353,10 +396,184 @@ impl GoldWriter {
                     .children_with_tokens()
                     .filter_map(|child| child.into_token())
                     .any(|token| token.text_range().start() == at);
+            let missing_qualified_name = matches!(
+                node.kind(),
+                SyntaxKind::IMPORT_DECL | SyntaxKind::IMPORT_MODULE_DECL | SyntaxKind::PACKAGE_DECL
+            ) && !node
+                .children()
+                .any(|part| part.kind() == SyntaxKind::NAME_REF)
+                && errors.iter().any(|error| {
+                    error.kind == DiagnosticKind::JExpectedQualifiedName
+                        && node.text_range().contains_range(error.range)
+                });
             starts_here
                 && holds_operands(node.kind())
-                && node.children().any(|c| names_an_error(&c))
+                && (missing_qualified_name || node.children().any(|c| names_an_error(&c)))
         })
+    }
+
+    /// Whether a creation written immediately before javac's argument-list
+    /// error has no type, and its missing type/name has already been reported.
+    fn creation_type_missing(
+        &self,
+        file: SourceFile,
+        at: TextSize,
+        errors: &[&Diagnostic],
+    ) -> bool {
+        let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
+        let Some(token) = token_at_offset(&root, at).left_biased() else {
+            return false;
+        };
+        let previous = std::iter::successors(Some(token), |token| token.prev_token())
+            .find(|token| !token.kind().is_trivia() && token.text_range().end() <= at);
+        previous
+            .and_then(|token| {
+                token
+                    .parent_ancestors()
+                    .find(|node| node.kind() == SyntaxKind::NEW_EXPR)
+            })
+            .is_some_and(|creation| {
+                !creation.children().any(|child| {
+                    matches!(
+                        child.kind(),
+                        SyntaxKind::CLASS_TYPE
+                            | SyntaxKind::PRIMITIVE_TYPE
+                            | SyntaxKind::ARRAY_TYPE
+                            | SyntaxKind::VAR_TYPE
+                            | SyntaxKind::ARG_LIST
+                            | SyntaxKind::CLASS_BODY
+                    )
+                }) && errors.iter().any(|error| {
+                    matches!(
+                        error.kind,
+                        DiagnosticKind::JExpectedType | DiagnosticKind::JExpectedIdent
+                    ) && creation.text_range().contains_range(error.range)
+                })
+            })
+    }
+
+    /// A record component's generic modifier check at its name repeats the
+    /// dedicated component modifier diagnostic already reported on that component.
+    fn reported_record_component_modifier(
+        &self,
+        file: SourceFile,
+        at: TextSize,
+        errors: &[&Diagnostic],
+    ) -> bool {
+        self.enclosing(file, at, SyntaxKind::RECORD_COMPONENT)
+            .is_some_and(|component| {
+                component.children().any(|node| {
+                    node.kind() == SyntaxKind::NAME && written_range(&node).start() == at
+                }) && errors.iter().any(|error| {
+                    error.kind == DiagnosticKind::JRecordComponentModifier
+                        && component.text_range().contains_range(error.range)
+                        && error.range.end() <= at
+                })
+            })
+    }
+
+    /// javac reads a variable declaration with the illegal type name
+    /// `record` as a record header. Only its spurious component-list errors
+    /// at the variable's initializer separator or after its array dimensions
+    /// repeat the restricted type diagnostic already reported for the header.
+    fn reported_restricted_record_header(
+        &self,
+        file: SourceFile,
+        at: TextSize,
+        key: &str,
+        errors: &[&Diagnostic],
+    ) -> bool {
+        let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
+        if key == "compiler.err.illegal.start.of.type" {
+            // The restricted-type finding records javac's first missing
+            // `(` at the end of the variable name. A subsequent error
+            // exactly at its initializer separator is the same malformed
+            // record-header recovery, independently of trivia ownership.
+            let text = root.text().to_string();
+            let at = usize::from(at);
+            return text.get(at..).is_some_and(|tail| tail.starts_with('='))
+                && errors
+                    .iter()
+                    .filter(|error| error.kind == DiagnosticKind::JRestrictedTypeNotAllowed)
+                    .any(|error| {
+                        // The analyzer sets this alternate position only
+                        // after proving the type is `record` in a variable
+                        // declaration (`record_header_end`).
+                        let reported = error.reported_at();
+                        reported > error.range.end()
+                            && error.args.first().is_some_and(|name| name == "record")
+                            && text
+                                .get(usize::from(reported)..at)
+                                .is_some_and(|gap| gap.chars().all(char::is_whitespace))
+                    });
+        }
+        let Some(token) = token_at_offset(&root, at).right_biased() else {
+            return false;
+        };
+        let anchor = std::iter::successors(Some(token), |token| token.prev_token())
+            .find(|token| !token.kind().is_trivia() && token.text_range().end() <= at)
+            .filter(|token| {
+                token.kind() == SyntaxKind::R_BRACKET
+                    && token
+                        .parent()
+                        .is_some_and(|node| node.kind() == SyntaxKind::DIMENSIONS)
+            });
+        anchor
+            .and_then(|token| {
+                token.parent_ancestors().find(|node| {
+                    matches!(
+                        node.kind(),
+                        SyntaxKind::FIELD_DECL | SyntaxKind::LOCAL_VAR_DECL
+                    )
+                })
+            })
+            .is_some_and(|declaration| {
+                declaration.children().any(|ty| {
+                    ty.kind() == SyntaxKind::CLASS_TYPE
+                        && ty.text().to_string().trim() == "record"
+                        && errors.iter().any(|error| {
+                            error.kind == DiagnosticKind::JRestrictedTypeNotAllowed
+                                && ty.text_range().contains_range(error.range)
+                        })
+                })
+            })
+    }
+
+    /// javac's modern record-header lookahead also runs on older source
+    /// releases. A declared class named `record` is a valid field/local type
+    /// there, for which Vlie reports its future-restricted-name warning.
+    fn uses_record_as_a_type_before_records(
+        &self,
+        file: SourceFile,
+        at: TextSize,
+        reported: &[Diagnostic],
+    ) -> bool {
+        let db = self.test_db().db();
+        let target = vlie_salsa::resolve_target_versions(db, file.file_id(db));
+        if target.java.0 >= 16
+            || !reported.iter().any(|diagnostic| {
+                diagnostic.kind == DiagnosticKind::FutureRestrictedTypeName
+                    && diagnostic.range.start() == at
+            })
+        {
+            return false;
+        }
+        let root = vlie_parser::queries::full_cst(db, file).cst();
+        self.enclosing(file, at, SyntaxKind::CLASS_TYPE)
+            .is_some_and(|ty| {
+                written_range(&ty).start() == at
+                    && ty.text().to_string().trim() == "record"
+                    && ty.parent().is_some_and(|declaration| {
+                        matches!(
+                            declaration.kind(),
+                            SyntaxKind::FIELD_DECL | SyntaxKind::LOCAL_VAR_DECL
+                        )
+                    })
+                    && root.children().any(|declaration| {
+                        declaration.kind() == SyntaxKind::CLASS_DECL
+                            && declared_name(&declaration).as_deref() == Some("record")
+                    })
+            })
     }
 
     /// Whether the innermost function body around `at` holds a recovery node.
@@ -364,8 +581,11 @@ impl GoldWriter {
         let db = self.test_db().db();
         file_functions(db, file)
             .into_iter()
-            .map(|func| function_body(db, func))
-            .filter_map(|body| Some((body_range(&body)?, body)))
+            .filter_map(|func| {
+                let body = function_body(db, func);
+                let body_base = vlie_hir::body_base_offset(db, func);
+                Some((body_range(&body, body_base)?, body))
+            })
             .filter(|(range, _)| range.contains_inclusive(at))
             .min_by_key(|(range, _)| range.len())
             .is_some_and(|(_, body)| {
@@ -488,10 +708,10 @@ fn written_range(node: &SyntaxNode) -> TextRange {
     }
 }
 
-fn body_range(body: &BodyWithSourceMap<'_>) -> Option<TextRange> {
+fn body_range(body: &BodyWithSourceMap<'_>, body_base: TextSize) -> Option<TextRange> {
     let root = body.body.body_expr?;
-    let pointer = body.source_map.expr_map_back.get(root)?.as_ref()?;
-    Some(pointer.range)
+    let pointer = body.source_map.expr_source(root)?.as_ref()?;
+    Some(pointer.file_range(body_base))
 }
 
 #[cfg(test)]

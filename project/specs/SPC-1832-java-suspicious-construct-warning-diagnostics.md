@@ -2,7 +2,7 @@
 id: SPC-1832
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-5711,
@@ -104,13 +104,13 @@ Message:
 ### J32002 DivisionByConstantZero
 
 A `/` or `%` expression whose result type is integral, or a `/=` or `%=`
-compound assignment whose target type is integral, with a divisor that
-the constant evaluator evaluates to zero fires at the divisor (REQ-5301,
-JLS 15.17.2, 15.17.3). Floating-point divisions and non-constant
-divisors are not reported. The post-pass records a check only when the
-code is enabled. Level: Warning. Stage: type inference post-pass
-(`vlie-infer`). Lint: `divzero` (off by default). javac ref:
-`compiler.warn.div.zero`. Message:
+compound assignment whose target type is integral (primitive or boxed
+integral), with a divisor that the constant evaluator evaluates to zero
+fires at the divisor (REQ-5301, JLS 15.17.2, 15.17.3). Floating-point
+divisions and non-constant divisors are not reported. The post-pass
+records a check only when the code is enabled. Level: Warning. Stage:
+type inference post-pass (`vlie-infer`). Lint: `divzero` (off by
+default). javac ref: `compiler.warn.div.zero`. Message:
 `"This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor."`
 
 ### J32003 ExplicitCloseOfTryResource
@@ -259,7 +259,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `J32001` | `lock-of-value-based-type`                 | locks of type `Integer`, `LocalDate` and `Optional<String>`                                                                                                                                                                                                                                                                         |
 | `J32001` | `lock-of-identity-type`                    | near miss: locks of type `Object`, `Number`, `String` and `StringBuilder`                                                                                                                                                                                                                                                           |
-| `J32002` | `integral-division-by-constant-zero`       | with `-Xlint:divzero`, `/`, `%`, `/=` and `%=` by `0`, `ZERO`, `0L` and `(1 - 1)`                                                                                                                                                                                                                                                   |
+| `J32002` | `integral-division-by-constant-zero`       | with `-Xlint:divzero`, `/`, `%`, `/=` and `%=` (including boxed integral compound-assignment targets) by `0`, `ZERO`, `0L` and `(1 - 1)`                                                                                                                                                                                            |
 | `J32002` | `floating-or-non-constant-divisor`         | near miss: `d / 0` on a `double`, `0 / x`, `x / zero` and `x / 2`                                                                                                                                                                                                                                                                   |
 | `J32002` | `division-in-field-initializer`            | with `-Xlint:divzero`, an instance field's initializer divides by `0` and a static field's takes `%` by `(0)`, reported at its `(`                                                                                                                                                                                                  |
 | `J32003` | `resource-closed-inside-its-try`           | with `-Xlint:try`, `reader.close()` inside the try that declares `reader`                                                                                                                                                                                                                                                           |
@@ -295,6 +295,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J32006` | `argument-to-identity-parameter`           | a value-based argument to `WeakReference`'s constructor, `WeakHashMap.put` and `Cleaner.register`, parenthesized, conditional, call, field access and cast arguments, `super(i)`, and an anonymous class's implicit `super` call                                                                                                    |
 | `J32006` | `suppressed-outside-declaration`           | a field's, method's, parameter's and local's own `@SuppressWarnings("identity")` and a `var`'s `"synchronization"` don't silence it; a class's `"synchronization"` and `"identity"` silence its header and members                                                                                                                  |
 | `J32006` | `identity-not-required-or-not-value-based` | near miss: `WeakReference<String>`, a wildcard and a type variable bounded by `Integer`, a value-based class only as `WeakHashMap`'s value, `Optional<Integer>`, an intersection, and primitive, type variable, `Number` and `Object` arguments                                                                                     |
+| `J32006` | `shadowed-type-variable`                   | near miss: `WeakReference<T>` where the member type `T` shadows a type variable bounded by `Integer`                                                                                                                                                                                                                                |
 
 ### Parameter annotation alignment for `@RequiresIdentity`
 

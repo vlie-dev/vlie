@@ -200,7 +200,7 @@ fn type_var_qualifier_bound<'db>(
         return None;
     }
     let sites = ctx.sites();
-    let member = &sites.java.dotted_names.get(&expr_id)?.get(1)?.0;
+    let member = &sites.java().dotted_names(&expr_id)?.get(1)?.0;
     let Some(crate::context::BodyTypeName::TypeVariable { owner, index }) =
         body_scope_type_name(ctx, name, ctx.expr_position(expr_id))
     else {
@@ -987,11 +987,7 @@ fn denotes_several_classifiers<'db>(
         && body_scope_type_name(ctx, name, at).is_none()
         && vlie_def::classifier_in_declaration_scope(
             ctx.db,
-            vlie_def::TypeScope {
-                file: ctx.fim().file,
-                enclosing: &[],
-                header: None,
-            },
+            vlie_def::TypeScope::in_classes(ctx.db, ctx.fim().file, &[]),
             &vlie_def::TypeRef::named([], vlie_def::Name::new(name)),
         ) == Some(vlie_def::ClassifierLookup::Ambiguous)
 }
@@ -2561,8 +2557,15 @@ pub(super) fn note_smart_cast<'db>(
         && !crate::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(declared, narrowed)
     {
         ctx.smart_casts.insert(expr);
+        if ctx.record_lowering_facts {
+            ctx.smart_cast_declared_types
+                .insert(expr, (declared, narrowed));
+        }
     } else {
         ctx.smart_casts.remove(&expr);
+        if ctx.record_lowering_facts {
+            ctx.smart_cast_declared_types.remove(&expr);
+        }
     }
 }
 
@@ -5753,9 +5756,8 @@ pub(super) fn report_unresolved_type_ref<'db>(
     if let vlie_def::TypeRef::Intersection(parts) = type_ref.unannotated() {
         let sites = ctx
             .java_sites()
-            .intersection_casts
-            .get(&expr_id)
-            .map(|site| site.components.clone());
+            .intersection_cast(&expr_id)
+            .map(|site| site.components().to_vec());
         for (part, site) in parts.iter().zip(sites.iter().flatten()) {
             report_unresolved_type_name(ctx, expr_id, part, Some(*site));
         }
@@ -5766,8 +5768,7 @@ pub(super) fn report_unresolved_type_ref<'db>(
     // at its expression.
     let site = ctx
         .java_sites()
-        .creations
-        .get(&expr_id)
+        .creation(&expr_id)
         .and_then(|creation| creation.class_type);
     report_unresolved_type_name(ctx, expr_id, type_ref, site);
 }
@@ -5839,7 +5840,7 @@ fn report_unresolved_type_name<'db>(
     ) {
         return;
     }
-    let range = site.map_or_else(|| ctx.expr_diagnostic_range(expr_id), |s| s.range);
+    let range = site.map_or_else(|| ctx.expr_diagnostic_range(expr_id), |s| s.range_in_body());
     // A simple name nothing in the body's scope names gets the code a
     // signature's would (JLS 7.5.2, ADR-0570).
     if qualifier.is_empty() {
@@ -5878,7 +5879,9 @@ fn report_unresolved_type_name<'db>(
     // javac's tree for a qualified name stands at the `.` before its last
     // name.
     ctx.in_progress.diagnostics.push(match site {
-        Some(site) if site.at != range.start() => diagnostic.with_reported_at(site.at),
+        Some(site) if site.offset_in_body() != range.start() => {
+            diagnostic.with_reported_at(site.offset_in_body())
+        }
         _ => diagnostic,
     });
 }
@@ -6130,10 +6133,9 @@ fn kotlin_classifier_in_value_position<'db>(
     let written = ctx
         .bwsm
         .source_map
-        .expr_map_back
-        .get(expr)
+        .expr_source(expr)
         .is_some_and(Option::is_some);
-    written && !ctx.kotlin_sites().qualifier_names.contains(&expr)
+    written && !ctx.kotlin_sites().is_qualifier_name(&expr)
 }
 
 /// Classify an unresolved base name that may head a dotted qualifier
@@ -6152,7 +6154,7 @@ fn classify_qualifier<'db>(
     // Segment 0 is the base name; each enclosing field access adds its
     // member name. The outermost member is the accessed value, not a qualifier.
     let sites = std::sync::Arc::clone(ctx.sites());
-    let Some(segments) = sites.java.dotted_names.get(&base_expr) else {
+    let Some(segments) = sites.java().dotted_names(&base_expr) else {
         return QualifierOutcome::NotQualifier;
     };
     // Walk the qualifier (all but the final member segment).
@@ -6772,9 +6774,7 @@ fn name_is_enclosing_context_parameter<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
 ) -> bool {
-    ctx.kotlin_sites()
-        .context_parameter_names
-        .contains(&expr_id)
+    ctx.kotlin_sites().is_context_parameter_name(&expr_id)
 }
 
 /// The outcome of classifying a bare Kotlin name that heads a dotted access.
@@ -6802,7 +6802,11 @@ fn kotlin_classify_qualifier<'db>(
     base_expr: ExprId<'db>,
 ) -> KtQualifier {
     // The base must be the receiver of a dot access to be a qualifier.
-    let Some(segments) = ctx.kotlin_sites().dotted_names.get(&base_expr).cloned() else {
+    let Some(segments) = ctx
+        .kotlin_sites()
+        .dotted_names(&base_expr)
+        .map(<[_]>::to_vec)
+    else {
         return KtQualifier::NotQualifier;
     };
     if segments.len() < 2 {

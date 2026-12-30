@@ -872,6 +872,7 @@ fn run_coc_publish(
     cmd.arg(tools_dir()?.join("publish-coc-vlie.sh"))
         .arg(version)
         .arg(&tarball)
+        .env("VLIE_XTASK", crate::xtask())
         .env("PATH", prepend_path(root)?)
         .env("LOG", &log_path)
         .env("REGISTRY", root.join("registry"))

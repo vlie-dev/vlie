@@ -183,11 +183,11 @@ fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'
     let db = access.db;
     for func in crate::navigation::file_bodies(db, access.file) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let Some((_, &id)) = body
             .source_map
-            .expr_map
-            .iter()
-            .find(|(ptr, _)| ptr.range == range)
+            .expr_sources()
+            .find(|(ptr, _)| ptr.file_range(body_base) == range)
         else {
             continue;
         };
@@ -270,11 +270,11 @@ fn argument_type<'db>(
         .count();
     for func in crate::navigation::file_bodies(db, access.file) {
         let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
         let Some((_, &expr)) = body
             .source_map
-            .expr_map
-            .iter()
-            .find(|(p, _)| p.range == call)
+            .expr_sources()
+            .find(|(p, _)| p.file_range(body_base) == call)
         else {
             continue;
         };

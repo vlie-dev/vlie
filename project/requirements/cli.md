@@ -767,7 +767,8 @@ non-zero code; on success it writes `.vlie/project.json`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-analysis/src/driver/schedule.rs,
+  crates/vlied/src/main.rs, tests/it/smoke.rs]
 
 `vlie check` MUST take its analysis worker count from the first of
 `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, and auto-detection that is

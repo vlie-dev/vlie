@@ -207,10 +207,11 @@ one with `compiler.err.initializer.not.allowed`.
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier.java,
+  tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier_non_sealed.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier_annotated_component_negative.java]
 
 A record component carrying a modifier other than an annotation MUST
@@ -357,6 +358,8 @@ generic (JLS 8.9) and javac 25 reports
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/14-class-kind-semantics/SealedLocalClass_enum_and_interface.java]
 
 When a Java local class or interface is declared `sealed` or
 `non-sealed`, the parser MUST read the declaration as a local type

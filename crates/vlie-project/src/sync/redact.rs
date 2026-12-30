@@ -16,7 +16,7 @@ use super::network;
 use super::options::BuildTool;
 
 /// What stands in a text for a credential.
-const HIDDEN: &str = "***";
+pub(super) const HIDDEN: &str = "***";
 
 /// The shortest value hidden wherever it appears. A shorter one, and `true`
 /// or `false`, is hidden where it stands as a word of its own, so that it

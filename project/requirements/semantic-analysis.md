@@ -35,7 +35,10 @@ node, a `rowan` token or a typed-AST wrapper.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/corpus_regressions.rs]
+- tests: [tests/layers/cst/java/it_missing_operand.java,
+  tests/layers/cst/kotlin/it_missing_operand.kt,
+  tests/layers/cst/kotlin/it_missing_parameter_1.kt,
+  tests/layers/cst/kotlin/it_newline_recovery.kt]
 
 Parser error recovery MUST keep useful diagnostics and produce stable
 green-tree output.
@@ -241,8 +244,9 @@ Kotlin stdlib.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: static
+- tests: [crates/vlie-analysis/src/hir/tests.rs]
 
 An analysis MUST NOT mutate a model it reads.
 
@@ -559,8 +563,9 @@ analysis produces, that analysis MUST NOT run.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Generated source files under a build output directory, such as
 `target/generated-sources/`, MUST be indexed for completion, navigation,
@@ -1144,7 +1149,7 @@ check narrows regardless of unrelated assignments in the loop.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-def/src/source_nullability/tests.rs,
-  crates/vlie-def/src/collector/mod.rs, crates/vlie-def/src/queries.rs,
+  crates/vlie-def/src/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
   crates/vlie-infer/src/declared_bounds.rs,
@@ -1154,6 +1159,8 @@ check narrows regardless of unrelated assignments in the loop.
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-nullable-bounds.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-record-accessor-nullability.kt,
+  tests/layers/items/java/collector_headers/RecordMembers.java,
+  tests/layers/items/java/collector_headers/AnnotatedTypes.java,
   tests/layers/items/java/AnnotatedRecord.java]
 
 A Java type with a recognized not-null annotation MUST resolve to
@@ -1678,11 +1685,13 @@ the error type.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: evaluation
 - tests: [crates/vlie-testsuite/tests/body_scaling.rs,
   crates/vlie-parser/tests/it/type_param_owners.rs,
-  crates/vlie-cfg/src/bitset.rs, crates/vlie-hir/src/scope_index.rs]
+  crates/vlie-cfg/src/bitset.rs,
+  crates/vlie-parser/src/parser/java/lookahead.rs,
+  crates/vlie-hir/src/scope_index.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a
 large generated parser file does not dominate a project's analysis time.
@@ -1697,6 +1706,7 @@ large generated parser file does not dominate a project's analysis time.
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
   crates/vlie-analysis/src/incremental_property/single_file.rs,
+  crates/vlie-resolve/tests/patched_classes.rs,
   crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
@@ -1726,9 +1736,9 @@ minimum and run-to-run spread for each probe.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-def/src/decl_queries.rs, crates/vlie-analysis/src/lib.rs,
-  crates/vlied/src/output/tests.rs]
+  crates/vlie-def/src/decl_queries/tests.rs,
+  crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  crates/vlie-analysis/src/lib.rs, crates/vlied/src/output/tests.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST
 report identical diagnostics.
@@ -1739,9 +1749,9 @@ report identical diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/workspace_lints.rs,
-  crates/vlie-stubs/src/queries.rs,
-  crates/vlie-analysis/src/module_graph.rs]
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
+  crates/vlie-testsuite/tests/it/workspace_lints.rs,
+  crates/vlie-stubs/src/queries.rs]
 
 Analysis code MUST NOT iterate a `std::collections::HashMap` or
 `HashSet` seeded with `RandomState` where the order reaches output; it
@@ -1805,10 +1815,16 @@ KInternalError. For Java files it reports J90001 JInternalError.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs,
+- tests: [crates/vlie-analysis/src/hir/tests.rs,
+  crates/vlie-analysis/src/module_graph/exports_leaks/type_syntax.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-parser/src/parser/reparse.rs,
+  crates/vlie-parser/src/parser/tree_sink.rs,
+  crates/vlie-parser/tests/it/deep_nesting_default_stack.rs,
+  crates/vlie-resolve/tests/name_lookup.rs,
+  crates/vlie-common/src/depth.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
   crates/vlie-analysis/src/module_graph/sites.rs,
   crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
@@ -1816,6 +1832,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-cfg/tests/flow_depth.rs,
   crates/vlie-hir/src/lower/util.rs,
+  crates/vlie-hir/tests/it/deep_nesting_default_stack.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
@@ -1824,8 +1841,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.
 
-A stack overflow kills the process, so no error handler can contain it,
-and today workers need a 256 MiB stack to avoid one.
+A stack overflow kills the process, so no error handler can contain it.
 
 ## REQ-9906
 
@@ -1833,14 +1849,15 @@ and today workers need a 256 MiB stack to avoid one.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/layout.rs,
-  crates/vlie-workspace/src/changes.rs,
+- tests: [crates/vlie-workspace/src/changes.rs,
   crates/vlie-lsp/src/disk_sync.rs,
   crates/vlie-lsp/tests/it/lifecycle/watched_files.rs,
+  crates/vlie-project/src/sync/nested/ownership_tests.rs,
   crates/vlie-workspace/tests/kotlin_compilations.rs,
   tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
   tests/it/kmp_metadata.rs]
 
 A source file that belongs to more than one compilation, such as a

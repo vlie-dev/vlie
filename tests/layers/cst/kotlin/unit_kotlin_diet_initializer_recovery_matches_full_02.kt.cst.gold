@@ -1,0 +1,92 @@
+## Source
+//! cst: both
+val p = 1 < interface I {
+    fun f() {}
+}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "p"
+    WHITESPACE " "
+    EQ "="
+    KT_BINARY_EXPR
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+      WHITESPACE " "
+      LT "<"
+      ERROR
+  KT_CLASS_DECL
+    WHITESPACE " "
+    KT_INTERFACE_KW "interface"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "I"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01022 KUnexpectedInExpression 12..21 expected_tokens: [IDENT, INT_LITERAL, STRING_LITERAL, L_PAREN, KT_THIS_KW, KT_SUPER_KW, MINUS, PLUS, BANG]
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "p"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+      WHITESPACE " "
+      LT "<"
+  KT_CLASS_DECL
+    WHITESPACE " "
+    KT_INTERFACE_KW "interface"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "I"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "f"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

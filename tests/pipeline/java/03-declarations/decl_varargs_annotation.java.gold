@@ -200,21 +200,19 @@ SOURCE_FILE
         PARAM_LIST
           L_PAREN "("
           PARAM
-            ARRAY_TYPE
-              CLASS_TYPE
-                NAME_REF
-                  IDENT "String"
-              DIMENSIONS
-                ANNOTATION
-                  WHITESPACE " "
-                  AT "@"
-                  NAME_REF
-                    IDENT "A"
-                ANNOTATION
-                  WHITESPACE " "
-                  AT "@"
-                  NAME_REF
-                    IDENT "B"
+            CLASS_TYPE
+              NAME_REF
+                IDENT "String"
+            ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              NAME_REF
+                IDENT "A"
+            ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              NAME_REF
+                IDENT "B"
             ELLIPSIS "..."
             NAME
               WHITESPACE " "

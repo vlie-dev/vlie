@@ -1,0 +1,111 @@
+## Source
+// ===== file: p/E.java =====
+package p;
+
+public enum E { X, Y, Z }
+// ===== file: p/Ann.java =====
+package p;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Ann { E e(); }
+// ===== file: p/D.java =====
+package p;
+
+public @interface D { E e() default E.Z; }
+// ===== file: p/R.java =====
+package p;
+
+public record R(@Ann(e = E.Y) int x) {}
+// ===== file: p/S.java =====
+package p;
+
+public record S(@Ann(e = E.Y) int x) {
+    public S(int x) {
+        this.x = x;
+    }
+}
+// ===== file: p/C.java =====
+package p;
+
+public class C {
+    void body() {
+        int a = 1;
+        a++;
+    }
+
+    @Ann(e = E.X) int first, second;
+
+    @Ann(e = E.Y) void m(@Ann(e = E.Z) int q) {}
+}
+
+## Semantic
+  (count: 0)
+
+## References [p/E.java]
+
+## References [p/Ann.java]
+3:8 import `java` -> java
+3:13 import `lang` -> lang
+3:18 import `annotation` -> annotation
+5:2 type `Retention` -> Retention
+5:12 read `RetentionPolicy` -> RetentionPolicy
+5:28 read `RUNTIME` -> RUNTIME
+6:25 type `E` -> E in p/E.java
+
+## Class file notes [p/Ann.java]
+Ann
+  java.lang.annotation.Retention: java.lang.annotation.RetentionPolicy.RUNTIME
+
+## References [p/D.java]
+3:23 type `E` -> E in p/E.java
+3:37 read `E` -> E in p/E.java
+3:39 read `Z` -> Z in p/E.java
+
+## Class file notes [p/D.java]
+D
+  default: p.E.Z
+
+## References [p/R.java]
+3:18 type `Ann` -> Ann in p/Ann.java
+3:22 read `e` -> e in p/Ann.java
+3:26 read `E` -> E in p/E.java
+3:28 read `Y` -> Y in p/E.java
+
+## Class file notes [p/R.java]
+R
+  p.Ann: p.E.Y
+
+## References [p/S.java]
+3:18 type `Ann` -> Ann in p/Ann.java
+3:22 read `e` -> e in p/Ann.java
+3:26 read `E` -> E in p/E.java
+3:28 read `Y` -> Y in p/E.java
+5:14 write `x` -> x in p/S.java
+5:18 read `x` -> x
+
+## Class file notes [p/S.java]
+S
+  p.Ann: p.E.Y
+
+## References [p/C.java]
+6:9 write `a` -> a
+9:6 type `Ann` -> Ann in p/Ann.java
+9:10 read `e` -> e in p/Ann.java
+9:14 read `E` -> E in p/E.java
+9:16 read `X` -> X in p/E.java
+11:6 type `Ann` -> Ann in p/Ann.java
+11:10 read `e` -> e in p/Ann.java
+11:14 read `E` -> E in p/E.java
+11:16 read `Y` -> Y in p/E.java
+11:27 type `Ann` -> Ann in p/Ann.java
+11:31 read `e` -> e in p/Ann.java
+11:35 read `E` -> E in p/E.java
+11:37 read `Z` -> Z in p/E.java
+
+## Class file notes [p/C.java]
+C
+  p.Ann: p.E.X
+  p.Ann: p.E.Y
+  p.Ann: p.E.Z

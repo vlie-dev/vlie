@@ -7,6 +7,7 @@
 //! declaration as owned data, which crosses no query boundary as a node
 //! does.
 
+use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, TypeId};
@@ -28,8 +29,10 @@ pub enum BodyClassSignaturePlace {
 /// as [`java_body_class_signatures`] lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BodyClassSignatureType {
-    /// The type as written, its qualifier and type arguments included.
-    pub type_ref: vlie_def::TypeRef,
+    /// The written identifier of each segment, its qualifier's first, aligned
+    /// with [`Self::segments`]. Storing only the flat names avoids duplicating
+    /// nested generic argument subtrees (`O(N)` in generic nesting depth).
+    pub names: Box<[SmolStr]>,
     /// The range of each name the type writes, its qualifier's first; the
     /// last is where a diagnostic about the type points.
     pub segments: Box<[rowan::TextRange]>,
@@ -78,7 +81,11 @@ pub fn java_body_class_signatures<'db>(
             .filter_map(|(i, info)| {
                 let index = u32::try_from(i).ok()?;
                 let tid = crate::local_class_type_id(db, body, func, index)?;
-                Some((tid, info.declaration_site.to_node(&root)))
+                Some((
+                    tid,
+                    info.declaration_site
+                        .node_in_file(&root, crate::body_base_offset(db, func)),
+                ))
             });
         let anonymous = body
             .anonymous_classes
@@ -87,7 +94,12 @@ pub fn java_body_class_signatures<'db>(
             .filter_map(|(i, info)| {
                 let index = u32::try_from(i).ok()?;
                 let tid = crate::anonymous_class_type_id(db, func, index);
-                Some((tid, info.declaration_site.as_ref()?.to_node(&root)))
+                Some((
+                    tid,
+                    info.declaration_site
+                        .as_ref()?
+                        .node_in_file(&root, crate::body_base_offset(db, func)),
+                ))
             });
         for (class, decl) in local.chain(anonymous) {
             if let Some(decl) = decl {
@@ -170,55 +182,64 @@ fn signature_types_in(
     place: BodyClassSignaturePlace,
     out: &mut Vec<BodyClassSignatureType>,
 ) {
-    let through_type_syntax = |node: &SyntaxNode| {
-        node == part
-            || node.ancestors().skip(1).take_while(|a| a != part).all(|a| {
-                matches!(
-                    a.kind(),
-                    SyntaxKind::CLASS_TYPE
-                        | SyntaxKind::ARRAY_TYPE
-                        | SyntaxKind::TYPE_ARG
-                        | SyntaxKind::TYPE_ARG_LIST
-                        | SyntaxKind::WILDCARD_TYPE
-                        | SyntaxKind::TYPE_BOUND
-                        | SyntaxKind::TYPE_PARAM
-                        | SyntaxKind::PARAM
-                        | SyntaxKind::RECORD_COMPONENT
-                        | SyntaxKind::SUPER_CLASS
-                        | SyntaxKind::EXTENDS_LIST
-                        | SyntaxKind::IMPLEMENTS_LIST
-                )
-            })
-    };
-    for node in part.descendants() {
-        if node.kind() != SyntaxKind::CLASS_TYPE
-            || node
+    let mut stack = vec![part.clone()];
+    let mut children = Vec::new();
+    while let Some(node) = stack.pop() {
+        let is_outer_class_type = node.kind() == SyntaxKind::CLASS_TYPE
+            && !node
                 .parent()
-                .is_some_and(|p| p.kind() == SyntaxKind::CLASS_TYPE)
-            || !through_type_syntax(&node)
-        {
-            continue;
+                .is_some_and(|p| p.kind() == SyntaxKind::CLASS_TYPE);
+        // Skip a CLASS_TYPE wrapping a nested parameterized qualifier
+        // (`Outer<T>.Inner`), whose qualifier is not a flat segment list.
+        if is_outer_class_type && !node.children().any(|c| c.kind() == SyntaxKind::CLASS_TYPE) {
+            let mut names = Vec::new();
+            let mut segments = Vec::new();
+            for name_ref in node.children().filter(|c| c.kind() == SyntaxKind::NAME_REF) {
+                if let Some(ident) = name_ref
+                    .children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| t.kind() == SyntaxKind::IDENT)
+                {
+                    names.push(SmolStr::new(vlie_parser::identifier_name(ident.text())));
+                    segments.push(name_ref.text_range());
+                }
+            }
+            if !segments.is_empty() {
+                let dots = node
+                    .children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .filter(|t| t.kind() == SyntaxKind::DOT)
+                    .map(|t| t.text_range().start())
+                    .collect();
+                out.push(BodyClassSignatureType {
+                    names: names.into_boxed_slice(),
+                    segments: segments.into_boxed_slice(),
+                    dots,
+                    member_type_params: member_type_params.into(),
+                    place,
+                });
+            }
         }
-        let segments: Box<[rowan::TextRange]> = node
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-            .map(|n| n.text_range())
-            .collect();
-        if segments.is_empty() {
-            continue;
+        let descend = node == *part
+            || matches!(
+                node.kind(),
+                SyntaxKind::CLASS_TYPE
+                    | SyntaxKind::ARRAY_TYPE
+                    | SyntaxKind::TYPE_ARG
+                    | SyntaxKind::TYPE_ARG_LIST
+                    | SyntaxKind::WILDCARD_TYPE
+                    | SyntaxKind::TYPE_BOUND
+                    | SyntaxKind::TYPE_PARAM
+                    | SyntaxKind::PARAM
+                    | SyntaxKind::RECORD_COMPONENT
+                    | SyntaxKind::SUPER_CLASS
+                    | SyntaxKind::EXTENDS_LIST
+                    | SyntaxKind::IMPLEMENTS_LIST
+            );
+        if descend {
+            children.clear();
+            children.extend(node.children());
+            stack.extend(children.drain(..).rev());
         }
-        let dots = node
-            .children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| t.kind() == SyntaxKind::DOT)
-            .map(|t| t.text_range().start())
-            .collect();
-        out.push(BodyClassSignatureType {
-            type_ref: vlie_def::java_type_ref(&node),
-            segments,
-            dots,
-            member_type_params: member_type_params.into(),
-            place,
-        });
     }
 }

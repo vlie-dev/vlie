@@ -207,11 +207,14 @@ progress from a lost daemon connection before replaying the editor state
   `window::ask_to_sync` prompts once per `(path, ContentHash)`;
   accepting `"Sync"` emits `SyncAccepted(root)`, while declining or
   ignoring leaves the hash recorded so the server does not re-prompt
-  until the file changes again. When `vlie.sync` is `"automatic"` in a
-  trusted folder, `workspace.rs` emits `SyncAccepted(root)` immediately.
-  Whatever the user answers, and in an untrusted folder, the changed
-  build file carries the stale-model diagnostic until a sync
-  (`SPC-0262`, `REQ-1132`). `sync.rs` forwards
+  until the file changes again. On receipt of `SyncAccepted`, the server
+  checks that the folder still belongs to the workspace and is trusted;
+  a progress reply for a superseded or removed sync ends with
+  "Cancelled" without running its build. When `vlie.sync` is
+  `"automatic"` in a trusted folder, `workspace.rs` emits
+  `SyncAccepted(root)` immediately. Whatever the user answers, and in an
+  untrusted folder, the changed build file carries the stale-model
+  diagnostic until a sync (`SPC-0262`, `REQ-1132`). `sync.rs` forwards
   `ServerState::client_trust` into `SyncOptions::with_trust_policy` so
   `vlie_project::sync` enforces the same trust gate before running
   Gradle, Maven, or Bazel. All sync requests read the workspace `[sync]`

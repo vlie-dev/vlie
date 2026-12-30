@@ -269,6 +269,32 @@ mod tests {
     }
 
     #[test]
+    fn rejected_source_path_keeps_compilation_errors_comparable() {
+        let keys = CompilerKeyMap::from_entries(
+            &[
+                ("illegal.argument.for.option", &["J33010"]),
+                (
+                    "modulesourcepath.must.be.specified.with.dash.m.option",
+                    &["J33011"],
+                ),
+                ("prob.found.req", &["J08001"]),
+            ],
+            &[],
+            &[],
+        );
+        let rejected = verdict(
+            "javac 27.0.1.1 reject h=00 compiler.err.illegal.argument.for.option@0:0 compiler.err.modulesourcepath.must.be.specified.with.dash.m.option@0:0",
+        );
+        let ide = [error("J33010", 0), error("J33011", 0), error("J08001", 7)];
+        assert!(disagreements(&rejected, &ide, &keys).is_empty());
+        assert!(!disagreements(&rejected, &ide[1..], &keys).is_empty());
+        let with_source = verdict(
+            "javac 27.0.1.1 reject h=00 compiler.err.illegal.argument.for.option@0:0 compiler.err.prob.found.req@3:5",
+        );
+        assert!(!disagreements(&with_source, &ide, &keys).is_empty());
+    }
+
+    #[test]
     fn a_warning_does_not_answer_a_recorded_error() {
         let warning = LocatedDiagnostic {
             severity: Severity::Warning,

@@ -716,4 +716,34 @@ mod tests {
         );
         assert!(fresh.lookup_file(id2).unwrap().is_loaded(&fresh));
     }
+
+    #[test]
+    fn source_text_and_lazy_text_constructors_and_debug_redact_content() {
+        let hash = ContentHash::of("class X {}");
+        let loader = CountingLoader::new(|_| TextLoad::Loaded {
+            content: Arc::from("class X {}"),
+            undecodable: None,
+        });
+        assert_eq!(
+            SourceText::try_lazy(ContentHash::UNKNOWN, loader.clone()).unwrap_err(),
+            LazyTextError::UnknownHash
+        );
+        assert!(!LazyTextError::UnknownHash.to_string().is_empty());
+
+        let lazy_text = SourceText::try_lazy(hash, loader).unwrap();
+        assert!(lazy_text.is_lazy());
+        assert!(!lazy_text.is_loaded());
+        if let SourceText::Lazy(ref lazy) = lazy_text {
+            assert_eq!(lazy.expected_hash(), hash);
+            let dbg = format!("{lazy:?}");
+            assert!(dbg.contains("LazyText") && dbg.contains("loaded: false"));
+        } else {
+            panic!("expected Lazy variant");
+        }
+
+        let loaded = SourceText::loaded("class Y {}");
+        assert!(!loaded.is_lazy());
+        assert!(loaded.is_loaded());
+        assert_eq!(SourceText::from(String::from("class Y {}")), loaded);
+    }
 }

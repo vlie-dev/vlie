@@ -1,0 +1,196 @@
+## Source
+//! cst: both
+class C { void a() { Object[] x = { new Object() {public int hashCode() { return 1; } } }; } public void b() {} }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Object"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                NEW_EXPR
+                  WHITESPACE " "
+                  NEW_KW "new"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Object"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                  CLASS_BODY
+                    WHITESPACE " "
+                    L_BRACE "{"
+                    METHOD_DECL
+                      MODIFIER_LIST
+                        PUBLIC_KW "public"
+                      PRIMITIVE_TYPE
+                        WHITESPACE " "
+                        INT_KW "int"
+                      NAME
+                        WHITESPACE " "
+                        IDENT "hashCode"
+                      PARAM_LIST
+                        L_PAREN "("
+                        R_PAREN ")"
+                      BLOCK
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        RETURN_STMT
+                          WHITESPACE " "
+                          RETURN_KW "return"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "1"
+                          SEMICOLON ";"
+                        WHITESPACE " "
+                        R_BRACE "}"
+                    WHITESPACE " "
+                    R_BRACE "}"
+                WHITESPACE " "
+                R_BRACE "}"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          PUBLIC_KW "public"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "b"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          IDENT "Object"
+          L_BRACKET "["
+          R_BRACKET "]"
+          WHITESPACE " "
+          IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          NEW_KW "new"
+          WHITESPACE " "
+          IDENT "Object"
+          L_PAREN "("
+          R_PAREN ")"
+          WHITESPACE " "
+          L_BRACE "{"
+          PUBLIC_KW "public"
+          WHITESPACE " "
+          INT_KW "int"
+          WHITESPACE " "
+          IDENT "hashCode"
+          L_PAREN "("
+          R_PAREN ")"
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          RETURN_KW "return"
+          WHITESPACE " "
+          INT_LITERAL "1"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          WHITESPACE " "
+          PUBLIC_KW "public"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "b"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

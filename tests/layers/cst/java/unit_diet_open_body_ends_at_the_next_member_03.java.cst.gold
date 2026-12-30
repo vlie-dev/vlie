@@ -1,0 +1,176 @@
+## Source
+//! cst: both
+record A(int component) { A { final int x = 1; abstract class Local { private int value; }
+private void b() {}
+}
+
+## CST Full
+SOURCE_FILE
+  RECORD_DECL
+    MODIFIER_LIST
+    IDENT "record"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    PARAM_LIST
+      L_PAREN "("
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "component"
+      R_PAREN ")"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          WHITESPACE " "
+          IDENT "A"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            MODIFIER_LIST
+              WHITESPACE " "
+              FINAL_KW "final"
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+            SEMICOLON ";"
+          CLASS_DECL
+            MODIFIER_LIST
+              WHITESPACE " "
+              ABSTRACT_KW "abstract"
+            WHITESPACE " "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Local"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              FIELD_DECL
+                MODIFIER_LIST
+                  WHITESPACE " "
+                  PRIVATE_KW "private"
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                DECLARATOR
+                  NAME
+                    WHITESPACE " "
+                    IDENT "value"
+                SEMICOLON ";"
+              WHITESPACE " "
+              R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          PRIVATE_KW "private"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "b"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+J01004 JExpectedRBrace 91..98
+
+## CST Diet
+SOURCE_FILE
+  RECORD_DECL
+    MODIFIER_LIST
+    IDENT "record"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    PARAM_LIST
+      L_PAREN "("
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "component"
+      R_PAREN ")"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          WHITESPACE " "
+          IDENT "A"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          FINAL_KW "final"
+          WHITESPACE " "
+          INT_KW "int"
+          WHITESPACE " "
+          IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE " "
+          INT_LITERAL "1"
+          SEMICOLON ";"
+          WHITESPACE " "
+          ABSTRACT_KW "abstract"
+          WHITESPACE " "
+          CLASS_KW "class"
+          WHITESPACE " "
+          IDENT "Local"
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          INT_KW "int"
+          WHITESPACE " "
+          IDENT "value"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          PRIVATE_KW "private"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "b"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 1)
+J01004 JExpectedRBrace 91..98

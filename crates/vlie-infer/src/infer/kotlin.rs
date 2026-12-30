@@ -235,11 +235,14 @@ impl KotlinPolicy {
             return holds;
         }
 
-        // In Kotlin, `Array<T>` is a subtype of `kotlin.Any`.
+        // In Kotlin, non-null `Array<T>` is a subtype of `kotlin.Any`, and
+        // nullable `Array<T>?` is a subtype only of `kotlin.Any?` / `Any!`.
         if c.rel == Rel::Subtype
             && matches!(c.lhs.kind(db), TypeKind::Array(_))
             && let TypeKind::Applied { base, .. } = c.rhs.kind(db)
             && is_kotlin_any(db, *base)
+            && (c.lhs.nullability(db) != Nullability::Nullable
+                || c.rhs.nullability(db) != Nullability::NotNull)
         {
             return true;
         }
@@ -382,10 +385,18 @@ fn resolve_kotlin<'db>(
         })
         .or_else(|| equalities.first())
     {
-        return Resolution::Solved(match eq.kind(db) {
+        let resolved = match eq.kind(db) {
             TypeKind::Flexible { upper, .. } => *upper,
             _ => eq,
-        });
+        };
+        if matches!(resolved.kind(db), TypeKind::Error) {
+            return Resolution::Failed;
+        }
+        return Resolution::Solved(resolved);
+    }
+
+    if steps < StepSet::EqLower {
+        return Resolution::NoBound;
     }
 
     let lowers = preferring_proper(db, sess, &var.bounds.lower);
@@ -577,10 +588,9 @@ fn reduce_nullable_variable<'db>(
     }
     let takes_null = |t: Type<'db>| {
         t.nullability(db) != Nullability::NotNull
-            || matches!(
-                t.kind(db),
-                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
-            )
+            || matches!(t.kind(db), TypeKind::InferVar { .. })
+            || (matches!(t.kind(db), TypeKind::TypeParam { .. })
+                && kotlin_view::holds_null(db, sess.view, t))
     };
     let non_null = |t: Type<'db>| kotlin_view::non_null(db, sess.view, t);
     // Two nullable variables relate as the variables do.
@@ -749,8 +759,11 @@ fn reduce_multi_bound_type_param<'db>(
 
     if class_bounds.is_empty() {
         return Some(match c.rhs.kind(db) {
-            TypeKind::Applied { base, .. } => {
-                is_kotlin_any(db, *base) || base.is(db, WellKnownType::JavaLangObject)
+            TypeKind::Applied { base, .. }
+                if is_kotlin_any(db, *base) || base.is(db, WellKnownType::JavaLangObject) =>
+            {
+                c.rhs.nullability(db) != Nullability::NotNull
+                    || !kotlin_view::holds_null(db, sess.view, c.lhs)
             }
             _ => false,
         });

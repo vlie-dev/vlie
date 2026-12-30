@@ -182,6 +182,7 @@ impl SyntaxCheck for ModifierListCheck {
         let mut first_tokens = Vec::new();
         let mut conflict = None;
 
+        repeated_contextual_modifiers(node, out);
         for child in node.children_with_tokens() {
             let kind = child.kind();
             let Some(bit) = modifier_bit(kind) else {
@@ -400,6 +401,29 @@ fn contextual_conflict(
         }
     }
     None
+}
+
+/// `sealed` or `non-sealed` written twice (JLS 8.1.1), reported at the second
+/// one's first token. Both words are identifiers, so no token kind tells them
+/// apart.
+fn repeated_contextual_modifiers(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
+    let mut seen = [false; 2];
+    let mut non = None;
+    for token in node
+        .children_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| t.kind() == SyntaxKind::IDENT)
+    {
+        if token.text() == "non" {
+            non = Some(token.text_range());
+            continue;
+        }
+        let start = non.take();
+        let range = start.map_or(token.text_range(), |start| start.cover(token.text_range()));
+        if std::mem::replace(&mut seen[usize::from(start.is_some())], true) {
+            out.push(Diagnostic::new(DiagnosticKind::JDuplicateModifier, range));
+        }
+    }
 }
 
 fn conflict_kind(

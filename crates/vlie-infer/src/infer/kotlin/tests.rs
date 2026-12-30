@@ -456,27 +456,33 @@ fn complete_incorporation_propagates_inter_variable_bounds_and_equalities_regard
         Bound::upper(bar, BoundSource::IncorporatedFromDeclaredBound),
     );
     sess.incorporate(db, &KotlinPolicy);
+    let mut group = sess.clone();
+    assert!(group.try_fix_cycle_group(db, &KotlinPolicy, &[(t, foo)]));
     sess.fix(db, &KotlinPolicy, t, foo);
-    let u_uppers = &sess.var(u).expect("u").bounds.upper;
-    assert!(
-        u_uppers
-            .iter()
-            .any(|x| x.ty == foo && x.source == BoundSource::IncorporatedFromDeclaredBound),
-        "existing IncorporatedFromDeclaredBound bound must be preserved"
-    );
-    assert!(
-        u_uppers
-            .iter()
-            .any(|x| x.ty == foo && x.source == BoundSource::Incorporated),
-        "rewritten direct Incorporated bound must not be discarded by IncorporatedFromDeclaredBound"
-    );
-    assert_eq!(
-        super::super::InferencePolicy::next_to_fix(&KotlinPolicy, db, &sess)
-            .expect("open")
-            .0,
-        u,
-        "direct Incorporated rewrite elevates u above earlier w on quality 5"
-    );
+    for (mode, mut fixed) in [("single", sess), ("group", group)] {
+        let u_uppers = &fixed.var(u).expect("u").bounds.upper;
+        for source in [
+            BoundSource::IncorporatedFromDeclaredBound,
+            BoundSource::Incorporated,
+        ] {
+            assert!(
+                u_uppers.iter().any(|x| x.ty == foo && x.source == source),
+                "{mode}: rewritten upper bound must preserve {source:?}"
+            );
+        }
+        assert_eq!(
+            super::super::InferencePolicy::next_to_fix(&KotlinPolicy, db, &fixed)
+                .expect("open")
+                .0,
+            u,
+            "{mode}: direct Incorporated rewrite elevates u above earlier w on quality 5"
+        );
+        fixed.push_bound(u, Bound::upper(foo, BoundSource::Incorporated));
+        assert!(
+            fixed.queue.is_empty(),
+            "{mode}: rewritten bound was already incorporated"
+        );
+    }
 }
 
 /// `KotlinPolicy::initial_bounds` filters `kotlin.Any?` (and platform

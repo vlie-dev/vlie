@@ -2,7 +2,7 @@
 id: SPC-1932
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states: [REQ-3427, REQ-8911, REQ-9721]
 ---
 
@@ -13,7 +13,7 @@ states: [REQ-3427, REQ-8911, REQ-9721]
 | Field             | Value                                                                                                                                                                  |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `32` (`suspicious-construct-warnings`), `ThemeKind::CompilerRule`                                                                                                      |
-| Implemented codes | `3` (`0 Error`, `3 Warning`: `K32001` `KDivisionByZero`, `K32002` `KEmptyRange`, `K32003` `KTrimMarginBlankPrefix`; `12` theme-32 fixtures, `6` flagged and `6` clean) |
+| Implemented codes | `3` (`0 Error`, `3 Warning`: `K32001` `KDivisionByZero`, `K32002` `KEmptyRange`, `K32003` `KTrimMarginBlankPrefix`; `13` theme-32 fixtures, `7` flagged and `6` clean) |
 | Emitting crates   | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/literal_misuse.rs`), reading the body `vlie-hir` lowers                                                          |
 
 ## Scope
@@ -94,14 +94,15 @@ so a call written out reads the same as its operator. The names `div`,
 
 ### K32002 KEmptyRange
 
-- **Rule** (`REQ-8911`, `REQ-9721`): A call to `rangeTo` (`..`),
-  `rangeUntil` (`..<`), `until` or `downTo`, whose receiver and argument
-  are literals of one kind (an integer of any width or signedness, a
-  `Char`, a `Float` or a `Double`), fires when the range has no element:
-  `rangeTo` when the left bound exceeds the right, `downTo` when the
-  left bound is below the right, and `until` and `rangeUntil` when the
-  left bound is not below the right. Bounds of two kinds, and a bound
-  that is not a literal, report nothing.
+- **Rule** (`REQ-8911`, `REQ-9721`): A call named `rangeTo` (`..`),
+  `rangeUntil` (`..<`), `until`, or `downTo` (the callee's declaration
+  does not matter, matching kotlinc's name-based check), whose receiver
+  and argument are literals of one kind (an integer of any width or
+  signedness, a `Char`, a `Float` or a `Double`), fires when the range
+  has no element: `rangeTo` when the left bound exceeds the right,
+  `downTo` when the left bound is below the right, and `until` and
+  `rangeUntil` when the left bound is not below the right. Bounds of two
+  kinds, and a bound that is not a literal, report nothing.
 - **Counterpart**: kotlinc `EMPTY_RANGE`, reported by kotlinc 2.4.20
   only through its experimental checkers.
 - **Message**:
@@ -127,35 +128,37 @@ Each condition the codes' rules have, and so each fixture the theme
 needs (`REQ-9433`). A near miss is a condition the rule accepts, tested
 by a fixture that names it with `//! tests:` and expects nothing.
 
-| Code     | Condition                               | What the fixture shows                                                                                                                                                                                |
-| -------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `K32001` | `integral-literal-zero`                 | `Int`, `Long`, `Byte` and `UInt` operands of `/`, a division nested in a product, and the divisors `+0`, `-0` and `0x0`                                                                               |
-| `K32001` | `floating-point-operand`                | a `Double` or `Float` operand and a `0.0` or `0.0f` divisor, which kotlinc 2.4.20 reports                                                                                                             |
-| `K32001` | `explicit-call`                         | `div` written as a call                                                                                                                                                                               |
-| `K32001` | `safe-call`                             | `nx?.div(0)`, reported over the whole safe call                                                                                                                                                       |
-| `K32001` | `compound-assignment`                   | `/=` on a `var`                                                                                                                                                                                       |
-| `K32001` | `declaration-body`                      | a top-level property, a class property, a getter, a default value, and the methods of a nested class, a companion, a local class and an object literal                                                |
-| `K32001` | `non-kotlin-callee-or-non-zero-divisor` | near miss: `%`, `rem`, `mod` and `floorDiv`, a `div`, `rem` and `mod` a class declares, a `val` or `const val` zero, a non-zero divisor and a divisor that is an expression                           |
-| `K32001` | `unsuppressed-sibling`                  | Suppressing `DIVISION_BY_ZERO` on one declaration leaves a warning on the next division                                                                                                               |
-| `K32002` | `range-runs-backward`                   | `..` over `Int`, `Long`, `Char`, `Float`, `Double` and unsigned literals, `+1` as a bound, a membership test, an explicit `rangeTo` call, a range under `step` and one in an implicit-receiver lambda |
-| `K32002` | `down-to-runs-upward`                   | `downTo` over `Int`, a negated `Int` and `Char` literals                                                                                                                                              |
-| `K32002` | `until-has-no-elements`                 | `until` with equal bounds and with a left bound above the right, over `Int`, `Char` and unsigned literals                                                                                             |
-| `K32002` | `range-until-has-no-elements`           | `..<` with equal bounds and with a left bound above the right, over `Int` and `Double`                                                                                                                |
-| `K32002` | `non-empty-or-non-literal-bounds`       | near miss: non-empty ranges of each operator, a bound that is a variable, a `const val` or a conversion, and negated floating-point bounds                                                            |
-| `K32002` | `off-without-experimental-checkers`     | near miss: the empty ranges of each operator in a file compiled without the flag, and with `-Wextra` alone                                                                                            |
-| `K32002` | `unsuppressed-sibling`                  | Suppressing `EMPTY_RANGE` on one declaration leaves a warning on the next range                                                                                                                       |
-| `K32003` | `blank-literal-prefix`                  | an empty prefix, a space, an escaped tab and newline, U+001C, U+00A0, and a raw string of whitespace                                                                                                  |
-| `K32003` | `safe-call`                             | `maybe?.trimMargin(" ")`, reported over the whole safe call                                                                                                                                           |
-| `K32003` | `implicit-receiver-call`                | `trimMargin(" ")` inside `with(text) { }`                                                                                                                                                             |
-| `K32003` | `non-blank-or-non-literal-prefix`       | near miss: a call with no argument, a `\|` or `>>` prefix, U+0085, a prefix in a parameter, a `val`, a `const val` or a template, and a concatenation of two literals                                 |
-| `K32003` | `user-defined-callee`                   | near miss: a `trimMargin` extension a program declares                                                                                                                                                |
-| `K32003` | `unsuppressed-sibling`                  | Suppressing `TRIM_MARGIN_BLANK_PREFIX` on one declaration leaves a warning on the next call                                                                                                           |
+| Code     | Condition                               | What the fixture shows                                                                                                                                                                                     |
+| -------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K32001` | `integral-literal-zero`                 | `Int`, `Long`, `Byte` and `UInt` operands of `/`, a division nested in a product, and the divisors `+0`, `-0` and `0x0`                                                                                    |
+| `K32001` | `floating-point-operand`                | a `Double` or `Float` operand and a `0.0` or `0.0f` divisor, which kotlinc 2.4.20 reports                                                                                                                  |
+| `K32001` | `explicit-call`                         | `div` written as a call                                                                                                                                                                                    |
+| `K32001` | `safe-call`                             | `nx?.div(0)`, reported over the whole safe call                                                                                                                                                            |
+| `K32001` | `compound-assignment`                   | `/=` on a `var`                                                                                                                                                                                            |
+| `K32001` | `declaration-body`                      | a top-level property, a class property, a getter, a default value, and the methods of a nested class, a companion, a local class and an object literal                                                     |
+| `K32001` | `non-kotlin-callee-or-non-zero-divisor` | near miss: `%`, `rem`, `mod` and `floorDiv`, a `div`, `rem` and `mod` a class declares, a `val` or `const val` zero, a non-zero divisor and a divisor that is an expression                                |
+| `K32001` | `unsuppressed-sibling`                  | Suppressing `DIVISION_BY_ZERO` on one declaration leaves a warning on the next division                                                                                                                    |
+| `K32001` | `beside-suppression-annotation`         | A division beside or under an annotation that suppresses nothing there, such as another `Suppress` class or an alias of none; near miss: names given as constants, through aliases and by `kotlin.arrayOf` |
+| `K32002` | `range-runs-backward`                   | `..` over `Int`, `Long`, `Char`, `Float`, `Double` and unsigned literals, `+1` as a bound, a membership test, an explicit `rangeTo` call, a range under `step` and one in an implicit-receiver lambda      |
+| `K32002` | `down-to-runs-upward`                   | `downTo` over `Int`, a negated `Int` and `Char` literals                                                                                                                                                   |
+| `K32002` | `until-has-no-elements`                 | `until` with equal bounds and with a left bound above the right, over `Int`, `Char` and unsigned literals                                                                                                  |
+| `K32002` | `range-until-has-no-elements`           | `..<` with equal bounds and with a left bound above the right, over `Int` and `Double`                                                                                                                     |
+| `K32002` | `non-empty-or-non-literal-bounds`       | near miss: non-empty ranges of each operator, a bound that is a variable, a `const val` or a conversion, and negated floating-point bounds                                                                 |
+| `K32002` | `off-without-experimental-checkers`     | near miss: the empty ranges of each operator in a file compiled without the flag, and with `-Wextra` alone                                                                                                 |
+| `K32002` | `unsuppressed-sibling`                  | Suppressing `EMPTY_RANGE` on one declaration leaves a warning on the next range                                                                                                                            |
+| `K32003` | `blank-literal-prefix`                  | an empty prefix, a space, an escaped tab and newline, U+001C, U+00A0, and a raw string of whitespace                                                                                                       |
+| `K32003` | `safe-call`                             | `maybe?.trimMargin(" ")`, reported over the whole safe call                                                                                                                                                |
+| `K32003` | `implicit-receiver-call`                | `trimMargin(" ")` inside `with(text) { }`                                                                                                                                                                  |
+| `K32003` | `non-blank-or-non-literal-prefix`       | near miss: a call with no argument, a `\|` or `>>` prefix, U+0085, a prefix in a parameter, a `val`, a `const val` or a template, and a concatenation of two literals                                      |
+| `K32003` | `user-defined-callee`                   | near miss: a `trimMargin` extension a program declares                                                                                                                                                     |
+| `K32003` | `unsuppressed-sibling`                  | Suppressing `TRIM_MARGIN_BLANK_PREFIX` on one declaration leaves a warning on the next call                                                                                                                |
 
 ## Failure paths
 
 - An expression whose type or callee inference cannot resolve reports
   nothing for `K32001` and `K32003`, because a user-defined `div` or
-  `trimMargin` is no kotlinc division or margin call.
+  `trimMargin` is no kotlinc division or margin call. `K32002` matches
+  by callee name alone, as kotlinc 2.4.20 does.
 - A call to `div` without a receiver reports only when it resolves to a
   `kotlin` number class's member.
 - kotlinc also reports `K32001` and `K32003` on a constant held in a

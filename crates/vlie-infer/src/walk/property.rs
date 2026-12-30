@@ -450,7 +450,7 @@ pub(super) fn body_class_property_source<'db>(
     let index = position as u32;
     let member = if property.has_value() {
         InnerMember::Property(index)
-    } else if bodies.properties[position].getter.is_some() {
+    } else if bodies.properties[position].has_getter() {
         InnerMember::Accessor {
             property: index,
             setter: false,

@@ -1,0 +1,71 @@
+## Source
+//! cst: full
+fun f() { when (1) { else -> @[A B(1)] { g() } } }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_EXPR
+        WHITESPACE " "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_LITERAL_EXPR
+            INT_LITERAL "1"
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_WHEN_ENTRY
+          WHITESPACE " "
+          KT_ELSE_KW "else"
+          WHITESPACE " "
+          ARROW "->"
+          KT_ANNOTATED_EXPR
+            KT_ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              L_BRACKET "["
+              KT_ANNOTATION_ENTRY
+                KT_NAME_REF
+                  IDENT "A"
+              KT_ANNOTATION_ENTRY
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "B"
+                KT_VALUE_ARG_LIST
+                  L_PAREN "("
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      INT_LITERAL "1"
+                  R_PAREN ")"
+              R_BRACKET "]"
+            KT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "g"
+                KT_VALUE_ARG_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+              WHITESPACE " "
+              R_BRACE "}"
+        WHITESPACE " "
+        R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

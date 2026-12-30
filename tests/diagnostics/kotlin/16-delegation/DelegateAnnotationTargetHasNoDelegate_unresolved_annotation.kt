@@ -10,3 +10,7 @@ class Holder {
     @delegate:Missing val plain: Int = 1
     @delegate:Missing var delegated: Int by Cell
 }
+
+annotation class Tag
+
+@delegate:Tag val <Tag> Tag.property: Int get() = 0

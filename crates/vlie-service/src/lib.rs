@@ -67,6 +67,22 @@
 //! | A shared source alias has one declaration in refining views. | a pure data structure or algorithm | REQ-9920 | `multiplatform_tests::a_type_alias_has_one_identity_in_refining_views` |
 //! | A nested metadata alias has a location, target and deprecation annotation. | bytecode decoding | REQ-9920 | `library::tests::a_nested_library_type_alias_has_a_location_and_target` |
 //! | Transaction target reservation unifies Windows verbatim, ordinary, and drive-case spellings while keeping relative paths distinct. | a pure data structure or algorithm | REQ-9919 | `transaction::targets::tests::validate_targets_handles_windows_verbatim_moves_and_cross_spelling_collisions` |
+//! | Idle memo flushes evict per-file usages and confirmed reference queries. | incremental recomputation | REQ-8305 | `usages::tests::memo_flush_evicts_file_usages_and_confirmed_references` |
+//! | Camel-case matching runs linearly on long repeated humps and folds expanding Unicode humps consistently. | a pure data structure or algorithm | REQ-1344 | `workspace_symbols::tests::camel_case_handles_adversarial_humps_without_backtracking` |
+//! | Shared source-set files appear once across multi-compilation workspace symbol queries. | a pure data structure or algorithm | REQ-8600 | `workspace_symbols::tests::shared_file_across_compilations_appears_once_in_workspace_symbols` |
+//! | Declaration-part ranges align Java field declarators, enum constants and record components. | a pure data structure or algorithm | REQ-0724 | `declaration_parts::tests::java_declarator_and_record_component_parts_align_with_declaration_nodes` |
+//! | Kotlin header property and parameter annotations retain distinct declaration-part roles. | a pure data structure or algorithm | REQ-0724 | `declaration_parts::tests::declaration_part_splits_kotlin_class_parameter_annotation_roles` |
+//! | Kotlin JVM monikers expand typealiases, arrays, named function types, and high-arity FunctionN descriptors. | a pure data structure or algorithm | REQ-9852 | `moniker::tests::kotlin_arrays_typealiases_and_function_arity_match_jvm_descriptors` |
+//! | Generic `kotlin.Array<T>` overrides match substituted element erasures. | a pure data structure or algorithm | REQ-8608 | `implementation::tests::kotlin_overrides_match_substituted_generic_array_parameters` |
+//! | Type definition resolves multidimensional arrays, top-level/inferred Kotlin declarations, and body-class fields without enclosing-expression shadowing. | a pure data structure or algorithm | REQ-8607 | `implementation::tests::type_definition_handles_multidimensional_arrays_and_top_level_kotlin` |
+//! | Default-package library targets emit no leading slash and library-index fallback filters workspace duplicates deterministically. | a pure data structure or algorithm | REQ-0723, REQ-0724 | `target::tests::default_package_target_has_no_leading_slash_form` |
+//! | Library source text search preserves release suffixes across shared source archives with disjoint class views. | a pure data structure or algorithm | REQ-8609 | `text_search::tests::shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes` |
+//! | Outer SAM type-parameter widening respects lexical shadowing and chained enclosing bounds. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_respects_shadowed_and_chained_enclosing_sam_bounds` |
+//! | Typealias usage freshness resolves alias targets in the declaring scope rather than the using file's imports. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::type_alias_dependency_resolves_in_declaring_scope_not_using_scope` |
+//! | Kotlin generic extension-property rename conflicts compare erased receiver bounds. | a pure data structure or algorithm | REQ-1452 | `rename::kotlin_spelling_tests::kotlin_generic_extension_property_conflicts_by_erased_receiver` |
+//! | Rename validates primary identifiers before accessor checks, supports Windows path separators, and handles nested scope shadowing. | a pure data structure or algorithm | REQ-1440, REQ-1452 | `rename::tests::invalid_name_rejected_before_accessor_override_check` |
+//! | Private, internal, nested, and friend Kotlin typealiases narrow reference candidates and keep deterministic reference and usage tie ordering. | a pure data structure or algorithm | REQ-1335 | `references::tests::nested_and_friend_type_alias_visibility_narrows_candidates` |
+//! | Expect/actual and definition navigation deduplicate shared targets while preserving order. | a pure data structure or algorithm | REQ-8608, REQ-9834 | `multiplatform_tests::expect_actual_navigation_deduplicates_shared_source_set_views` |
 
 mod access;
 mod add_override;
@@ -153,6 +169,9 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
         library::set_memo_capacity(db, cap);
         inlay_hints::set_memo_capacity(db, cap);
         lenses::set_memo_capacity(db, cap);
+        if let Some(confirmed_cap) = budget.capacity(4096, 64) {
+            usages::set_memo_capacity(db, cap, confirmed_cap);
+        }
     }
     if let Some(cap) = budget.capacity(32, 2) {
         workspace_symbols::set_memo_capacity(db, cap);

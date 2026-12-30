@@ -1,6 +1,6 @@
 ## Source
 fun f() {
-    val v = // Context anonymous function in expression position
+    // Context anonymous function in expression position
 fun testAnonymousFun(): String {
     val f = context(a: String) fun () = a
     return f("OK")
@@ -36,86 +36,79 @@ KT_SOURCE_FILE
     KT_BLOCK
       WHITESPACE " "
       L_BRACE "{"
-      KT_PROPERTY_DECL
+      KT_FUN_DECL
         NEWLINE "\n"
         WHITESPACE "    "
-        KT_VAL_KW "val"
+        LINE_COMMENT "// Context anonymous function in expression position"
+        NEWLINE "\n"
+        KT_FUN_KW "fun"
         KT_NAME
           WHITESPACE " "
-          IDENT "v"
-        WHITESPACE " "
-        EQ "="
-        KT_FUN_DECL
-          WHITESPACE " "
-          LINE_COMMENT "// Context anonymous function in expression position"
-          NEWLINE "\n"
-          KT_FUN_KW "fun"
-          WHITESPACE " "
           IDENT "testAnonymousFun"
-          KT_PARAM_LIST
-            L_PAREN "("
-            R_PAREN ")"
-          COLON ":"
-          KT_USER_TYPE
-            KT_NAME_REF
-              WHITESPACE " "
-              IDENT "String"
-          KT_BLOCK
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
             WHITESPACE " "
-            L_BRACE "{"
-            KT_PROPERTY_DECL
-              NEWLINE "\n"
-              WHITESPACE "    "
-              KT_VAL_KW "val"
-              KT_NAME
+            IDENT "String"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "f"
+            WHITESPACE " "
+            EQ "="
+            KT_ANONYMOUS_FUN_EXPR
+              KT_CONTEXT_RECEIVER_LIST
                 WHITESPACE " "
-                IDENT "f"
+                IDENT "context"
+                L_PAREN "("
+                KT_PARAM
+                  IDENT "a"
+                  COLON ":"
+                  KT_USER_TYPE
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "String"
+                R_PAREN ")"
+              WHITESPACE " "
+              KT_FUN_KW "fun"
+              KT_PARAM_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                R_PAREN ")"
               WHITESPACE " "
               EQ "="
-              KT_ANONYMOUS_FUN_EXPR
-                KT_CONTEXT_RECEIVER_LIST
+              KT_NAME_EXPR
+                KT_NAME_REF
                   WHITESPACE " "
-                  IDENT "context"
-                  L_PAREN "("
-                  KT_PARAM
-                    IDENT "a"
-                    COLON ":"
-                    KT_USER_TYPE
-                      KT_NAME_REF
-                        WHITESPACE " "
-                        IDENT "String"
-                  R_PAREN ")"
-                WHITESPACE " "
-                KT_FUN_KW "fun"
-                KT_PARAM_LIST
-                  WHITESPACE " "
-                  L_PAREN "("
-                  R_PAREN ")"
-                WHITESPACE " "
-                EQ "="
-                KT_NAME_EXPR
-                  KT_NAME_REF
-                    WHITESPACE " "
-                    IDENT "a"
-            KT_JUMP_EXPR
-              NEWLINE "\n"
-              WHITESPACE "    "
-              KT_RETURN_KW "return"
-              KT_CALL_EXPR
-                KT_NAME_EXPR
-                  KT_NAME_REF
-                    WHITESPACE " "
-                    IDENT "f"
-                KT_VALUE_ARG_LIST
-                  L_PAREN "("
-                  KT_VALUE_ARG
-                    KT_STRING_TEMPLATE_EXPR
-                      STRING_TEMPLATE_START "\""
-                      STRING_TEMPLATE_PART "OK"
-                      STRING_TEMPLATE_END "\""
-                  R_PAREN ")"
+                  IDENT "a"
+          KT_JUMP_EXPR
             NEWLINE "\n"
-            R_BRACE "}"
+            WHITESPACE "    "
+            KT_RETURN_KW "return"
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "f"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_STRING_TEMPLATE_EXPR
+                    STRING_TEMPLATE_START "\""
+                    STRING_TEMPLATE_PART "OK"
+                    STRING_TEMPLATE_END "\""
+                R_PAREN ")"
+          NEWLINE "\n"
+          R_BRACE "}"
       KT_FUN_DECL
         KT_CONTEXT_RECEIVER_LIST
           NEWLINE "\n"

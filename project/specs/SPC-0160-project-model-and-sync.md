@@ -142,12 +142,13 @@ The language server passes a cancellation flag to Gradle and Maven sync.
 The process runner checks the flag before spawning and while polling the
 child, drains both output pipes concurrently, and kills and reaps a
 canceled child (`REQ-9826`). Sync checks the flag before preparing the
-capture plugin, between build phases, between nested builds, and before
-publication. Cancellation at any of those checkpoints returns
-`SyncError::Cancelled`. The root model stays in memory until all
-extraction and nested build work finishes, so an observed cancellation
-preserves the root project's existing `.vlie/project.json` and
-`.vlie/captured.json`.
+capture plugin, between build phases, between nested builds, while it
+waits for `.vlie/sync.lock`, and before publication. Cancellation at any
+of those checkpoints returns `SyncError::Cancelled`. The root model
+stays in memory until all extraction and nested build work finishes, so
+an observed cancellation preserves the root project's existing
+`.vlie/project.json` and `.vlie/captured.json`. A check that is canceled
+while it waits for the lock reports a failed sync and no stale file.
 
 ### Command-line interface
 
@@ -184,8 +185,9 @@ nothing an earlier sync left (REQ-8698). After verifying workspace trust
 and taking the sync lock, `sync` removes the existing
 `.vlie/project.json` (`discard_project_config`), keeping only its
 `working_set` in memory and writing it into the new model, so a resync
-that fails writes no model and leaves none behind; a model that doesn't
-load is removed with no working set to keep. Nested builds are extracted
+that fails writes no model and leaves none behind; a model that breaks a
+rule still gives its working set, and one that doesn't parse is removed
+with a warning that its working set is lost. Nested builds are extracted
 in memory without modifying their own published models. `sync_gradle`,
 `sync_maven`, and `sync_bazel`, called on their own, use the same locked
 path. A resync also discards an interrupted run's
@@ -421,52 +423,94 @@ directories. Explicit references resolve through the filesystem, so a
 parent component after a directory link names the parent of the link
 target. The inputs include
 
-- every module's and every parent's `build.gradle`, `build.gradle.kts`,
-  and `pom.xml` at any depth (skipping `.git`, `.gradle`, `.vlie`,
-  `.idea`, `.kotlin`, `node_modules`, `bower_components`, `target`,
-  `out`, `build`, subdirectories carrying their own VCS root marker
-  `.git`/`.hg`/`.svn`/`.jj`, and non-`buildSrc` `src/`, except explicit
-  synced module directories and `included_builds`);
-- `settings.gradle*`, `gradle.properties`, version catalogs
-  (`gradle/*.versions.toml` and `from(files(...))` declarations), and
-  `gradle/wrapper/gradle-wrapper.properties`;
-- all non-output files under `buildSrc/`, every included build's build
-  and settings files (`includeBuild`), and every transitive local script
-  applied via `apply from:` or `apply(from = ...)`;
-- `.mvn/maven.config` and `.mvn/extensions.xml`;
-- in Bazel workspaces, `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`,
-  `WORKSPACE.bazel`, `BUILD`, `BUILD.bazel`, `*.bzl`, `.bazelrc`, and
-  `.bazelversion` at any depth (including under `src/`, `build/`,
-  `out/`, and `target/`, while pruning `.git`, `.gradle`, `.vlie`,
-  `.idea`, `.kotlin`, `node_modules`, `bower_components`, `bazel-bin`,
-  `bazel-out`, `bazel-testlogs`, and `bazel-genfiles`, and skipping
-  directory symlinks such as `bazel-<workspace>`);
+- the files that a build tool reads by their names, in one table
+  `hashes/names.rs` that the hashes, `is_build_input`, `BuildInputs` and
+  the language server's watchers share (`BuildInputs::name_patterns`),
+  at any depth below the root:
+  - Gradle: `*.gradle` and `*.gradle.kts` (settings can give a project's
+    script any such name), `settings.gradle*`, `gradle.properties`,
+    `gradle.lockfile`, `buildscript-gradle.lockfile`,
+    `settings-gradle.lockfile`, and, in a `gradle/` directory,
+    `*.versions.toml`, `dependency-locks/*.lockfile`,
+    `verification-metadata.xml`, `gradle-daemon-jvm.properties` and
+    `wrapper/gradle-wrapper.properties`;
+  - Maven: `pom.xml` and, in a `.mvn/` directory, `maven.config`,
+    `jvm.config`, `extensions.xml`, `settings.xml`,
+    `maven-user.properties`, `maven-system.properties` and
+    `wrapper/maven-wrapper.properties`. Other files of `.mvn/` are not
+    inputs, because build extensions write there in every build;
+  - Bazel: `MODULE.bazel`, `*.MODULE.bazel`, `MODULE.bazel.lock`,
+    `WORKSPACE`, `WORKSPACE.bazel`, `BUILD`, `BUILD.bazel`, `*.bzl`,
+    `.bazelrc`, `*.bazelrc`, `.bazelversion`, `.bazelignore` and
+    `maven_install.json`;
+- every file under `buildSrc/` except those in its output directories.
+  Below a `src` directory of `buildSrc` no directory is an output, so a
+  package named `build`, `out` or `target` is hashed;
+- for every included build (`includeBuild`), the files above and, for
+  each of its projects whose script applies `kotlin-dsl`,
+  `java-gradle-plugin` or `groovy-gradle-plugin`, by its short or its
+  full id, every file under the project's `src/main`, because the
+  including build runs the plugins compiled from it;
+- every transitive local script applied via `apply from:`,
+  `apply(from = ...)` or `apply { from(...) }`, and the version catalogs
+  that `from(files(...))` declares;
+- the local parent POMs and the modules a POM names, those of every
+  profile included, also when a module names a POM file other than
+  `pom.xml`;
+- for a workspace that holds a `pom.xml` and has no `.mvn/` at its root,
+  the files of the nearest `.mvn/` above it, which is the one Maven
+  reads (the `.mvn/` of a parent POM is not), and the settings and
+  toolchains files that the options in a `maven.config` name, outside
+  lines that start with `#`;
+- the files that a `.bazelrc` imports with `import` or `try-import`,
+  transitively;
 - the parsed nondefault `[sync]` settings of the discovered `.vlie.toml`
   and the Gradle init scripts they name. The settings digest ignores
   unrelated tables and comments; malformed TOML, an unsupported schema
-  or invalid sync settings are hashed as raw bytes. Sync loads the build
-  settings independently of analysis and formatting values. The
-  configuration path is watched even when it has no sync settings.
+  or invalid sync settings are hashed as raw bytes. Build property
+  values may be secrets: only their digest reaches a file, and neither
+  the debug form of the settings, a parse error nor the build command
+  that `--verbose` logs shows one. Sync loads the build settings
+  independently of analysis and formatting values. The configuration
+  path is watched even when it has no sync settings.
+
+The walk skips `.git`, `.gradle`, `.vlie`, `.idea`, `.kotlin`,
+`node_modules`, `bower_components`, `bazel-bin`, `bazel-out`,
+`bazel-testlogs` and `bazel-genfiles`. In a build directory it also
+skips subdirectories carrying their own VCS root marker
+(`.git`/`.hg`/`.svn`/`.jj`) and, outside Bazel workspaces, `target`,
+`out`, `build` and `src/`, whose test fixtures hold builds of their own.
+In a Bazel workspace a package can have any of those names. A module
+directory of the synced model and an included build are read wherever
+they are. A build file that isn't there yet is an input of such a module
+under the names its tool gives it by convention: in a Bazel workspace
+`BUILD` and `BUILD.bazel`, else Gradle's build and settings scripts,
+`gradle.properties`, a project's lockfiles and `pom.xml`. A POM or
+script is read whatever its encoding, with a replacement character for
+bytes that aren't UTF-8.
 
 Vlie follows the local Maven parent chain even outside the workspace.
 Each parent path is relative to the POM that declares it. An omitted
 `relativePath` selects `../pom.xml`, a directory selects its `pom.xml`,
-and an empty element stops local lookup. A parent can have any filename.
-Vlie visits each canonical POM once, so a cycle terminates.
+and an empty element, or one with a `${...}` expression, stops local
+lookup. A parent can have any filename. Vlie visits each canonical POM
+once, so a cycle terminates.
 
 A Gradle script is read in the context of the build that owns it: the
 nearest directory above it, up to the root of the tree being walked,
 that holds a `settings.gradle` or `settings.gradle.kts` or is named
-`buildSrc`. `$rootDir` and `rootProject.file(...)` in an `apply from`
+`buildSrc`. `$rootDir`, `project.rootDir`, `rootProject.rootDir`,
+`rootProject.projectDir` and `rootProject.file(...)` in an applied path
 resolve against that build's root, so an included build's
 `apply(from = "$rootDir/gradle/conventions.gradle")` names the included
 build's own script, whether the included build was found by the outer
 walk or from the synced model after a reload. The worktree delta
 (`SPC-0140`) uses the same discovery through `is_build_input`, for the
 inputs known by place and name, and `referenced_build_inputs`, for those
-that the scripts and POMs of a tree name, without walking a directory.
-An applied script is read in the context of the build that applies it,
-and a script two builds apply is scanned once per build and hashed once.
+that the scripts, POMs, Maven options and Bazel options of a tree name,
+without walking a directory. An applied script is read in the context of
+the build that applies it, and a script two builds apply is scanned once
+per build and hashed once.
 
 `sync`, `sync_gradle`, `sync_maven`, `sync_bazel`, and
 `ensure_model_current` hold an exclusive OS lock (`std::fs::File::lock`)
@@ -513,7 +557,11 @@ path (`run_sync`):
   Gradle `buildSrc` extraction holds `buildSrc`'s lock while it writes
   and reads its raw model. Locks are taken from the outer root inwards
   only, and a root two outer builds both name is locked once and its
-  build run once, so two syncs never wait on each other.
+  build run once. So two syncs don't wait on each other, except two that
+  start at the same time in builds that include each other, which wait
+  until one is canceled. A sync that waits for a lock ends with
+  `SyncError::Cancelled` once its caller cancels, and an error about the
+  lock names its file.
 - **Input snapshot and drift (`InFlight::inputs_held`)**: Before
   publishing, the sync reads the hashes of the build files the finished
   model names, then reads every build root's files again and compares
@@ -527,7 +575,9 @@ path (`run_sync`):
   is compared by digest from then on, and a build that rewrites such a
   file without changing it publishes on the second attempt. A second
   drift fails the sync with `SyncError::BuildFilesChanged`, writes no
-  model, and records no failure, so the next call tries again.
+  model, and records no failure, so the next call tries again. An input
+  the build writes itself, such as a lockfile, settles this way: the
+  second run finds and writes the same content.
 - **Single publish (`publish`)**: A sync writes `.vlie/project.json`
   exactly once through the shared atomic publication protocol
   (SPC-0170), with every nested build merged and `build_files` set to
@@ -541,11 +591,15 @@ path (`run_sync`):
   `javac` capture.
 - **Failure record**: On failure, the sync sets the outermost record to
   `failed` with the error, keeping the snapshot it began with, and
-  leaves the last `.vlie/project.json` untouched. A refusal, a root with
-  no build, and `BuildFilesChanged` are recorded nowhere. When the
-  record can't be written, the sync fails with
-  `SyncError::FailureUnrecorded`, whose message carries both the build's
-  failure and the reason the record wasn't stored.
+  leaves the last `.vlie/project.json` untouched. An error that says
+  nothing of the build files is recorded nowhere: a refusal, a
+  cancellation, a root with no build, a missing build tool or JVM
+  (`NoGradle`, `NoMaven`, `NoBazel`, `NoJvm`), a wrapper that can't be
+  made executable (`WrapperNotExecutable`), and `BuildFilesChanged`. The
+  record then stays `running`, so the next check syncs. When the record
+  can't be written, the sync fails with `SyncError::FailureUnrecorded`,
+  whose message carries both the build's failure and the reason the
+  record wasn't stored.
 - **Reuse while waiting (`ended_while_waiting`)**: `sync`,
   `sync_gradle`, and `sync_maven` read the run record on arrival and
   again once they hold the lock. When a run with an equal request ended
@@ -555,7 +609,9 @@ path (`run_sync`):
   recorded failure (`SyncError::Repeated`) when the snapshot it failed
   on still matches. A sync that arrives after the last run ended waited
   for none and always runs its build, so repeating `vlie sync` refreshes
-  a model whose build files didn't change.
+  a model whose build files didn't change. Syncs waiting in the same
+  process acquire the build lock in arrival order, so a later request
+  cannot overtake the waiter and replace the completed run record.
 - **Freshness verdict (`sync/freshness.rs`, `REQ-1132`)**:
   `check_model(root, model)`, and `model_freshness` for the verdict
   alone, return `Freshness::Current`, `Stale { changed }` or `Unknown`,
@@ -568,11 +624,13 @@ path (`run_sync`):
   also returns the `BuildInputs` the hashes were read from
   (`sync/build_inputs.rs`): every file read or declared, found or not,
   under each path that names it, the published model, and the build
-  trees walked. `BuildInputs::affected_by` says whether a changed path
-  can alter the verdict. `stale_anchors(root, changed)` picks where the
-  diagnostic goes: the changed files that exist, or, when every change
-  is a removal, the root's `pom.xml`, Gradle build or settings file,
-  else `.vlie/project.json`.
+  trees walked, each with whether its files are inputs by name or, as
+  the sources of the build's own plugins, whatever their names are.
+  `BuildInputs::affected_by` says whether a changed path can alter the
+  verdict. `stale_anchors(root, changed)` picks where the diagnostic
+  goes: the changed files that exist, or, when every change is a
+  removal, the root's `pom.xml`, Gradle build or settings file, else
+  `.vlie/project.json`.
 - **Stale-model diagnostic (`REQ-1132`)**: `J33063 ProjectModelStale`,
   "Project model is stale. Run `vlie sync`.", is an information
   diagnostic at `0:0` of a build file or the model itself. `.vlie.toml`
@@ -585,7 +643,9 @@ path (`run_sync`):
   `vlie lsp` publishes it on every anchor of every stale workspace
   folder, under any `vlie.sync` setting and in untrusted folders, until
   the folder's model matches its build files and current feature level
-  again (`SPC-0262`).
+  again (`SPC-0262`). Watch coverage recovery checks each folder again,
+  including its inputs and build trees outside the workspace folders
+  (`SPC-0266`).
 - `ensure_model_current(root, options, mode)` compares with
   `model_freshness`. `SyncCheckMode::NoSync` returns `Skipped` with the
   verdict (`Unknown` without a loadable model) and does nothing else.
@@ -599,21 +659,22 @@ path (`run_sync`):
   waiting concurrent callers never double-sync or invoke a missing
   tool), then reads the run record (returning `FailedSyncCached` with
   the recorded error while the build files still match the snapshot the
-  failed run began with, the effective sync settings agree, and the
-  recorded feature level equals the running one), and otherwise runs a
-  fresh sync returning `Synced` or `SyncFailed`. A model template
-  (below) is looked up before the recorded failure and the build.
-  `SyncFailed` and `FailedSyncCached` carry the build files that differ
-  from the model read under the lock, the one a failure leaves in use,
-  none for a first sync. With `SyncCheckMode::AutoSyncIncludingFirst`
-  (used by `vlie check`), a missing model at a Maven, Gradle, or Bazel
-  build descriptor triggers the same lock, model recheck, and failure
-  reuse. A first successful publish returns `FirstSynced`. If the
-  workspace is untrusted, this mode returns `UntrustedUnsynced` with the
-  detected build tool before locking or invoking the tool. `SyncFailed`
-  carries the sync's error text, including the record-write reason of a
-  `FailureUnrecorded` or `RunUnrecorded` failure, so a check that can't
-  cache a failure says why the build runs again.
+  failed run began with, the same tool, `build` and `offline` flags and
+  effective sync settings agree, and the recorded feature level equals
+  the running one), and otherwise runs a fresh sync returning `Synced`
+  or `SyncFailed`. A model template (below) is looked up before the
+  recorded failure and the build. `SyncFailed` and `FailedSyncCached`
+  carry the build files that differ from the model read under the lock,
+  the one a failure leaves in use, none for a first sync. With
+  `SyncCheckMode::AutoSyncIncludingFirst` (used by `vlie check`), a
+  missing model at a Maven, Gradle, or Bazel build descriptor triggers
+  the same lock, model recheck, and failure reuse. A first successful
+  publish returns `FirstSynced`. If the workspace is untrusted, this
+  mode returns `UntrustedUnsynced` with the detected build tool before
+  locking or invoking the tool. `SyncFailed` carries the sync's error
+  text, including the record-write reason of a `FailureUnrecorded` or
+  `RunUnrecorded` failure, so a check that can't cache a failure says
+  why the build runs again.
 
 ### Model templates shared by sibling worktrees (`sync/fingerprint.rs`, `sync/template.rs`)
 
@@ -665,8 +726,9 @@ its model without running Maven, Gradle, or Bazel (REQ-6223).
   `sync_bazel` always run the build.
 - **Materialization**: The paths and tokens are resolved against the
   checkout's own root and the model is published as a sync publishes
-  one, without `.vlie/sync-run.json` changes. A template records what
-  the synced checkout had on disk: source roots, toolchain homes and the
+  one. `.vlie/sync-run.json` is removed, so an earlier sync's failure
+  isn't reported beside the reused model. A template records what the
+  synced checkout had on disk: source roots, toolchain homes and the
   class directories of compilers Vlie doesn't analyze as directories
   that hold a file, and dependency archives as files (or as such a
   directory, for a class directory on the classpath). The class
@@ -698,16 +760,16 @@ use capture discovery to determine the launcher's JVM.
 
 The Vlie writer records its release in the optional top-level
 `writer_version` string. Doctor reports an unknown writer when the field
-is absent. The integer `model_features` records the information level
-provided by sync, independently of schema and writer release. Missing
-levels deserialize as zero. Level 1 covers the model fields in the
-feature inventory test in `sync/config.rs`, including compiler
-arguments, toolchains, generated roots, compilation outputs, and
-build-file hashes. A sync that starts recording a new field increments
-`MODEL_FEATURES` and extends the inventory for that level. Successful
-build syncs stamp the current level. Reused templates retain their
-recorded level and require current freshness. A newer level or a writer
-release difference alone does not make a model stale.
+is absent or is not a string. The integer `model_features` records the
+information level provided by sync, independently of schema and writer
+release. Missing levels deserialize as zero. Level 1 covers the model
+fields in the feature inventory test in `sync/config.rs`, including
+compiler arguments, toolchains, generated roots, compilation outputs,
+and build-file hashes. A sync that starts recording a new field
+increments `MODEL_FEATURES` and extends the inventory for that level.
+Successful build syncs stamp the current level. Reused templates retain
+their recorded level and require current freshness. A newer level or a
+writer release difference alone does not make a model stale.
 
 ```json
 {
@@ -788,23 +850,51 @@ reported rather than read as absent. A model whose `version` is newer
 than `PROJECT_CONFIG_VERSION` loads with every field this reader knows,
 because unknown fields are ignored, and
 `ProjectConfig::from_newer_schema` tells a caller to warn that a newer
-Vlie wrote it (REQ-1127). Bootstrap warns on a newer schema and uses its
-known fields. Read, parse and model validation failures trigger a
-warning and convention detection (SPC-0150). `.vlie/project.json` has
+Vlie wrote it (REQ-1127). Bootstrap warns on a newer schema, suggests
+updating Vlie or running `vlie sync --resync` with this version, and
+uses its known fields. Read, parse and model validation failures trigger
+a warning and convention detection (SPC-0150). `.vlie/project.json` has
 one writer, behind `write_project_config` and, for the model a sync
-built, `write_synced`: it writes `project.json.tmp` and renames it over
-the model, so a killed sync never leaves a truncated model, and it keeps
-the user's `working_set` from the model on disk when the new model has
-none. `write_synced` returns the model as written, with that working
-set. Both check the model as the reader does, with source paths made
-relative to the root first, before they write anything: a model that
-breaks a rule `load_project_config` enforces (a path that is empty,
-absolute or climbs through `..`, an archive index past the pool, an
-empty or duplicate module id or compilation name, a compilation
-dependency that names no compilation, a cyclic Kotlin source set
-refinement) fails with `SyncError::InvalidModel`, whose `ModelViolation`
-names the rule and the module (and compilation) and which writes nothing
-and leaves the model on disk as it was.
+built, `write_synced`: it writes `.project.json.<pid>.<seq>.tmp` beside
+the model and renames it over the model, so a killed sync never leaves a
+truncated model, and it keeps the user's `working_set` from the model on
+disk when the new model has none, even when that model breaks a rule. An
+I/O error of the write names the file. `write_synced` returns the model
+as written, with that working set. Both check the model as the reader
+does, with source paths made relative to the root first, before they
+write anything: a model that breaks a rule `load_project_config`
+enforces fails with `SyncError::InvalidModel`, whose `ModelViolation`
+names the rule, the module, the compilation and the path or archive
+index that breaks it, and which writes nothing and leaves the model on
+disk as it was. The rules of `refinement::validate` are:
+
+- A source root is relative and holds no `..`. An empty one is read as
+  the project root, `.`.
+- A module directory holds no NUL and, when relative, no `..`.
+- An archive path, its `source_path`, `java_home`, `java_output` and an
+  `other_outputs` path are neither empty nor hold a NUL.
+- An archive index in `dependency_refs`, `exported_classpath` or a
+  compilation's `classpath` lies within `jar_pool`. A compilation there
+  names a module of the model. That module may not list the compilation,
+  because a build also puts the output of one that holds resources alone
+  on a classpath.
+- A module id and a compilation name within its module are neither empty
+  nor duplicate.
+- A compilation dependency and a friend name an existing compilation
+  other than their own, a Kotlin variant record names a `group:name`
+  library, and Kotlin source set refinement has no cycle. Compilation
+  dependencies describe source visibility and may be mutual for mixed
+  Java and Kotlin compilations.
+- The path of an included or a failed build is neither empty nor holds a
+  NUL.
+
+The raw model of a build is checked before the merge by the same rules,
+except that `confine_to_root` later drops a module directory with `..`
+and a classpath entry whose module no build supplies, and a nested
+build's source roots may hold `..`, which the merge resolves. A relative
+archive, output or JDK path of a published model starts at the project
+root, whatever directory the reading process runs in.
+
 `ProjectConfigError::InvalidModel` carries the same `ModelViolation`.
 
 | Type                | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -895,58 +985,65 @@ compilation and are never copied into `module.compiler` defaults; only
 `main`'s concrete compile task arguments populate module defaults, which
 a source set with neither a task nor any recorded arguments inherits.
 Gradle reads compiler options through `compilerOptions` or
-`kotlinOptions`, library paths, friend paths and compiler plugins. For
-Android, the selected variant determines the Kotlin task, compiler
-plugin classpath, KSP and KAPT directories, BuildConfig, ViewBinding and
-R.jar for each compilation. For example, the debug variant supplies
-`compileDebugKotlin` for `main` and `compileDebugUnitTestKotlin` for
-`test`. Gradle reads plugin options from `allOptions()` or the legacy
-arguments list. For each multiplatform compilation whose target is not
-common, the init script resolves the compilation's
-`compileDependencyConfigurationName` configuration and records in
-`kmp_variants` every external module whose selected variants carry the
-`org.jetbrains.kotlin.platform.type` attribute, with those variants'
-display names, sorted, including artifactless platform components. With
-experimental interlibrary resolution, a selected common metadata
-fallback variant is excluded from the platform record, as it is from the
-plugin's visibility calculation. A configuration that can't be resolved
-leaves no record. Absence of a library from a present record means the
-compilation did not resolve that library. For a common compilation, the
-init script records `kmp_metadata_visibility` as `resolved-platforms` or
-`all-platforms` from the consuming Kotlin Gradle plugin version and
-resolution strategy. Standard resolution through Kotlin 2.3.10 uses
-`resolved-platforms`; Kotlin 2.2 through 2.3.10 use `all-platforms` when
-experimental interlibrary resolution is enabled, and Kotlin 2.3.20 and
-later use `all-platforms` for both strategies. The script reads
-`kotlin.internal.kmp.kmpResolutionStrategy` and, for Kotlin 2.3,
-`kotlin.internal.kmp.enableUKlibs` to select the experimental strategy.
-A missing or unreadable version leaves the field absent; absent fields
-in project models use `all-platforms` (SPC-0730). The init script sets
+`kotlinOptions`, library paths, friend paths and compiler plugins.
+Friend paths are matched by normalized absolute path against an index of
+Kotlin task destination directories and reported in producer compilation
+order. A failure to read a destination belongs to the compilation owning
+the task. For Android, the selected variant determines the Kotlin task,
+compiler plugin classpath, KSP and KAPT directories, BuildConfig,
+ViewBinding and R.jar for each compilation. For example, the debug
+variant supplies `compileDebugKotlin` for `main` and
+`compileDebugUnitTestKotlin` for `test`. Gradle reads plugin options
+from `allOptions()` or the legacy arguments list. For each multiplatform
+compilation whose target is not common, the init script resolves the
+compilation's `compileDependencyConfigurationName` configuration and
+records in `kmp_variants` every external module whose selected variants
+carry the `org.jetbrains.kotlin.platform.type` attribute, with those
+variants' display names, sorted, including artifactless platform
+components. With experimental interlibrary resolution, a selected common
+metadata fallback variant is excluded from the platform record, as it is
+from the plugin's visibility calculation. A configuration that can't be
+resolved leaves no record. Absence of a library from a present record
+means the compilation did not resolve that library. For a common
+compilation, the init script records `kmp_metadata_visibility` as
+`resolved-platforms` or `all-platforms` from the consuming Kotlin Gradle
+plugin version and resolution strategy. Standard resolution through
+Kotlin 2.3.10 uses `resolved-platforms`; Kotlin 2.2 through 2.3.10 use
+`all-platforms` when experimental interlibrary resolution is enabled,
+and Kotlin 2.3.20 and later use `all-platforms` for both strategies. The
+script reads `kotlin.internal.kmp.kmpResolutionStrategy` and, for Kotlin
+2.3, `kotlin.internal.kmp.enableUKlibs` to select the experimental
+strategy. When neither the optional plugin version property nor the
+fallback helper yields a version, the field is absent; absent fields in
+project models use `all-platforms` (SPC-0730). The init script sets
 `kmp_default_source_set` on a source set whose target is not common and
 that is the default source set of a target compilation, such as
 `jvmMain` or `androidDebug`; a source set the build links into several
 compilations, such as `androidMain`, an intermediate source set, and a
 common source set keep it `false`. It logs and reports failures per
-target, source set or compilation and keeps the remaining model; a
-plugin version that can't be read is only logged. Non-archive target
-artifact tasks (such as Kotlin/Native binary tasks lacking
-`archiveFile`) are skipped without recording a target resolution
-failure. Reading a Kotlin compilation task's `libraries` property uses
-lenient per-part resolution (`vlieResolvableFiles`) and reports getter
-or provider failures per compilation. The model invocation schedules the
-direct producers of task-backed library providers, including native
-distributions, metadata archives, and transformations. Preparation skips
-configuration and artifact-view build dependencies and compiler task
-prerequisites. A failed producer never discards already-resolved
-libraries or aborts extraction of `kmp_default_source_set`,
-`kmp_variants`, or generated source roots. Owned outputs become module
-edges, and intra-module outputs add local `depends_on` edges. A custom
-outgoing JAR that packages one source set's class output also names that
-compilation, regardless of its task or configuration name. The archive's
-declared class-output writers identify the source set before existing
-class files are inspected. Those files must agree with the single owner.
-Inherited outgoing artifacts participate in the lookup. An archive with
-multiple or unknown owners stays on the binary classpath. For Kotlin
+target, source set or compilation and keeps the remaining model. Absence
+of the optional plugin version property or fallback helper class is
+silent. Failure to read an existing version API is reported against the
+module's Kotlin extraction with its cause and marks its compilations
+incomplete. Non-archive target artifact tasks (such as Kotlin/Native
+binary tasks lacking `archiveFile`) are skipped without recording a
+target resolution failure. Reading a Kotlin compilation task's
+`libraries` property uses lenient per-part resolution
+(`vlieResolvableFiles`) and reports getter or provider failures per
+compilation. The model invocation schedules the direct producers of
+task-backed library providers, including native distributions, metadata
+archives, and transformations. Preparation skips configuration and
+artifact-view build dependencies and compiler task prerequisites. A
+failed producer never discards already-resolved libraries or aborts
+extraction of `kmp_default_source_set`, `kmp_variants`, or generated
+source roots. Owned outputs become module edges, and intra-module
+outputs add local `depends_on` edges. A custom outgoing JAR that
+packages one source set's class output also names that compilation,
+regardless of its task or configuration name. The archive's declared
+class-output writers identify the source set before existing class files
+are inspected. Those files must agree with the single owner. Inherited
+outgoing artifacts participate in the lookup. An archive with multiple
+or unknown owners stays on the binary classpath. For Kotlin
 Multiplatform, each artifact belongs to one variant of its producer: the
 metadata target's single archive to its root source set (`commonMain`,
 else the first source set by name without a parent among the target's),
@@ -997,7 +1094,9 @@ Generation failure attribution is persisted beside
 `.vlie/sync-output.json` in `.vlie/sync-generation.json` through the
 shared atomic publication protocol (SPC-0170) until publication or
 discard so interrupted model recovery preserves generator
-incompleteness. Failures to save the outcome are logged. Android boot
+incompleteness. Sync persists attribution before starting the model
+task. A malformed sidecar causes the interrupted model to be discarded
+and rebuilt. Failures to save the outcome are logged. Android boot
 archives carry a path without Maven coordinates.
 
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
@@ -1082,13 +1181,14 @@ orchestrates Tier 2 extraction (REQ-8721):
    unverified guess that flattens compile tasks), and NetBeans
    `nbproject/` describes Ant builds, so directories with neither Maven
    nor Gradle fail with `SyncError::NoBuild`
-   (`no Maven or Gradle build found`) and write no `.vlie/project.json`
-   (REQ-8704). When `vlie sync` returns `SyncError::NoBuild`,
-   `vlie check` still analyzes the directory as an unsynced directory
-   (via convention detection or the workspace catch-all) without module
-   boundaries or a synced classpath. Adding another build tool requires
-   both a concrete user or corpus target and a mechanism to obtain a
-   tool-vouched classpath rather than scanning JARs on disk.
+   (`no Maven, Gradle, or Bazel build found`) and write no
+   `.vlie/project.json` (REQ-8704). When `vlie sync` returns
+   `SyncError::NoBuild`, `vlie check` still analyzes the directory as an
+   unsynced directory (via convention detection or the workspace
+   catch-all) without module boundaries or a synced classpath. Adding
+   another build tool requires both a concrete user or corpus target and
+   a mechanism to obtain a tool-vouched classpath rather than scanning
+   JARs on disk.
 2. **`javac` capture setup**: Finds the JDK the build runs on
    (`sync/jdk.rs`): a `JAVA_HOME` whose `bin` holds a javac, else the
    JDK of the `java` on `PATH`, else the JDK of the `javac` on `PATH`.
@@ -1100,27 +1200,62 @@ orchestrates Tier 2 extraction (REQ-8721):
    is taken when it holds a javac. That run obeys the sync's timeout and
    cancellation. When no JDK is found, the project model is still
    published and the capture's `off` reason names each step that failed.
-   A nested Maven build whose host JDK differs from the sync's captures
-   with a plugin and wrapper built with its own JDK; when they can't be
-   built, it compiles uncaptured and `off` says why. Compiles the
-   bundled `tools/vlie-capture/VlieCapture.java` plugin once per JDK
-   into Vlie's cache (`CaptureKit::prepare`), with the
-   `VlieCaptureHandler` source of that javac's diagnostic handler API:
-   `report` up to javac 25, `reportReady` from javac 26. A plugin that a
-   javac of the other API runs, as under a Gradle toolchain across that
-   boundary from the JDK the plugin was built with, turns itself off,
-   and the capture records why. During sync compiles, Gradle attaches it
-   via the init script and Maven invokes it via a forked compiler
-   wrapper script bound to the sync's capture directory through Maven's
-   compiler executable argument. The launcher carries the capture
-   directory independently of the Maven process environment, so a
-   persistent Maven Daemon captures the current sync as well. Captured
-   diagnostics and processor-generated class files are validated and
-   written to `.vlie/captured.json` through the shared atomic
-   publication protocol (SPC-0170). Each `CapturedCompilation` holds a
-   `generated` array of `{ "name", "file" }` entries validated at the
-   trust boundary to have a valid binary class name and an existing
-   `.class` file inside the project root, excluding final-round files
+   Compiles the bundled `tools/vlie-capture/VlieCapture.java` plugin
+   once per JDK into Vlie's cache (`CaptureKit::prepare`), with the
+   diagnostic handler of `report/` or `report-ready/` beside it, because
+   from JDK 26 javac's handlers apply the lint options, under a name
+   that covers the plugin's source, the JDK's directory and its
+   `release` file, and gives each sync a capture directory of its own
+   under the temporary directory, which only the user can read and the
+   sync removes when it ends. A directory that other users can open, or
+   a link to one, is not used. A build that isn't captured gets no
+   `VLIE_CAPTURE_DIR`, also when the sync's own environment has one.
+
+   javac's internals differ between JDKs, so a compile is captured with
+   a plugin built by the JDK whose javac runs it
+   (`CaptureKit::for_jdk`). All of one sync's compiles write into its
+   one capture directory and reach one `.vlie/captured.json`. A nested
+   Maven build whose host JDK differs from the sync's gets a plugin and
+   wrapper of that JDK. Only Gradle knows the JDK of a compile task, so
+   the init script asks for its plugin when the task starts: the JDK is
+   the one of its fork's `javaHome`, else of its fork's `executable`,
+   else of its `javaCompiler`, which a toolchain chooses, else the one
+   Gradle runs on. For a fork's own JDK Gradle runs the `javac` command,
+   so the plugin's JVM options carry `-J` there. The task writes the
+   JDK's home as `<name>.request` into the capture directory, and the
+   sync answers it while the build runs (`sync/capture/exchange.rs`)
+   with `<name>.answer`, the plugin's class directory and the options of
+   the JVM that runs javac. Each JDK is asked for once per build. The
+   end of the build stops a plugin build that still runs. A JDK older
+   than 17, one whose version isn't known, or one whose javac doesn't
+   compile the plugin within 120 seconds or the sync's timeout, gives no
+   plugin: what it compiles runs as the build defines it, uncaptured,
+   and `off` says why once for each JDK. A task that gets no answer
+   within 600 seconds, or whose request fails in any other way, compiles
+   uncaptured in the same way.
+
+   During sync compiles, Gradle attaches the plugin via the init script
+   and Maven invokes it via a forked compiler wrapper script bound to
+   the sync's capture directory through Maven's compiler executable
+   argument. The launcher carries the capture directory independently of
+   the Maven process environment, so a persistent Maven Daemon captures
+   the current sync as well.
+
+   A sync that runs the build again after a failed attempt keeps what
+   other builds of the sync captured and records each compilation once,
+   from the run that compiled it last.
+
+   The lines a compile writes are untrusted. The sync reads each source
+   a diagnostic names once, and drops a diagnostic whose key isn't
+   javac's, whose file isn't in the project, or whose position lies
+   outside the file or doesn't fit the record. A capture file that ends
+   early or can't be read is an `off` reason. Captured diagnostics and
+   processor-generated class files that pass are written to
+   `.vlie/captured.json` through the shared atomic publication protocol
+   (SPC-0170): each `CapturedCompilation` holds a `generated` array of
+   `{ "name", "file" }` entries validated at the trust boundary to have
+   a valid binary class name and an existing `.class` file inside the
+   project root, excluding final-round files
    (`proc.file.create.last.round`). A compiling sync replaces
    `.vlie/captured.json`, while a non-compiling sync preserves the
    existing capture until `vlie sync --build`, except that a
@@ -1130,7 +1265,9 @@ orchestrates Tier 2 extraction (REQ-8721):
    captures it. If the plugin cannot be built, a
    `CapturedModel::without_plugin` record explains why capture is off,
    and non-empty `CapturedModel::off` reasons are printed as warnings by
-   `vlie sync` and logged by `vlie lsp` (REQ-6950).
+   `vlie sync` and logged by `vlie lsp` (REQ-6950). When the record
+   can't be written, the sync still succeeds with its model and warns
+   that an earlier sync's diagnostics may still show.
 
    **Capture policy (`SyncOptions::capture_mode`, REQ-6951)**:
    `CaptureMode::Enabled` (the default) behaves as above;
@@ -1140,8 +1277,8 @@ orchestrates Tier 2 extraction (REQ-8721):
    `package` phase and Gradle's `vlieGenerate` task produce the model's
    generated sources and class output with or without it, and only
    `CaptureKit::prepare` (a `javac` invocation to build the plugin),
-   Maven's forked-compiler arguments and the Gradle init script's plugin
-   environment exist solely for capture. With capture off,
+   Maven's forked-compiler arguments and the capture directory the
+   Gradle init script reads exist solely for capture. With capture off,
    `with_capture` makes no kit and discards one the caller supplied, so
    none of these run and the model is identical. `.vlie/captured.json`
    is read only for compiler diagnostics and processor-generated class
@@ -1277,7 +1414,11 @@ prefix.
 `gradle::extract` (`crates/vlie-project/src/sync/gradle.rs`) returns the
 build's model in memory by running a bundled Groovy init script written
 to a per-invocation temporary directory (`InitScript`, cleaned up on
-drop):
+drop). Launcher and release discovery live in `sync/gradle/wrapper.rs`,
+JVM selection in `sync/gradle/jvm.rs`, invocation in
+`sync/gradle/invocation.rs`, model execution in
+`sync/gradle/model_run.rs`, and recovery, merging and post-processing in
+`sync/gradle/model.rs`.
 
 - **Wrapper and JVM compatibility**: Searches upward from the resolved
   build root to the resolved project root (both with Windows verbatim
@@ -1285,25 +1426,31 @@ drop):
   on Windows, the shell script first elsewhere, returning a canonical
   path without a Windows verbatim prefix), falling back to `gradle` on
   `PATH`. Reads the Gradle release from
-  `gradle/wrapper/gradle-wrapper.properties` (`distributionUrl`), passes
-  `--no-parallel`, `-Dorg.gradle.warning.mode=summary` (so a build's
+  `gradle/wrapper/gradle-wrapper.properties` (`distributionUrl`),
+  including ZIP archive names without a `-bin` or `-all` classifier, or
+  from the distribution directory of the canonicalized installed
+  launcher. Both the main and `buildSrc` model runs use this release
+  detection. Sync passes `--no-parallel`,
+  `-Dorg.gradle.warning.mode=summary` (so a build's
   `org.gradle.warning.mode=fail` does not fail Vlie's own tasks),
   `-Dorg.gradle.isolated-projects=false`, and passes
   `--no-configuration-cache` for Gradle >= 6.6 (and whenever the Gradle
-  release is unknown, such as when invoked from `PATH` or when
-  `distributionUrl` names no release). Advertises locally installed JDKs
-  through `org.gradle.java.installations.paths` so Gradle compile tasks
-  satisfy toolchain requests: as a system property (`-D`) from Gradle
-  9.2, where the project property is deprecated and would fail a build
-  running with `org.gradle.warning.mode=fail`, and as a project property
-  (`-P`) on older releases and ones of unknown version.
+  release is unknown, such as when neither the wrapper nor the installed
+  distribution directory names a release). Advertises locally installed
+  JDKs through `org.gradle.java.installations.paths` where the build
+  does not specify those paths, so Gradle compile tasks satisfy
+  toolchain requests: as a system property (`-D`) from Gradle 9.2, where
+  the project property is deprecated and would fail a build running with
+  `org.gradle.warning.mode=fail`, and as a project property (`-P`) on
+  older releases and ones of unknown version.
 - **Process lifetime**. Generation, model extraction, retries, nested
   builds and `buildSrc` use `--no-daemon` and
   `-Pkotlin.compiler.execution.strategy=in-process`. Each sync directs
   Gradle to a private daemon registry in the init script's temporary
   directory. If Gradle creates the registry, Vlie runs `--stop --quiet`
   against that registry on the selected JVM before returning, including
-  on failure. Cleanup failure leaves the sync result intact.
+  on failure. Cleanup failure leaves the sync result intact. Verbose
+  invocation messages omit configured Gradle project property values.
 - **Dependency verification (REQ-9762)**. When Gradle 6.2 or newer (or a
   wrapper of unknown release) reports `Dependency verification failed`,
   exits unsuccessfully and writes no model, Vlie checks whether the
@@ -1372,20 +1519,23 @@ drop):
   nested build's timeout or missing JVM ended the sync. A sync that ends
   with `SyncError::InvalidModel` removes the raw models of its attempt,
   so the next sync runs Gradle again instead of recovering a model that
-  was rejected. Without `--resync`, a `sync-output.json` that parses is
-  recovered without running Gradle; one that doesn't parse is removed
-  and Gradle runs. Under `--resync` it is removed unread. If Gradle
-  exits non-zero after writing a valid model (for example, deprecation
-  warnings promoted to errors), `sync_gradle` warns and keeps the model;
-  if it exits non-zero leaving an unparseable `sync-output.json`, the
-  corrupt file is removed and the Gradle/network error stands. A failed
-  run reads no output an earlier run left, because the stale file is
-  removed before the run. A recovered or salvaged model goes through the
-  same post-processing as a clean one and gains a `failed_builds` entry
-  with `path` `.`: the error lines of the failed run, or for a recovered
-  model a note that it came from an interrupted sync and that
-  `vlie sync --resync` rebuilds it, so neither is ever complete
-  (REQ-8698).
+  was rejected. Without `--resync`, a `sync-output.json` that passes
+  decoding and model validation is recovered without running Gradle when
+  any persisted generation sidecar also decodes. A malformed or invalid
+  model or malformed sidecar causes both files to be removed and Gradle
+  to run. Read errors are reported as I/O errors. Under `--resync` both
+  files are removed unread. If Gradle exits non-zero after writing a
+  valid model (for example, deprecation warnings promoted to errors),
+  `sync_gradle` warns and keeps the model; if it exits non-zero leaving
+  an unparseable `sync-output.json`, the corrupt file is removed and the
+  Gradle/network error stands. A failed run reads no output an earlier
+  run left, because the stale file is removed before the run. A new run
+  record is written only after that removal succeeds. A recovered or
+  salvaged model goes through the same post-processing as a clean one
+  and gains a `failed_builds` entry with `path` `.`: the error lines of
+  the failed run, or for a recovered model a note that it came from an
+  interrupted sync and that `vlie sync --resync` rebuilds it, so neither
+  is ever complete (REQ-8698).
 - Recovery requires a matching recorded request and build-file digests.
   A resync always reruns Gradle.
 - **Source generation (`vlieGenerate`)**: Runs before `vlieProjectModel`
@@ -1405,22 +1555,25 @@ drop):
   producers of each source set's source directory sets (all sources,
   Java, resources, and Groovy, Kotlin and Scala where present)
   separately, falling back to one entry at a time, read from Gradle's
-  source directory set, when a set fails to resolve. A generator that
-  cannot be created or resolved drops its own output (the whole set's
-  where Gradle exposes no entry list), and the init script writes it to
-  standard error as `vlie-generator-warning:` with the project path and
-  the task or source set name. When the Java compile task's
-  prerequisites cannot be resolved together, its `dependsOn` entries are
-  resolved one at a time and each failure is written the same way; a
-  prerequisite declared only as a task input is then not run for it. A
-  compile task that depends on a broken generator, in its own project or
-  another, fails Gradle's planning of the whole run before any task
-  executes, so the sync reruns generation with `--exclude-task` for the
-  task Gradle names, at most 16 times in one run. That compile task, and
-  so its annotation processors or compiler, produces no output, while
-  the other collected generators run. The sync reports each warning
-  once, whether or not the generation run succeeds, because Gradle's
-  quiet mode hides its own logging.
+  source directory set, when a set fails to resolve. Explicit
+  depth-first worklists track visited source entries and prerequisite
+  tasks by identity, keeping dependency order through shared or cyclic
+  graphs. A generator that cannot be created or resolved drops its own
+  output (the whole set's where Gradle exposes no entry list), and the
+  init script writes it to standard error as `vlie-generator-warning:`
+  with the project path and the task or source set name. When the Java
+  compile task's prerequisites cannot be resolved together, its
+  `dependsOn` entries are resolved one at a time and each failure is
+  written the same way; a prerequisite declared only as a task input is
+  then not run for it. A compile task that depends on a broken
+  generator, in its own project or another, fails Gradle's planning of
+  the whole run before any task executes, so the sync reruns generation
+  with `--exclude-task` for the absolute task path Gradle names, at most
+  16 times in one run. That compile task, and so its annotation
+  processors or compiler, produces no output, while the other collected
+  generators run. The sync reports each warning once, whether or not the
+  generation run succeeds, because Gradle's quiet mode hides its own
+  logging.
 - **Model extraction (`vlieProjectModel`)**: The same invocation first
   schedules `vliePrepareClasspath`, which walks Kotlin compilation
   library collections to find direct producers of task-backed providers,
@@ -1439,16 +1592,32 @@ drop):
   succeeds. Model extraction runs serially (`--no-parallel`) on
   `rootProject` only, modeling every source-bearing or bytecode-bearing
   subproject rather than subsetting at sync time so `vlie check` indexes
-  the whole tree. Scalability comes from deduplicating every JAR and
-  class directory once in `jar_pool` (keyed by absolute path via
-  `internJar`, REQ-8701) and skipping external classpath resolution for
-  modules with no source roots, no existing unanalyzed compiler output,
-  and no source-bearing compile task writing a declared unanalyzed
-  output (recomputed fresh on every sync while keeping those modules and
-  their `module_deps`, REQ-8702). Parallel subproject resolution is
-  avoided because Gradle's cross-project configuration locks serialize
-  or fail (`"was attempted without an exclusive lock"`). Source sets
-  resolve leniently via `lenientConfiguration.getArtifacts` and
+  the whole tree. A build-scoped index records declared source-set class
+  directories and archives, selected Kotlin and Android variant outputs,
+  and build-directory owners. Artifact ownership uses exact normalized
+  paths and then the nearest variant directory ancestor. Missing outputs
+  without a declared writer use the deepest containing build directory,
+  retaining every project sharing it. Standard source-set edges use a
+  reverse index keyed by normalized absolute output paths, ordered by
+  the producer's source-set order, including shared outputs. Each source
+  set's compiler outputs are read once for indexing. Scalability also
+  comes from deduplicating every JAR and class directory once in
+  `jar_pool` (keyed by absolute path via `internJar`, REQ-8701) and
+  skipping artifact resolution for standard-source-set modules with no
+  source roots, no existing unanalyzed compiler output, and no
+  source-bearing compile task writing a declared unanalyzed output.
+  These modules keep their `module_deps` through the resolution result's
+  project components and selected variants (REQ-8702). A variant's
+  declared outgoing artifacts are matched to the output index;
+  source-set variant names and declared project dependencies supply
+  edges when older Gradle releases expose less metadata. This path does
+  not resolve consumer artifact views, task classpaths, processor paths,
+  or detached source attachment configurations. Source-bearing and
+  bytecode-bearing modules resolve their compile classpaths and source
+  attachments. Parallel subproject resolution is avoided because
+  Gradle's cross-project configuration locks serialize or fail
+  (`"was attempted without an exclusive lock"`). Source sets resolve
+  leniently via `lenientConfiguration.getArtifacts` and
   `conf.incoming.artifactView { it.lenient = true }` inside `catch`
   blocks so a single failing artifact transform or subproject does not
   forfeit the entire project's classpath, and each branch resolves
@@ -1462,24 +1631,34 @@ drop):
   configurations: `annotationProcessor` and the processor configuration
   of every other source set recorded as a compilation, which also
   resolve leniently, the compile task keeping the processors that
-  resolved on its processor path. A compile task's classpath that fails
-  to read whole, whether the source set's own or one the build replaced
-  it with, is read part by part: configurations resolve leniently;
-  composite and callable parts are unwrapped; and the other parts, such
+  resolved on its processor path. A compile task's classpath, whether
+  the source set's own or one the build replaced it with, is read part
+  by part: configurations resolve leniently; composite and callable
+  parts are unwrapped using an explicit worklist; and other parts, such
   as `main`'s output for `test`, stay. The init script looks up the
   internal filter and subtraction wrapper types at runtime and unwraps
   those types when present, applying the filter or subtraction to the
-  resolved files. A selected artifact view is read through Gradle's
-  resolution-backed collection and artifact visitor where available,
-  preserving the selection, component coordinates, and partial results.
-  On releases that lack those types, the script uses the generic file
-  collection read. A part that still can't be read is named as
-  `unreadable classpath part <part>`. Kotlin libraries retain the
-  resolved entries and mark the classpath incomplete. A Java compile
-  task whose ordered classpath cannot be read records no `classpath`, so
-  the compilation takes the module's resolved dependencies. An Android
-  Java compilation whose classpath fails to read falls back to the
-  selected variant's `<variant>CompileClasspath`,
+  resolved files. Each configurable file collection supplies the
+  resolver for its raw paths, including paths from deferred entries.
+  Nested configurable collections supply their own resolvers. The
+  worklist preserves encounter order and visits shared entries once per
+  resolver and result context. Filters and subtraction operands have
+  distinct result contexts. A cycle is reported as an unreadable part
+  and readable siblings are retained. The result distinguishes whether
+  the collection was readable from whether every artifact resolved. A
+  readable but incomplete configuration keeps its resolved file order. A
+  selected artifact view is read through Gradle's resolution-backed
+  collection and artifact visitor where available, preserving the
+  selection, component coordinates, and partial results. On releases
+  that lack those types, the script uses the generic file collection
+  read. An optional type which exists but cannot be loaded is recorded
+  against the source set that reads the classpath. A part that still
+  can't be read is named as `unreadable classpath part <part>`. Kotlin
+  libraries retain the resolved entries and mark the classpath
+  incomplete. A Java compile task whose ordered classpath cannot be read
+  records no `classpath`, so the compilation takes the module's resolved
+  dependencies. An Android Java compilation whose classpath fails to
+  read falls back to the selected variant's `<variant>CompileClasspath`,
   `<variant>UnitTestCompileClasspath` or
   `<variant>AndroidTestCompileClasspath` configuration, and reports the
   failure as `<source set> classpath` when that configuration is absent.
@@ -1488,27 +1667,30 @@ drop):
   their associated source sets. A module without source roots resolves
   and reports the compile classpaths of its source sets with existing
   unanalyzed compiler outputs or source-bearing compile tasks writing
-  declared unanalyzed outputs. Other source sets in that module are read
-  only for module edges. A Kotlin target, source set or compilation
-  whose reading throws is reported as
+  declared unanalyzed outputs. The other source sets contribute module
+  edges without pooled classpath entries. A Kotlin target, source set or
+  compilation whose reading throws is reported as
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
-  The init script collects each module's `unresolvedModuleDependencies`,
-  the failures of the lenient artifact view, classpath and
-  processor-path files and directories that do not exist, exported API
-  variant (`apiElements` / `jvmApiElements`) resolution failures
-  (recorded under `exportedApi` and setting
-  `exported_classpath_incomplete: true` without marking the producer's
-  own `main` or `jvmMain` compilation incomplete), and the exceptions
-  caught while it reads a source set's configurations, compile
-  classpath, processor path and compile arguments; an exception already
-  explained by another entry for the source set adds none. A missing
-  file that a source set of this build writes is the unbuilt output of
-  the project recorded as writing it, wherever it writes it; any other
-  missing file under a build directory of a project of this build
-  belongs to the project with the deepest such directory. It is not
-  reported when that project is the consumer or has source roots other
-  than resources. For another project without them, it is reported as
-  `unbuilt output of source-less project <path>: <file>` when no
+  Optional properties absent from a Gradle or Kotlin model are silent.
+  When an existing getter or its provider throws, the script records the
+  property and its cause for the reading compilation (or the module when
+  the read concerns the entire Kotlin extension). The init script
+  collects each module's `unresolvedModuleDependencies`, the failures of
+  the lenient artifact view, classpath and processor-path files and
+  directories that do not exist, exported API variant (`apiElements` /
+  `jvmApiElements`) resolution failures (recorded under `exportedApi`
+  and setting `exported_classpath_incomplete: true` without marking the
+  producer's own `main` or `jvmMain` compilation incomplete), and the
+  exceptions caught while it reads a source set's configurations,
+  compile classpath, processor path and compile arguments; an exception
+  already explained by another entry for the source set adds none. A
+  missing file that a source set of this build writes is the unbuilt
+  output of the project recorded as writing it, wherever it writes it;
+  any other missing file under a build directory of a project of this
+  build belongs to the project with the deepest such directory. It is
+  not reported when that project is the consumer or has source roots
+  other than resources. For another project without them, it is reported
+  as `unbuilt output of source-less project <path>: <file>` when no
   compilation provides its declarations. A missing source-set archive
   whose owning compilation has an existing unanalyzed compiler output
   directory is represented by that compilation. A source-less project's
@@ -1537,11 +1719,13 @@ drop):
   edges. Each such compilation records:
 - Source roots, Ant excludes uniting `sourceSets.<name>.java.excludes`
   with `<compileJavaTask>.excludes` (REQ-9903), and generated-source
-  directories (including `-s` overrides and
-  `generatedSourceOutputDirectory`).
-- Per-compilation `javac` arguments assembled by the single
-  `vlieJavacArgs` builder (which `-s` also reads): appends `-target`
-  from `targetCompatibility` when no `--release` is set alongside
+  directories (including the last `-s` option, scanned with javac
+  option-operand grammar, and `generatedSourceOutputDirectory`).
+- Per-compilation `javac` arguments assembled by `vlieJavacArgs`: builds
+  on `vlieJavacBaseArgs`, which appends `-target` from
+  `targetCompatibility` when no `--release` is set. Generated-root
+  discovery reads the last `-s` from those base arguments without
+  resolving processor artifacts. The full builder appends
   `-processorpath <asPath>` (or `-proc:none` when empty) inside
   `CompilationConfig::java_compiler_args` (rather than a separate typed
   `processor_path` field) so `vlie-workspace`, `vlie-analysis`, and
@@ -1586,8 +1770,9 @@ drop):
   such as a sibling source set's output, kept; a part that can be
   neither read nor taken apart leaves the compilation without an ordered
   classpath), `depends_on` (a compilation edge to a sibling whose output
-  is on the compile classpath, the `--module-path` or the
-  `--patch-module` of its compile task, plus an edge for each
+  is on the compile classpath, the `--module-path` (or `-p`) or the
+  `--patch-module` of its compile task, interpreting option operands
+  according to the javac argument grammar, plus an edge for each
   compilation of its own project that the compilation's compile
   classpath configuration declares a dependency on, whether or not the
   resolved classpath could be read: `main` for a plain
@@ -1614,7 +1799,11 @@ drop):
   `depends_on` when `main` exists), and KMP Android host and device test
   compilations receive their `associatedCompilations` default source
   sets in `friend_compilations`.
-- **Post-processing**: Syncs and merges `buildSrc` when present, strips
+- **Post-processing**: Syncs and merges `buildSrc` when present. Its
+  model uses the same scoped reader as other Gradle models. A failed run
+  that writes a valid model keeps it and records the failure under
+  `buildSrc`. A run that writes no usable model preserves the outer
+  modules and records the failure under the same path. Sync strips
   Gradle's `generated-sources/kotlin-dsl` accessor roots, and drops
   stray class-name operands from `java_compiler_args` for
   non-command-line compiles (REQ-6948).
@@ -1629,23 +1818,29 @@ remain running between syncs. Otherwise it locates `mvnw`/`mvnw.cmd`
 (`mvnw.cmd` first on Windows, `mvnw` first elsewhere, with Windows
 verbatim prefixes stripped from resolved wrapper paths) or `mvn` on
 `PATH`. Every selected launcher uses the same goals, repository
-fallback, and flags. Maven Daemon additionally receives `--serial` and
-`--raw-streams` to preserve Maven's sequential execution and output
-format. All launchers use batch mode (`-B`, preventing Maven 3.9 from
-writing ANSI color codes into `.vlie/dependencies.txt`), passing `-o`
-under `--offline` (REQ-9514) and `-Dmaven.build.cache.enabled=false`. It
-canonicalizes the workspace root with Windows verbatim prefixes stripped
-and resolves the longest existing ancestor of each reactor module's
-directory and build directory (and of `reactor_member` entries on
-fallback) before filtering reactor membership and computing
-`/`-separated module paths, so Windows verbatim paths, 8.3 short paths,
-and symlinked checkouts match uniformly. Maven sync never runs the
-`install` phase. Maven writes downloaded dependencies to `~/.m2`, and an
-opted-in daemon also maintains its registry and logs. Passing `compile`
-with `-Dmaven.main.skip=true` lets Maven's reactor resolve siblings to
-`target/classes` (which `reactor_member` maps to `module_deps`; a module
-needing a sibling's packaged or shaded JAR resolves the class directory
-instead):
+fallback, and flags. The repository fallback passes a
+`-Dmaven.repo.local` under the user cache when the local repository of
+the settings Maven reads can't be written, unless `MAVEN_OPTS`,
+`MAVEN_ARGS`, or the `maven.config` or `jvm.config` of the nearest
+`.mvn` directory at or above the root sets `maven.repo.local`. Those
+settings are the files that `-s` and `-gs` in that `maven.config` name,
+else the user's `~/.m2/settings.xml`. Maven Daemon additionally receives
+`--serial` and `--raw-streams` to preserve Maven's sequential execution
+and output format. All launchers use batch mode (`-B`, preventing Maven
+3.9 from writing ANSI color codes into `.vlie/dependencies.txt`),
+passing `-o` under `--offline` (REQ-9514) and
+`-Dmaven.build.cache.enabled=false`. It canonicalizes the workspace root
+with Windows verbatim prefixes stripped and resolves the longest
+existing ancestor of each reactor module's directory and build directory
+(and of `reactor_member` entries on fallback) before filtering reactor
+membership and computing `/`-separated module paths, so Windows verbatim
+paths, 8.3 short paths, and symlinked checkouts match uniformly. Maven
+sync never runs the `install` phase. Maven writes downloaded
+dependencies to `~/.m2`, and an opted-in daemon also maintains its
+registry and logs. Passing `compile` with `-Dmaven.main.skip=true` lets
+Maven's reactor resolve siblings to `target/classes` (which
+`reactor_member` maps to `module_deps`; a module needing a sibling's
+packaged or shaded JAR resolves the class directory instead):
 
 - **Single-pass model run**: Runs `help:effective-pom`, a lifecycle
   phase chosen as below, then `dependency:tree` and
@@ -2015,16 +2210,16 @@ resolved compiler inputs through the aspect.
   `BuildSystem::Bazel`) when no Gradle or Maven descriptor is present,
   or explicitly via `--build-system bazel` or `sync_bazel`. Build-file
   staleness hashing (`sync/hashes.rs`, `sync/build_inputs.rs`) tracks
-  `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`, `WORKSPACE.bazel`,
-  `BUILD`, `BUILD.bazel`, `*.bzl`, `.bazelrc`, and `.bazelversion`
-  across all packages (including under `src/`, `build/`, `out/`, and
-  `target/`), and prunes `bazel-bin`, `bazel-out`, `bazel-testlogs`, and
-  `bazel-genfiles` (while symlinks such as `bazel-<workspace>` are
-  skipped by the non-link-following walk). `freshness::ROOT_DESCRIPTORS`
-  includes `MODULE.bazel`, `WORKSPACE.bazel`, and `WORKSPACE` as
-  stale-model anchors when every change is a removal. Bazel sync skips
-  nested Gradle/Maven build discovery (`sync/nested.rs`) and clears any
-  stale `.vlie/captured.json` left by an earlier Maven or Gradle sync
+  the Bazel files of the build-input table (`hashes/names.rs`) and the
+  options files a `.bazelrc` imports across all packages (including
+  under `src/`, `build/`, `out/`, and `target/`), and prunes
+  `bazel-bin`, `bazel-out`, `bazel-testlogs`, and `bazel-genfiles`
+  (while symlinks such as `bazel-<workspace>` are skipped by the
+  non-link-following walk). `freshness::ROOT_DESCRIPTORS` includes
+  `MODULE.bazel`, `WORKSPACE.bazel`, and `WORKSPACE` as stale-model
+  anchors when every change is a removal. Bazel sync skips nested
+  Gradle/Maven build discovery (`sync/nested.rs`) and clears any stale
+  `.vlie/captured.json` left by an earlier Maven or Gradle sync
   (`sync/capture_policy.rs`).
 - **Launcher, version selection, and offline caching**: `sync/bazel.rs`
   locates `bazel` or `bazelisk` on `PATH` (returning
@@ -2215,9 +2410,20 @@ or excluding them from the workspace (which breaks cross-references and
 REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
 
 - Includes Gradle `includeBuild` targets reported by the init script
-  (handling Gradle sibling builds).
+  (handling Gradle sibling builds). Each is a Gradle build, also without
+  a settings file of its own. An included build is found once however
+  its path is spelled, and a path that leads back to the root names
+  none.
 - Includes builds of a different tool than the outer build in any outer
-  module directory or one level below the root.
+  module directory or one level below the root. A `pom.xml` in the
+  directory of a module the outer Gradle build itself builds, one with a
+  build script of its own or with source roots, makes no nested Maven
+  build, as in a project either tool can build.
+- `nested_builds` decides the tool of each nested build from its own
+  files, and `build_nested_model` syncs it with that tool.
+  `--build-system` names the tool of the outermost build alone.
+- Builds that include each other are each synced and merged once: a
+  build that includes one whose sync is under way merges nothing for it.
 - Includes standalone Maven reactor roots one level below a Maven
   project root (such as Guava's `android/`, REQ-9901) guarded by four
   checks in `nested_build_roots` / `is_maven_reactor_root`: requiring
@@ -2258,28 +2464,56 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   the outermost build's model decides that a path leaves the project.
   Before the outermost model is published, `confine_to_root` drops each
   module, source root, module dependency, and classpath reference that
-  still climbs above the project root, and sync reports what it drops
-  with a warning naming the module and path. A `failed_builds` entry
-  stays even when its path climbs above the root, as the record of a
-  build that didn't sync (REQ-7067). A nested module whose ID an outer
-  module with the same path already holds merges once; one whose ID a
-  module at another path holds is left out with a warning. `merge_build`
-  offsets `jar_pool` indices, replaces outer modules under `<rel>`, and
-  combines `module_edges_complete`. Failed nested syncs preserve the
-  outer model, mark outer compilations whose module directory or source
-  roots lie inside the failed nested build `classpath_incomplete: true`,
-  and append a `FailedBuild` entry to `failed_builds` recording the
-  build's root-relative `path` (rebased across recursive nested merges)
-  and the first 20 lines of the build tool's error (REQ-7067).
+  still climbs above the project root, and each module and source root
+  at an absolute path outside it, and sync reports what it drops with a
+  warning naming the module and path. A path that starts with `/`, `\`
+  or a drive is absolute on every system. A classpath reference to a
+  module that no build supplies is dropped as well, with a warning, and
+  marks that classpath incomplete, as is one to a compilation of a
+  replaced module that the nested module of the same ID doesn't have. A
+  friend that names no compilation of the model is dropped. A
+  `failed_builds` entry stays even when its path climbs above the root,
+  as the record of a build that didn't sync (REQ-7067). A nested module
+  whose ID an outer module with the same path already holds merges once;
+  one whose ID a module at another path holds is left out with a
+  warning. `merge_build` adds each archive of the nested `jar_pool` to
+  the outer one once, by path and ID, and renumbers the references to
+  it, and combines `module_edges_complete`. It replaces an outer module
+  under `<rel>` that the nested build models as well: one in the
+  directory of a nested module, or one whose source roots, resources
+  aside, the nested build all compiles. An outer module under `<rel>`
+  that the nested build doesn't model stays, as a Gradle module inside a
+  Maven reactor's directory does. A build that failed is in
+  `failed_builds` once with the same error, however many builds include
+  it. Failed nested syncs preserve the outer model, mark outer
+  compilations whose module directory or source roots lie inside the
+  failed nested build `classpath_incomplete: true`, and append a
+  `FailedBuild` entry to `failed_builds` recording the build's
+  root-relative `path` (rebased across recursive nested merges) and the
+  first 20 lines of the build tool's error (REQ-7067).
 - When the outer build owns all roots of a nested compilation and both
-  views match in classpath, compiler options, platform, and model
-  completeness (`incomplete_compilations`), the merge redirects an
-  ordinary dependency on it to the outer compilation's classpath entry;
-  views with differing completeness are preserved as distinct
-  compilation views (REQ-9906). Friend and refinement edges name local
-  compilations only. The merge drops edges to removed siblings and
-  preserves edges to surviving siblings, including source sets declared
-  without roots.
+  views match in classpath, `javac` options, JDK, target platform, and
+  model completeness (`incomplete_compilations`), and for Kotlin roots
+  also in `kotlinc` arguments, Kotlin versions and compiler plugins, the
+  merge redirects an ordinary dependency on it to the outer
+  compilation's classpath entry; any difference keeps the nested
+  compilation as a view of its own (REQ-9906), and so does a dependency
+  or refinement edge to another compilation. A directory declared as a
+  root of two languages goes to the outer build only when it owns both.
+  A borrowed root adds a module dependency for each scope that reads it.
+  A friend edge to a removed sibling becomes a
+  `friend_module_compilations` edge to each outer owner. A source set
+  that another one refines keeps its roots, because a refinement edge
+  names only a source set of its own module. Edges to surviving siblings
+  stay, including those to source sets declared without roots. A
+  compilation that takes its dependencies by scope gets module edges
+  alone, so its archives stay visible.
+- A nested Maven module declares its own POM's dependencies and those of
+  the local parents it inherits. A POM at `relativePath` is the parent
+  only when no coordinate `<parent>` states differs from its own, and an
+  empty `relativePath` names none on disk. A dependency the module
+  declares replaces the inherited one with the same group, artifact,
+  type and classifier, so a module can narrow its scope.
 - When an outer Gradle build encloses a nested Maven build,
   `wire_nested_maven_to_outer_gradle`
   (`crates/vlie-project/src/sync/nested/wire.rs`) wires direct and
@@ -2450,7 +2684,7 @@ on its own threads and polls it against the sync's timeout.
 
 | Failure                               | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No Maven, Gradle, or Bazel build      | Returns `SyncError::NoBuild` (`no Maven, Gradle, or Bazel build found`) and writes no model (REQ-8704).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| No Maven, Gradle, or Bazel build      | Returns `SyncError::NoBuild` (`no Maven, Gradle, or Bazel build found`), which says to run Vlie on the directory that holds the build files, and writes no model (REQ-8704).                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Wrapper / tool missing                | Returns `SyncError::NoGradle`, which says to run `gradle wrapper` in the project to add a wrapper or to install Gradle, `SyncError::NoMaven`, which says to install Maven and put `mvn` on `PATH` or to add the Maven wrapper, or `SyncError::NoBazel`, which says to install Bazel or Bazelisk and put `bazel` or `bazelisk` on `PATH` (REQ-1141).                                                                                                                                                                                                                                                                                       |
 | Wrapper not executable (Unix)         | `tool::ensure_executable` sets the wrapper's executable bit wherever it is readable, warns that it did, and the sync runs it (REQ-1139); a wrapper whose mode can't be read or set fails with `SyncError::WrapperNotExecutable`, naming the path, the reason and `chmod +x`.                                                                                                                                                                                                                                                                                                                                                              |
 | Build tool exceeds its timeout        | `tool::run` kills the tool, waits for it, and returns `SyncError::Timeout` (`Gradle did not finish within N s and was killed`, likewise for Maven and Bazel); the sync ends and writes no model, whether the tool ran the root build or a nested one (REQ-1130).                                                                                                                                                                                                                                                                                                                                                                          |
@@ -2458,7 +2692,7 @@ on its own threads and polls it against the sync's timeout.
 | Download failure                      | A failed run whose output reports a download failure (among them an offline-mode resolution miss, including Maven's unresolved goal prefix under `--offline`) returns `SyncError::Download` with its kind, host, settings file, and line. An unreachable host or an offline cache miss suggests `vlie sync --offline` or building the project once, or under `--offline` building it once online; a run that still produced a model warns with the same text (REQ-1140).                                                                                                                                                                  |
 | Build script / tool error             | Gradle returns `SyncError::GradleFailed`, Maven `SyncError::MavenFailed`, and Bazel `SyncError::BazelFailed`, each with the first relevant lines of the tool's output, at most 20 (`tool::ERROR_LINES`): Gradle's `* Where:` and `* What went wrong:` blocks up to `* Try:`, `* Exception is:` or `BUILD FAILED`; Maven's `[ERROR]` lines without their help links and boilerplate; Bazel's `ERROR:` and `FATAL:` lines; else the first non-empty lines (REQ-1142). The same lines fill the `failed_builds` entry of a failed run; the lines naming unresolved Gradle dependencies are Vlie's own, one per module, and are not truncated. |
 | Partial module / nested-build failure | Gradle lenient resolution and Maven `-fn` keep successful modules; a Gradle run that fails after writing its model keeps it with a `failed_builds` entry for `.`; dependencies Gradle's lenient resolution leaves out are named, one line per module, in that same entry; failed nested builds warn and append to `failed_builds` (REQ-1129, REQ-7067).                                                                                                                                                                                                                                                                                   |
-| Interrupted earlier run               | Gradle recovers a parsing `.vlie/sync-output.json` as an incomplete model; `--resync` discards it (REQ-8698).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Built model breaks a rule             | The sync fails with `SyncError::InvalidModel` naming the rule and module, writes no `.vlie/project.json`, and removes the attempt's raw models (REQ-1127).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Interrupted earlier run               | Gradle recovers a valid `.vlie/sync-output.json` with a decodable generation sidecar when present as an incomplete model; a malformed or invalid model or malformed sidecar is discarded and Gradle runs. `--resync` discards both (REQ-8698).                                                                                                                                                                                                                                                                                                                                                                                            |
+| Built model breaks a rule             | The sync fails with `SyncError::InvalidModel` naming the rule, the module, and the value that breaks it, writes no `.vlie/project.json`, and removes the attempt's raw models (REQ-1127).                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Invalid or newer `project.json`       | `load_project_config` returns `ProjectConfigError` for a model that can't be read, parsed or validated, and loads a newer schema's known fields (REQ-1127).                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Missing dependency JAR                | `DepResolver::find_all_jars` logs `Warning: JAR not found: <path>` and skips it (REQ-8661).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Missing dependency JAR                | `resolve_classpath` leaves the archive out and returns it in `unresolved`, and the caller warns `JAR not found: <path>` (REQ-8661).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |

@@ -1,0 +1,33 @@
+## Source
+//! cst: full
+// ===== file: m/module-info.java =====
+package 1 1 1;
+module m {}
+
+## CST Full
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    ERROR
+      WHITESPACE " "
+      INT_LITERAL "1"
+      WHITESPACE " "
+      INT_LITERAL "1"
+      WHITESPACE " "
+      INT_LITERAL "1"
+    SEMICOLON ";"
+  MODULE_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 1)
+J01016 JExpectedQualifiedName 7..7

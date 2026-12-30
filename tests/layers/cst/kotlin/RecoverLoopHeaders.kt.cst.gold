@@ -1,0 +1,191 @@
+## Source
+fun loops(list: List<Int>, flag: Boolean) {
+    for (x) { println(1) }
+    for i in list { println(i) }
+    for (i in ) { }
+    while flag { println(2) }
+    do { println(3) }
+    val kept = 4
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "loops"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "list"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Int"
+            GT ">"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "flag"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Boolean"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "x"
+        ERROR
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "println"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_LITERAL_EXPR
+                  INT_LITERAL "1"
+              R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        ERROR
+        KT_IN_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "i"
+          WHITESPACE " "
+          KT_IN_KW "in"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "list"
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_BLOCK
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "println"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    KT_VALUE_ARG
+                      KT_NAME_EXPR
+                        KT_NAME_REF
+                          IDENT "i"
+                    R_PAREN ")"
+              WHITESPACE " "
+              R_BRACE "}"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "i"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        ERROR
+        WHITESPACE " "
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          R_BRACE "}"
+      KT_WHILE_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_WHILE_KW "while"
+        ERROR
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "flag"
+          KT_LAMBDA_EXPR
+            WHITESPACE " "
+            L_BRACE "{"
+            KT_BLOCK
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "println"
+                KT_VALUE_ARG_LIST
+                  L_PAREN "("
+                  KT_VALUE_ARG
+                    KT_LITERAL_EXPR
+                      INT_LITERAL "2"
+                  R_PAREN ")"
+            WHITESPACE " "
+            R_BRACE "}"
+      KT_DO_WHILE_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_DO_KW "do"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "println"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_LITERAL_EXPR
+                  INT_LITERAL "3"
+              R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "kept"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "4"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

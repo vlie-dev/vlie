@@ -34,13 +34,24 @@ use vlie_common::{ContentHash, FixtureFile};
 /// JAR name order. Fails when the JDK has no `javac` or `jar`, or when
 /// either fails.
 pub fn build_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::JarEntry>, String> {
+    build_jars_with_jdk(files, None)
+}
+
+/// Compile module-path fixtures with the selected JDK, if any.
+pub(super) fn build_jars_with_jdk(
+    files: &[FixtureFile],
+    selected: Option<&Path>,
+) -> Result<Vec<vlie_salsa::JarEntry>, String> {
     // Each JAR compiles after the fixture JARs it requires, with them on its
     // module path, as the verdict command compiles them.
     let jars = vlie_common::module_path_jars(files);
     if jars.is_empty() {
         return Ok(Vec::new());
     }
-    let home = jdk_home().ok_or("no JDK found to compile the fixture's module path JARs")?;
+    let home = selected
+        .map(Path::to_path_buf)
+        .or_else(jdk_home)
+        .ok_or("no JDK found to compile the fixture's module path JARs")?;
     let mut built: Vec<vlie_salsa::JarEntry> = Vec::new();
     for (name, files) in jars {
         let entry = build_jar(&home, Role::ModulePath, name, &files, &built)?;
@@ -152,11 +163,22 @@ fn repair_class_file(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// order, which the harness puts on the classpath and leaves off the module
 /// path, as the verdict command puts them on javac's class path.
 pub fn build_class_path_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::JarEntry>, String> {
+    build_class_path_jars_with_jdk(files, None)
+}
+
+/// Compile classpath fixtures with the selected JDK, if any.
+pub(super) fn build_class_path_jars_with_jdk(
+    files: &[FixtureFile],
+    selected: Option<&Path>,
+) -> Result<Vec<vlie_salsa::JarEntry>, String> {
     let jars = vlie_common::class_path_jars(files);
     if jars.is_empty() {
         return Ok(Vec::new());
     }
-    let home = jdk_home().ok_or("no JDK found to compile the fixture's class path JARs")?;
+    let home = selected
+        .map(Path::to_path_buf)
+        .or_else(jdk_home)
+        .ok_or("no JDK found to compile the fixture's class path JARs")?;
     jars.into_iter()
         .map(|(name, files)| build_jar(&home, Role::ClassPath, name, &files, &[]))
         .collect()
@@ -169,11 +191,22 @@ pub fn build_class_path_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::Ja
 pub fn build_patch_archives(
     files: &[FixtureFile],
 ) -> Result<Vec<(String, vlie_salsa::JarEntry)>, String> {
+    build_patch_archives_with_jdk(files, None)
+}
+
+/// Compile patch archives with the selected JDK, if any.
+pub(super) fn build_patch_archives_with_jdk(
+    files: &[FixtureFile],
+    selected: Option<&Path>,
+) -> Result<Vec<(String, vlie_salsa::JarEntry)>, String> {
     let archives = vlie_common::patch_archives(files);
     if archives.is_empty() {
         return Ok(Vec::new());
     }
-    let home = jdk_home().ok_or("no JDK found to compile the fixture's patch archives")?;
+    let home = selected
+        .map(Path::to_path_buf)
+        .or_else(jdk_home)
+        .ok_or("no JDK found to compile the fixture's patch archives")?;
     archives
         .into_iter()
         .map(|(module, files)| {
@@ -204,7 +237,7 @@ impl Role {
 }
 
 /// The detected JDK's home, the directory above its `lib/modules` image.
-fn jdk_home() -> Option<PathBuf> {
+pub(super) fn jdk_home() -> Option<PathBuf> {
     let jdk = vlie_stubs::detect_jdk();
     let image = jdk.path()?;
     Some(image.parent()?.parent()?.to_path_buf())

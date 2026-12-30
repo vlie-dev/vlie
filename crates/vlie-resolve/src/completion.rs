@@ -165,15 +165,37 @@ pub fn local_named_in_force<'db>(
     name: &str,
     is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Option<BindingId<'db>> {
+    local_named_in_force_matching(db, fim, func, bwsm, scope, name, is_enhanced, &|_| true)
+}
+
+/// Like [`local_named_in_force`], keeping only bindings for which `accepts`
+/// returns `true`. A rejected nearer binding does not stop the walk outward to
+/// an accepted outer binding of the same name.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "matches local_named_in_force with one caller predicate"
+)]
+pub fn local_named_in_force_matching<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
+    accepts: &dyn Fn(BindingId<'db>) -> bool,
+) -> Option<BindingId<'db>> {
     bwsm.scopes
         .variables_named(scope, name)
-        .find(|&(declaring, _)| {
-            bwsm.scopes
-                .get(declaring)
-                .and_then(|data| data.introduced_by.as_ref())
-                .is_none_or(|introduction| {
-                    introduction_in_force(db, fim, func, bwsm, introduction, is_enhanced)
-                })
+        .find(|&(declaring, binding)| {
+            accepts(binding)
+                && bwsm
+                    .scopes
+                    .get(declaring)
+                    .and_then(|data| data.introduced_by.as_ref())
+                    .is_none_or(|introduction| {
+                        introduction_in_force(db, fim, func, bwsm, introduction, is_enhanced)
+                    })
         })
         .map(|(_, binding)| binding)
 }

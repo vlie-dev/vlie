@@ -2,11 +2,11 @@
 class ArrayDeclaratorPattern {
     boolean test(Object value) {
         int fromSwitch = switch (value) {
-            case Long a[] -> 1;
-            case Double a[][] -> 2;
+            case Long[] a -> 1;
+            case Double[][] a -> 2;
             default -> 0;
         };
-        return fromSwitch > 0 || value instanceof Float a[][];
+        return fromSwitch > 0 || value instanceof Float[][] a;
     }
 }
 
@@ -51,10 +51,10 @@ WHITESPACE                  12  "            "
 CASE_KW                      4  "case"
 WHITESPACE                   1  " "
 IDENT                        4  "Long"
-WHITESPACE                   1  " "
-IDENT                        1  "a"
 L_BRACKET                    1  "["
 R_BRACKET                    1  "]"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
 WHITESPACE                   1  " "
 ARROW                        2  "->"
 WHITESPACE                   1  " "
@@ -65,12 +65,12 @@ WHITESPACE                  12  "            "
 CASE_KW                      4  "case"
 WHITESPACE                   1  " "
 IDENT                        6  "Double"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
 WHITESPACE                   1  " "
 IDENT                        1  "a"
-L_BRACKET                    1  "["
-R_BRACKET                    1  "]"
-L_BRACKET                    1  "["
-R_BRACKET                    1  "]"
 WHITESPACE                   1  " "
 ARROW                        2  "->"
 WHITESPACE                   1  " "
@@ -105,12 +105,12 @@ WHITESPACE                   1  " "
 INSTANCEOF_KW               10  "instanceof"
 WHITESPACE                   1  " "
 IDENT                        5  "Float"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
+L_BRACKET                    1  "["
+R_BRACKET                    1  "]"
 WHITESPACE                   1  " "
 IDENT                        1  "a"
-L_BRACKET                    1  "["
-R_BRACKET                    1  "]"
-L_BRACKET                    1  "["
-R_BRACKET                    1  "]"
 SEMICOLON                    1  ";"
 NEWLINE                      1  "\n"
 WHITESPACE                   4  "    "
@@ -180,15 +180,17 @@ SOURCE_FILE
                     WHITESPACE "            "
                     CASE_KW "case"
                     TYPE_PATTERN
-                      CLASS_TYPE
-                        NAME_REF
-                          WHITESPACE " "
-                          IDENT "Long"
+                      ARRAY_TYPE
+                        CLASS_TYPE
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "Long"
+                        DIMENSIONS
+                          L_BRACKET "["
+                          R_BRACKET "]"
                       NAME
                         WHITESPACE " "
                         IDENT "a"
-                      L_BRACKET "["
-                      R_BRACKET "]"
                     WHITESPACE " "
                     ARROW "->"
                     LITERAL_EXPR
@@ -200,17 +202,19 @@ SOURCE_FILE
                     WHITESPACE "            "
                     CASE_KW "case"
                     TYPE_PATTERN
-                      CLASS_TYPE
-                        NAME_REF
-                          WHITESPACE " "
-                          IDENT "Double"
+                      ARRAY_TYPE
+                        CLASS_TYPE
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "Double"
+                        DIMENSIONS
+                          L_BRACKET "["
+                          R_BRACKET "]"
+                          L_BRACKET "["
+                          R_BRACKET "]"
                       NAME
                         WHITESPACE " "
                         IDENT "a"
-                      L_BRACKET "["
-                      R_BRACKET "]"
-                      L_BRACKET "["
-                      R_BRACKET "]"
                     WHITESPACE " "
                     ARROW "->"
                     LITERAL_EXPR
@@ -256,17 +260,19 @@ SOURCE_FILE
                 WHITESPACE " "
                 INSTANCEOF_KW "instanceof"
                 TYPE_PATTERN
-                  CLASS_TYPE
-                    NAME_REF
-                      WHITESPACE " "
-                      IDENT "Float"
+                  ARRAY_TYPE
+                    CLASS_TYPE
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "Float"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                      L_BRACKET "["
+                      R_BRACKET "]"
                   NAME
                     WHITESPACE " "
                     IDENT "a"
-                  L_BRACKET "["
-                  R_BRACKET "]"
-                  L_BRACKET "["
-                  R_BRACKET "]"
             SEMICOLON ";"
           NEWLINE "\n"
           WHITESPACE "    "
@@ -287,8 +293,8 @@ Body {
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 48..60, kind: PARAM })
-    Idx::<Pat<'_>>(1) = Pat::TypeTest(Named { qualifier: [], name: Name("Long"), type_args: [], qualifier_args: [], nullable: Unknown }, binding: Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 122..131, kind: TYPE_PATTERN })
-    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("Double"), type_args: [], qualifier_args: [], nullable: Unknown }, binding: Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 154..167, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(1) = Pat::TypeTest(Array { element: Named { qualifier: [], name: Name("Long"), type_args: [], qualifier_args: [], nullable: Unknown }, nullable: Unknown }, binding: Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 122..131, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(2) = Pat::TypeTest(Array { element: Array { element: Named { qualifier: [], name: Name("Double"), type_args: [], qualifier_args: [], nullable: Unknown }, nullable: Unknown }, nullable: Unknown }, binding: Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 154..167, kind: TYPE_PATTERN })
     Idx::<Pat<'_>>(3) = Pat::Wild @None
     Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 75..209, kind: DECLARATOR })
   ]
@@ -306,7 +312,7 @@ Body {
     Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 238..240, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(7) = Expr::BinaryOp(Idx::<Expr<'_>>(5), Gt, Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 225..240, kind: BINARY_EXPR })
     Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 243..249, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(9) = Expr::TypeCheck(Idx::<Expr<'_>>(8), Named { qualifier: [], name: Name("Float"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: Some(Idx::<Binding<'_>>(4))) @Some(CstPtr { range: 243..272, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::TypeCheck(Idx::<Expr<'_>>(8), Array { element: Array { element: Named { qualifier: [], name: Name("Float"), type_args: [], qualifier_args: [], nullable: Unknown }, nullable: Unknown }, nullable: Unknown }, negated: false, binding: Some(Idx::<Binding<'_>>(4))) @Some(CstPtr { range: 243..272, kind: INSTANCEOF_EXPR })
     Idx::<Expr<'_>>(10) = Expr::BinaryOp(Idx::<Expr<'_>>(7), Or, Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 225..272, kind: BINARY_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Return(value: Idx::<Expr<'_>>(10), target: None) @Some(CstPtr { range: 210..273, kind: RETURN_STMT })
     Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 61..279, kind: BLOCK })
@@ -339,8 +345,8 @@ Scopes {
   238..240    " 0"                  Literal             Int
   225..240    " fromSwitch > 0"     BinaryOp            Boolean
   243..249    " value"              Path                Object!
-  243..272    " value instanceof Float a[][]"  TypeCheck           Boolean
-  225..272    " fromSwitch > 0 || value instanceof Float a[][]"  BinaryOp            Boolean
+  243..272    " value instanceof Float[][] a"  TypeCheck           Boolean
+  225..272    " fromSwitch > 0 || value instanceof Float[][] a"  BinaryOp            Boolean
   210..273    ""                    Return              Nothing
   61..279     " {"                  Block               Unit
 

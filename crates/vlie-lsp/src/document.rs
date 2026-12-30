@@ -426,6 +426,19 @@ impl ServerState {
         let Some(document) = self.open.get_mut(&path) else {
             return;
         };
+        if params.text_document.version <= document.version {
+            crate::window::log_error(
+                &self.client,
+                format!(
+                    "ignored a document change for {} with version {} (current version {}); \
+                     close and reopen the document to resynchronize",
+                    path.display(),
+                    params.text_document.version,
+                    document.version
+                ),
+            );
+            return;
+        }
         let Some(source) = self.workspace.db.lookup_file(document.file) else {
             return;
         };

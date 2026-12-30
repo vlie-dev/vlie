@@ -26,13 +26,20 @@ pub(crate) fn modifier_range(node: &SyntaxNode, name: &str) -> Option<TextRange>
         .map(|t| t.text_range())
 }
 
-/// Whether `node` is an `expect` declaration: it or a declaration around it
-/// carries the modifier, which every nested declaration inherits.
+/// Whether `node` is an `expect` declaration: it or an enclosing classifier
+/// carries the modifier. The inherited status follows member declarations,
+/// never expressions or executable bodies in recovered source.
 pub(super) fn is_expect(node: &SyntaxNode) -> bool {
-    node.ancestors().any(|declaration| {
-        matches!(
-            declaration.kind(),
-            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_PROPERTY_DECL
-        ) && has_modifier(&declaration, "expect")
-    })
+    node.ancestors()
+        .take_while(|ancestor| {
+            matches!(
+                ancestor.kind(),
+                SyntaxKind::KT_CLASS_DECL
+                    | SyntaxKind::KT_OBJECT_DECL
+                    | SyntaxKind::KT_PROPERTY_DECL
+                    | SyntaxKind::KT_CLASS_BODY
+                    | SyntaxKind::KT_ENUM_ENTRY
+            )
+        })
+        .any(|declaration| has_modifier(&declaration, "expect"))
 }

@@ -1,0 +1,15 @@
+## Source
+//! tests: K24002 tail-enters-cycle
+class Chain {
+    constructor(a: Int, b: Int) : this(1) //~ K24002
+    constructor() : this(1) //~ K24002
+    constructor(a: Int) : this() //~ K24002
+    constructor(a: Int, b: Int, c: Int) : this(1, 2) //~ K24002
+}
+
+## Diagnostics
+  (count: 4)
+K24002    KCyclicConstructorDelegation         Cyclic constructor delegation: these constructors delegate to each other. Break the cycle so one constructor delegates to the primary.  3:35..3:42    "this(1)"
+K24002    KCyclicConstructorDelegation         Cyclic constructor delegation: these constructors delegate to each other. Break the cycle so one constructor delegates to the primary.  4:21..4:28    "this(1)"
+K24002    KCyclicConstructorDelegation         Cyclic constructor delegation: these constructors delegate to each other. Break the cycle so one constructor delegates to the primary.  5:27..5:33    "this()"
+K24002    KCyclicConstructorDelegation         Cyclic constructor delegation: these constructors delegate to each other. Break the cycle so one constructor delegates to the primary.  6:43..6:53    "this(1, 2)"

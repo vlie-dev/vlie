@@ -1,21 +1,11 @@
 ## Source
-fun f(p: val foo: String.(suspend () -> Unit) -> Unit = {}
-val bar: ((suspend (Int) -> String)) -> Unit = {}) {}
+val foo: String.(suspend () -> Unit) -> Unit = {}
+val bar: ((suspend (Int) -> String)) -> Unit = {}
 
 ## Diagnostics
-  (count: 3)
-K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:10..1:13    "val"
-K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  1:10..1:13    "val"
-K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  2:1..2:4      "val"
+  (count: 0)
 
 ## Lexer
-KT_FUN_KW                    3  "fun"
-WHITESPACE                   1  " "
-IDENT                        1  "f"
-L_PAREN                      1  "("
-IDENT                        1  "p"
-COLON                        1  ":"
-WHITESPACE                   1  " "
 KT_VAL_KW                    3  "val"
 WHITESPACE                   1  " "
 IDENT                        3  "foo"
@@ -70,158 +60,98 @@ EQ                           1  "="
 WHITESPACE                   1  " "
 L_BRACE                      1  "{"
 R_BRACE                      1  "}"
-R_PAREN                      1  ")"
-WHITESPACE                   1  " "
-L_BRACE                      1  "{"
-R_BRACE                      1  "}"
 NEWLINE                      1  "\n"
 
 ## CST
 KT_SOURCE_FILE
-  KT_FUN_DECL
-    KT_FUN_KW "fun"
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
     KT_NAME
       WHITESPACE " "
-      IDENT "f"
-    KT_PARAM_LIST
-      L_PAREN "("
-      KT_PARAM
-        KT_NAME
-          IDENT "p"
-        COLON ":"
-        ERROR
-      KT_PARAM
-        WHITESPACE " "
-        KT_VAL_KW "val"
-        KT_NAME
+      IDENT "foo"
+    COLON ":"
+    KT_FUNCTION_TYPE
+      KT_USER_TYPE
+        KT_NAME_REF
           WHITESPACE " "
-          IDENT "foo"
-        COLON ":"
-        KT_FUNCTION_TYPE
-          KT_USER_TYPE
-            KT_NAME_REF
+          IDENT "String"
+      DOT "."
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_FUNCTION_TYPE
+            IDENT "suspend"
+            KT_PARAM_LIST
               WHITESPACE " "
-              IDENT "String"
-          DOT "."
-          KT_PARAM_LIST
-            L_PAREN "("
-            KT_PARAM
-              KT_FUNCTION_TYPE
-                IDENT "suspend"
-                KT_PARAM_LIST
-                  WHITESPACE " "
-                  L_PAREN "("
-                  R_PAREN ")"
-                WHITESPACE " "
-                ARROW "->"
-                KT_USER_TYPE
-                  KT_NAME_REF
-                    WHITESPACE " "
-                    IDENT "Unit"
-            R_PAREN ")"
-          WHITESPACE " "
-          ARROW "->"
-          KT_USER_TYPE
-            KT_NAME_REF
-              WHITESPACE " "
-              IDENT "Unit"
-        WHITESPACE " "
-        EQ "="
-        KT_LAMBDA_EXPR
-          WHITESPACE " "
-          L_BRACE "{"
-          KT_BLOCK
-          R_BRACE "}"
-      KT_PARAM
-        NEWLINE "\n"
-        KT_VAL_KW "val"
-        KT_NAME
-          WHITESPACE " "
-          IDENT "bar"
-        COLON ":"
-        KT_FUNCTION_TYPE
-          KT_PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
             WHITESPACE " "
-            L_PAREN "("
-            KT_PARAM
-              KT_PAREN_TYPE
-                L_PAREN "("
-                KT_MODIFIER_LIST
-                  IDENT "suspend"
-                KT_FUNCTION_TYPE
-                  KT_PARAM_LIST
-                    WHITESPACE " "
-                    L_PAREN "("
-                    KT_PARAM
-                      KT_USER_TYPE
-                        KT_NAME_REF
-                          IDENT "Int"
-                    R_PAREN ")"
-                  WHITESPACE " "
-                  ARROW "->"
-                  KT_USER_TYPE
-                    KT_NAME_REF
-                      WHITESPACE " "
-                      IDENT "String"
-                R_PAREN ")"
-            R_PAREN ")"
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Unit"
+        R_PAREN ")"
+      WHITESPACE " "
+      ARROW "->"
+      KT_USER_TYPE
+        KT_NAME_REF
           WHITESPACE " "
-          ARROW "->"
-          KT_USER_TYPE
-            KT_NAME_REF
-              WHITESPACE " "
-              IDENT "Unit"
-        WHITESPACE " "
-        EQ "="
-        KT_LAMBDA_EXPR
-          WHITESPACE " "
-          L_BRACE "{"
-          KT_BLOCK
-          R_BRACE "}"
-      R_PAREN ")"
-    KT_BLOCK
+          IDENT "Unit"
+    WHITESPACE " "
+    EQ "="
+    KT_LAMBDA_EXPR
       WHITESPACE " "
       L_BRACE "{"
+      KT_BLOCK
+      R_BRACE "}"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "bar"
+    COLON ":"
+    KT_FUNCTION_TYPE
+      KT_PARAM_LIST
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_PAREN_TYPE
+            L_PAREN "("
+            KT_MODIFIER_LIST
+              IDENT "suspend"
+            KT_FUNCTION_TYPE
+              KT_PARAM_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                KT_PARAM
+                  KT_USER_TYPE
+                    KT_NAME_REF
+                      IDENT "Int"
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "String"
+            R_PAREN ")"
+        R_PAREN ")"
+      WHITESPACE " "
+      ARROW "->"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Unit"
+    WHITESPACE " "
+    EQ "="
+    KT_LAMBDA_EXPR
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_BLOCK
       R_BRACE "}"
   NEWLINE "\n"
-
-## HIR (f)
-Body {
-  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]
-  bindings: [
-    Idx::<Binding<'_>>(0) = "p" @Some(CstPtr { range: 6..8, kind: KT_PARAM })
-    Idx::<Binding<'_>>(1) = "foo" @Some(CstPtr { range: 8..58, kind: KT_PARAM })
-    Idx::<Binding<'_>>(2) = "bar" @Some(CstPtr { range: 58..108, kind: KT_PARAM })
-  ]
-  pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 6..8, kind: KT_PARAM })
-    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 8..58, kind: KT_PARAM })
-    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 58..108, kind: KT_PARAM })
-  ]
-  exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 57..57, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(1) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 55..58, kind: KT_LAMBDA_EXPR })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 107..107, kind: KT_BLOCK })
-    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [], param_types: [], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 105..108, kind: KT_LAMBDA_EXPR })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 109..112, kind: KT_BLOCK })
-  ]
-  body_expr: Some(Idx::<Expr<'_>>(4))
-}
-
-## Scopes (f)
-Scopes {
-  root: Idx::<ScopeData<'_>>(0)
-  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
-  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
-  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [])
-}
-
-## Inference: f
-  57..57      ""                    Block               Unit
-  55..58      " {}"                 Lambda              (suspend () -> Unit) -> Unit
-  107..107    ""                    Block               Unit
-  105..108    " {}"                 Lambda              (suspend (Int) -> String) -> Unit
-  109..112    " {}"                 Block               Unit
 
 ## FileImportMap
 language: Kotlin

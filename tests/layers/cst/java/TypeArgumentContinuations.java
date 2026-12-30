@@ -1,3 +1,4 @@
+//! cst: full
 class TypeArgumentContinuations {
     Object comparisons = a < b > c;
     Object shifts = a < b >> c[0] || a < b >>> c[0];

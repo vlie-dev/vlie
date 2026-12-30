@@ -1,0 +1,2 @@
+//! cst: both
+val a =

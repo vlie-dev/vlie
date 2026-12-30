@@ -24,11 +24,9 @@ fn operator(source: &str, text: &str) -> (Option<String>, Option<String>) {
         .into_iter()
         .find_map(|func| {
             let hir = vlie_hir::function_body(db, func);
-            let (_, &expr) = hir
-                .source_map
-                .expr_map
-                .iter()
-                .find(|(ptr, _)| spells(ptr.range.into()))?;
+            let (_, &expr) = hir.source_map.expr_sources().find(|(ptr, _)| {
+                spells(ptr.file_range(vlie_hir::body_base_offset(db, func)).into())
+            })?;
             Some((func, expr))
         })
         .unwrap_or_else(|| panic!("`{text}` lowers to no expression"));
@@ -440,9 +438,12 @@ fn delegate_calls(source: &str, text: &str) -> Vec<String> {
         .unwrap_or_else(|| panic!("no `{text}` in the source"));
     for func in vlie_hir::file_functions(db, file) {
         let body = vlie_hir::function_body(db, func);
-        let Some(site) = body.source_map.convention_sites.iter().find(|site| {
+        let Some(site) = body.source_map.convention_sites().iter().find(|site| {
             site.kind == vlie_hir::ConventionSiteKind::Delegate
-                && usize::from(site.range.start()) == offset
+                && usize::from(
+                    site.file_range(vlie_hir::body_base_offset(db, func))
+                        .start(),
+                ) == offset
         }) else {
             continue;
         };
@@ -584,8 +585,9 @@ fn java_property_write(
         .exprs
         .iter()
         .find_map(|(expr, _)| result.compound_assign_operator(expr));
-    let setter = body.source_map.expr_map.iter().find_map(|(ptr, &expr)| {
-        let range: std::ops::Range<usize> = ptr.range.into();
+    let setter = body.source_map.expr_sources().find_map(|(ptr, &expr)| {
+        let range: std::ops::Range<usize> =
+            ptr.file_range(vlie_hir::body_base_offset(db, func)).into();
         let called = result.update_setter(expr)?;
         assert_eq!(kotlin[range].trim_start(), target);
         let DefKind::Function(called) = called.kind else {

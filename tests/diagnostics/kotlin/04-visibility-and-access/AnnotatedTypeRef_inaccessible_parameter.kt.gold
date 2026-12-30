@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=7d997edb1e2dfaf3 EXPOSED_PARAMETER_TYPE@8:7 INVISIBLE_REFERENCE@8:20
+//! varies: inaccessible qualified type inside an annotated function parameter type
+@Target(AnnotationTarget.TYPE)
+annotation class A
+
+class Host { private class Hidden }
+
+fun h(cb: (@A Host.Hidden) -> Unit) {} //~ K04001
+//~^ K04004
+
+## Diagnostics
+  (count: 2)
+K04001    KExposedVisibility                   'h' exposes the parameter type 'Hidden', which is less visible than 'h' itself. Widen 'Hidden', or reduce the visibility of 'h'.  8:20..8:26    "Hidden"
+K04004    KInaccessibleType                    'Hidden' has private access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  8:20..8:26    "Hidden"

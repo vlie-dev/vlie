@@ -38,7 +38,8 @@ pub fn run(db: &TestDb, sf: SourceFile, language: Language) -> (Vec<Diagnostic>,
         let result = vlie_hir::function_body(db.db(), *func);
 
         // Anonymous class / object-literal methods discovered in this body.
-        let mut anon_results: Vec<(String, Arc<BodyWithSourceMap<'_>>)> = Vec::new();
+        let mut anon_results: Vec<(String, Arc<BodyWithSourceMap<'_>>, rowan::TextSize)> =
+            Vec::new();
         for (anon_idx, anon_info) in result.body.anonymous_classes.iter().enumerate() {
             for (method_idx, method_info) in anon_info.methods.iter().enumerate() {
                 let anon_func = func.child(
@@ -49,16 +50,20 @@ pub fn run(db: &TestDb, sf: SourceFile, language: Language) -> (Vec<Diagnostic>,
                     },
                 );
                 let anon_label = format!("{}::anon[{}].{}", label, anon_idx, method_info.name);
-                anon_results.push((anon_label, vlie_hir::function_body(db.db(), anon_func)));
+                anon_results.push((
+                    anon_label,
+                    vlie_hir::function_body(db.db(), anon_func),
+                    vlie_hir::body_base_offset(db.db(), anon_func),
+                ));
             }
         }
 
         // Emit anon methods before the enclosing function.
-        for (anon_label, anon_result) in &anon_results {
-            diags.extend(anon_result.source_map.diagnostics.iter().cloned());
+        for (anon_label, anon_result, anon_base) in &anon_results {
+            diags.extend(anon_result.source_map.diagnostics_at(*anon_base));
             sections.push(format!(
                 "\n## HIR ({anon_label})\n{}",
-                format_body(&anon_result.body, &anon_result.source_map)
+                format_body(&anon_result.body, &anon_result.source_map, *anon_base)
             ));
             sections.push(format!(
                 "\n## Scopes ({anon_label})\n{}",
@@ -66,10 +71,11 @@ pub fn run(db: &TestDb, sf: SourceFile, language: Language) -> (Vec<Diagnostic>,
             ));
         }
 
-        diags.extend(result.source_map.diagnostics.iter().cloned());
+        let body_base = vlie_hir::body_base_offset(db.db(), *func);
+        diags.extend(result.source_map.diagnostics_at(body_base));
         sections.push(format!(
             "\n## HIR ({label})\n{}",
-            format_body(&result.body, &result.source_map)
+            format_body(&result.body, &result.source_map, body_base)
         ));
         sections.push(format!(
             "\n## Scopes ({label})\n{}",
@@ -170,7 +176,23 @@ pub fn collect_kotlin_functions<'a>(
 // ── Body and scopes formatters ──────────────────────────────────────────────
 // Ported from crates/vlie-hir/tests/common/debug.rs.
 
-pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> String {
+fn format_source(ptr: Option<&Option<vlie_hir::CstPtr>>, body_base: rowan::TextSize) -> String {
+    match ptr {
+        Some(Some(ptr)) => format!(
+            " @Some(CstPtr {{ range: {:?}, kind: {:?} }})",
+            ptr.file_range(body_base),
+            ptr.kind()
+        ),
+        Some(None) => " @None".into(),
+        None => String::new(),
+    }
+}
+
+pub fn format_body<'db>(
+    body: &Body<'db>,
+    source_map: &BodySourceMap<'db>,
+    body_base: rowan::TextSize,
+) -> String {
     let mut s = String::new();
 
     writeln!(s, "Body {{").unwrap();
@@ -179,8 +201,8 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.bindings.is_empty() {
         writeln!(s, "  bindings: [").unwrap();
         for (id, binding) in body.bindings.iter() {
-            let ptr = source_map.binding_map_back.get(id);
-            let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
+            let ptr = source_map.binding_source(id);
+            let ptr_str = format_source(ptr, body_base);
             writeln!(s, "    {:?} = {:?}{}", id, binding.name, ptr_str).unwrap();
         }
         writeln!(s, "  ]").unwrap();
@@ -197,8 +219,8 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.pats.is_empty() {
         writeln!(s, "  pats: [").unwrap();
         for (id, pat) in body.pats.iter() {
-            let ptr = source_map.pat_map_back.get(id);
-            let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
+            let ptr = source_map.pat_source(id);
+            let ptr_str = format_source(ptr, body_base);
             writeln!(s, "    {:?} = {:?}{}", id, PatDebug(pat), ptr_str).unwrap();
         }
         writeln!(s, "  ]").unwrap();
@@ -207,8 +229,8 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.stmts.is_empty() {
         writeln!(s, "  stmts: [").unwrap();
         for (id, stmt) in body.stmts.iter() {
-            let ptr = source_map.stmt_map_back.get(id);
-            let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
+            let ptr = source_map.stmt_source(id);
+            let ptr_str = format_source(ptr, body_base);
             writeln!(s, "    {:?} = {:?}{}", id, StmtDebug(stmt), ptr_str).unwrap();
         }
         writeln!(s, "  ]").unwrap();
@@ -217,9 +239,16 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.exprs.is_empty() {
         writeln!(s, "  exprs: [").unwrap();
         for (id, expr) in body.exprs.iter() {
-            let ptr = source_map.expr_map_back.get(id);
-            let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
-            writeln!(s, "    {:?} = {:?}{}", id, ExprDebug(expr), ptr_str).unwrap();
+            let ptr = source_map.expr_source(id);
+            let ptr_str = format_source(ptr, body_base);
+            writeln!(
+                s,
+                "    {:?} = {:?}{}",
+                id,
+                ExprDebug(expr, body_base),
+                ptr_str
+            )
+            .unwrap();
         }
         writeln!(s, "  ]").unwrap();
     }
@@ -351,7 +380,7 @@ impl<'a, 'db> Debug for StmtDebug<'a, 'db> {
     }
 }
 
-struct ExprDebug<'a, 'db>(&'a Expr<'db>);
+struct ExprDebug<'a, 'db>(&'a Expr<'db>, rowan::TextSize);
 
 impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -640,7 +669,12 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
             Expr::Opaque { expr, repr } => {
                 write!(f, "Expr::Opaque({:?}, {:?})", expr, repr)
             }
-            Expr::Foreign(ptr) => write!(f, "Expr::Foreign({:?})", ptr),
+            Expr::Foreign(ptr) => write!(
+                f,
+                "Expr::Foreign(CstPtr {{ range: {:?}, kind: {:?} }})",
+                ptr.file_range(self.1),
+                ptr.kind(),
+            ),
             Expr::StringConcat(ids) => write!(f, "Expr::StringConcat({:?})", ids),
             Expr::Spread(id) => write!(f, "Expr::Spread({:?})", id),
             Expr::Annotated { expr, annotations } => {

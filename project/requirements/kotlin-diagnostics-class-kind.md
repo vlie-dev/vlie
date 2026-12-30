@@ -462,6 +462,7 @@ answers MUST report it too.
 - tests:
   [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_count.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_package_private.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_final_copy.kt]
 
 When a Kotlin data class inherits a copy or componentN member it does

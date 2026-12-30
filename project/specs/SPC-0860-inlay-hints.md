@@ -57,9 +57,13 @@ re-inferring untouched functions on viewport scrolls, `inlay_hints`
 iterates `file_bodies(db, file)` and checks `touches(&body, range)`
 before calling the Salsa-tracked helper
 `body_hints(db, func) -> Arc<[InlayHint]>`. Each body computes every
-kind once per revision; `inlay_hints` filters by `kinds` and
-`range.contains_inclusive(hint.offset)`, sorts by `offset`, and
-deduplicates. Chained-call type hints are out of scope.
+kind once per revision. `body_syntax` projects the declaring green
+subtree into its own coordinate system, and the hint memo stores offsets
+relative to that body. An unchanged declaration shifted by an earlier
+edit can reuse its hint memo. `inlay_hints` adds the current body base,
+then filters by `kinds` and `range.contains_inclusive(hint.offset)`,
+sorts by `offset`, and deduplicates. Chained-call type hints are out of
+scope.
 
 ## Behaviour
 
@@ -91,8 +95,8 @@ Inference, formatting, and suppression rules:
   `vlie_infer::fn_inferred_return_type`, so a type that depends on
   itself shows no hint; a local or anonymous function reads the inferred
   type of its body. Lowering records the position in `BodySourceMap`
-  (`implicit_return_anchor`, `implicit_return_funs`), so a requested
-  range that reaches the signature alone includes the hint.
+  (`implicit_return_anchor_at`, `implicit_return_functions_at`), so a
+  requested range that reaches the signature alone includes the hint.
 - Kotlin body lowering resolves written types through
   `vlie_def::kotlin_type_ref`, preserving function types and generic
   arguments so nested lambda parameters receive inferred types.

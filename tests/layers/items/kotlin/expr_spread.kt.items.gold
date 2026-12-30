@@ -1,6 +1,6 @@
 ## Source
-fun f() {
-    val v = *args
+fun f(vararg args: Int) {
+    f(*args)
 }
 
 ## ItemTree
@@ -22,7 +22,27 @@ ItemTree {
                     0,
                 ),
                 type_params: [],
-                params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "args",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Int",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            131072,
+                        ),
+                    },
+                ],
                 return_type: None,
                 receiver_type: None,
                 context_params: [],

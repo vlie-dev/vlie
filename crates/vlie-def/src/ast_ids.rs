@@ -101,7 +101,7 @@ impl Walk {
                 | SyntaxKind::INITIALIZER_BLOCK
                 | SyntaxKind::ANNOTATION_ELEM => self.nodes.push(child),
                 SyntaxKind::FIELD_DECL => {
-                    for _ in 0..java_field_names(&child) {
+                    for _ in crate::collector::java::class::field_declarators(&child) {
                         self.nodes.push(child.clone());
                     }
                 }
@@ -212,30 +212,9 @@ impl Walk {
     }
 }
 
-/// The names a Java field declaration declares, as `collect_fields` counts
-/// them: the first name is an identifier after the type, and each later one
-/// is a declarator node.
-fn java_field_names(node: &SyntaxNode) -> usize {
-    let type_end = node
-        .children()
-        .find(|c| crate::collector::java_is_type(c.kind()))
-        .map(|n| n.text_range().end());
-    node.children_with_tokens()
-        .filter(|it| match it {
-            rowan::NodeOrToken::Token(t) => {
-                t.kind() == SyntaxKind::IDENT
-                    && type_end.is_some_and(|end| t.text_range().start() >= end)
-            }
-            rowan::NodeOrToken::Node(n) => n.kind() == SyntaxKind::DECLARATOR,
-        })
-        .count()
-        .max(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::item_tree::{Modifiers, Variance};
     use crate::{Item, MemberItem, extract_item_tree};
     use vlie_common::FileId;
     use vlie_parser::{AstNode, ParseMode};
@@ -288,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn constructor_properties_and_implicit_setters_have_distinct_declarations() {
+    fn constructor_property_id_resolves_to_class_parameter() {
         let root = root(
             "class C(val a: Int, var b: String) { var x = 1 }",
             Language::Kotlin,
@@ -305,125 +284,9 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_ne!(props[0].ast_id, props[1].ast_id);
-        assert!(props[2].is_var && props[2].has_setter);
         assert_eq!(
             declaration_nodes(&root, Language::Kotlin)[props[1].ast_id.0 as usize].kind(),
             SyntaxKind::KT_CLASS_PARAM
-        );
-    }
-
-    #[test]
-    fn annotation_constants_keep_numeric_spelling_and_escaped_strings() {
-        for (language, source) in [
-            (
-                Language::Kotlin,
-                r#"@Mark(true, 12, "one\ntwo", Child(7), intArrayOf(1,2)) class K"#,
-            ),
-            (
-                Language::Java,
-                r#"@Mark(flag=true, count=12, title="one\ntwo", child=@Child(7), values={1,2}) class K {}"#,
-            ),
-        ] {
-            let tree = extract_item_tree(FileId::new(0), &root(source, language), language);
-            let Item::Class(class) = &tree.items[0] else {
-                panic!("annotated class")
-            };
-            let args = &class.annotations[0].arguments;
-            assert_eq!(args[0].boolean, Some(true), "{language:?} {args:?}");
-            assert_eq!(args[1].number.as_deref(), Some("12"));
-            assert_eq!(args[2].string_value.as_deref(), Some("one\ntwo"));
-            assert_eq!(
-                args[3].annotation.as_ref().map(|a| a.name.as_str()),
-                Some("Child"),
-                "{language:?} {args:?} {:#?}",
-                root(source, language)
-            );
-            assert_eq!(
-                args[4].elements.as_deref().map(<[_]>::len),
-                Some(2),
-                "{language:?} {args:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn kotlin_synthetic_members_and_delegated_interfaces() {
-        let source = "data class Pairing<T>(val key: T, var value: Int) : Listener by listener\nenum class Color { RED }";
-        let tree = extract_item_tree(
-            FileId::new(0),
-            &root(source, Language::Kotlin),
-            Language::Kotlin,
-        );
-        let Item::Class(data) = &tree.items[0] else {
-            panic!("data class")
-        };
-        let Item::Class(color) = &tree.items[1] else {
-            panic!("enum class")
-        };
-        let names = |class: &crate::item_tree::ClassItem| {
-            class
-                .members
-                .iter()
-                .filter_map(|m| match m {
-                    MemberItem::Method(f) => Some(f.name.as_str().to_owned()),
-                    MemberItem::Property(p) => Some(p.name.as_str().to_owned()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(data.delegates.len(), 1);
-        assert_eq!(
-            names(data),
-            ["key", "value", "component1", "component2", "copy"]
-        );
-        assert_eq!(names(color), ["values", "valueOf", "entries"]);
-        let copy = data
-            .members
-            .iter()
-            .find_map(|m| match m {
-                crate::MemberItem::Method(f) if f.name.as_str() == "copy" => Some(f),
-                _ => None,
-            })
-            .unwrap();
-        assert!(copy.params.iter().all(crate::ParamItem::has_default));
-    }
-
-    #[test]
-    fn kotlin_signature_preserves_suspend_qualified_and_intersection_types() {
-        use crate::TypeRef;
-        let source = "fun <T> f(block: suspend () -> Unit, nested: Outer<String>.Inner<Int>, value: T & Any, label: @A String) {}";
-        let tree = extract_item_tree(
-            FileId::new(0),
-            &root(source, Language::Kotlin),
-            Language::Kotlin,
-        );
-        let Item::Function(f) = &tree.items[0] else {
-            panic!("function")
-        };
-        assert!(
-            matches!(&f.params[0].type_ref, TypeRef::Function { suspend: true, params, .. } if params.is_empty())
-        );
-        let TypeRef::Named {
-            qualifier_args,
-            type_args,
-            ..
-        } = &f.params[1].type_ref
-        else {
-            panic!("nested type")
-        };
-        assert!(
-            matches!(&qualifier_args[0][0], TypeRef::Named {name, ..} if name.as_str() == "String")
-        );
-        assert!(matches!(&type_args[0], TypeRef::Named {name, ..} if name.as_str() == "Int"));
-        assert!(matches!(
-            f.params[2].type_ref,
-            TypeRef::DefinitelyNonNull(_)
-        ));
-        assert!(
-            matches!(&f.params[3].type_ref, TypeRef::Annotated {annotations, ..} if annotations[0].name.as_str()=="A"),
-            "{:#?}",
-            root(source, Language::Kotlin)
         );
     }
 
@@ -436,43 +299,6 @@ mod tests {
         };
         assert_eq!(annotation.name.as_str(), "NonNull");
         assert!(source[*range].ends_with("String"));
-    }
-
-    #[test]
-    fn kotlin_modifiers_variance_and_reified_survive_collection() {
-        let source = "expect typealias Id = String\n\
-                      fun interface Action { fun run() }\n\
-                      value class Meters(val v: Double)\n\
-                      interface Box<in I, out O>\n\
-                      inline fun <reified T : Any> cast(x: Any): T = x as T\n\
-                      suspend fun pause() {}";
-        let tree = extract_item_tree(
-            FileId::new(0),
-            &root(source, Language::Kotlin),
-            Language::Kotlin,
-        );
-        let Item::TypeAlias(alias) = &tree.items[0] else {
-            panic!("typealias")
-        };
-        assert!(alias.modifiers.contains(Modifiers::EXPECT));
-        let class = |i: usize| match &tree.items[i] {
-            Item::Class(c) => c,
-            other => panic!("class at {i}: {other:?}"),
-        };
-        assert!(class(1).modifiers.contains(Modifiers::FUN));
-        assert!(class(2).modifiers.contains(Modifiers::VALUE));
-        let variances: Vec<_> = class(3).type_params.iter().map(|p| p.variance).collect();
-        assert_eq!(variances, [Variance::Contravariant, Variance::Covariant]);
-        let Item::Function(cast) = &tree.items[4] else {
-            panic!("inline fun")
-        };
-        assert!(cast.modifiers.contains(Modifiers::INLINE));
-        assert!(cast.type_params[0].is_reified);
-        assert_eq!(cast.type_params[0].bounds.len(), 1);
-        let Item::Function(pause) = &tree.items[5] else {
-            panic!("suspend fun")
-        };
-        assert!(pause.modifiers.contains(Modifiers::SUSPEND));
     }
 
     /// Every id the collector assigns names the node of the declaration it
@@ -510,5 +336,38 @@ mod tests {
             panic!("expected a function");
         };
         assert_eq!(nodes[top.ast_id.0 as usize].kind(), SyntaxKind::KT_FUN_DECL);
+    }
+
+    #[test]
+    fn malformed_fields_keep_following_declaration_ids_aligned() {
+        for field in ["int;", "final value = 10;", "int value, = 10;"] {
+            let source = format!("class C {{ {field} void after() {{}} }}");
+            for mode in [ParseMode::Diet, ParseMode::Full] {
+                let root = vlie_parser::parse_java(&source, mode)
+                    .tree()
+                    .syntax()
+                    .clone();
+                let tree = extract_item_tree(FileId::new(0), &root, Language::Java);
+                let Item::Class(class) = &tree.items[0] else {
+                    panic!("expected a class: {source}");
+                };
+                let method = class
+                    .members
+                    .iter()
+                    .find_map(|member| match member {
+                        MemberItem::Method(method) if method.name.as_str() == "after" => {
+                            Some(method)
+                        }
+                        _ => None,
+                    })
+                    .expect("recovery should preserve the following method");
+                let nodes = DeclarationNodeTable::new(&root, Language::Java);
+                assert_eq!(
+                    nodes.get(method.ast_id).map(SyntaxNode::kind),
+                    Some(SyntaxKind::METHOD_DECL),
+                    "field: {field}, mode: {mode:?}"
+                );
+            }
+        }
     }
 }

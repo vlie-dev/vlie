@@ -507,6 +507,7 @@ class OuterGeneric<T> {
         enclosing: &[],
         type_params: &[],
         header: None,
+        type_parameters: vlie_def::TypeParameterScope::Captured,
     };
     let fim = file_import_map(db.db(), use_sf);
 
@@ -675,13 +676,34 @@ class OuterGeneric<T> {
         &named(&[], "SeeOuterParam", vec![]),
     )
     .expect("SeeOuterParam");
-    assert!(matches!(
+    assert_eq!(
         expanded_alias_decl(db.db(), use_file, see_loc)
             .expect("see")
             .body
-            .as_ref(),
-        ExpandedAliasType::EnclosingTypeParam { owner, index: 0, .. } if *owner == outer_gen
+            .error_kind(),
+        Some(AliasError::Unresolved)
+    );
+    let inner_enclosing = class_and_enclosing(db.db(), inner_nested);
+    let inner_scope = ClassifierScope {
+        file: use_file,
+        enclosing: &inner_enclosing,
+        type_params: &[],
+        header: None,
+        type_parameters: vlie_def::TypeParameterScope::Captured,
+    };
+    assert!(matches!(
+        lookup_kotlin_classifier(db.db(), inner_scope, &[], &Name::new("T")),
+        ClassifierLookup::EnclosingTypeParam { owner, index: 0 } if owner == outer_gen
     ));
+    let static_enclosing = class_and_enclosing(db.db(), static_nested);
+    let static_scope = ClassifierScope {
+        enclosing: &static_enclosing,
+        ..inner_scope
+    };
+    assert_eq!(
+        lookup_kotlin_classifier(db.db(), static_scope, &[], &Name::new("T")),
+        ClassifierLookup::Unresolved
+    );
 
     // Main/test compilation view isolation in `resolve_type_ref_to_id`:
     // `test` referencing `MainAlias` resolves to `main`'s `p.Item`, not `test`'s.

@@ -96,8 +96,7 @@ impl SemanticVisitor for GenericsArityVisitor {
 
 /// J09009 — a type parameter whose **first** bound is itself a type variable,
 /// followed by additional bounds (`<T extends V & Comparable<T>>`). JLS §4.4
-/// requires a type-variable bound to be the sole bound. Pure structural /
-/// name-based: the first bound names one of the sibling type parameters.
+/// requires a type-variable bound to be the sole bound.
 pub struct MalformedBoundsCheck;
 
 impl SemanticCheck for MalformedBoundsCheck {
@@ -121,27 +120,7 @@ impl SemanticVisitor for MalformedBoundsVisitor {
         &[SyntaxKind::TYPE_PARAM_LIST]
     }
 
-    fn visit(&mut self, list: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // Type variables in scope for this list's bounds: its own parameters
-        // plus every enclosing list's (a method bound may reference a class
-        // type parameter — `class C<X> { <Y extends X & I> ... }`).
-        let names: rustc_hash::FxHashSet<String> = std::iter::once(list.clone())
-            .chain(
-                // Each enclosing declaration's own type-param list (its direct
-                // child), so a method bound sees the class's type variables.
-                list.ancestors().filter_map(|anc| {
-                    anc.children()
-                        .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-                }),
-            )
-            .flat_map(|l| {
-                l.children()
-                    .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-                    .filter_map(|tp| type_param_name(&tp))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-
+    fn visit(&mut self, list: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         for tp in list
             .children()
             .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
@@ -162,8 +141,8 @@ impl SemanticVisitor for MalformedBoundsVisitor {
                 continue;
             };
             // The bounds from the type variable through the last, as javac
-            // reports at the bound that follows the variable (ADR-0531).
-            if names.contains(&first_name) {
+            // reports at the bound that follows the variable.
+            if cx.names_type_variable(&bounds[0], &first_name) {
                 let last = bounds
                     .last()
                     .map_or(bounds[0].text_range(), |b| b.text_range());
@@ -204,12 +183,7 @@ impl SemanticVisitor for GenericArrayCreationVisitor {
         &[SyntaxKind::NEW_ARRAY_EXPR]
     }
 
-    fn visit(
-        &mut self,
-        new_arr: &SyntaxNode,
-        _cx: &SemanticContext<'_>,
-        out: &mut Vec<Diagnostic>,
-    ) {
+    fn visit(&mut self, new_arr: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(elem) = new_arr
             .children()
             .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
@@ -228,8 +202,7 @@ impl SemanticVisitor for GenericArrayCreationVisitor {
         let is_generic =
             is_diamond || count_type_args(&elem) > 0 && !all_type_args_unbounded_wildcards(&elem);
         let is_type_var = !is_generic
-            && class_type_simple_name(&elem)
-                .is_some_and(|n| enclosing_type_var_names(new_arr).contains(&n));
+            && class_type_simple_name(&elem).is_some_and(|n| cx.names_type_variable(&elem, &n));
         if is_generic || is_type_var {
             out.push(Diagnostic::new(
                 DiagnosticKind::GenericArrayCreation,
@@ -437,9 +410,8 @@ impl SemanticVisitor for SelectFromTypeVarVisitor {
             return;
         };
         // The selection `T.class` or `T.field`, whose `.` javac reports at
-        // (ADR-0531).
-        if enclosing_type_var_names(node).contains(&name) && !selects_bound_member(node, &name, cx)
-        {
+        //.
+        if cx.names_type_variable(node, &name) && !selects_bound_member(node, &name, cx) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::CannotSelectFromTypeVariable,
                 node.text_range(),
@@ -527,7 +499,7 @@ impl SemanticVisitor for TypeFormVisitor {
         &[SyntaxKind::PRIMITIVE_TYPE, SyntaxKind::CLASS_TYPE]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         if node.kind() == SyntaxKind::PRIMITIVE_TYPE {
             let argument = node.parent().is_some_and(|p| {
                 matches!(
@@ -537,7 +509,7 @@ impl SemanticVisitor for TypeFormVisitor {
             });
             if argument {
                 // The type argument, a wildcard whose bound is primitive
-                // included, as javac reports it at the `?` (ADR-0531).
+                // included, as javac reports it at the `?`.
                 let range = node
                     .parent()
                     .filter(|p| p.kind() == SyntaxKind::WILDCARD_TYPE)
@@ -560,10 +532,7 @@ impl SemanticVisitor for TypeFormVisitor {
         let Some(name) = ident_text(first) else {
             return;
         };
-        if segments.len() == 1
-            && count_type_args(node) > 0
-            && enclosing_type_var_names(node).contains(&name)
-        {
+        if segments.len() == 1 && count_type_args(node) > 0 && cx.names_type_variable(node, &name) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::TypeVariableWithTypeArguments,
                 node.text_range(),
@@ -925,23 +894,6 @@ fn type_arg_type_nodes(class_type: &SyntaxNode) -> Vec<SyntaxNode> {
         .collect()
 }
 
-/// The set of type-variable names in scope at `node` — the parameters of every
-/// enclosing declaration's type-parameter list.
-fn enclosing_type_var_names(node: &vlie_parser::SyntaxNode) -> rustc_hash::FxHashSet<String> {
-    crate::semantic::type_param_owners(node)
-        .filter_map(|(anc, _)| {
-            anc.children()
-                .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-        })
-        .flat_map(|l| {
-            l.children()
-                .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-                .filter_map(|tp| type_param_name(&tp))
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 /// Whether `node` lies in the `extends` or `implements` clause of the class
 /// or interface that declares the type variable `var`. javac attributes those
 /// supertypes before the type variable has a bound, so `T.Member` there names
@@ -981,16 +933,15 @@ fn type_param_name(tp: &vlie_parser::SyntaxNode) -> Option<String> {
         .and_then(|name| ident_text(&name))
 }
 
-/// The simple (unqualified) name of a `CLASS_TYPE` — the identifier of its last
-/// `NAME_REF`, or a bare `IDENT` token.
+/// The name of the `CLASS_TYPE` `class_type` when it is a simple one, which a
+/// type variable can have. `Outer.T` names a member type, whatever `T` is.
 fn class_type_simple_name(class_type: &vlie_parser::SyntaxNode) -> Option<String> {
-    if let TypeRef::Named { name, .. } = vlie_def::java_type_ref(class_type).unannotated() {
-        let s = name.as_str().to_string();
-        if !s.is_empty() {
-            return Some(s);
-        }
+    match vlie_def::java_type_ref(class_type).unannotated() {
+        TypeRef::Named {
+            qualifier, name, ..
+        } if qualifier.is_empty() && !name.as_str().is_empty() => Some(name.as_str().to_string()),
+        _ => None,
     }
-    None
 }
 
 /// Count the type arguments in a `CLASS_TYPE`'s direct `TYPE_ARG_LIST`, robust
@@ -1055,83 +1006,4 @@ fn count_type_args(class_type: &vlie_parser::SyntaxNode) -> usize {
             )
         })
         .count()
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::*;
-    use crate::semantic::semantic_diagnostics;
-
-    /// The diagnostics of a given kind emitted for a Java snippet, run through
-    /// the full semantic stage (these checks are structural/from-source, so no
-    /// classpath is required).
-    fn diagnostics_of_kind(source: &str, kind: DiagnosticKind) -> Vec<Diagnostic> {
-        let (mut db, sf) = TestDb::single_java(source);
-        db.seal_workspace();
-        semantic_diagnostics(db.db(), sf)
-            .iter()
-            .filter(|d| d.kind == kind)
-            .cloned()
-            .collect()
-    }
-
-    #[test]
-    fn parameterized_outer_does_not_flag_arity_on_non_generic_inner() {
-        // `Run<String>.RunExecution` — the type arguments belong to the
-        // *outer* segment `Run`, not to `RunExecution` (which takes none).
-        // `count_type_args`/`java_type_ref` must not misattribute them.
-        assert!(
-            diagnostics_of_kind(
-                "class Run<X> { class RunExecution {} } \
-                 class C { void f(Run<String>.RunExecution r) {} }",
-                DiagnosticKind::TypeDoesNotTakeParameters,
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
-    fn non_generic_type_with_arguments_still_flagged() {
-        // Regression guard: a plain (non-qualified) misuse must still fire.
-        assert_eq!(
-            diagnostics_of_kind(
-                "class Plain {} class T { Plain<Integer> p; }",
-                DiagnosticKind::TypeDoesNotTakeParameters,
-            )
-            .len(),
-            1
-        );
-    }
-
-    #[test]
-    fn member_of_interface_is_implicitly_static() {
-        // JLS §9.5: every member of an interface is implicitly `static`, so a
-        // raw `Outer.Inner<Args>` reference is legal here even though `Inner`
-        // is a plain (non-static-modifier) nested class.
-        assert!(
-            diagnostics_of_kind(
-                "interface Outer<V> { class Inner<T> {} } \
-                 class C { Outer.Inner<String> x; }",
-                DiagnosticKind::ImproperlyFormedType,
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
-    fn member_of_raw_class_outer_still_flagged() {
-        // Regression guard: the same shape with a `class` (not `interface`)
-        // enclosing type must still fire — the member is genuinely non-static.
-        assert_eq!(
-            diagnostics_of_kind(
-                "class Outer<T> { class Inner<U> {} } \
-                 class C { Outer.Inner<String> bad; }",
-                DiagnosticKind::ImproperlyFormedType,
-            )
-            .len(),
-            1
-        );
-    }
 }

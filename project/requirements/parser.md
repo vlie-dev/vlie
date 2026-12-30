@@ -14,6 +14,19 @@ revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-parser/src/queries.rs,
   crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+  tests/layers/cst/java/it_wildcard_annotation_1.java,
+  tests/layers/cst/java/it_wildcard_annotation_2.java,
+  tests/layers/cst/java/query_diet_parse_java_simple.java,
+  tests/layers/cst/java/query_diet_parse_returns_errors_for_invalid_syntax.java,
+  tests/layers/cst/java/query_full_parse_java_simple.java,
+  tests/layers/cst/java/unit_diet_lossless_round_trip.java,
+  tests/layers/cst/java/unit_lossless_round_trip_complex.java,
+  tests/layers/cst/java/unit_lossless_round_trip_empty.java,
+  tests/layers/cst/java/unit_lossless_round_trip_simple.java,
+  tests/layers/cst/java/unit_lossless_round_trip_with_comments.java,
+  tests/layers/cst/kotlin/it_annotation_package_recovery.kt,
+  tests/layers/cst/kotlin/query_diet_parse_kotlin_simple.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_lossless_round_trip.kt,
   crates/vlie-parser/tests/it/parser_properties.rs]
 
 For every input and in both `Full` and `Diet` mode, the text of the
@@ -26,6 +39,9 @@ parsed tree MUST equal the source text.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-parser/src/queries.rs,
+  crates/vlie-parser/tests/it/parser_properties.rs,
+  tests/layers/cst/java/unit_no_panic_on_garbage.java,
+  tests/layers/cst/java/unit_no_panic_set_wildcard_return.java,
   crates/vlie-parser/src/parser/mod.rs]
 
 For any valid UTF-8 source string, the parsing pipeline MUST produce
@@ -82,6 +98,7 @@ The syntax layers MUST NOT call semantic queries or infer types.
 - tests: [crates/vlie-parser/src/queries.rs,
   crates/vlie-parser/src/parser/mod.rs,
   tests/diagnostics/kotlin/01-syntax/DoWhileMissingRParen.kt,
+  tests/layers/cst/kotlin/unit_missing_unary_operand.kt,
   tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt]
 
 When an expected token is missing, the parser MUST NOT insert a
@@ -94,7 +111,7 @@ expected position.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/src/parser/mod.rs]
 
 The parser MUST NOT allocate tree nodes; it emits a flat event list that
 `TreeSink` turns into the tree.
@@ -105,6 +122,10 @@ The parser MUST NOT allocate tree nodes; it emits a flat event list that
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/layers/cst/java/unit_diet_method_body_becomes_block_stub.java,
+  tests/layers/cst/kotlin/unit_kotlin_diet_fun_block_body_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_fun_expression_body_becomes_stub.kt]
 
 In `ParseMode::Diet`, the parser MUST replace each method and function
 body with a `BLOCK_STUB` or `EXPRESSION_BODY_STUB` node while parsing
@@ -116,7 +137,8 @@ every declaration in full.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs]
+- tests: [tests/layers/cst/java/unit_module_entry_point.java,
+  crates/vlie-parser/src/queries/module_dispatch_tests.rs]
 
 `parse_java_module` MUST parse `module-info.java` in `Full` mode
 regardless of the requested mode.
@@ -138,7 +160,7 @@ variant rather than a string message.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/src/parser/mod.rs]
 
 Every parser `Marker` MUST be completed or abandoned before it is
 dropped; debug builds panic on a dropped open marker.
@@ -160,7 +182,15 @@ code after it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs,
+- tests:
+  [tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_01.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_02.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_32.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_41.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_56.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_65.kt,
+  tests/layers/cst/kotlin/unit_selectors_continue_and_brackets_do_not_05.kt,
+  tests/layers/cst/kotlin/unit_selectors_continue_and_brackets_do_not_06.kt,
   tests/pipeline/kotlin/02-statements/nl_leading_and_and_continues.kt,
   tests/pipeline/kotlin/02-statements/nl_trailing_dot_continues.kt,
   tests/pipeline/kotlin/02-statements/nl_plus_breaks_statement.kt]
@@ -175,7 +205,15 @@ MUST end the current expression.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs,
+- tests:
+  [tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_01.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_02.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_32.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_41.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_56.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_65.kt,
+  tests/layers/cst/kotlin/unit_selectors_continue_and_brackets_do_not_05.kt,
+  tests/layers/cst/kotlin/unit_selectors_continue_and_brackets_do_not_06.kt,
   tests/pipeline/kotlin/02-statements/nl_leading_and_and_continues.kt,
   tests/pipeline/kotlin/02-statements/nl_trailing_dot_continues.kt,
   tests/pipeline/kotlin/02-statements/nl_plus_breaks_statement.kt]
@@ -213,7 +251,13 @@ bodyless function.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests:
+  [tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_body_is_kept.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_01.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_02.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_03.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_04.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_05.kt]
 
 Diet parse MUST keep the full body of a Kotlin `inline fun`, because
 call sites need it for inlining.
@@ -224,7 +268,7 @@ call sites need it for inlining.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/it_yield_context.java]
 
 When `yield` names a local variable in a postfix or assignment form such
 as `yield++`, `yield[0]`, or `yield = x`, the Java parser MUST produce
@@ -236,6 +280,7 @@ an expression statement rather than a yield statement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/reparse.rs]
 
 On a text edit, incremental reparse MUST re-parse only the smallest
 reparse-boundary node whose text range contains the whole edit range.
@@ -246,7 +291,11 @@ reparse-boundary node whose text range contains the whole edit range.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [tests/layers/cst/kotlin/it_missing_parameter_2.kt,
+  tests/layers/cst/kotlin/it_missing_parameter_1.kt,
+  tests/layers/cst/java/it_missing_lambda_parameter.java,
+  tests/layers/cst/java/it_missing_declarator_1.java,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 The parser MUST NOT insert synthetic tokens into the tree during
 recovery.
@@ -257,7 +306,8 @@ recovery.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [tests/layers/cst/java/it_missing_operand.java,
+  tests/layers/cst/kotlin/it_missing_operand.kt]
 
 When expected syntax is missing, the parser MUST emit an `Event::Error`
 for it.
@@ -266,11 +316,15 @@ for it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/pipeline/kotlin/01-expressions/expr_keyword_as_dot_member.kt,
   crates/vlie-parser/src/parser/mod.rs,
+  tests/layers/cst/kotlin/it_missing_parameter_1.kt,
+  tests/layers/cst/kotlin/RecoverLists.kt,
+  tests/layers/cst/java/it_wildcard_annotation_1.java,
+  tests/layers/cst/java/it_module_package_recovery.java,
   crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 When recovery skips tokens, the parser MUST wrap every skipped token in
@@ -328,7 +382,8 @@ the first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [tests/layers/cst/java/it_missing_operand.java,
+  tests/layers/cst/kotlin/it_missing_operand.kt]
 
 When an expression operand is missing, the parser MUST stop the Pratt
 loop and report exactly one error for the missing operand.
@@ -423,6 +478,7 @@ requested files.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/queries.rs]
 
 `syntax_diagnostics` MUST take its parser diagnostics from the parse
 errors of `full_cst`, so syntax errors inside the method bodies of an
@@ -462,8 +518,56 @@ release builds. Debug builds MUST assert that the context is set.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/fault_recovery.rs,
+  crates/vlie-parser/tests/it/parser_properties.rs,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+  tests/diagnostics/java/01-syntax/CreationArgumentsExpected_primitive_without_dimension.java,
+  tests/diagnostics/java/01-syntax/CreationArgumentsExpected_primitive_without_dimension_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedDot_super_without_member.java,
+  tests/diagnostics/java/01-syntax/ExpectedEq_resource_without_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedEq_resource_without_initializer_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_for_operands.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_operand.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_operand_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedIdent_component_pattern_without_name.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_diamond_outside_creation.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_diamond_outside_creation_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_missing_type.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_nested_diamond.java,
+  tests/diagnostics/java/01-syntax/NotAStatement_switch_rule_expression.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInExpression_void_without_class.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInExpression_void_without_class_negative.java,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_missing_type_negative.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedWhileKeyword_missing_condition.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInAsExpression_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInCallArguments_two_arguments_without_comma.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInCatchClause_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInCheckExpression_missing_operand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInDefinitelyNonNullType_missing_side.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInDoBody_named_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_labeled_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_missing_operand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_missing_operand_negative.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_named_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForHeader_missing_iterable.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInFunctionType_missing_parameter_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_missing_branch.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_named_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIndexArguments_two_arguments_without_comma.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInStringTemplate_missing_expression.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInSuperTypeList_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeArgumentList_missing_argument.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeArgumentList_unclosed_before_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeConstraintList_missing_bound.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhenBody_missing_entry_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhenCondition_missing_operand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_named_declaration.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_syntax_error_in_type_position.kt]
 
 When an expression or type is expected but none parses, the parser
 SHOULD emit a context diagnostic or resynchronize, instead of dropping
@@ -487,9 +591,9 @@ empty or `ERROR` output instead of aborting the process.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/src/parser/java/types.rs,
-  crates/vlie-parser/tests/it/type_argument_continuations.rs]
+- tests: [tests/layers/cst/java/it_type_argument_continuations.java,
+  tests/layers/cst/java/TypeArgumentContinuations.java,
+  crates/vlie-parser/src/parser/java/types.rs]
 
 The Java parser MUST split `>>` and `>>>` into closing `>` tokens in a
 generic context, including triple-nested generics such as `A<B<C<D>>>`,
@@ -512,8 +616,7 @@ comment.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-common/src/syntax_kind/tests.rs]
+- tests: [crates/vlie-common/src/syntax_kind/tests.rs]
 
 Java composite node kinds MUST lie in the range 0x1000 to 0x1FFF and
 Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
@@ -525,7 +628,7 @@ Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/mod.rs]
 
 Running the typed-CST code generator twice on the same `java.ungram` and
 `kotlin.ungram` MUST produce identical output.
@@ -536,7 +639,8 @@ Running the typed-CST code generator twice on the same `java.ungram` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/java_make.rs,
+  crates/vlie-parser/tests/it/kotlin_make.rs]
 
 Every generated typed CST node for Java and Kotlin MUST cast from a
 `SyntaxNode` of its kind and expose its grammar fields as typed
@@ -548,7 +652,13 @@ accessors, such as `ClassDecl::name()` returning `Option<Name>`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/pipeline/java/05-types/type_array_type_multidim.java,
+  tests/pipeline/java/05-types/type_generic_class_type.java,
+  tests/pipeline/java/05-types/type_primitive_int.java,
+  tests/pipeline/java/05-types/type_type_param_bounded.java,
+  tests/pipeline/java/05-types/type_unbounded_wildcard.java,
+  tests/pipeline/java/05-types/type_wildcard_extends.java,
+  tests/pipeline/java/05-types/type_wildcard_super.java]
 
 The Java parser MUST parse primitive types, array types, class types,
 type parameters, and the wildcards `?`, `? extends T`, and `? super T`.
@@ -559,7 +669,8 @@ type parameters, and the wildcards `?`, `? extends T`, and `? super T`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/stmt_var_contextual.java,
+  tests/layers/cst/java/type_var_type.java]
 
 The Java parser MUST accept `var`, lexed as an identifier, in the
 position of a local variable type.
@@ -570,9 +681,9 @@ position of a local variable type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/tests/it/operator_precedence.rs,
-  crates/vlie-parser/tests/it/type_argument_continuations.rs]
+- tests: [tests/layers/cst/java/TypeArgumentContinuations.java,
+  tests/layers/cst/java/it_operator_grouping.java,
+  tests/layers/cst/java/it_type_argument_continuations.java]
 
 The Java parser MUST build expression trees that respect all 15 Java
 operator precedence levels.
@@ -583,7 +694,11 @@ operator precedence levels.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/expr_cast_primitive.java,
+  tests/layers/cst/java/expr_cast_reference.java,
+  tests/layers/cst/java/expr_intersection_cast.java,
+  tests/layers/cst/java/expr_lambda_expressions.java,
+  tests/layers/cst/java/expr_paren_expr.java]
 
 The Java parser MUST distinguish a cast, a parenthesized expression, and
 a lambda expression in every case.
@@ -594,7 +709,9 @@ a lambda expression in every case.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/expr_lambda_expressions.java,
+  tests/layers/cst/java/expr_lambda_multi_params.java,
+  tests/layers/cst/java/expr_lambda_no_params.java]
 
 The Java parser MUST parse lambda expressions in both the parameter-list
 form and the single-identifier form.
@@ -605,7 +722,9 @@ form and the single-identifier form.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/SwitchExpressionColonYield.java,
+  tests/layers/cst/java/expr_switch_expr.java,
+  tests/layers/cst/java/it_yield_context.java]
 
 The Java parser MUST parse switch expressions in both the arrow form and
 the colon form.
@@ -616,8 +735,12 @@ the colon form.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/tests/it/type_argument_continuations.rs,
+- tests:
+  [tests/layers/cst/java/unit_annotated_method_references_in_ternary_arms.java,
+  tests/layers/cst/java/unit_annotated_constructor_method_reference_expression.java,
+  tests/layers/cst/java/it_type_argument_continuations.java,
+  tests/layers/cst/java/expr_type_arg_calls.java,
+  tests/layers/cst/java/expr_method_reference.java,
   tests/layers/cst/java/TypeArgumentContinuations.java]
 
 The Java parser MUST parse method references, including those with
@@ -629,7 +752,13 @@ explicit type arguments such as `Type::<T>method`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/FieldDeclarators.java,
+  tests/layers/cst/java/unit_import_module_makes_import_module_decl_01.java,
+  tests/pipeline/java/03-declarations/decl_enum_with_body.java,
+  tests/pipeline/java/03-declarations/decl_record_decl.java,
+  tests/pipeline/java/03-declarations/decl_sealed_interface.java,
+  tests/pipeline/java/03-declarations/decl_simple_class.java,
+  tests/pipeline/java/03-declarations/tl_annotation_type_decl.java]
 
 The Java parser MUST parse the compilation unit, package and import
 declarations, class, interface, enum, record, sealed and annotation type
@@ -643,7 +772,8 @@ variable.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/pipeline/java/03-declarations/decl_record_decl.java,
+  tests/pipeline/java/03-declarations/decl_sealed_interface.java]
 
 The Java parser MUST recognize `sealed`, `non-sealed`, `record`, and
 `permits` as keywords only in their contextual positions and as
@@ -655,7 +785,10 @@ identifiers elsewhere.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests:
+  [tests/pipeline/java/03-declarations/decl_annotated_package.java,
+  tests/pipeline/java/03-declarations/decl_annotated_type_param.java,
+  tests/pipeline/java/03-declarations/decl_annotation_args.java]
 
 The Java parser MUST attach an annotation on a declaration to that
 declaration's node.
@@ -666,7 +799,20 @@ declaration's node.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests:
+  [tests/layers/cst/java/unit_both_modes_keep_access_modifiers_in_anonymous_classes_in_arrays.java,
+  tests/layers/cst/java/unit_both_modes_keep_modifiers_in_closed_body_constructs.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_01.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_02.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_03.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_04.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_01.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_02.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_03.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_04.java,
+  tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_01.java,
+  tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_02.java,
+  tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_03.java]
 
 When a Java declaration is missing its `{` or `}`, the parser MUST
 preserve the structure of the surrounding declarations.
@@ -677,7 +823,12 @@ preserve the structure of the surrounding declarations.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/NestedResourceArrayExpressions.java,
+  tests/layers/cst/java/SwitchExpressionColonYield.java,
+  tests/layers/cst/java/it_array_local_declarations.java,
+  tests/layers/cst/java/stmt_all_statements.java,
+  tests/layers/cst/java/stmt_local_var_cstyle_array_multi_decl_ok.java,
+  tests/layers/cst/java/stmt_var_contextual.java]
 
 The Java parser MUST parse every Java statement form: block, local
 variable declaration (including `var`, `final`, and multi-declarator
@@ -691,7 +842,9 @@ empty, and expression statements.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/TypeArgumentContinuations.java,
+  tests/layers/cst/java/it_type_argument_continuations.java,
+  tests/layers/cst/java/stmt_local_var_generic_array.java]
 
 The Java parser MUST parse `Foo<Bar> x` as a local variable declaration
 and `Foo < Bar` as a comparison expression.
@@ -702,7 +855,7 @@ and `Foo < Bar` as a comparison expression.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/it_yield_context.java]
 
 The Java parser MUST treat `yield` as a keyword only inside a switch
 body and as an identifier elsewhere.
@@ -713,7 +866,9 @@ body and as an identifier elsewhere.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [tests/layers/cst/java/it_missing_lambda_parameter.java,
+  tests/layers/cst/java/it_missing_declarator_1.java,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 When a Java statement fails to parse, the parser MUST skip to a
 statement recovery set without destroying the structure around the
@@ -725,7 +880,10 @@ statement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/ParenthesizedPattern.java,
+  tests/layers/cst/java/expr_instanceof_nested_record_pattern.java,
+  tests/layers/cst/java/expr_instanceof_record_pattern.java,
+  tests/layers/cst/java/expr_instanceof_type_pattern.java]
 
 The Java parser MUST parse type patterns, record patterns (including
 nested record patterns), and unnamed patterns in both `instanceof` tests
@@ -737,7 +895,9 @@ and switch case labels.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/SwitchGuard.java,
+  tests/layers/cst/java/expr_switch_when_guard.java,
+  tests/layers/cst/java/stmt_when_guard_cases.java]
 
 The Java parser MUST parse guarded case patterns, treating `when` as a
 contextual keyword.
@@ -748,9 +908,11 @@ contextual keyword.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs,
   tests/layers/cst/java/ModuleInfo.java,
+  tests/layers/cst/java/unit_module_entry_point.java,
+  tests/layers/cst/java/unit_module_dispatch_by_name.java,
+  tests/layers/cst/java/unit_module_descriptor_shape.java,
   tests/layers/cst/java/ModuleInfoContextualWords.java]
 
 The Java module grammar MUST parse the `requires` (with `static` and
@@ -763,7 +925,7 @@ directives.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-bench/src/bench/parse.rs]
 
 The Java and Kotlin parsers SHOULD reach a cold throughput of at least
 200 MB/s, a hot throughput of at least 400 MB/s, and parse a 50 KB file
@@ -773,12 +935,15 @@ in under 0.5 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
-- verification: evaluation
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- revised: 2026-12-29
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
 
-When a parser pull request regresses a parser benchmark by more than 5%
-against the saved baseline, CI MUST block the pull request.
+When a pull request changes how many events the parsers emit, or how
+many speculative parses and events they discard, on the counting
+fixture, CI MUST fail until the recorded counts change with it. A
+wall-clock regression of more than 5% against a saved baseline is a
+local goal, measured with `cargo xtask bench`.
 
 ## REQ-8078
 
@@ -823,6 +988,7 @@ the `javac` parse-only manifest.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/reparse.rs]
 
 For any edit to a Java or Kotlin file, an incremental reparse MUST
 produce a tree identical to a full reparse of the edited text.
@@ -861,7 +1027,7 @@ stale inline and file snapshot.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/java/01-syntax/ExtraneousSemicolon_semicolon_before_module.java,
@@ -874,6 +1040,15 @@ stale inline and file snapshot.
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_trailing_dot.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
   tests/diagnostics/java/01-syntax/UnexpectedInModule_type_after_the_module.java,
+  tests/layers/cst/kotlin/it_newline_recovery.kt,
+  tests/layers/cst/kotlin/it_missing_operand.kt,
+  tests/layers/cst/kotlin/RecoverModifierRun.kt,
+  tests/layers/cst/java/it_missing_operand.java,
+  tests/diagnostics/kotlin/01-syntax/ModifiersWithoutDeclaration.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingListSeparator.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingBodyOrOperand.kt,
+  tests/diagnostics/kotlin/01-syntax/ListElementsAfterMissingComma.kt,
+  tests/diagnostics/kotlin/01-syntax/ImportErrors.kt,
   tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
 
 One parse error MUST NOT cascade into diagnostics on unrelated code.
@@ -894,7 +1069,10 @@ Every parser diagnostic code MUST carry a clear, actionable message.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs,
+- tests:
+  [tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_24.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_48.kt,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_72.kt,
   tests/pipeline/kotlin/02-statements/nl_paren_disables_newline_significance.kt,
   tests/pipeline/kotlin/02-statements/nl_bracket_disables_newline_significance.kt]
 
@@ -905,9 +1083,15 @@ newline as a statement terminator.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/diagnostics/kotlin/01-syntax/LongTypeListsAreClean.kt,
+  tests/layers/cst/kotlin/decl_paren_function_type_receiver_on_fun_decl.kt,
+  tests/pipeline/kotlin/05-types/type_definitely_non_null.kt,
+  tests/pipeline/kotlin/05-types/type_function_type.kt,
+  tests/pipeline/kotlin/05-types/type_nullable_type.kt,
+  tests/pipeline/kotlin/05-types/type_paren_type.kt,
+  tests/pipeline/kotlin/05-types/type_user_type_with_no_args.kt]
 
 The Kotlin parser MUST parse user types, nullable types, function types
 (including those with a receiver such as `A.(B) -> C`), parenthesized
@@ -919,7 +1103,9 @@ types, and definitely-non-null types such as `T & Any`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
+- tests: [tests/pipeline/kotlin/05-types/type_variance_projection.kt,
+  tests/pipeline/kotlin/05-types/type_star_projection.kt,
+  tests/pipeline/kotlin/05-types/type_in_variance.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_names_that_are_modifiers.kt]
 
 The Kotlin parser MUST parse `in` and `out` variance annotations and `*`
@@ -929,9 +1115,12 @@ star projections in type arguments.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ConstraintsWithoutTypeParameters.kt,
+  tests/layers/cst/kotlin/it_where_clause_terminators.kt,
+  tests/layers/cst/kotlin/tl_annotated_where_clause_type_constraint.kt]
 
 The Kotlin parser MUST parse `where T: A, T: B` type constraint lists.
 
@@ -941,8 +1130,8 @@ The Kotlin parser MUST parse `where T: A, T: B` type constraint lists.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/tests/it/operator_precedence.rs]
+- tests: [tests/layers/cst/kotlin/NestedControlPostfixExpressions.kt,
+  tests/layers/cst/kotlin/it_operator_grouping.kt]
 
 The Kotlin parser MUST build expression trees that respect all 14 Kotlin
 operator precedence levels.
@@ -953,7 +1142,10 @@ operator precedence levels.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs,
+- tests:
+  [tests/layers/cst/kotlin/unit_selectors_continue_and_brackets_do_not_01.kt,
+  tests/layers/cst/kotlin/unit_selectors_continue_and_brackets_do_not_02.kt,
+  tests/layers/cst/kotlin/unit_selectors_continue_and_brackets_do_not_06.kt,
   tests/pipeline/kotlin/02-statements/nl_dot_after_newline_continues.kt,
   tests/pipeline/kotlin/02-statements/nl_safe_dot_after_newline_continues.kt]
 
@@ -991,7 +1183,10 @@ The Kotlin parser MUST distinguish an infix function call such as
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/expr_as_cast.kt,
+  tests/layers/cst/kotlin/expr_in_check.kt,
+  tests/layers/cst/kotlin/expr_is_check.kt,
+  tests/layers/cst/kotlin/it_operator_grouping.kt]
 
 The Kotlin parser MUST parse the operators `as`, `as?`, `is`, `!is`,
 `in`, and `!in` with a type operand where the operator takes a type and
@@ -1003,7 +1198,7 @@ an expression operand where it takes an expression.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/expr_non_null_assertion.kt]
 
 The Kotlin parser MUST parse `!!` as a postfix operator and never as a
 `!` prefix of the next expression.
@@ -1014,8 +1209,11 @@ The Kotlin parser MUST parse `!!` as a postfix operator and never as a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  tests/layers/cst/kotlin/ConstructedFragments.kt,
+- tests: [tests/layers/cst/kotlin/ConstructedFragments.kt,
+  tests/layers/cst/kotlin/expr_when_basic.kt,
+  tests/layers/cst/kotlin/expr_when_guard.kt,
+  tests/layers/cst/kotlin/expr_when_no_subject.kt,
+  tests/layers/cst/kotlin/expr_when_subject_variable.kt,
   tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt,
   tests/layers/cst/kotlin/ConstructedBranchBoundaries.kt]
 
@@ -1028,7 +1226,8 @@ guard clauses, and with every entry form.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/expr_if_else_empty_semicolon.kt,
+  tests/layers/cst/kotlin/expr_if_expr.kt]
 
 The Kotlin parser MUST parse `if` and `else` as an expression in value
 position, with the `else` branch optional.
@@ -1039,7 +1238,9 @@ position, with the `else` branch optional.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/expr_try_catch.kt,
+  tests/layers/cst/kotlin/expr_try_catch_finally.kt,
+  tests/layers/cst/kotlin/expr_try_finally.kt]
 
 The Kotlin parser MUST parse `try`, `catch`, and `finally` as an
 expression, treating `catch` and `finally` as soft keywords.
@@ -1050,7 +1251,13 @@ expression, treating `catch` and `finally` as soft keywords.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/expr_break_with_label.kt,
+  tests/layers/cst/kotlin/expr_lambda_no_params.kt,
+  tests/layers/cst/kotlin/expr_lambda_with_params.kt,
+  tests/layers/cst/kotlin/expr_object_literal_multiple_supertypes.kt,
+  tests/layers/cst/kotlin/expr_object_literal_simple.kt,
+  tests/layers/cst/kotlin/expr_return_expr.kt,
+  tests/layers/cst/kotlin/expr_throw_expr.kt]
 
 The Kotlin parser MUST parse object literals and anonymous class bodies,
 lambdas with and without a parameter list, and the jump expressions
@@ -1062,7 +1269,9 @@ lambdas with and without a parameter list, and the jump expressions
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/expr_labeled_expr.kt,
+  tests/layers/cst/kotlin/expr_return_with_label.kt,
+  tests/layers/cst/kotlin/expr_this_at_newline_not_labeled_by_next_line_annotation.kt]
 
 The Kotlin parser MUST parse labeled expressions and the qualified forms
 `this@label` and `super@label`.
@@ -1073,7 +1282,12 @@ The Kotlin parser MUST parse labeled expressions and the qualified forms
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/decl_class_with_body.kt,
+  tests/pipeline/kotlin/03-declarations/decl_companion_object.kt,
+  tests/pipeline/kotlin/03-declarations/decl_data_class.kt,
+  tests/pipeline/kotlin/03-declarations/decl_enum_class_detected_from_modifiers.kt,
+  tests/pipeline/kotlin/03-declarations/decl_interface_decl.kt,
+  tests/pipeline/kotlin/03-declarations/decl_object_decl.kt]
 
 The Kotlin parser MUST parse classes, interfaces, objects, companion
 objects, data classes, and enum classes with their member lists.
@@ -1082,11 +1296,17 @@ objects, data classes, and enum classes with their member lists.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/AnonymousFunctionReceiversAreClean.kt,
   tests/layers/cst/kotlin/NullableExtensionReceiver.kt,
+  tests/layers/cst/kotlin/tl_qualified_receiver_property_user_type_contains_all_segments.kt,
+  tests/layers/cst/kotlin/unit_nullable_receiver_extension_fun_generic.kt,
+  tests/layers/cst/kotlin/unit_nullable_receiver_extension_fun_simple.kt,
+  tests/layers/cst/kotlin/unit_nullable_receiver_extension_fun_with_type_bound.kt,
   tests/diagnostics/kotlin/01-syntax/NullableExtensionReceiver.kt,
+  tests/layers/cst/kotlin/AnonymousFunctionReceivers.kt,
   tests/layers/cst/kotlin/ConstructedFragments.kt,
   tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt,
   tests/layers/cst/kotlin/ConstructedBranchBoundaries.kt]
@@ -1103,7 +1323,10 @@ name.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests:
+  [tests/layers/cst/kotlin/unit_kotlin_diet_init_block_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_secondary_constructor_body_becomes_stub.kt,
+  tests/pipeline/kotlin/03-declarations/decl_typealias_decl.kt]
 
 The Kotlin parser MUST parse type aliases, secondary constructors, and
 `init` blocks.
@@ -1112,10 +1335,17 @@ The Kotlin parser MUST parse type aliases, secondary constructors, and
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/src/parser/kotlin/mod.rs,
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/AnnotationShapesBeforeDeclarationsAreClean.kt,
+  tests/layers/cst/kotlin/unit_annotation_with_type_arg_no_wrapper_node.kt,
+  tests/layers/cst/kotlin/unit_annotation_qualified_with_type_arg_flat.kt,
+  tests/layers/cst/kotlin/unit_annotation_multiple_type_args_flat.kt,
+  tests/layers/cst/kotlin/unit_annotation_before_function_type_emits_modifier_list.kt,
+  tests/layers/cst/kotlin/tl_bracket_annotation_args_wrapped_in_value_arg_list.kt,
+  tests/layers/cst/kotlin/expr_annotation_use_site_target_on_expr.kt,
+  tests/diagnostics/kotlin/01-syntax/MalformedAnnotations.kt,
   tests/diagnostics/kotlin/01-syntax/BracketAnnotatedExpressions.kt]
 
 The Kotlin parser MUST parse the full Kotlin modifier and annotation
@@ -1128,7 +1358,8 @@ lists, on declarations and on expressions.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests:
+  [tests/pipeline/kotlin/03-declarations/decl_class_with_primary_constructor.kt]
 
 The Kotlin parser MUST parse a primary constructor parameter list whose
 parameters declare properties with `val` or `var`.
@@ -1137,9 +1368,13 @@ parameters declare properties with `val` or `var`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/RecoverLoopHeaders.kt,
+  tests/pipeline/kotlin/02-statements/stmt_destructuring_for.kt,
+  tests/pipeline/kotlin/02-statements/stmt_do_while_loop.kt,
+  tests/pipeline/kotlin/02-statements/stmt_for_loop.kt,
+  tests/pipeline/kotlin/02-statements/stmt_while_loop.kt]
 
 The Kotlin parser MUST parse `for`, `while`, and `do-while` loops,
 including destructuring patterns in the `for` variable.
@@ -1150,7 +1385,9 @@ including destructuring patterns in the `for` variable.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/expr_assignment.kt,
+  tests/layers/cst/kotlin/it_operator_grouping.kt,
+  tests/pipeline/kotlin/02-statements/stmt_augmented_assignment.kt]
 
 The Kotlin parser MUST parse assignment and compound assignment
 statements such as `+=` and `-=`.
@@ -1159,9 +1396,13 @@ statements such as `+=` and `-=`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/DestructuringEntriesAreClean.kt,
+  tests/diagnostics/kotlin/01-syntax/DestructuringEntryErrors.kt,
+  tests/layers/cst/kotlin/DestructuringDecl.kt,
+  tests/pipeline/kotlin/02-statements/stmt_val_destructuring_decl.kt]
 
 The Kotlin parser MUST parse positional destructuring declarations such
 as `val (a, b) = pair`.
@@ -1172,7 +1413,11 @@ as `val (a, b) = pair`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests:
+  [tests/layers/cst/kotlin/expr_string_template_complex_interpolation.kt,
+  tests/layers/cst/kotlin/expr_string_template_multiple_parts.kt,
+  tests/layers/cst/kotlin/expr_string_template_nested.kt,
+  tests/layers/cst/kotlin/expr_string_template_simple_interpolation.kt]
 
 The Kotlin parser MUST assemble simple `$name` and complex `${expr}`
 interpolation, including nested templates and multi-line templates, into
@@ -1184,7 +1429,12 @@ string template expression nodes.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/newlines.rs]
+- tests:
+  [tests/layers/cst/kotlin/unit_an_interpolation_reads_newlines_as_the_code_around_its_string_does_01.kt,
+  tests/layers/cst/kotlin/unit_an_interpolation_reads_newlines_as_the_code_around_its_string_does_02.kt,
+  tests/layers/cst/kotlin/unit_an_interpolation_reads_newlines_as_the_code_around_its_string_does_03.kt,
+  tests/layers/cst/kotlin/unit_an_interpolation_reads_newlines_as_the_code_around_its_string_does_04.kt,
+  tests/layers/cst/kotlin/unit_an_interpolation_reads_newlines_as_the_code_around_its_string_does_05.kt]
 
 Inside a `${ }` interpolation, the Kotlin parser MUST treat a newline as
 the code around the string does: as significant outside parentheses and
@@ -1196,8 +1446,11 @@ brackets, and as whitespace inside them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  tests/diagnostics/kotlin/01-syntax/SoftKeywordParameterNamesAreClean.kt,
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/SoftKeywordParameterNamesAreClean.kt,
+  tests/pipeline/kotlin/02-statements/stmt_soft_keyword_sealed_as_function_name.kt,
+  tests/pipeline/kotlin/02-statements/stmt_soft_keyword_data_as_identifier.kt,
+  tests/layers/cst/kotlin/tl_enum_entry_named_with_modifier_keyword.kt,
   tests/diagnostics/kotlin/01-syntax/VarargParameterNamedAsSoftKeywordIsClean.kt]
 
 The Kotlin parser MUST parse soft keywords such as `data`, `sealed`, and
@@ -1209,9 +1462,9 @@ The Kotlin parser MUST parse soft keywords such as `data`, `sealed`, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/tests/it/corpus_regressions.rs,
-  tests/layers/cst/kotlin/GetAfterLocalProperty.kt,
+- tests: [tests/layers/cst/kotlin/GetAfterLocalProperty.kt,
+  tests/layers/cst/kotlin/it_get_after_local_property.kt,
+  tests/layers/cst/kotlin/it_where_clause_terminators.kt,
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt]
 
 The Kotlin parser MUST parse `get` and `set` as property accessors after
@@ -1238,7 +1491,8 @@ holding exactly the files of the new ref.
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-parser/tests/it/corpus_regressions.rs,
+- tests: [tests/layers/cst/kotlin/it_where_clause_terminators.kt,
+  tests/layers/cst/kotlin/it_get_after_local_property.kt,
   crates/vlie-corpus/src/corpus/check/unit.rs]
 
 Every valid Kotlin corpus file MUST parse without `ERROR` nodes unless
@@ -1260,10 +1514,15 @@ chains, and `return` termination.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs]
+- tests: [crates/vlie-parser/src/parser/core/speculation.rs,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+  tests/diagnostics/kotlin/01-syntax/SoftKeywordEntryNames.kt,
+  tests/diagnostics/kotlin/01-syntax/SoftKeywordParameterNamesAreClean.kt,
+  tests/diagnostics/kotlin/01-syntax/VarargParameterNamedAsSoftKeywordIsClean.kt,
+  tests/layers/cst/kotlin/it_get_after_local_property.kt,
+  tests/layers/cst/kotlin/tl_property_named_set_followed_by_infix_call.kt]
 
 Backtracking over a Kotlin soft keyword MUST NOT produce a recovery
 diagnostic.
@@ -1272,13 +1531,25 @@ diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_unclosed_list.kt,
+- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_unclosed_list.kt,
+  tests/layers/cst/kotlin/RecoverUnclosedHeaders.kt,
+  tests/layers/cst/kotlin/it_newline_recovery.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_expression_ends_at_the_declaration_an_open_list_runs_into_01.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_expression_ends_at_the_declaration_an_open_list_runs_into_15.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_expression_ends_at_the_declaration_an_open_list_runs_into_16.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_expression_ends_at_the_declaration_an_open_list_runs_into_17.kt,
+  tests/layers/cst/kotlin/unit_kotlin_unclosed_argument_list_keeps_the_place_it_ends_in_01.kt,
+  tests/layers/cst/kotlin/unit_unclosed_control_header_keeps_declaration_for.kt,
+  tests/layers/cst/kotlin/unit_unclosed_control_header_keeps_declaration_for_without_in.kt,
+  tests/layers/cst/kotlin/unit_unclosed_control_header_keeps_declaration_while.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_catch_header.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_argument_list.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt,
+  tests/diagnostics/kotlin/01-syntax/UnclosedHeaders.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingMemberNameAfterDot.kt,
   crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 Kotlin parser recovery MUST NOT swallow valid code across a line break.
@@ -1297,11 +1568,13 @@ results compare directly.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
-- verification: evaluation
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- revised: 2026-12-29
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
 
-Backtracking SHOULD account for less than 5% of Kotlin parse time.
+Backtracking SHOULD account for less than 5% of Kotlin parse work,
+counted as the parser events that speculative parses discard out of all
+the events the parser emits.
 
 ## REQ-8128
 
@@ -1309,8 +1582,22 @@ Backtracking SHOULD account for less than 5% of Kotlin parse time.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/java/mod.rs,
-  crates/vlie-parser/src/parser/kotlin/mod.rs]
+- tests: [tests/layers/cst/java/unit_diet_abstract_method_no_stub.java,
+  tests/layers/cst/java/unit_diet_constructor_body_becomes_block_stub.java,
+  tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,
+  tests/layers/cst/java/unit_diet_instance_initializer_becomes_block_stub.java,
+  tests/layers/cst/java/unit_diet_method_body_becomes_block_stub.java,
+  tests/layers/cst/java/unit_diet_multiple_methods.java,
+  tests/layers/cst/java/unit_diet_static_initializer_becomes_block_stub.java,
+  tests/layers/cst/kotlin/unit_kotlin_diet_fun_block_body_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_fun_expression_body_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_init_block_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_delegate_stays_a_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_getter_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_initializer_balances_delimiters_and_strings.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_initializer_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_setter_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_secondary_constructor_body_becomes_stub.kt]
 
 In diet parse mode, the parser MUST replace each skipped body with a
 block or expression-body stub node found by a brace-balanced skip.
@@ -1321,7 +1608,14 @@ block or expression-body stub node found by a brace-balanced skip.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/java/mod.rs,
+- tests:
+  [tests/layers/cst/java/unit_diet_static_initializer_becomes_block_stub.java,
+  tests/layers/cst/java/unit_diet_multiple_methods.java,
+  tests/layers/cst/java/unit_diet_method_body_becomes_block_stub.java,
+  tests/layers/cst/java/unit_diet_instance_initializer_becomes_block_stub.java,
+  tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,
+  tests/layers/cst/java/unit_diet_constructor_body_becomes_block_stub.java,
+  tests/layers/cst/java/unit_diet_abstract_method_no_stub.java,
   crates/vlie-def/src/collector/mod.rs]
 
 In Java diet parse mode, the parser MUST skip method, constructor, and
@@ -1334,8 +1628,37 @@ field initializers.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs,
-  crates/vlie-def/src/collector/mod.rs, crates/vlie-def/src/queries.rs]
+- tests: [crates/vlie-def/src/collector/mod.rs,
+  tests/layers/cst/kotlin/unit_kotlin_diet_secondary_constructor_body_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_setter_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_initializer_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_initializer_balances_delimiters_and_strings.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_getter_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_property_delegate_stays_a_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_05.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_04.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_03.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_02.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_keeps_local_declarations_01.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_inline_fun_body_is_kept.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_init_block_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_fun_expression_body_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_fun_block_body_becomes_stub.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_04.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_03.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_02.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_01.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_10.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_09.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_08.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_07.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_06.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_05.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_04.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_03.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_02.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_01.kt,
+  crates/vlie-def/src/queries.rs]
 
 In Kotlin diet parse mode, the parser MUST keep the bodies of inline
 functions and the initializers of `const val` properties while skipping
@@ -1348,10 +1671,16 @@ other function bodies and property initializers.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-parser/src/parser/kotlin/mod.rs,
-  crates/vlie-def/src/decl_queries.rs,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_01.java,
+  tests/layers/cst/java/unit_diet_preserves_class_structure.java,
+  tests/layers/cst/kotlin/unit_kotlin_diet_expression_accessor_stops_at_its_sibling_01.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_expression_accessor_stops_at_its_sibling_02.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_expression_accessor_stops_at_its_sibling_03.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_initializer_ends_where_the_full_parser_ends_it.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_preserves_class_structure.kt,
   tests/layers/items/kotlin/AnnotatedAccessor.kt,
   crates/vlie-def/src/collector/mod.rs,
-  crates/vlie-parser/src/parser/java/mod.rs,
+  crates/vlie-def/src/decl_queries/tests.rs,
   tests/layers/items/java/OpenMethodBody.java,
   tests/layers/items/java/AnnotatedOpenMethodBody.java]
 
@@ -1376,7 +1705,11 @@ files.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/layers/items/kotlin/declaration_views/ConstructorProperties.kt,
+  tests/layers/items/kotlin/collector_headers/Declarations.kt,
+  tests/layers/items/java/collector_headers/Declarations.java,
+  crates/vlie-testsuite/tests/layers.rs]
 
 The ItemTree collector MUST extract every class, interface, enum,
 record, annotation type, function, property, and type alias from a
@@ -1388,7 +1721,16 @@ diet-parsed Java or Kotlin file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/layers/items/kotlin/query_headers/ContextDeclarations.kt,
+  tests/layers/items/kotlin/declaration_views/DeclarationModifiers.kt,
+  tests/layers/items/kotlin/annotation_ownership/AnnotatedFunctionTypes.kt,
+  tests/layers/items/kotlin/annotation_ownership/AnnotatedContextParameters.kt,
+  tests/layers/items/kotlin/annotation_ownership/AnnotatedBackingFields.kt,
+  tests/layers/items/kotlin/AnnotatedNullableType.kt,
+  tests/layers/items/java/query_headers/GenericHeaders.java,
+  tests/layers/items/java/collector_headers/RecordMembers.java,
+  crates/vlie-testsuite/tests/layers.rs]
 
 The ItemTree collector MUST attach each declaration's modifiers, type
 parameters, and annotations to that declaration.
@@ -1399,7 +1741,9 @@ parameters, and annotations to that declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/layers/items/kotlin/collector_headers/Imports.kt,
+  tests/layers/items/java/collector_headers/Imports.java,
+  crates/vlie-testsuite/tests/layers.rs]
 
 The ItemTree collector MUST extract the package declaration and every
 import statement of a file.
@@ -1411,6 +1755,7 @@ import statement of a file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/items/java/query_headers/ModuleDirectives.java,
   tests/layers/items/java/ModuleInfo.java]
 
 The ItemTree collector MUST extract the `requires` and `exports`
@@ -1445,6 +1790,7 @@ declared in a body.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-hir/src/tests.rs,
+  crates/vlie-hir/tests/it/lower_misc_tests.rs,
   crates/vlie-hir/tests/it/main.rs]
 
 HIR body lowering MUST record a source map from each HIR node to its CST
@@ -1456,7 +1802,9 @@ node and from each lowered CST node back to its HIR node.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/kotlin/ScriptStatements.kts,
+  tests/layers/cst/kotlin/unit_a_script_holds_statements_beside_declarations.kts,
+  tests/layers/cst/kotlin/unit_a_script_recovers_after_an_unmatched_brace.kts]
 
 When a Kotlin file has the `.kts` extension, the parser MUST accept
 statements, declarations, and expressions at file scope under a
@@ -1619,7 +1967,10 @@ strip diagnostic markers from Kotlin source.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [tests/layers/cst/kotlin/it_newline_recovery.kt,
+  tests/layers/cst/kotlin/it_missing_operand.kt,
+  tests/layers/cst/java/it_missing_operand.java,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 Every new syntax error code MUST come with a useful recovery: an ERROR
 node, a synchronization point (newline-aware for Kotlin), or a synthetic
@@ -1739,7 +2090,8 @@ Kotlin compiler corpora.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/vlie-common/src/syntax_kind/tests.rs,
+  crates/vlie-parser/src/queries.rs]
 
 The `SyntaxKind` values of one language MUST occupy a range that no
 other language's `SyntaxKind` values use.
@@ -1760,10 +2112,15 @@ The build MUST NOT depend on running the typed-CST codegen in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests: [crates/vlie-def/tests/warm_types.rs,
+  crates/vlie-parser/src/queries/module_dispatch_tests.rs,
   tests/layers/cst/java/ModuleInfoTwoDeclarations.java,
   tests/layers/cst/java/ModuleInfoPackageAndImport.java,
   tests/layers/cst/java/ModuleInfoWithoutModule.java,
+  tests/layers/cst/java/it_module_package_recovery.java,
+  tests/layers/cst/java/unit_module_descriptor_shape.java,
+  tests/layers/cst/java/unit_module_dispatch_by_name.java,
+  tests/layers/cst/java/unit_module_entry_point.java,
   tests/layers/cst/java/ModuleInfoEmpty.java,
   tests/layers/cst/java/ModuleInfoStrayTokens.java]
 
@@ -1778,7 +2135,7 @@ with the module-declaration grammar entry point.
 - verification: behavioural
 - elaborates: SPC-0450
 - imposed: the owner's instruction of 2026-12-07
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-common/src/syntax_kind/tests.rs]
 
 Converting a raw `u16` syntax kind into a `SyntaxKind` MUST fail for any
 value that does not match a defined `SyntaxKind` variant discriminant.
@@ -1795,14 +2152,26 @@ undefined behavior.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/java/mod.rs,
-  crates/vlie-parser/src/parser/reparse.rs,
+- tests: [crates/vlie-parser/src/parser/reparse.rs,
   crates/vlie-service/src/structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
   crates/vlie-def/src/collector/mod.rs,
   crates/vlie-service/src/hover.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
+  tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_03.java,
+  tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_02.java,
+  tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_01.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_04.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_03.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_02.java,
+  tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_01.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_04.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_03.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_02.java,
+  tests/layers/cst/java/unit_both_modes_report_the_brace_at_the_access_modifier_after_a_prefix_01.java,
+  tests/layers/cst/java/unit_both_modes_keep_modifiers_in_closed_body_constructs.java,
+  tests/layers/cst/java/unit_both_modes_keep_access_modifiers_in_anonymous_classes_in_arrays.java,
   tests/diagnostics/java/02-modifiers-and-declaration/ModifierNotAllowed_patterns.java]
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
@@ -1828,9 +2197,10 @@ navigation for the rest of the class.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-parser/src/parser/kotlin/mod.rs,
   tests/diagnostics/kotlin/01-syntax/ScriptStatementsAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/ScriptSyntaxErrors.kt,
+  tests/layers/cst/kotlin/unit_a_script_recovers_after_an_unmatched_brace.kts,
+  tests/layers/cst/kotlin/unit_a_script_holds_statements_beside_declarations.kts,
   tests/layers/cst/kotlin/ScriptStatements.kts]
 
 The parser MUST accept statements and expressions beside declarations at
@@ -1846,13 +2216,14 @@ every Kotlin check to a script.
 - elaborates: [SPC-0430, REQ-8059, REQ-8095]
 - imposed: the issue that retired offline syntax-tree comparison, which
   left operator grouping to focused parser tests
-- tests: [crates/vlie-parser/tests/it/operator_precedence.rs]
+- tests: [tests/layers/cst/java/it_operator_grouping.java,
+  tests/layers/cst/kotlin/it_operator_grouping.kt]
 
 The Java and Kotlin expression parsers MUST nest operator chains by the
 associativity the language grammar defines: left-associative binary
 chains to the left, and Java ternary and assignment chains to the right.
 
 A wrong grouping need not produce a diagnostic, as with `1 + 2 * 3`, so
-diagnostic comparison is not sufficient; focused parser tests pin the
+diagnostic comparison is not sufficient; CST layer fixtures pin the
 grouping, and the precedence levels themselves are governed by REQ-8059
 and REQ-8095.

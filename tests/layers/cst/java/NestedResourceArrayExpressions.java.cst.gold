@@ -1,0 +1,280 @@
+## Source
+//! cst: full
+class NestedResourceArrayExpressions {
+    void run() throws Exception {
+        try (AutoCloseable first = open(); AutoCloseable second = open();) {
+            for (int i = 0; i < 2; i++) {
+                consume(new int[][] {{1, 2}, {3}}, value(i));
+            }
+        }
+        try (AutoCloseable single = open()) {
+            consume(new int[][] {{}, {4,},}, value());
+        }
+    }
+}
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "NestedResourceArrayExpressions"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "run"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        THROWS_KW "throws"
+        THROWS_LIST
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Exception"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          TRY_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            TRY_KW "try"
+            RESOURCE_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              LOCAL_VAR_DECL
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "AutoCloseable"
+                DECLARATOR
+                  NAME
+                    WHITESPACE " "
+                    IDENT "first"
+                  WHITESPACE " "
+                  EQ "="
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "open"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+              SEMICOLON ";"
+              LOCAL_VAR_DECL
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "AutoCloseable"
+                DECLARATOR
+                  NAME
+                    WHITESPACE " "
+                    IDENT "second"
+                  WHITESPACE " "
+                  EQ "="
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "open"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+              SEMICOLON ";"
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              FOR_STMT
+                NEWLINE "\n"
+                WHITESPACE "            "
+                FOR_KW "for"
+                WHITESPACE " "
+                L_PAREN "("
+                LOCAL_VAR_DECL
+                  PRIMITIVE_TYPE
+                    INT_KW "int"
+                  DECLARATOR
+                    NAME
+                      WHITESPACE " "
+                      IDENT "i"
+                    WHITESPACE " "
+                    EQ "="
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                SEMICOLON ";"
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "i"
+                  WHITESPACE " "
+                  LT "<"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                SEMICOLON ";"
+                POSTFIX_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "i"
+                  PLUS_PLUS "++"
+                R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  EXPR_STMT
+                    CALL_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "                "
+                          IDENT "consume"
+                      ARG_LIST
+                        L_PAREN "("
+                        NEW_ARRAY_EXPR
+                          NEW_KW "new"
+                          PRIMITIVE_TYPE
+                            WHITESPACE " "
+                            INT_KW "int"
+                          L_BRACKET "["
+                          R_BRACKET "]"
+                          L_BRACKET "["
+                          R_BRACKET "]"
+                          ARRAY_INIT_EXPR
+                            WHITESPACE " "
+                            L_BRACE "{"
+                            ARRAY_INIT_EXPR
+                              L_BRACE "{"
+                              LITERAL_EXPR
+                                INT_LITERAL "1"
+                              COMMA ","
+                              LITERAL_EXPR
+                                WHITESPACE " "
+                                INT_LITERAL "2"
+                              R_BRACE "}"
+                            COMMA ","
+                            ARRAY_INIT_EXPR
+                              WHITESPACE " "
+                              L_BRACE "{"
+                              LITERAL_EXPR
+                                INT_LITERAL "3"
+                              R_BRACE "}"
+                            R_BRACE "}"
+                        COMMA ","
+                        CALL_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              WHITESPACE " "
+                              IDENT "value"
+                          ARG_LIST
+                            L_PAREN "("
+                            NAME_EXPR
+                              NAME_REF
+                                IDENT "i"
+                            R_PAREN ")"
+                        R_PAREN ")"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          TRY_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            TRY_KW "try"
+            RESOURCE_LIST
+              WHITESPACE " "
+              L_PAREN "("
+              LOCAL_VAR_DECL
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "AutoCloseable"
+                DECLARATOR
+                  NAME
+                    WHITESPACE " "
+                    IDENT "single"
+                  WHITESPACE " "
+                  EQ "="
+                  CALL_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "open"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "            "
+                      IDENT "consume"
+                  ARG_LIST
+                    L_PAREN "("
+                    NEW_ARRAY_EXPR
+                      NEW_KW "new"
+                      PRIMITIVE_TYPE
+                        WHITESPACE " "
+                        INT_KW "int"
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                      ARRAY_INIT_EXPR
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        ARRAY_INIT_EXPR
+                          L_BRACE "{"
+                          R_BRACE "}"
+                        COMMA ","
+                        ARRAY_INIT_EXPR
+                          WHITESPACE " "
+                          L_BRACE "{"
+                          LITERAL_EXPR
+                            INT_LITERAL "4"
+                          COMMA ","
+                          R_BRACE "}"
+                        COMMA ","
+                        R_BRACE "}"
+                    COMMA ","
+                    CALL_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "value"
+                      ARG_LIST
+                        L_PAREN "("
+                        R_PAREN ")"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

@@ -20,8 +20,11 @@ use super::Parser;
 /// Where a speculation starts, and everything outside the tokens ahead that
 /// steers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct At {
+pub(crate) struct At {
     pos: usize,
+    /// The end of the token view, which an open member body's recovery can
+    /// temporarily place before the end of the file.
+    token_end: usize,
     /// How much of the thread's recursion budget is taken.
     depth: u32,
     split_pending: bool,
@@ -37,22 +40,14 @@ struct At {
 #[derive(Debug, Default)]
 pub(super) struct Speculations {
     no_declaration_at: BTreeSet<At>,
-    property_parts: BTreeMap<At, Option<PropertyPart>>,
-    annotated_method_refs: BTreeMap<At, bool>,
     missing_braces: BTreeMap<At, bool>,
-}
-
-/// What the annotations and modifiers after a Kotlin property belong to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PropertyPart {
-    Accessor,
-    BackingField,
 }
 
 impl Parser<'_> {
     fn here(&self) -> At {
         At {
             pos: self.pos,
+            token_end: self.source.end(),
             depth: vlie_common::depth::current(),
             split_pending: self.pending_split.is_some(),
             newlines_insignificant: self.newline_depth > 0,
@@ -65,59 +60,79 @@ impl Parser<'_> {
     }
 
     /// Run `declaration` and keep what it parsed, or roll back when it finds
-    /// none. It isn't run again where it has found none.
-    pub(crate) fn try_declaration(&mut self, declaration: impl FnOnce(&mut Self) -> bool) -> bool {
-        let at = self.here();
-        if self.speculations.no_declaration_at.contains(&at) {
+    /// none, as the drivers do.
+    #[cfg(test)]
+    fn try_declaration(
+        &mut self,
+        declaration: impl FnOnce(&mut Self) -> bool,
+        run: impl FnOnce(&Self) -> usize,
+    ) -> bool {
+        let Some((at, checkpoint)) = self.begin_try_declaration() else {
             return false;
-        }
-        let checkpoint = self.checkpoint();
+        };
         if declaration(self) {
             return true;
         }
-        self.rollback(checkpoint);
-        self.speculations.no_declaration_at.insert(at);
+        self.fail_try_declaration(at, checkpoint, run);
         false
     }
 
-    /// The part of a property that `look` finds ahead. Nothing it parses is
-    /// kept.
-    pub(crate) fn peek_property_part(
-        &mut self,
-        look: impl FnOnce(&mut Self) -> Option<PropertyPart>,
-    ) -> Option<PropertyPart> {
-        self.peek(|s| &mut s.property_parts, look)
-    }
-
-    /// Whether `look` finds a method reference with an annotated receiver
-    /// type ahead. Nothing it parses is kept.
-    pub(crate) fn peek_annotated_method_ref(
-        &mut self,
-        look: impl FnOnce(&mut Self) -> bool,
-    ) -> bool {
-        self.peek(|s| &mut s.annotated_method_refs, look)
-    }
-
-    /// Whether `look` finds the statements of a body whose `{` is missing
-    /// ahead. Nothing it parses is kept.
+    /// Whether statements of a body whose opening brace is missing are ahead.
+    /// Nothing the lookahead parses is kept.
     pub(crate) fn peek_missing_brace(&mut self, look: impl FnOnce(&mut Self) -> bool) -> bool {
-        self.peek(|s| &mut s.missing_braces, look)
-    }
-
-    fn peek<T: Copy>(
-        &mut self,
-        answers: fn(&mut Speculations) -> &mut BTreeMap<At, T>,
-        look: impl FnOnce(&mut Self) -> T,
-    ) -> T {
         let at = self.here();
-        if let Some(&answer) = answers(&mut self.speculations).get(&at) {
-            return answer;
+        if let Some(&known) = self.speculations.missing_braces.get(&at) {
+            return known;
         }
         let checkpoint = self.checkpoint();
         let answer = look(self);
         self.rollback(checkpoint);
-        answers(&mut self.speculations).insert(at, answer);
+        self.speculations.missing_braces.insert(at, answer);
         answer
+    }
+
+    /// The answer about the statements starting here, if another missing
+    /// brace lookahead already read them.
+    pub(crate) fn missing_brace_at(&self) -> (At, Option<bool>) {
+        let at = self.here();
+        (at, self.speculations.missing_braces.get(&at).copied())
+    }
+
+    /// A declaration that can also stand as a member leaves the answer to
+    /// the statements after it. Remember their shared answer at each start.
+    pub(crate) fn remember_missing_braces(&mut self, positions: Vec<At>, answer: bool) {
+        self.speculations
+            .missing_braces
+            .extend(positions.into_iter().map(|at| (at, answer)));
+    }
+
+    /// Begin a memoized speculative declaration attempt for explicit-stack
+    /// drivers. Returns `None` if a previous attempt at the same parser state
+    /// already found no declaration; otherwise returns the memo key and
+    /// rollback checkpoint.
+    pub(crate) fn begin_try_declaration(&mut self) -> Option<(At, super::Checkpoint)> {
+        let at = self.here();
+        if self.speculations.no_declaration_at.contains(&at) {
+            return None;
+        }
+        Some((at, self.checkpoint()))
+    }
+
+    /// Roll back a failed speculative declaration attempt begun with
+    /// [`Self::begin_try_declaration`] and memoize the failure, also for the
+    /// `run` tokens from there: from each of them the attempt would read on to
+    /// the same place and find none.
+    pub(crate) fn fail_try_declaration(
+        &mut self,
+        at: At,
+        checkpoint: super::Checkpoint,
+        run: impl FnOnce(&Self) -> usize,
+    ) {
+        self.rollback(checkpoint);
+        for offset in 0..run(self).max(1) {
+            let pos = at.pos + offset;
+            self.speculations.no_declaration_at.insert(At { pos, ..at });
+        }
     }
 }
 
@@ -128,7 +143,7 @@ mod tests {
     use super::super::super::token_source::TokenSource;
     use super::*;
     use crate::lexer;
-    use crate::parser::diagnostic::DiagnosticKind;
+    use vlie_common::DiagnosticKind;
 
     /// A lookahead that finds nothing once the recursion budget is used up.
     fn within_budget(p: &mut Parser) -> bool {
@@ -146,17 +161,37 @@ mod tests {
         let mut p = Parser::new(TokenSource::new(&lex.tokens, source), ParseMode::Full);
 
         let held: Vec<_> = std::iter::from_fn(vlie_common::depth::enter).collect();
-        assert!(!p.peek_annotated_method_ref(within_budget));
-        assert!(!p.try_declaration(within_budget));
+        assert!(!p.try_declaration(within_budget, |_| 1));
         drop(held);
 
-        assert!(p.peek_annotated_method_ref(within_budget));
-        assert!(p.try_declaration(within_budget));
+        assert!(p.try_declaration(within_budget, |_| 1));
         assert_eq!(p.current_text(), "a");
         let errors = p.finish().into_iter();
         assert_eq!(
             errors.filter(|e| matches!(e, Event::Error { .. })).count(),
             0
         );
+    }
+
+    #[test]
+    fn a_run_without_a_declaration_is_read_once() {
+        let source = "a b c d";
+        let lex = lexer::java::token_stream(source);
+        let mut p = Parser::new(TokenSource::new(&lex.tokens, source), ParseMode::Full);
+
+        let mut reads = 0;
+        for _ in 0..4 {
+            let found = p.try_declaration(
+                |_| {
+                    reads += 1;
+                    false
+                },
+                |_| 3,
+            );
+            assert!(!found);
+            p.bump();
+        }
+
+        assert_eq!(reads, 2, "once for the run and once for the token after it");
     }
 }

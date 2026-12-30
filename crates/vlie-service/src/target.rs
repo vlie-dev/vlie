@@ -215,11 +215,15 @@ fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
     };
     let dotted = qualify(&fqn.package, &fqn.class_path.join("."));
     let binary = qualify(&fqn.package, &fqn.class_path.join("$"));
-    let internal = format!(
-        "{}/{}",
-        fqn.package.replace('.', "/"),
+    let internal = if fqn.package.is_empty() {
         fqn.class_path.join("$")
-    );
+    } else {
+        format!(
+            "{}/{}",
+            fqn.package.replace('.', "/"),
+            fqn.class_path.join("$")
+        )
+    };
     if matches!(decl, DefKind::Type(_)) {
         return if source.is_some() {
             vec![dotted, binary]
@@ -575,12 +579,21 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
         if path.is_empty() || name.is_empty() {
             return Err(TargetError::Invalid);
         }
-        for file in files(db).filter(|file| file.path(db) == path) {
-            source_matches(db, file, name, true, &mut out);
+        for (i, file) in files(db).enumerate() {
+            if i.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
+            if file.path(db) == path {
+                source_matches(db, file, name, true, &mut out);
+            }
         }
     } else if let Some((path, line, column)) = split_position(input)? {
-        for file in files(db).filter(|file| file.path(db) == path) {
-            if let Some(offset) = position_offset(file.content(db), line, column)
+        for (i, file) in files(db).enumerate() {
+            if i.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
+            if file.path(db) == path
+                && let Some(offset) = position_offset(file.content(db), line, column)
                 && let Some(decl) = declaration_at_position(db, file, offset)
                 && !matches!(decl, DefKind::Package(_))
             {
@@ -612,6 +625,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
             .into_iter()
             .filter_map(|file| db.lookup_file(file))
         {
+            db.unwind_if_revision_cancelled();
             source_matches(db, file, &query, simple, &mut out);
         }
         library::matches(db, &query, simple, &mut out);

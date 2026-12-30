@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=52aeedf9300a52d8 compiler.err.expected@5:25 compiler.err.expected@6:18 compiler.err.expected@7:25
+// `super` names no value. A member, a call or `::` has to follow it.
+class Child {
+    void use(Object x) {
+        Object a = super; //~ J01015 super-without-member
+        use(super); //~ J01015 super-without-member
+        Object b = super + 1; //~ J01015 super-without-member
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J01015    JExpectedDot                         A dot '.' is required here to continue a qualified name or member access. Add '.'.  5:25..5:25    ""
+J01015    JExpectedDot                         A dot '.' is required here to continue a qualified name or member access. Add '.'.  6:18..6:18    ""
+J01015    JExpectedDot                         A dot '.' is required here to continue a qualified name or member access. Add '.'.  7:25..7:25    ""

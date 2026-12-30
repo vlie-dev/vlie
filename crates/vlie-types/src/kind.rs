@@ -780,69 +780,135 @@ impl<'db> Type<'db> {
         db: &'db dyn vlie_salsa::Db,
         nullability: Nullability,
     ) -> Self {
-        let deep = |t: Type<'db>| t.with_nullability_everywhere(db, nullability);
-        let kind = match self.kind(db) {
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                outer: outer.map(deep),
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(t) => TypeArg::Invariant(deep(*t)),
-                        TypeArg::Covariant(t) => TypeArg::Covariant(deep(*t)),
-                        TypeArg::Contravariant(t) => TypeArg::Contravariant(deep(*t)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-            },
-            TypeKind::Array(elem) => TypeKind::Array(deep(*elem)),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(deep),
-                params: params.iter().map(|p| deep(*p)).collect(),
-                ret: deep(*ret),
-                suspend: *suspend,
-            },
-            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(deep),
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| deep(*p)).collect())
+        use salsa::plumbing::AsId as _;
+        let mut memo: std::collections::BTreeMap<salsa::Id, Type<'db>> =
+            std::collections::BTreeMap::new();
+        let mut stack: Vec<(Type<'db>, bool)> = vec![(self, false)];
+        while let Some((cur, expanded)) = stack.pop() {
+            if memo.contains_key(&cur.as_id()) {
+                continue;
             }
-            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-                lower: deep(*lower),
-                upper: deep(*upper),
-            },
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: deep(*expansion),
-            },
-            kind @ (TypeKind::Error
-            | TypeKind::Never
-            | TypeKind::Unit
-            | TypeKind::Primitive(_)
-            | TypeKind::IntegerLiteral(_)
-            | TypeKind::TypeParam { .. }
-            | TypeKind::InferVar { .. }) => kind.clone(),
-        };
-        // A kind with one canonical nullability, such as `Error` or a
-        // primitive, passes through untouched, because rebuilding it with
-        // another is an assertion failure. So does the null type when the
-        // target is the platform one, because its nullability is what keeps
-        // `null` from converting to a primitive, and an inference variable,
-        // whose `!` marks a platform occurrence that no deep rewrite adds.
-        if !Self::is_canonical(&kind, nullability)
-            || (nullability == Nullability::Unknown
-                && matches!(kind, TypeKind::Never | TypeKind::InferVar { .. }))
-        {
-            return self;
+            if !expanded {
+                stack.push((cur, true));
+                match cur.kind(db) {
+                    TypeKind::Applied { args, outer, .. } => {
+                        if let Some(o) = outer {
+                            stack.push((*o, false));
+                        }
+                        for a in args.iter() {
+                            if let Some(t) = a.inner() {
+                                stack.push((t, false));
+                            }
+                        }
+                    }
+                    TypeKind::Array(elem) => stack.push((*elem, false)),
+                    TypeKind::Function {
+                        receiver,
+                        params,
+                        ret,
+                        ..
+                    } => {
+                        if let Some(r) = receiver {
+                            stack.push((*r, false));
+                        }
+                        for &p in params.iter() {
+                            stack.push((p, false));
+                        }
+                        stack.push((*ret, false));
+                    }
+                    captured @ TypeKind::Captured { .. } => {
+                        for b in captured.capture_bounds() {
+                            stack.push((b, false));
+                        }
+                    }
+                    TypeKind::Intersection(parts) => {
+                        for &p in parts.iter() {
+                            stack.push((p, false));
+                        }
+                    }
+                    TypeKind::Flexible { lower, upper } => {
+                        stack.push((*lower, false));
+                        stack.push((*upper, false));
+                    }
+                    TypeKind::Alias { expansion, .. } => stack.push((*expansion, false)),
+                    TypeKind::Error
+                    | TypeKind::Never
+                    | TypeKind::Unit
+                    | TypeKind::Primitive(_)
+                    | TypeKind::IntegerLiteral(_)
+                    | TypeKind::TypeParam { .. }
+                    | TypeKind::InferVar { .. } => {}
+                }
+                continue;
+            }
+
+            let lookup = |t: Type<'db>| memo.get(&t.as_id()).copied().unwrap_or(t);
+            let kind = match cur.kind(db) {
+                TypeKind::Applied { base, args, outer } => TypeKind::Applied {
+                    base: *base,
+                    outer: outer.map(lookup),
+                    args: args
+                        .iter()
+                        .map(|a| match a {
+                            TypeArg::Invariant(t) => TypeArg::Invariant(lookup(*t)),
+                            TypeArg::Covariant(t) => TypeArg::Covariant(lookup(*t)),
+                            TypeArg::Contravariant(t) => TypeArg::Contravariant(lookup(*t)),
+                            TypeArg::Star => TypeArg::Star,
+                        })
+                        .collect(),
+                },
+                TypeKind::Array(elem) => TypeKind::Array(lookup(*elem)),
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    ret,
+                    suspend,
+                } => TypeKind::Function {
+                    receiver: receiver.map(lookup),
+                    params: params.iter().map(|p| lookup(*p)).collect(),
+                    ret: lookup(*ret),
+                    suspend: *suspend,
+                },
+                captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(lookup),
+                TypeKind::Intersection(parts) => {
+                    TypeKind::Intersection(parts.iter().map(|p| lookup(*p)).collect())
+                }
+                TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+                    lower: lookup(*lower),
+                    upper: lookup(*upper),
+                },
+                TypeKind::Alias {
+                    alias_id,
+                    expansion,
+                } => TypeKind::Alias {
+                    alias_id: *alias_id,
+                    expansion: lookup(*expansion),
+                },
+                kind @ (TypeKind::Error
+                | TypeKind::Never
+                | TypeKind::Unit
+                | TypeKind::Primitive(_)
+                | TypeKind::IntegerLiteral(_)
+                | TypeKind::TypeParam { .. }
+                | TypeKind::InferVar { .. }) => kind.clone(),
+            };
+            // A kind with one canonical nullability, such as `Error` or a
+            // primitive, passes through untouched, because rebuilding it with
+            // another is an assertion failure. So does the null type when the
+            // target is the platform one, because its nullability is what keeps
+            // `null` from converting to a primitive, and an inference variable,
+            // whose `!` marks a platform occurrence that no deep rewrite adds.
+            let rebuilt = if !Self::is_canonical(&kind, nullability)
+                || (nullability == Nullability::Unknown
+                    && matches!(kind, TypeKind::Never | TypeKind::InferVar { .. }))
+            {
+                cur
+            } else {
+                Type::new(db, kind, nullability)
+            };
+            memo.insert(cur.as_id(), rebuilt);
         }
-        Type::new(db, kind, nullability)
+        memo.get(&self.as_id()).copied().unwrap_or(self)
     }
 
     /// Whether this type carries a platform (`Unknown`) nullability anywhere —

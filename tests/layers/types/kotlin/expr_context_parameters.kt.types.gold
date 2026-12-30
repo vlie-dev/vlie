@@ -1,6 +1,6 @@
 ## Source
 fun f() {
-    val v = // Context anonymous function in expression position
+    // Context anonymous function in expression position
 fun testAnonymousFun(): String {
     val f = context(a: String) fun () = a
     return f("OK")
@@ -24,33 +24,33 @@ fun testContextLambda(): String {
 }
 
 ## Inference: f
-  147..149    " a"                  Path                <error>
-  119..149    " context(a: String) fun () = a"  Lambda              () -> <error>
+  139..141    " a"                  Path                <error>
+  111..141    " context(a: String) fun () = a"  Lambda              () -> <error>
   <no range>  <?>                   Literal             String
-  163..167    "\"OK\""              StringConcat        String
-  160..168    " f(\"OK\")"          Call                <error>
-  149..168    ""                    Return              Nothing
-  105..170    " {"                  Block               Nothing
-  21..170     " // Context anonymous function in expression position"  Lambda              () -> String
-  253..255    " a"                  Path                <error>
-  170..255    ""                    Lambda              () -> String
-  342..344    " c"                  Path                <error>
-  346..348    " b"                  Path                <error>
-  342..348    " c + b"              BinaryOp            <error>
-  285..348    ""                    Lambda              () -> String
-  365..366    "1"                   Literal             Int
-  369..377    " local()"            Call                String
-  369..377    " local()"            Block               String
-  367..379    " { local() }"        Lambda              () -> String
-  359..379    " with(1) { local() }"  Call                String
-  348..379    ""                    Return              Nothing
-  283..381    " {"                  Block               Nothing
-  255..381    ""                    Lambda              () -> String
-  459..484    " context(a: String) { a }"  Block               Unit
-  459..484    " context(a: String) { a }"  Lambda              () -> Unit
+  155..159    "\"OK\""              StringConcat        String
+  152..160    " f(\"OK\")"          Call                <error>
+  141..160    ""                    Return              Nothing
+  97..162     " {"                  Block               Nothing
+  9..162      ""                    Lambda              () -> String
+  245..247    " a"                  Path                <error>
+  162..247    ""                    Lambda              () -> String
+  334..336    " c"                  Path                <error>
+  338..340    " b"                  Path                <error>
+  334..340    " c + b"              BinaryOp            <error>
+  277..340    ""                    Lambda              () -> String
+  357..358    "1"                   Literal             Int
+  361..369    " local()"            Call                String
+  361..369    " local()"            Block               String
+  359..371    " { local() }"        Lambda              () -> String
+  351..371    " with(1) { local() }"  Call                String
+  340..371    ""                    Return              Nothing
+  275..373    " {"                  Block               Nothing
+  247..373    ""                    Lambda              () -> String
+  451..476    " context(a: String) { a }"  Block               Unit
+  451..476    " context(a: String) { a }"  Lambda              () -> Unit
   <no range>  <?>                   Literal             String
-  495..500    " \"OK\""             StringConcat        String
-  484..500    ""                    Return              Nothing
-  445..502    " {"                  Block               Nothing
-  381..502    ""                    Lambda              () -> String
-  7..504      " {"                  Block               Unit
+  487..492    " \"OK\""             StringConcat        String
+  476..492    ""                    Return              Nothing
+  437..494    " {"                  Block               Nothing
+  373..494    ""                    Lambda              () -> String
+  7..496      " {"                  Block               Unit

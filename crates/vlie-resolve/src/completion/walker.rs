@@ -192,10 +192,9 @@ impl<'a, 'db> Walker<'a, 'db> {
     fn is_empty_statement(&self, stmt: StmtId<'db>) -> bool {
         self.bwsm
             .source_map
-            .stmt_map_back
-            .get(stmt)
+            .stmt_source(stmt)
             .and_then(Option::as_ref)
-            .is_some_and(|ptr| ptr.kind == SyntaxKind::EMPTY_STMT)
+            .is_some_and(|ptr| ptr.kind() == SyntaxKind::EMPTY_STMT)
     }
 
     /// Walks statements no path reaches for the switch groups they fall
@@ -562,8 +561,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     fn is_switch_rule(&self, arm: &MatchArm<'db>) -> bool {
         self.bwsm
             .source_map
-            .expr_map_back
-            .get(arm.body)
+            .expr_source(arm.body)
             .is_some_and(Option::is_some)
     }
 

@@ -115,10 +115,10 @@ version.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-resolve/src/constant/kotlin/tests.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
+  crates/vlie-resolve/src/constant/kotlin/tests.rs,
   tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
-  crates/vlie-common/src/version.rs, crates/vlie-analysis/src/lib.rs,
-  crates/vlie-gold/src/lib.rs,
+  crates/vlie-common/src/version.rs, crates/vlie-gold/src/lib.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26_negative.java,

@@ -26,21 +26,23 @@ persistence lives in `SPC-0175`.
 
 ## Boundary
 
-| Phase | Query                                                         | Cache policy                                                                                             | Purpose                                                                                                                                                                                                                              |
-| ----- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | `lexed`                                                       | LRU `max(128, 8 * workers) * scale`                                                                      | Per-file `TokenSnapshot` (source handle, tokens, offsets, lexer diagnostics, and restart checkpoints), shared by `lexer_diagnostics` and both parse modes; reuses the updated snapshot on `reparse_base` after an open-document edit |
-| 1a    | `diet_cst`                                                    | LRU `max(1024, 64 * workers) * scale` (`[analysis] diet_trees` overrides)                                | Declaration-only CST for `item_tree` and background `parser_diagnostics`                                                                                                                                                             |
-| 1b    | `expanded_cst`                                                | LRU `max(1024, 64 * workers) * scale` (tracks `diet_cst`)                                                | Passthrough to `diet_cst`; macro-expansion hook                                                                                                                                                                                      |
-| 1c    | `full_cst`                                                    | LRU `max(64, 4 * workers) * scale`                                                                       | Complete CST with method bodies for open files, syntax checks, and HIR                                                                                                                                                               |
-| 1d    | `lexer_diagnostics`                                           | LRU `max(128, 8 * workers) * scale`                                                                      | Per-file lexer and encoding diagnostics; reads `lexed`, independent of parse mode                                                                                                                                                    |
-| 1e    | `parser_diagnostics`                                          | LRU `max(128, 8 * workers) * scale`                                                                      | Parser errors from `diet_cst` (declarations only); safe for background indexing                                                                                                                                                      |
-| 1e2   | `full_parser_diagnostics`                                     | LRU `max(128, 8 * workers) * scale`                                                                      | Errors-only projection of `full_cst`; backdates when an edit leaves the parser errors equal (`REQ-8153`)                                                                                                                             |
-| 1f    | `syntax_check_diagnostics`                                    | LRU `max(128, 8 * workers) * scale`                                                                      | Built-in CST structural checks from `full_cst`; open or analyzed files only                                                                                                                                                          |
-| 1g    | `syntax_diagnostics`                                          | LRU `max(128, 8 * workers) * scale`                                                                      | Aggregated syntax-stage diagnostics from `lexer_diagnostics`, `full_parser_diagnostics`, and `syntax_check_diagnostics`                                                                                                              |
-| 2     | `item_tree`                                                   | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                                                                                                                                                                     |
-| 2a    | `file_package`                                                | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/vlie-def/src/queries.rs`)                                                                                                                            |
-| 3     | `function_body`, `function_contract`, `body_sites`            | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, source contract extraction, and syntax sites (`crates/vlie-hir/src/lib.rs`)                                                                                                                                   |
-| 4     | `inference_acyclic`, `inference_cyclic`, `inference_complete` | LRU 128 for acyclic bodies, persistent for fixpoints                                                     | Per-body type inference (`REQ-1065`)                                                                                                                                                                                                 |
+| Phase | Query                                                             | Cache policy                                                                                             | Purpose                                                                                                                                                                                                                              |
+| ----- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | `lexed`                                                           | LRU `max(128, 8 * workers) * scale`                                                                      | Per-file `TokenSnapshot` (source handle, tokens, offsets, lexer diagnostics, and restart checkpoints), shared by `lexer_diagnostics` and both parse modes; reuses the updated snapshot on `reparse_base` after an open-document edit |
+| 1a    | `diet_cst`                                                        | LRU `max(1024, 64 * workers) * scale` (`[analysis] diet_trees` overrides)                                | Declaration-only CST for `item_tree` and background `parser_diagnostics`                                                                                                                                                             |
+| 1b    | `expanded_cst`                                                    | LRU `max(1024, 64 * workers) * scale` (tracks `diet_cst`)                                                | Passthrough to `diet_cst`; macro-expansion hook                                                                                                                                                                                      |
+| 1c    | `full_cst`                                                        | LRU `max(64, 4 * workers) * scale`                                                                       | Complete CST with method bodies for open files, syntax checks, and HIR                                                                                                                                                               |
+| 1d    | `lexer_diagnostics`                                               | LRU `max(128, 8 * workers) * scale`                                                                      | Per-file lexer and encoding diagnostics; reads `lexed`, independent of parse mode                                                                                                                                                    |
+| 1e    | `parser_diagnostics`                                              | LRU `max(128, 8 * workers) * scale`                                                                      | Parser errors from `diet_cst` (declarations only); safe for background indexing                                                                                                                                                      |
+| 1e2   | `full_parser_diagnostics`                                         | LRU `max(128, 8 * workers) * scale`                                                                      | Errors-only projection of `full_cst`; backdates when an edit leaves the parser errors equal (`REQ-8153`)                                                                                                                             |
+| 1f    | `syntax_check_diagnostics`                                        | LRU `max(128, 8 * workers) * scale`                                                                      | Built-in CST structural checks from `full_cst`; open or analyzed files only                                                                                                                                                          |
+| 1g    | `syntax_diagnostics`                                              | LRU `max(128, 8 * workers) * scale`                                                                      | Aggregated syntax-stage diagnostics from `lexer_diagnostics`, `full_parser_diagnostics`, and `syntax_check_diagnostics`                                                                                                              |
+| 2     | `item_tree`                                                       | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                                                                                                                                                                     |
+| 2a    | `file_package`                                                    | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/vlie-def/src/queries.rs`)                                                                                                                            |
+| 3     | `function_body`, `function_contract`, `body_sites`, `body_syntax` | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, source contract extraction, and syntax sites (`crates/vlie-hir/src/lib.rs`)                                                                                                                                   |
+| 3a    | `declaration_starts`, `body_base_offset_value`                    | LRU `max(128, 8 * workers) * scale`                                                                      | File declaration starts and per-body base offset projection (`crates/vlie-hir/src/bodies.rs`)                                                                                                                                        |
+| 4     | `inference_acyclic`, `inference_cyclic`, `inference_complete`     | LRU 128 for acyclic bodies, persistent for fixpoints                                                     | Per-body type inference (`REQ-1065`)                                                                                                                                                                                                 |
+| 4a    | `body_inference_with_facts` (`body_lowering_facts`)               | LRU `max(128, 8 * workers) * scale`; opt-in only                                                         | Opt-in single-pass per-body inference + lowering facts and coercions (`crates/vlie-infer/src/lowering_facts.rs`); never enters a cycle and never executes during batch `vlie check`                                                  |
 
 ## Behaviour
 
@@ -95,13 +97,18 @@ whether or not it changes the body's length:
   top-level function, property and typealias: its name, declaration
   index, visibility, and whether it is an extension. Its equal result
   backdates on body-only edits, so the module tables that join it
-  (`unit_top_levels`, SPC-0270) stay memoized.
+  (`unit_top_levels`, SPC-0270) stay memoized. File membership is held
+  in `module_partition`, with one name-to-position index over the
+  ordered module lists. A reassignment changes that partition, but an
+  equal `unit_files` result backdates, keeping dependent tables for
+  unaffected modules cached.
 - If a consumer requests `import_spans`, Salsa rechecks the locations.
   Imports above the edited body keep their spans, so Salsa can backdate
   that result too.
 - Queries that read the edited file's `full_cst` directly, including
-  `function_body`, can re-execute when requested. Their source maps
-  reflect the current positions even when declaration queries backdate.
+  `function_body`, can re-execute when requested. Their relative source
+  maps can backdate when the declaration has only moved, preserving
+  downstream inference memos.
 
 Java declaration augmentation reads `normalized_java_declarations`,
 which classifies nullability in the raw `item_tree` using the declaring
@@ -153,49 +160,63 @@ type, re-executes zero queries keyed by another document (`REQ-9880`).
 `item_tree_body_edit_no_change` and
 `item_tree_kotlin_body_edit_no_change`
 (`crates/vlie-def/src/queries.rs`) check the same edit's `ItemTree`
-equality directly. Because `ItemTree` and HIR discard body trivia and
-doc comment text (aside from the Java `@deprecated` block-tag bit),
-trivia-only edits inside bodies leave semantic query results unchanged
-(`REQ-1063`), and comment-only edits anywhere that do not toggle
-`@deprecated` leave `ItemTree` unchanged (`REQ-1371`).
+equality directly. Because `ItemTree` discards body trivia and doc
+comment text (aside from the Java `@deprecated` block-tag bit),
+trivia-only edits inside bodies and comment-only edits anywhere that do
+not toggle `@deprecated` leave `ItemTree` and declaration readers
+(`file_import_map`, `resolution_diagnostics`, `type_decl`, supertypes,
+override tables, and `module_graph`) unchanged (`REQ-1371`).
 `item_tree_doc_comment_edit_no_change` and
 `item_tree_deprecated_doc_tag_edit_changes`
 (`crates/vlie-def/src/queries.rs`) check that a length-changing doc
 comment edit leaves `ItemTree` equal and that toggling `@deprecated`
-changes it. `a_doc_comment_edit_leaves_the_declaration_readers_memoized`
-and `toggling_a_deprecated_doc_tag_reruns_the_declaration_readers`
+changes it.
+`a_doc_comment_edit_leaves_the_declaration_readers_memoized`,
+`toggling_a_deprecated_doc_tag_reruns_the_declaration_readers`, and
+`trivia_only_body_edits_leave_declaration_readers_memoized`
 (`crates/vlie-lsp/tests/it/invalidation.rs`) log the executed queries: a
-comment edit above the imports and inside doc comments re-runs
-`item_tree`, which backdates, so `file_import_map`,
-`resolution_diagnostics` and `type_decl` stay memoized, while
-`full_cst`, `function_body` and the inference over a body whose position
-moved run again, as their results carry source positions; adding a Java
+comment edit above the imports and inside doc comments, or a
+whitespace-only or comment-only edit inside a Java method or Kotlin
+function body, re-extracts `unversioned_item_tree`, which backdates, so
+`item_tree` and the declaration readers stay memoized, while `full_cst`
+and body extraction queries (`function_body`, `body_sites`) can run
+again. A later unchanged body's relative HIR and sites backdate, keeping
+inference and hints memoized. File-facing consumers, including flow
+diagnostics and body uses, receive the shifted positions.
+`declaration_starts` projects the file positions separately from the
+item tree, and the per-body offset query behind `body_base_offset`
+backdates when its own declaration start is unchanged. Adding a Java
 `@deprecated` tag runs `item_tree` and its readers again. `file_package`
 projects the package out of `item_tree`, so an edit to any other
 declaration or an import re-runs it, finds the package equal, and leaves
-`module_graph`, its only reader, memoized (`REQ-2821`). Documentation
+`module_graph`, its only reader, memoized (`REQ-2821`). The graph also
+reads `source_modules`, which merges the owned `descriptor_nodes`
+projections of compiled Java descriptors. Descriptor comments and
+whitespace backdate the projection; package-only edits leave the
+descriptor catalog and compilation option checks memoized. Documentation
 text comes from the separate `doc_comment` query (`SPC-0310`), never
 from `ItemTree`.
 
-On a warm start, `item_tree` checks `SourceFile::persisted`
-(`vlie-store` LMDB) first: if the file's `content_hash` matches the
-stored entry, `item_tree` returns the stored tree without invoking
-`expanded_cst` or parsing the file (`REQ-9895`). `file_import_map` and
-the module-import checks read import spans through `LazyImportSpans`,
-only when they report, so building a valid stored file's import map
-parses nothing.
+On a warm start, `item_tree` reads the matching shared declaration
+artifact or `SourceFile::persisted` (`vlie-store` LMDB), keyed by
+content and parser entry point. Both retain path-independent compact
+class declarations, which are adopted into the reading file without
+invoking `expanded_cst` or parsing the file (`REQ-9895`).
+`file_import_map` and the module-import checks read import spans through
+`LazyImportSpans`, only when they report, so building a valid stored
+file's import map parses nothing.
 
 ### Eviction and memo capacity policy
 
-| Category                 | Representative queries                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | LRU cap                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| Full parse               | `full_cst`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `64` (4 per worker)                                           |
-| Diet parse               | `diet_cst`, `expanded_cst`                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `1024` (64 per worker; overridden by `[analysis] diet_trees`) |
-| Local body & diagnostics | `function_body`, `function_contract`, `body_sites`, `decl_name_ranges`, `import_spans`, `body_constants`, `lexed`, `lexer_diagnostics`, `parser_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics`, `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `flow_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, `suppressions`, `class_files_completed`, `source_class_notes`                             | `128` (8 per worker)                                          |
-| Reference lens targets   | `reference_lens_targets` (exact command locations)                                                                                                                                                                                                                                                                                                                                                                                                                                               | `128` (8 per worker)                                          |
-| Global, never evicted    | `item_tree`, `workspace_type_index`, `type_decl`, `module_graph`, `classpath_class_index`, `jar_class_index`, `jar_symbol_index` (one archive's declaration FST and its top-level Kotlin declarations, which its process-wide memo also keeps whole), `jar_may_hold_callables` (one flag per archive), `unit_top_levels`, `unit_extensions` and `package_units` (each module's top-level Kotlin declarations by name and by receiver, and the modules of each package), per-file service indexes | Unlimited                                                     |
-| Class stubs              | `lookup_class_stub`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `2048`                                                        |
-| Fixpoint, never evicted  | `inference_cyclic`, `inference_complete`, `completed_capture_relation`, `implicit_return`, `source_field_constant`, `view_matters`, `supertypes_in_view`, `source_supertypes`                                                                                                                                                                                                                                                                                                                    | Unlimited (enforced by `fixpoint_queries_never_evict.rs`)     |
+| Category                 | Representative queries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | LRU cap                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Full parse               | `full_cst`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `64` (4 per worker)                                           |
+| Diet parse               | `diet_cst`, `expanded_cst`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `1024` (64 per worker; overridden by `[analysis] diet_trees`) |
+| Local body & diagnostics | `function_body`, `function_contract`, `body_sites`, `body_syntax`, `declaration_starts`, `body_base_offset_value`, `decl_name_ranges`, `import_spans`, `body_constants`, `lexed`, `lexer_diagnostics`, `parser_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics`, `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `flow_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, `suppressions`, `class_files_completed`, `source_class_notes`                          | `128` (8 per worker)                                          |
+| Reference lens targets   | `reference_lens_targets` (exact command locations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `128` (8 per worker)                                          |
+| Global, never evicted    | `item_tree`, `workspace_type_index`, `type_decl`, `module_graph`, `descriptor_nodes`, `source_modules`, `descriptor_modules`, `classpath_class_index`, `jar_class_index`, `jar_symbol_index` (one archive's declaration FST and its top-level Kotlin declarations, which its process-wide memo also keeps whole), `jar_may_hold_callables` (one flag per archive), `unit_top_levels`, `unit_extensions` and `package_units` (each module's top-level Kotlin declarations by name and by receiver, and the modules of each package), per-file service indexes | Unlimited                                                     |
+| Class stubs              | `lookup_class_stub`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `2048`                                                        |
+| Fixpoint, never evicted  | `inference_cyclic`, `inference_complete`, `completed_capture_relation`, `implicit_return`, `source_field_constant`, `view_matters`, `supertypes_in_view`, `source_supertypes`                                                                                                                                                                                                                                                                                                                                                                                | Unlimited (enforced by `fixpoint_queries_never_evict.rs`)     |
 
 - **Unified pool and scale sizing (`vlie_common::memo_capacity`,
   `vlie_analysis::set_memo_capacity`)**: Each bounded query declares its
@@ -279,8 +300,12 @@ parses nothing.
   separate budgets (SPC-0830).
 - **Durability isolation**: `LOW`-durability editor buffer updates
   invalidate only queries depending on that file's content, while
-  `HIGH`-durability workspace, classpath, and singleton inputs skip
-  revalidation on keystrokes.
+  `MEDIUM`-durability saved files and configuration/usage singletons
+  (`DiagnosticsConfig`, `ExtensionConfigFiles`, `CompletionStats`) and
+  `HIGH`-durability workspace, classpath, and build-model singletons
+  skip revalidation on keystrokes. A `MEDIUM`-durability disk or
+  configuration write still leaves `HIGH`-durability workspace,
+  classpath, and build-model singletons on the fast path.
 
 ### Acyclic vs. cyclic inference split, `MemoBudget`, and cross-file cache policy
 
@@ -304,14 +329,29 @@ and a shared capture-relation query:
   shares the completed capture relation of a declaring body with its
   class members. It reads completed inference and participates in the
   same cycle recovery.
+- `body_inference_with_facts` (`lru = 128`, non-cyclic, scaled by
+  `vlie_infer::set_memo_capacity`): backs the opt-in
+  `body_lowering_facts(db, body)` query. It never enters a Salsa cycle.
+  Default batch `vlie check` leaves `SourceFile::collect_lowering_facts`
+  set to `false`, so `body_inference_with_facts` never runs and
+  `inference_cyclic_inner` / `inference_complete_inner` store `None` for
+  lowering facts at zero collection cost. When a file opts in,
+  non-cyclic bodies share `body_inference_with_facts` between
+  `inference` and `body_lowering_facts`, and cyclic or
+  capture-completing bodies retain `Some(BodyLoweringFacts)` inside
+  their cycle-safe `inference_cyclic_inner` and
+  `inference_complete_inner` memos so `implicit_return`,
+  `type_diagnostics`, `inference`, and `body_lowering_facts` share one
+  pass without duplicate walks.
 
 `vlie_analysis::set_memo_capacity(db, budget)` and
 `vlie_service::set_memo_capacity(db, budget)` size every registered
 LRU-bounded query via `MemoBudget`: `Pool { threads, scale }` scales
 caps with the configured jobs ceiling for the session (`4` per worker
 for `full_cst`, `2` for `ranked_symbols`, `8` for 128-cap queries, `64`
-for `member_closure`), `Restore` reapplies configured caps, and `Flush`
-sets each bounded cap to `1` for idle sweeps.
+for `member_closure` and `confirmed_references`), `Restore` reapplies
+configured caps, and `Flush` sets each bounded cap to `1` for idle
+sweeps.
 
 Cross-file query cache policies:
 
@@ -332,6 +372,8 @@ Cross-file query cache policies:
 | `source_docs`                     | `vlie-service`  | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
 | `source_entries`                  | `vlie-service`  | LRU 128             | Source archive entries indexed by filename for nonstandard source roots                                                                        |
 | `body_hints`                      | `vlie-service`  | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
+| `file_usages`                     | `vlie-service`  | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
+| `confirmed_references`            | `vlie-service`  | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
 | `ranked_symbols`                  | `vlie-service`  | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
 
 The `inherited_methods` query uses `max(512, 32 * workers) * scale` for

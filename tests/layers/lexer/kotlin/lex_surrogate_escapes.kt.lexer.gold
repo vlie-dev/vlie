@@ -1,0 +1,18 @@
+## Source
+"\uD83C\uDF09\uDBFF\uDFFF" "\uD800-\uDFFF" '\uDFFF' "\uD83C\uDF09F \u0041F"
+
+## Lexer
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART        24  "\uD83C\uDF09\uDBFF\uDFFF"
+STRING_TEMPLATE_END          1  """
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART        13  "\uD800-\uDFFF"
+STRING_TEMPLATE_END          1  """
+WHITESPACE                   1  " "
+CHAR_LITERAL                 8  "'\uDFFF'"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART        21  "\uD83C\uDF09F \u0041F"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"

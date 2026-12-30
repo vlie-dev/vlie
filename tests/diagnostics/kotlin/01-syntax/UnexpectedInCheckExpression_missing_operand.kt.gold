@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=ebd9278cd7b2f84e SYNTAX@3:13 SYNTAX@3:13 SYNTAX@4:15 SYNTAX@4:15 SYNTAX@5:13
+fun checks(x: Any, xs: List<Any>) {
+    use(x is) //~ K01052 missing-operand
+    use(x !is ) //~ K01052 missing-operand
+    use(x in ) //~ K01052 missing-operand
+}
+
+fun use(x: Any?) {}
+
+## Diagnostics
+  (count: 3)
+K01052    KUnexpectedInCheckExpression         After 'is'/'!is', provide a type; after 'in'/'!in', provide a range or collection expression.  3:13..3:14    ")"
+K01052    KUnexpectedInCheckExpression         After 'is'/'!is', provide a type; after 'in'/'!in', provide a range or collection expression.  4:15..4:16    ")"
+K01052    KUnexpectedInCheckExpression         After 'is'/'!is', provide a type; after 'in'/'!in', provide a range or collection expression.  5:14..5:15    ")"

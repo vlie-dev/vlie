@@ -26,7 +26,7 @@ impl HirCheck for DivisionByZero {
         "division-by-constant-zero"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[KIND]
     }
 
@@ -78,8 +78,11 @@ impl HirVisitor for DivisionVisitor {
         }
         // The body drops the parentheses around the divisor, which javac
         // reports at its `(`.
-        let at = match cx.source_map().parenthesized.get(&divisor) {
-            Some(&parenthesized) => parenthesized,
+        let at = match cx
+            .source_map()
+            .parenthesized_range_at(&divisor, vlie_hir::body_base_offset(cx.db(), cx.func()))
+        {
+            Some(parenthesized) => parenthesized,
             None => cx.expr_diagnostic_range(divisor),
         };
         if at.is_empty() {
@@ -94,19 +97,33 @@ impl HirVisitor for DivisionVisitor {
     }
 }
 
-/// Whether `expr`'s inferred type is an integral primitive. An operation on a
-/// box is typed by its unboxed operand, so a boxed divisor needs no case here.
+/// Whether `expr`'s inferred type is an integral primitive or its boxed
+/// counterpart (for compound assignments such as `Integer x = 1; x /= 0;`).
 fn is_integral<'db>(cx: &HirContext<'_, 'db>, expr: ExprId<'db>) -> bool {
-    cx.inference().expr_types.get(expr).is_some_and(|ty| {
-        matches!(
-            ty.kind(cx.db()),
+    let db = cx.db();
+    cx.inference()
+        .expr_types
+        .get(expr)
+        .is_some_and(|ty| match ty.kind(db) {
             TypeKind::Primitive(
                 PrimitiveType::Int
-                    | PrimitiveType::Long
-                    | PrimitiveType::Short
-                    | PrimitiveType::Byte
-                    | PrimitiveType::Char
-            )
-        )
-    })
+                | PrimitiveType::Long
+                | PrimitiveType::Short
+                | PrimitiveType::Byte
+                | PrimitiveType::Char,
+            ) => true,
+            TypeKind::Applied { base, .. } => {
+                let fqn = base.fqn(db);
+                fqn.package == "java.lang"
+                    && matches!(
+                        fqn.class_path.as_ref(),
+                        [name]
+                            if matches!(
+                                name.as_str(),
+                                "Byte" | "Short" | "Character" | "Integer" | "Long"
+                            )
+                    )
+            }
+            _ => false,
+        })
 }

@@ -17,14 +17,15 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{TypeRef, Visibility};
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_def::{OverrideVisibilityIndex, TypeRef, Visibility};
+use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::semantic::common::{declared_class, is_interface, is_kotlin_local};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
+use super::resolution::{TypePositions, type_heads, user_type_name_token};
 
 /// Declarations whose header type references can leak a less-visible type.
 const DECL_KINDS: &[SyntaxKind] = &[
@@ -122,11 +123,14 @@ impl SemanticCheck for KotlinExposedVisibilityCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinExposedVisibilityVisitor)
+        Box::new(KotlinExposedVisibilityVisitor::default())
     }
 }
 
-struct KotlinExposedVisibilityVisitor;
+#[derive(Default)]
+struct KotlinExposedVisibilityVisitor {
+    overrides: Option<OverrideVisibilityIndex>,
+}
 
 impl SemanticVisitor for KotlinExposedVisibilityVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -138,7 +142,7 @@ impl SemanticVisitor for KotlinExposedVisibilityVisitor {
         if is_kotlin_local(node) {
             return;
         }
-        let access = effective_access(node, cx);
+        let access = effective_access(node, cx, &mut self.overrides);
         // A private declaration can never over-expose (nothing is less visible).
         if access.private {
             return;
@@ -156,7 +160,7 @@ impl SemanticVisitor for KotlinExposedVisibilityVisitor {
         for (type_node, position) in owned_type_positions(node, cx) {
             check_type(&type_node, position, &decl_name, &access, cx, out);
         }
-        for parameter in constructor_params(node, &access, cx) {
+        for parameter in constructor_params(node, &access, cx, &mut self.overrides) {
             let reported = out.len();
             let type_node = &parameter.type_node;
             let constructor = &parameter.constructor;
@@ -262,6 +266,7 @@ fn constructor_params<'db>(
     node: &SyntaxNode,
     access: &Access<'db>,
     cx: &SemanticContext<'db>,
+    overrides: &mut Option<OverrideVisibilityIndex>,
 ) -> Vec<ConstructorParam<'db>> {
     let secondary = node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR;
     let class = if secondary {
@@ -308,7 +313,9 @@ fn constructor_params<'db>(
                 .any(|t| matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW));
             let property = declares_property.then(|| {
                 let mut property = access.clone();
-                property.restrict(member_visibility(&param, cx), || declared_class(cx, &class));
+                property.restrict(member_visibility(&param, cx, overrides), || {
+                    declared_class(cx, &class)
+                });
                 property
             });
             for type_node in param.children().filter(|c| is_type_node(c.kind())) {
@@ -367,8 +374,7 @@ fn type_param_bounds(node: &SyntaxNode, out: &mut Vec<(SyntaxNode, &'static str)
     }
 }
 
-/// Recursively check a type node and its type arguments; flag any named head that
-/// resolves to a declaration less visible than `access`.
+/// Check the named heads in a declaration type and its nested type arguments.
 fn check_type<'db>(
     node: &SyntaxNode,
     position: &'static str,
@@ -377,34 +383,8 @@ fn check_type<'db>(
     cx: &SemanticContext<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
-    match node.kind() {
-        SyntaxKind::KT_USER_TYPE => {
-            check_named_head(node, position, decl_name, access, cx, out);
-            for arg_list in node
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
-            {
-                descend(&arg_list, position, decl_name, access, cx, out);
-            }
-        }
-        _ => descend(node, position, decl_name, access, cx, out),
-    }
-}
-
-fn descend<'db>(
-    node: &SyntaxNode,
-    position: &'static str,
-    decl_name: &SmolStr,
-    access: &Access<'db>,
-    cx: &SemanticContext<'db>,
-    out: &mut Vec<Diagnostic>,
-) {
-    for child in node.children() {
-        if is_type_node(child.kind()) {
-            check_type(&child, position, decl_name, access, cx, out);
-        } else {
-            descend(&child, position, decl_name, access, cx, out);
-        }
+    for head in type_heads(node, TypePositions::Nested) {
+        check_named_head(&head, position, decl_name, access, cx, out);
     }
 }
 
@@ -417,7 +397,7 @@ fn check_named_head<'db>(
     out: &mut Vec<Diagnostic>,
 ) {
     let type_ref = vlie_def::kotlin_type_ref(user_type);
-    let TypeRef::Named { name, .. } = &type_ref else {
+    let TypeRef::Named { name, .. } = type_ref.unannotated() else {
         return;
     };
     if name.as_str().is_empty() {
@@ -468,10 +448,14 @@ fn type_access<'db>(cx: &SemanticContext<'db>, tid: TypeId<'db>) -> Access<'db> 
 /// those of every enclosing declaration. Using the declaration's own — rather
 /// than the enclosing — visibility for a nested declaration would falsely flag
 /// a public member of a private class.
-fn effective_access<'db>(node: &SyntaxNode, cx: &SemanticContext<'db>) -> Access<'db> {
+fn effective_access<'db>(
+    node: &SyntaxNode,
+    cx: &SemanticContext<'db>,
+    overrides: &mut Option<OverrideVisibilityIndex>,
+) -> Access<'db> {
     let mut access = Access::default();
     for declaration in node.ancestors().filter(|a| DECL_KINDS.contains(&a.kind())) {
-        access.restrict(member_visibility(&declaration, cx), || {
+        access.restrict(member_visibility(&declaration, cx, overrides), || {
             enclosing_class_tid(cx, &declaration)
         });
     }
@@ -480,17 +464,23 @@ fn effective_access<'db>(node: &SyntaxNode, cx: &SemanticContext<'db>) -> Access
 
 /// The visibility of a member or a top-level declaration. An override that
 /// writes none has its overridden member's.
-fn member_visibility(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Visibility {
+fn member_visibility(
+    node: &SyntaxNode,
+    cx: &SemanticContext<'_>,
+    overrides: &mut Option<OverrideVisibilityIndex>,
+) -> Visibility {
     if let Some(written) = declared_visibility(node) {
         return written;
     }
     if !has_modifier(node, "override") {
         return Visibility::Public;
     }
-    match enclosing_class_tid(cx, node) {
-        Some(owner) => vlie_def::overridden_visibility(cx.db(), owner, node),
-        None => Visibility::Public,
-    }
+    overrides
+        .get_or_insert_with(|| {
+            let root = node.ancestors().last().unwrap_or_else(|| node.clone());
+            OverrideVisibilityIndex::new(cx.db(), cx.file(), &root)
+        })
+        .visibility(cx.db(), node)
 }
 
 /// The visibility written in a declaration's modifier list.
@@ -509,24 +499,6 @@ fn declared_visibility(node: &SyntaxNode) -> Option<Visibility> {
 fn enclosing_class_tid<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
     let class = node.ancestors().skip(1).find(|a| is_class_like(a.kind()))?;
     declared_class(cx, &class)
-}
-
-/// The name identifier token of a `KT_USER_TYPE`'s head.
-fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
-    if let Some(name_ref) = user_type
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF)
-        .last()
-    {
-        return name_ref
-            .children_with_tokens()
-            .filter_map(|c| c.into_token())
-            .find(|t| t.kind() == SyntaxKind::IDENT);
-    }
-    user_type
-        .children_with_tokens()
-        .filter_map(|c| c.into_token())
-        .find(|t| t.kind() == SyntaxKind::IDENT)
 }
 
 /// K04004 — a type written in a type position resolves to a class its
@@ -556,7 +528,7 @@ impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let type_ref = vlie_def::kotlin_type_ref(node);
-        let TypeRef::Named { name, .. } = &type_ref else {
+        let TypeRef::Named { name, .. } = type_ref.unannotated() else {
             return;
         };
         let Some(class) = cx.resolve_type_ref_at(node, &type_ref) else {
@@ -569,14 +541,7 @@ impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
         let Some(hidden) = hidden else {
             return;
         };
-        let Some(at) = node
-            .descendants_with_tokens()
-            .filter_map(|c| c.into_token())
-            .find(|t| {
-                t.kind() == SyntaxKind::IDENT
-                    && vlie_parser::identifier_name(t.text()) == name.as_str()
-            })
-        else {
+        let Some(at) = user_type_name_token(node) else {
             return;
         };
         out.push(Diagnostic::with_args(
@@ -625,8 +590,13 @@ fn hidden_type_visibility(
         && hidden.class_path.len() > 1
     {
         let (_, declaring) = hidden.class_path.split_last()?;
-        for node in ancestor_class_nodes(at) {
-            let around = declared_class(cx, &node)?.fqn(db);
+        for node in ancestor_class_nodes(at)
+            .into_iter()
+            .filter(|node| !is_kotlin_local(node))
+        {
+            let Some(around) = declared_class(cx, &node).map(|id| id.fqn(db)) else {
+                continue;
+            };
             if around.package == hidden.package && around.class_path[..] == *declaring {
                 return None;
             }

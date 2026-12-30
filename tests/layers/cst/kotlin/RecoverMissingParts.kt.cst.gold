@@ -1,0 +1,198 @@
+## Source
+fun parts(x: Int) {
+    when (x) { 1 ->
+        2 -> println(x)
+        else -> }
+    if (x > 1) println(1) else
+}
+fun missing(a: , b: 1) {
+    a.val
+    a.
+    val kept = 3
+}
+fun after() {}
+import kotlin.String
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "parts"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "x"
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_WHEN_ENTRY
+          KT_WHEN_CONDITION
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          WHITESPACE " "
+          ARROW "->"
+          KT_LITERAL_EXPR
+            NEWLINE "\n"
+            WHITESPACE "        "
+            INT_LITERAL "2"
+        KT_WHEN_ENTRY
+          KT_WHEN_CONDITION
+            ERROR
+          WHITESPACE " "
+          ARROW "->"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "println"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "x"
+              R_PAREN ")"
+        KT_WHEN_ENTRY
+          NEWLINE "\n"
+          WHITESPACE "        "
+          KT_ELSE_KW "else"
+          WHITESPACE " "
+          ARROW "->"
+          ERROR
+        WHITESPACE " "
+        R_BRACE "}"
+      KT_IF_EXPR
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_BINARY_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "x"
+          WHITESPACE " "
+          GT ">"
+          KT_LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "1"
+        R_PAREN ")"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "println"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                INT_LITERAL "1"
+            R_PAREN ")"
+        WHITESPACE " "
+        KT_ELSE_KW "else"
+        ERROR
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "missing"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        ERROR
+      WHITESPACE " "
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "b"
+        COLON ":"
+        ERROR
+          WHITESPACE " "
+          INT_LITERAL "1"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_DOT_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "a"
+        DOT "."
+        KT_NAME_REF
+          IDENT "val"
+      KT_DOT_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "a"
+        DOT "."
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "kept"
+        WHITESPACE " "
+        EQ "="
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "3"
+      NEWLINE "\n"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "after"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  KT_IMPORT_DIRECTIVE
+    NEWLINE "\n"
+    IDENT "import"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "kotlin"
+    DOT "."
+    KT_NAME_REF
+      IDENT "String"
+  NEWLINE "\n"

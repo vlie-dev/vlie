@@ -1,0 +1,2 @@
+//! cst: both
+public class { }

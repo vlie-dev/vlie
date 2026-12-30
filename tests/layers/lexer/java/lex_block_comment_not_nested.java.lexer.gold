@@ -1,0 +1,11 @@
+## Source
+/* a /* b */ c */
+
+## Lexer
+BLOCK_COMMENT               12  "/* a /* b */"
+WHITESPACE                   1  " "
+IDENT                        1  "c"
+WHITESPACE                   1  " "
+STAR                         1  "*"
+SLASH                        1  "/"
+NEWLINE                      1  "\n"

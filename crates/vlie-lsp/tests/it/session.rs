@@ -4191,6 +4191,117 @@ async fn file_operations_reach_the_workspace_at_once() {
     assert!(reported.contains(&created_uri.as_str()), "{pulled}");
 }
 
+/// A client can either refuse registration or stop answering. Both cases
+/// leave the writer responsive and report the native fallback.
+#[tokio::test]
+async fn watch_coverage_failed_registration_is_reported() {
+    for refuse in [true, false] {
+        let workspace = tempfile::tempdir().unwrap();
+        let (mut client, _server) = start();
+        client.withheld.push("client/registerCapability".to_owned());
+        client.request(1, "initialize", json!({
+            "processId": null,
+            "trace": "messages",
+            "rootUri": vlie_lsp::uri::from_path(workspace.path()).0,
+            "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+        })).await;
+        client.notify("initialized", json!({})).await;
+        let registration = client.server_request("client/registerCapability").await;
+        if refuse {
+            client.fail(&registration);
+        }
+        let response = client.request(2, "vlie/metrics", Value::Null).await;
+        assert!(response.get("error").is_none(), "{response}");
+        let deadline = deadline();
+        loop {
+            let logged = client.notification_by("window/logMessage", deadline).await;
+            if logged["params"]["message"].as_str().is_some_and(|message| {
+                message.contains("could not register file watchers")
+                    && message.contains("using native watchers")
+            }) {
+                assert_eq!(
+                    logged.to_string().contains("client did not answer"),
+                    !refuse
+                );
+                break;
+            }
+        }
+    }
+}
+
+/// REQ-9868: both halves of a directory rename, and a directory creation,
+/// reach the next request without waiting for a file watcher.
+#[tokio::test]
+async fn directory_file_operations_settle_before_the_next_request() {
+    // Workspace pulls omit clean files when there is no previous
+    // result ID. Give each moved and added file its own syntax finding.
+    let (mut client, workspace, _) = session_on(
+        &[
+            ("Use.java", "package p; class Use { A a; B b; }"),
+            ("old/A.java", "package p; class A { int n = ; }"),
+            ("old/B.kt", "package p\nclass B { val n = }"),
+        ],
+        json!({
+            "textDocument": {"diagnostic": {}},
+            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
+        }),
+    )
+    .await;
+    let old = workspace.path().join("old");
+    let new = workspace.path().join("new");
+    let uri = |path: &std::path::Path| vlie_lsp::uri::from_path(path).0;
+    std::fs::rename(&old, &new).unwrap();
+    client
+        .notify(
+            "workspace/didRenameFiles",
+            json!({
+                "files": [{"oldUri": uri(&old), "newUri": uri(&new)}]
+            }),
+        )
+        .await;
+    let pulled = client
+        .request(2, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
+    let items = pulled["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{pulled}"));
+    for file in ["A.java", "B.kt"] {
+        assert!(
+            items.iter().any(|item| item["uri"] == uri(&new.join(file))),
+            "{pulled}"
+        );
+        assert!(
+            !items.iter().any(|item| item["uri"] == uri(&old.join(file))),
+            "{pulled}"
+        );
+    }
+
+    let added = workspace.path().join("added");
+    std::fs::create_dir(&added).unwrap();
+    std::fs::write(added.join("C.java"), "package p; class C { int n = ; }").unwrap();
+    std::fs::write(added.join("D.kt"), "package p\nclass D { val n = }").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": uri(&added)}]}),
+        )
+        .await;
+    let pulled = client
+        .request(3, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
+    let items = pulled["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{pulled}"));
+    for file in ["C.java", "D.kt"] {
+        assert!(
+            items
+                .iter()
+                .any(|item| item["uri"] == uri(&added.join(file))),
+            "{pulled}"
+        );
+    }
+}
+
 /// REQ-9867: `initialize` advertises `willCreate` only when the client lacks
 /// `workspace.applyEdit` and declares the `create` resource operation.
 #[tokio::test]
@@ -4424,6 +4535,37 @@ async fn did_create_files_seeds_java_and_kotlin_via_apply_edit() {
         legacy_edit["params"]["edit"]["changes"][&legacy_uri][0]["newText"], "package p\n",
         "{legacy_edit}"
     );
+}
+
+/// REQ-9867: seeding an empty open document names the editor's
+/// version, so an edit typed while the request travels cannot be overwritten.
+#[tokio::test]
+async fn did_create_files_versions_open_empty_buffers() {
+    let (mut client, workspace, _) = session_on(
+        &[("p/Existing.java", "package p; class Existing {}")],
+        json!({"workspace": {"applyEdit": true, "workspaceEdit": {"documentChanges": true}}}),
+    )
+    .await;
+    for (name, language) in [("New.java", "java"), ("New.kt", "kotlin")] {
+        let path = workspace.path().join("p").join(name);
+        let uri = vlie_lsp::uri::from_path(&path).0;
+        std::fs::write(&path, "").unwrap();
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({
+                    "textDocument": {"uri": uri, "languageId": language, "version": 7, "text": ""}
+                }),
+            )
+            .await;
+        client
+            .notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]}))
+            .await;
+        let request = client.server_request("workspace/applyEdit").await;
+        let document = &request["params"]["edit"]["documentChanges"][0]["textDocument"];
+        assert_eq!(document["uri"], uri);
+        assert_eq!(document["version"], 7);
+    }
 }
 
 /// REQ-9867: a client without `applyEdit` that raises `willCreateFiles` for
@@ -9858,4 +10000,74 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
         client.notify("exit", Value::Null).await;
         assert_eq!(server.await.unwrap(), 0);
     }
+}
+
+/// The client can leave removal pending after accepting external build
+/// coverage. A change made without an LSP report is found by the coverage
+/// recovery even when the replacement registration cannot be sent.
+#[tokio::test]
+async fn watch_coverage_unanswered_removal_recovers_external_build() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().join("app");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><parent><relativePath>../company.xml</relativePath></parent></project>",
+    )
+    .unwrap();
+    let external = base.path().join("company.xml");
+    std::fs::write(&external, "<project/>\n").unwrap();
+    let config = base.path().join(".vlie.toml");
+    std::fs::write(&config, "[lint]\n").unwrap();
+    publish_model(&root);
+    let capabilities =
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+    let mut client = stale_session(&root, capabilities, false).await;
+    loop {
+        let registration = client.server_request("client/registerCapability").await;
+        if registration.to_string().contains("company.xml") {
+            break;
+        }
+    }
+    client
+        .skipped
+        .retain(|message| message["method"] != "client/unregisterCapability");
+    client
+        .withheld
+        .push("client/unregisterCapability".to_owned());
+
+    // No watched-file notification names the changed external build file.
+    std::fs::write(&external, "<project><!-- changed --></project>\n").unwrap();
+    std::fs::write(base.path().join("baseline.jsonl"), "").unwrap();
+    std::fs::write(&config, "[lint]\nbaseline = \"baseline.jsonl\"\n").unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{
+                "uri": vlie_lsp::uri::from_path(&config).0, "type": 2
+            }]}),
+        )
+        .await;
+    let removal = client.server_request("client/unregisterCapability").await;
+    // While the client's response is held, the writer remains responsive.
+    let metrics = client.request(52, "vlie/metrics", Value::Null).await;
+    assert!(metrics.get("error").is_none(), "{metrics}");
+    let deadline = deadline();
+    loop {
+        let logged = client.notification_by("window/logMessage", deadline).await;
+        if logged["params"]["message"].as_str().is_some_and(|message| {
+            message.contains("could not unregister file watchers")
+                && message.contains("client did not answer")
+        }) {
+            break;
+        }
+    }
+    published_on(&mut client, "/company.xml", stale_notice).await;
+    // This late reply cannot confirm a replacement or retire native watches.
+    client.answer(&removal, &Value::Null);
+    publish_model(&root);
+    published_on(&mut client, "/company.xml", |found| found.is_empty()).await;
+    std::fs::write(&external, "<project><!-- changed again --></project>\n").unwrap();
+    published_on(&mut client, "/company.xml", stale_notice).await;
 }

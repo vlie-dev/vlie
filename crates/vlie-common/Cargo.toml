@@ -22,6 +22,7 @@ rowan = "0.17"
 smol_str = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }
+unicode-general-category = "1"
 xxhash-rust = { workspace = true }
 serde = { version = "1", optional = true, features = ["derive"] }
 

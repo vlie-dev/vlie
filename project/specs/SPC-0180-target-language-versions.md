@@ -24,10 +24,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Live                                                                                                                                                                                                                                                                                                                                        |
-| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                 |
+| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph/diagnostics.rs`) |
 
 ## Scope
 
@@ -329,9 +329,11 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   below 21.
 - `J25011 ImportModuleNotFound`, `J25012 ImportModuleDoesNotRead`,
   `J25045 ImportModuleDoesNotReadUnnamed`
-  (`vlie-analysis/src/module_graph.rs:1237`): Run only at Java >= 25.
-- `J25016 PackageInOtherModule` (`module_graph.rs:1330`): Runs only at
-  Java >= 9.
+  (`emit_module_import_diagnostics` in
+  `vlie-analysis/src/module_graph/diagnostics.rs`): Run only at
+  Java >= 25.
+- `J25016 PackageInOtherModule` (`emit_package_in_other_module` in
+  `module_graph/diagnostics.rs`): Runs only at Java >= 9.
 - `K20002 ReturnInFunctionWithExpressionBody` (`syntax_shape.rs`):
   `AllowReturnInExpressionBodyWithExplicitType` enables returns in
   explicitly typed expression-body functions by default from Kotlin 2.3.
@@ -355,8 +357,8 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   `JavaVersion.VERSION_17` enums are not parsed (synced models avoid
   this).
 - **Synced Kotlin version resolution**:
-  `crates/vlie-workspace/src/bootstrap.rs` resolves a synced file's
-  `kotlin` target from the last valid `-language-version` in the
+  `crates/vlie-workspace/src/bootstrap/synced.rs` resolves a synced
+  file's `kotlin` target from the last valid `-language-version` in the
   `kotlin_compiler_args` of the file's compilation, else of its module
   (`KotlinVersion::from_compiler_args`), then `kotlin_language_version`,
   then `kotlin_version`, each read via `KotlinVersion::of_release`

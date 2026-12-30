@@ -70,10 +70,10 @@ resolve every candidate file from scratch.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/daemon.rs, tests/it/lsp_process.rs,
   tests/it/lsp_process/recovery.rs, src/daemon.rs,
-  src/client/relay/lsp.rs, crates/vlie-ipc/tests/local.rs,
-  crates/vlied/src/invocation.rs, crates/vlied/tests/it/main.rs,
-  tests/it/daemon/upgrade.rs, tests/it/daemon/mcp.rs,
-  tests/it/daemon/management.rs]
+  src/client/relay/lsp.rs, src/client/relay/mirror.rs,
+  crates/vlie-ipc/tests/local.rs, crates/vlied/src/invocation.rs,
+  crates/vlied/tests/it/main.rs, tests/it/daemon/upgrade.rs,
+  tests/it/daemon/mcp.rs, tests/it/daemon/management.rs]
 
 When no daemon serves a workspace, the first call that can use one MUST
 start it with no action from the user. An established LSP bridge MUST

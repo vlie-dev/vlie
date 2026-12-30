@@ -306,7 +306,7 @@ impl<'db> NameScope<'db> {
         };
         let parse = vlie_parser::queries::full_cst(db, self.file);
         let root = SyntaxNode::new_root(parse.green().clone());
-        site.and_then(|site| site.to_node(&root))
+        site.and_then(|site| site.node_in_file(&root, vlie_hir::body_base_offset(db, func)))
             .is_some_and(|found| found.text_range() == node.text_range())
     }
 

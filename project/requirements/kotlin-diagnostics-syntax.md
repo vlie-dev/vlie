@@ -29,7 +29,9 @@ revised: 2026-12-22
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parenthesized_type.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_setter_parameter.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRParen_when_subject.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_while_condition.kt]
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_while_condition.kt,
+  tests/diagnostics/kotlin/01-syntax/ListElementsAfterMissingComma.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingListSeparator.kt]
 
 When a parenthesized Kotlin production reaches the point where its
 closing parenthesis is required and a different token is present, the
@@ -50,7 +52,10 @@ parser MUST report K01001 ExpectedRParen.
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_file_annotation_list.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index_second_value.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_lambda_destructuring.kt]
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_lambda_destructuring.kt,
+  tests/diagnostics/kotlin/01-syntax/ListElementsAfterMissingComma.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingListSeparator.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIndexArguments_two_arguments_without_comma.kt]
 
 When a Kotlin index or annotation-array bracket group reaches the point
 where its closing bracket is required and a different token is present,
@@ -146,6 +151,9 @@ parenthesis, the parser MUST report K01007 ExpectedLParen.
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_second_name.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_arguments.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeArgumentList_unclosed_before_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingListSeparator.kt,
+  tests/diagnostics/kotlin/01-syntax/ListElementsAfterMissingComma.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_parameters.kt]
 
 When a Kotlin type-argument list reaches the end of the file or an
@@ -187,6 +195,7 @@ MUST report K01009 ExpectedIdentifier.
   tests/diagnostics/kotlin/01-syntax/ExpectedType_setter_parameter.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_setter_return.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_types_present.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInCatchClause_missing_type.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_when_subject.kt]
 
 When a Kotlin position that requires a type holds a token outside the
@@ -350,6 +359,7 @@ UnexpectedInStatement.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_empty_initializer.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt,
   tests/layers/cst/kotlin/EmptyInitializer.kt]
 
 When a token in Kotlin expression position is outside the
@@ -389,6 +399,8 @@ declaration, the parser MUST report K01024 UnexpectedInClassBody.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/MissingBodyOrOperand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhenBody_missing_entry_body.kt]
 
 When a token in a Kotlin when body is neither else, a condition start, a
 closing brace, nor the end of the file, the parser MUST report K01025
@@ -400,6 +412,7 @@ UnexpectedInWhenBody.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/MissingBodyOrOperand.kt]
 
 When a token in a Kotlin when-entry condition cannot begin a condition,
 the parser MUST report K01026 UnexpectedInWhenEntry.
@@ -482,6 +495,8 @@ report K01033 UnexpectedInSuperTypeList.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/ForHeaderErrors.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForHeader_missing_iterable.kt]
 
 When a token cannot continue a Kotlin for-loop header, the parser MUST
 report K01034 UnexpectedInForHeader.
@@ -533,42 +548,64 @@ parser MUST report K01038 UnexpectedInLambdaParameters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_missing_branch.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_named_declaration.kt]
 
-When the body after a Kotlin if condition fails to parse and the token
-is not else, a closing brace, or the end of the file, the parser MUST
-report K01039 UnexpectedInIfBody.
+When no expression or statement that can be a body follows an `if`
+condition or an `else` in Kotlin, the parser MUST report K01039
+UnexpectedInIfBody. A declaration with a name is no body: on a line of
+its own it MUST stay the next declaration. A function or an object with
+no name is an expression, and so a body.
 
 ## REQ-5590
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_named_declaration.kt]
 
-When the body after a Kotlin while condition fails to parse, the parser
-MUST report K01040 UnexpectedInWhileBody.
+When no expression or statement that can be a body follows a `while`
+condition in Kotlin, the parser MUST report K01040
+UnexpectedInWhileBody. A declaration with a name is no body: on a line
+of its own it MUST stay the next declaration. A function or an object
+with no name is an expression, and so a body.
 
 ## REQ-5591
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_named_declaration.kt]
 
-When the body after a Kotlin for header fails to parse, the parser MUST
-report K01041 UnexpectedInForBody.
+When no expression or statement that can be a body follows a `for`
+header in Kotlin, the parser MUST report K01041 UnexpectedInForBody. A
+declaration with a name is no body: on a line of its own it MUST stay
+the next declaration. A function or an object with no name is an
+expression, and so a body.
 
 ## REQ-5592
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInDoBody_named_declaration.kt]
 
-When the body after a Kotlin do keyword fails to parse, the parser MUST
-report K01042 UnexpectedInDoBody.
+When no expression or statement that can be a body follows the `do`
+keyword in Kotlin, the parser MUST report K01042 UnexpectedInDoBody. A
+declaration with a name is no body: on a line of its own it MUST stay
+the next declaration. A function or an object with no name is an
+expression, and so a body.
 
 ## REQ-5593
 
@@ -587,10 +624,13 @@ MUST report K01043 UnexpectedInTryBlock.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt]
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInCatchClause_missing_type.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt]
 
-When the parameter of a Kotlin catch clause fails to parse, the parser
-MUST report K01044 UnexpectedInCatchClause.
+When a Kotlin catch parameter is missing its name or the colon that
+introduces its type, the parser MUST report K01044
+UnexpectedInCatchClause. Once a colon is present, REQ-5560 owns a
+missing type.
 
 ## REQ-5595
 
@@ -598,6 +638,9 @@ MUST report K01044 UnexpectedInCatchClause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/MissingBodyOrOperand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_labeled_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_missing_operand.kt]
 
 When no primary-expression branch matches in Kotlin primary-expression
 parsing, the parser MUST report K01045 UnexpectedInPrimaryExpression.
@@ -922,7 +965,9 @@ line, the parser MUST report K01072 SpaceBeforeLabel.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/01-syntax/StatementsOnOneLine.kt]
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/StatementAfterLocalFunction.kt,
+  tests/diagnostics/kotlin/01-syntax/StatementsOnOneLine.kt]
 
 When a Kotlin statement, or a declaration after a property, starts on
 the line where the one before it ends with no `;` between them, the

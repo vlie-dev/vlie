@@ -1,0 +1,34 @@
+## Source
+//! cst: full
+@n<@t context(>
+
+## CST Full
+KT_SOURCE_FILE
+  ERROR
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "n"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_ANNOTATION
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "t"
+              KT_FUNCTION_TYPE
+                KT_CONTEXT_RECEIVER_LIST
+                  WHITESPACE " "
+                  IDENT "context"
+                  L_PAREN "("
+                  ERROR
+                  ERROR
+                    GT ">"
+                ERROR
+
+## CST Full diagnostics (count: 2)
+K01058 KUnexpectedInFunctionType 14..15
+K01001 KExpectedRParen 15..15

@@ -60,13 +60,22 @@ pub fn fixture_language(path: &Path) -> Option<Language> {
     }
 }
 
+/// Directory structure beneath a gold tree's root.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum TreeDepth {
+    /// A fixture belongs directly to its language directory.
+    Flat,
+    /// A fixture belongs to a group within its language directory.
+    Grouped,
+    /// The shared items tree has both flat and grouped fixtures.
+    FlatOrGrouped,
+}
+
 /// The layout a gold tree requires of every file beneath its root.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct TreeLayout<'a> {
-    /// Required subdirectory depth between the tree root and each fixture:
-    /// `2` for `<tree>/<lang>/<group>/<fixture>` (`diagnostics`, `pipeline`),
-    /// `1` for `<tree>/<lang>/<fixture>` (`layers/<layer>`).
-    pub depth: usize,
+    /// Required directory structure between the tree root and each fixture.
+    pub depth: TreeDepth,
     /// Allowed sidecar suffixes appended to an existing fixture file name
     /// (for example `&[".gold"]` or `&[".items.gold", ".hir.gold"]`).
     pub sidecar_suffixes: &'a [&'a str],
@@ -121,7 +130,7 @@ fn walk_tree(dir: &Path, files: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
 
 /// Discovers every fixture under `root` and validates that every file beneath
 /// `root` conforms to `layout`: no unreadable directories or entries, no
-/// misplaced files outside `<lang>/` (and `<group>/` when `depth == 2`), no
+/// misplaced files outside the allowed language and group directories, no
 /// fixtures in the wrong `<lang>` tree (unless explicitly exempted), and no
 /// orphaned or unexpected sidecars (`README.md` at `root` excepted).
 ///
@@ -154,12 +163,15 @@ pub fn discover_fixtures(root: &Path, layout: TreeLayout<'_>) -> Result<Vec<Path
             continue;
         }
         let rel_slash = parts.join("/");
-        if parts.len() != layout.depth + 1 {
-            let expected = if layout.depth == 2 {
-                "<lang>/<group>/<file>"
-            } else {
-                "<lang>/<file>"
-            };
+        let (valid_depth, expected) = match layout.depth {
+            TreeDepth::Flat => (parts.len() == 2, "<lang>/<file>"),
+            TreeDepth::Grouped => (parts.len() == 3, "<lang>/<group>/<file>"),
+            TreeDepth::FlatOrGrouped => (
+                matches!(parts.len(), 2 | 3),
+                "<lang>/<file> or <lang>/<group>/<file>",
+            ),
+        };
+        if !valid_depth {
             errors.push(format!(
                 "misplaced file `{rel_slash}` under {}: expected `{expected}`",
                 root.display()
@@ -405,7 +417,11 @@ pub fn layer_trials(layer: &str, dump: &str, render: fn(&GoldWriter) -> String) 
     let fixtures = discover_fixtures(
         &root,
         TreeLayout {
-            depth: 1,
+            depth: if layer == "items" {
+                TreeDepth::FlatOrGrouped
+            } else {
+                TreeDepth::Flat
+            },
             sidecar_suffixes,
             cross_language_exceptions: &[],
         },
@@ -717,7 +733,7 @@ mod tests {
         let found = discover_fixtures(
             &diag.0,
             TreeLayout {
-                depth: 2,
+                depth: TreeDepth::Grouped,
                 sidecar_suffixes: &[".gold"],
                 cross_language_exceptions: &["java/33-compilation/MissingKotlinStdlib.kt"],
             },
@@ -734,13 +750,38 @@ mod tests {
         let found = discover_fixtures(
             &layers.0,
             TreeLayout {
-                depth: 1,
+                depth: TreeDepth::Flat,
                 sidecar_suffixes: &[".items.gold", ".hir.gold"],
                 cross_language_exceptions: &[],
             },
         )
         .expect("valid shared layer tree");
         assert_eq!(found.len(), 2);
+
+        layers.write("java/collector_headers/C.java", "class C {}\n");
+        layers.write("java/collector_headers/C.java.items.gold", "## Source\n");
+        layers.write("kotlin/declaration_views/D.kt", "class D\n");
+        layers.write("kotlin/declaration_views/D.kt.hir.gold", "## Source\n");
+        let layout = TreeLayout {
+            depth: TreeDepth::FlatOrGrouped,
+            sidecar_suffixes: &[".items.gold", ".hir.gold"],
+            cross_language_exceptions: &[],
+        };
+        let found = discover_fixtures(&layers.0, layout).expect("valid grouped items tree");
+        assert_eq!(found.len(), 4);
+        layers.write("java/collector_headers/nested/E.java", "class E {}\n");
+        layers.write(
+            "kotlin/declaration_views/Orphan.kt.items.gold",
+            "## Source\n",
+        );
+        let errors = discover_fixtures(&layers.0, layout).expect_err("invalid grouped items tree");
+        assert_eq!(errors.len(), 2);
+        assert!(errors.iter().any(|error| error.contains("misplaced file")));
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("orphaned sidecar"))
+        );
     }
 
     #[test]
@@ -759,7 +800,7 @@ mod tests {
         let errors = discover_fixtures(
             &tree.0,
             TreeLayout {
-                depth: 2,
+                depth: TreeDepth::Grouped,
                 sidecar_suffixes: &[".gold"],
                 cross_language_exceptions: &[],
             },
@@ -784,7 +825,7 @@ mod tests {
         let missing = discover_fixtures(
             &tree.0.join("does-not-exist"),
             TreeLayout {
-                depth: 2,
+                depth: TreeDepth::Grouped,
                 sidecar_suffixes: &[".gold"],
                 cross_language_exceptions: &[],
             },
@@ -804,7 +845,7 @@ mod tests {
             let result = discover_fixtures(
                 &locked_root.0,
                 TreeLayout {
-                    depth: 2,
+                    depth: TreeDepth::Grouped,
                     sidecar_suffixes: &[".gold"],
                     cross_language_exceptions: &[],
                 },

@@ -60,8 +60,8 @@ impl Identifier {
         let mut chars = text.chars();
         if !chars
             .next()
-            .is_some_and(crate::lexer::java::is_java_identifier_start)
-            || !chars.all(crate::lexer::java::is_java_identifier_part)
+            .is_some_and(vlie_common::is_java_identifier_start)
+            || !chars.all(vlie_common::is_java_identifier_part)
             || (text == "_" && release >= JavaVersion(9))
             || (context == NameContext::Type && release.restricts_type_name(text))
             || (context == NameContext::UnqualifiedMethod

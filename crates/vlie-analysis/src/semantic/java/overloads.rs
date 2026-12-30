@@ -125,7 +125,9 @@ impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
                 .anonymous_classes
                 .get(anonymous.index as usize)
                 .and_then(|info| info.declaration_site.as_ref())
-                .and_then(|site| site.to_node(&root))
+                .and_then(|site| {
+                    site.node_in_file(&root, vlie_hir::body_base_offset(db, anonymous.declaring))
+                })
                 .and_then(|creation| {
                     creation
                         .children()
@@ -156,10 +158,12 @@ fn check_class(
     let suppressions = crate::suppression::suppressions(cx.db(), cx.file());
     let suppressed = |index: u32| {
         own_name(index).is_some_and(|range| {
-            suppressions.iter().any(|s| {
-                s.scope.contains_inclusive(range.start())
-                    && s.silences(KIND, KIND.default_severity())
-            })
+            crate::suppression::silenced_at(
+                &suppressions,
+                KIND,
+                range.start(),
+                KIND.default_severity(),
+            )
         })
     };
     for name in closure.names() {

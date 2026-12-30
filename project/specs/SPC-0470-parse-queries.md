@@ -2,7 +2,7 @@
 id: SPC-0470
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1830,
@@ -206,21 +206,21 @@ next parse is a full one.
 On the next query evaluation:
 
 1. Both `full_cst` and `diet_cst` check `file.reparse_base(db)` via
-   `reparse_from`, verifying that applying `base.edit_range` and
+   `reparse_from_base`, verifying that applying `base.edit_range` and
    `base.inserted` to `base.old_text` matches the current `content`.
-2. `reparse_from` declines if the base language differs from the current
-   file language, including a change between Kotlin and Kotlin Script.
-   It also declines for a Java file named `module-info.java`, whose tree
-   is the module entry point's and has no bodies to splice, and
-   otherwise delegates to `incremental_reparse` (`SPC-0430`,
-   `SPC-0170`):
+2. `reparse_from_base` declines if the base language differs from the
+   current file language, including a change between Kotlin and Kotlin
+   Script. It also declines for a Java file named `module-info.java`,
+   whose tree is the module entry point's and has no bodies to splice,
+   and otherwise gives `incremental_reparse` the tokens of the shared
+   `lexed` query (`SPC-0430`, `SPC-0170`):
 
 - In `full_cst`, an edit strictly inside a method, constructor, or
   function body reparses only that body (`REQ-9883`, target under 5 ms
   on a 5,000-line file).
 - In `diet_cst`, an edit strictly inside a `BLOCK_STUB` (or an `inline`
-  Kotlin `KT_BLOCK`) re-lexes and reparses only that body (`REQ-9912`,
-  target under 5 ms), leaving the extracted `ItemTree` unchanged.
+  Kotlin `KT_BLOCK`) reparses only that body (`REQ-9912`, target under 5
+  ms), leaving the extracted `ItemTree` unchanged.
 
 1. Any edit outside a reparse boundary, any failed delimiter or splice
    guard, or any reload or batch edit without a matching `ReparseBase`

@@ -339,7 +339,7 @@ than separate syntax-analysis checks.
   `K06002`), `ReturnLabelTarget` (`K19006` for a `return@` to a label on
   a loop, a call or another expression that is no function), `when::*`
   (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast`
-  `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`,
+  `K22003`, `IllegalDeclarationInWhenSubject`, `EmptyWhenExpression`,
   `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`;
   signed literals against `Long.MAX_VALUE`, unsigned ones against
   `ULong.MAX_VALUE`, `REQ-5516`), and 7 `syntax_shape::*` checks

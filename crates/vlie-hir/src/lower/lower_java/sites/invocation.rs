@@ -7,8 +7,8 @@ use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::javac_tree_position;
 
-use crate::source_map::{ExplicitTypeArgument, JavaSites};
 use crate::{BodySourceMap, ExprId};
+use crate::{ExplicitTypeArgument, JavaSites};
 
 use super::javac_site;
 
@@ -21,6 +21,7 @@ pub(super) fn record_invocation<'db>(
     id: ExprId<'db>,
     node: Option<&SyntaxNode>,
     args: &[ExprId<'db>],
+    body_base: text_size::TextSize,
 ) {
     if args.is_empty() {
         return;
@@ -28,8 +29,7 @@ pub(super) fn record_invocation<'db>(
     if let Some(node) = node {
         let position = if node.kind() == SyntaxKind::YIELD_STMT {
             source_map
-                .invocation_sites
-                .get(&id)
+                .invocation_site_at(&id, body_base)
                 .map_or_else(|| javac_tree_position(node), |range| range.start())
         } else {
             javac_tree_position(node)
@@ -41,7 +41,7 @@ pub(super) fn record_invocation<'db>(
             .expr_map_back
             .get(arg)
             .and_then(|p| p.as_ref())
-            .and_then(|p| p.to_node(root))
+            .and_then(|p| p.node_in_file(root, body_base))
         else {
             continue;
         };

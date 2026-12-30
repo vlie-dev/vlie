@@ -228,6 +228,36 @@ fn a_patch_supplies_a_member_class_without_its_top_level_class() {
     });
 }
 
+/// A member-only patch must mark every source file declaring the binary
+/// name, even when the workspace contains duplicate declarations.
+#[test]
+fn a_member_only_patch_marks_all_source_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = lid_only_jar(dir.path());
+    let sources = [
+        "package com.example; public class Box { public static class Lid {} }",
+        "package com.example; public class Box { public static class Lid {} }",
+    ];
+    toggle_patch(&sources, &jar, |db, patched| {
+        let view = ClassViewKey::of_compilation(db, id("test"));
+        let boxes = workspace_type_index(db);
+        let candidates = boxes.lookup("com.example", "Box");
+        assert_eq!(candidates.len(), 2);
+        for &outer in candidates {
+            let lid = vlie_def::declared_nested_type_id(db, outer, "Lid").unwrap();
+            let read = canonical_in_view(db, view, lid);
+            if patched {
+                assert_eq!(
+                    Some(read),
+                    vlie_def::classpath_type_id(db, "com.example", "Box$Lid")
+                );
+            } else {
+                assert_eq!(read, lid);
+            }
+        }
+    });
+}
+
 /// A source top-level class named `Box$Lid` and the patch's member
 /// class `Box.Lid` share a binary name, so the reader reads one class
 /// for both spellings.

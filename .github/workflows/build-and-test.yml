@@ -108,14 +108,21 @@ jobs:
         with:
           version: 2026.12.5
           install: false
-      # The gold harness, and the crate tests built on it, read the JDK
-      # `JAVA_HOME` names, and every fixture's verdict was recorded with the
-      # javac of the JDK `mise.toml` pins, so the jobs read that JDK and a
-      # result doesn't change with the runner's default one.
+      # The gold harness reads the default JDK and each explicit compiler
+      # release that reference.toml pins, so fixture classpaths and compiled
+      # archives match the javac that recorded their verdicts.
       - name: Install the JDK and nextest
         run: |
           mise install java github:nextest-rs/nextest
           cp -R "$(mise where java)/." "$RUNNER_TEMP/test-environment/jdk"
+          for release in 25 26; do
+            case "$release" in
+              25) version=temurin-25.0.5+8.0.LTS ;;
+              26) version=temurin-26.0.2.1+1 ;;
+            esac
+            mise install "java@$version"
+            cp -R "$(mise where "java@$version")/." "$RUNNER_TEMP/test-environment/jdk-$release"
+          done
           install "$(mise which cargo-nextest)" "$RUNNER_TEMP/test-environment/bin/cargo-nextest"
       - name: Restore the Kotlin libraries
         id: kotlin-cache
@@ -201,6 +208,8 @@ jobs:
           printf '%s\n' "$environment/bin" "$environment/jdk/bin" >> "$GITHUB_PATH"
           {
             echo "JAVA_HOME=$environment/jdk"
+            echo "VLIE_TEST_JDK_25=$environment/jdk-25"
+            echo "VLIE_TEST_JDK_26=$environment/jdk-26"
             echo "VLIE_TEST_JDK_27=$environment/jdk"
             echo "KOTLIN_STDLIB=$environment/kotlin/kotlin-stdlib.jar"
             echo "KOTLINX_COROUTINES_JAR=$environment/kotlin/kotlinx-coroutines-core-jvm.jar"
@@ -275,6 +284,10 @@ jobs:
           bazel_path=$(mise which bazel)
           dirname "$bazel_path" >> "$GITHUB_PATH"
           echo "VLIE_TEST_BAZEL_REPO_CACHE=$HOME/.cache/bazel-repo-cache" >> "$GITHUB_ENV"
+          # Both fixture preparation and the sync tests invoke Bazel in
+          # temporary workspaces, so use the runner's shared home rc file.
+          printf 'common --downloader_config="%s"\n' \
+            "$GITHUB_WORKSPACE/.github/bazel/central-mirror.cfg" >> "$HOME/.bazelrc"
       - name: Restore the Bazel repository cache of the sync tests
         if: contains(matrix.tools, 'bazel')
         id: bazel-cache

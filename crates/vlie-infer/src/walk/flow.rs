@@ -739,37 +739,33 @@ pub(super) fn java_binary_operator(op: BinaryOp) -> Option<vlie_types::constant:
     })
 }
 
-/// The range of the operator token of `outer`, which lies between the end of
-/// `before` (or `outer`'s start) and the start of `after` (or `outer`'s end):
-/// the gap trimmed of white space, which is where javac reports the operator.
-/// Falls back to `outer`'s range when the gap holds a comment or no text.
+/// The source operator token, in the coordinate system of its body.
+/// Operands are child nodes of the expression and the operator is its
+/// own non-trivia token. Recovered or synthetic HIR can lack that site.
 pub(super) fn operator_range<'db>(
     ctx: &InferenceContext<'db>,
     outer: ExprId<'db>,
-    before: Option<ExprId<'db>>,
-    after: Option<ExprId<'db>>,
 ) -> rowan::TextRange {
     let whole = ctx.expr_diagnostic_range(outer);
-    let start = before.map_or(whole.start(), |e| ctx.expr_range(e).end());
-    let end = after.map_or(whole.end(), |e| ctx.expr_range(e).start());
-    let Some(text) = ctx
-        .db
-        .lookup_file(ctx.func.file(ctx.db))
-        .map(|sf| sf.content(ctx.db).clone())
+    let Some(ptr) = ctx
+        .bwsm
+        .source_map
+        .expr_source(outer)
+        .and_then(Option::as_ref)
     else {
         return whole;
     };
-    let (s, e) = (usize::from(start), usize::from(end));
-    let Some(gap) = text.get(s..e) else {
+    let Some(green) = vlie_hir::body_syntax(ctx.db, ctx.func) else {
         return whole;
     };
-    let token = gap.trim();
-    if token.is_empty() || token.contains("//") || token.contains("/*") {
+    let root = vlie_parser::SyntaxNode::new_root(green);
+    let Some(node) = ptr.node_in_file(&root, rowan::TextSize::default()) else {
         return whole;
-    }
-    let lead = gap.len() - gap.trim_start().len();
-    let from = start + rowan::TextSize::from(lead as u32);
-    rowan::TextRange::at(from, rowan::TextSize::from(token.len() as u32))
+    };
+    node.children_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| !token.kind().is_trivia())
+        .map_or(whole, |token| token.text_range())
 }
 
 /// J08008 at `range`, the operator: `symbol` has no rule for `operands`.
@@ -863,8 +859,56 @@ fn java_binary_type<'db>(
     let operator = java_binary_operator(op)?;
     let (l, r) = (java_operand(ctx.db, lhs)?, java_operand(ctx.db, rhs)?);
     match vlie_types::constant::binary_result(operator, l, r) {
-        R::Primitive(_) if is_literal_ty(lhs) && is_literal_ty(rhs) => None,
-        R::Primitive(p) => Some(InferTy::Resolved(ctx.value_type(p))),
+        R::Primitive(p) => {
+            if ctx.record_lowering_facts
+                && let Expr::BinaryOp {
+                    lhs: lhs_expr,
+                    rhs: rhs_expr,
+                    ..
+                } = ctx.bwsm.body.exprs[expr_id]
+            {
+                use vlie_types::constant::{Operand as O, unary_promotion};
+                let prim_of = |o: O| match o {
+                    O::Primitive(p) | O::Boxed(p) => Some(p),
+                    _ => None,
+                };
+                if let (Some(pl), Some(pr)) = (prim_of(l), prim_of(r)) {
+                    if matches!(op, BinaryOp::And | BinaryOp::Or)
+                        || (matches!(
+                            op,
+                            BinaryOp::BitAnd
+                                | BinaryOp::BitOr
+                                | BinaryOp::Xor
+                                | BinaryOp::Eq
+                                | BinaryOp::Ne
+                        ) && pl == PrimitiveType::Boolean
+                            && pr == PrimitiveType::Boolean)
+                    {
+                        let target = ctx.value_type(PrimitiveType::Boolean);
+                        ctx.operator_targets.insert(lhs_expr, target);
+                        ctx.operator_targets.insert(rhs_expr, target);
+                    } else if matches!(op, BinaryOp::Shl | BinaryOp::Shr | BinaryOp::UShr) {
+                        if let Some(tl) = unary_promotion(pl) {
+                            ctx.operator_targets.insert(lhs_expr, ctx.value_type(tl));
+                        }
+                        if let Some(tr) = unary_promotion(pr) {
+                            ctx.operator_targets.insert(rhs_expr, ctx.value_type(tr));
+                        }
+                    } else if pl != PrimitiveType::Boolean && pr != PrimitiveType::Boolean {
+                        let promoted = ctx.value_type(
+                            crate::subtype_checker::primitives::binary_numeric_promotion(pl, pr),
+                        );
+                        ctx.operator_targets.insert(lhs_expr, promoted);
+                        ctx.operator_targets.insert(rhs_expr, promoted);
+                    }
+                }
+            }
+            if is_literal_ty(lhs) && is_literal_ty(rhs) {
+                None
+            } else {
+                Some(InferTy::Resolved(ctx.value_type(p)))
+            }
+        }
         R::String | R::ReferenceComparison => None,
         // A primitive compared with a value of the other kind (JLS 15.21),
         // which javac reports as `incomparable.types`.
@@ -885,9 +929,7 @@ fn java_binary_type<'db>(
         }
         R::NotApplicable => {
             let range = match &ctx.bwsm.body.exprs[expr_id] {
-                Expr::BinaryOp { lhs, rhs, .. } => {
-                    operator_range(ctx, expr_id, Some(*lhs), Some(*rhs))
-                }
+                Expr::BinaryOp { .. } => operator_range(ctx, expr_id),
                 _ => ctx.expr_diagnostic_range(expr_id),
             };
             report_operator_not_applicable(ctx, range, binary_symbol(op), &[lhs, rhs]);
@@ -1322,8 +1364,7 @@ pub(super) fn post_when_guard<'db>(ctx: &mut InferenceContext<'db>, guard: ExprI
 pub(super) fn is_synthetic(ctx: &InferenceContext<'_>, expr: ExprId<'_>) -> bool {
     ctx.bwsm
         .source_map
-        .expr_map_back
-        .get(expr)
+        .expr_source(expr)
         .is_none_or(|ptr| ptr.is_none())
 }
 
@@ -1983,8 +2024,17 @@ pub(super) fn check_java_conversion<'db>(
             // `<S> S make() { return "x"; }`; only the rigid-aware checker
             // may decide such a target.
             let unifiable = !mentions_rigid(ctx.db, expected, rigid)
-                && ctx.table.unify(value_ty.clone(), target_ty.clone());
+                && ctx.table.unify(ctx.db, value_ty.clone(), target_ty.clone());
             if unifiable || checker.is_assignable(actual, expected) {
+                if ctx.record_lowering_facts {
+                    ctx.valid_conversions.insert(
+                        value,
+                        crate::context::ValidConversion {
+                            target: expected,
+                            constant_narrowing: false,
+                        },
+                    );
+                }
                 return;
             }
             // A mismatch only in a nested nullability annotation is no type
@@ -1993,6 +2043,15 @@ pub(super) fn check_java_conversion<'db>(
             let stripped_actual = actual.with_nullability_stripped(ctx.db);
             let stripped_expected = expected.with_nullability_stripped(ctx.db);
             if checker.is_assignable(stripped_actual, stripped_expected) {
+                if ctx.record_lowering_facts {
+                    ctx.valid_conversions.insert(
+                        value,
+                        crate::context::ValidConversion {
+                            target: expected,
+                            constant_narrowing: false,
+                        },
+                    );
+                }
                 return;
             }
             // An `Error` buried in either side makes the comparison
@@ -2039,6 +2098,15 @@ pub(super) fn check_java_conversion<'db>(
             let constant_fits = narrow_target
                 .is_some_and(|target| ctx.constant_value(value).is_some_and(|c| c.fits(target)));
             if constant_fits {
+                if ctx.record_lowering_facts {
+                    ctx.valid_conversions.insert(
+                        value,
+                        crate::context::ValidConversion {
+                            target: expected,
+                            constant_narrowing: true,
+                        },
+                    );
+                }
                 return;
             }
             let range = ctx.expr_diagnostic_range(value);
@@ -2077,22 +2145,37 @@ pub(super) fn check_java_conversion<'db>(
                 let range = ctx.expr_diagnostic_range(value);
                 let want = ctx.type_printer().display_type(*target);
                 report_not_convertible(ctx, range, conversion, true, found, &want);
+            } else if ctx.record_lowering_facts {
+                ctx.valid_conversions.insert(
+                    value,
+                    crate::context::ValidConversion {
+                        target: *target,
+                        constant_narrowing: false,
+                    },
+                );
             }
         }
         (InferTy::IntLiteral, InferTy::Resolved(target)) => {
             let target = *target;
+            let mut narrowed_ok = false;
+            let mut narrow_failed = false;
             if let TypeKind::Primitive(
                 prim @ (PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char),
             ) = target.kind(ctx.db)
-                && !narrowing_literal_fits(ctx, value, *prim)
             {
-                let range = ctx.expr_diagnostic_range(value);
-                let want = ctx.type_printer().display_type(target);
-                report_not_convertible(ctx, range, conversion, true, "int", &want);
+                if !narrowing_literal_fits(ctx, value, *prim) {
+                    narrow_failed = true;
+                    let range = ctx.expr_diagnostic_range(value);
+                    let want = ctx.type_printer().display_type(target);
+                    report_not_convertible(ctx, range, conversion, true, "int", &want);
+                } else {
+                    narrowed_ok = true;
+                }
             }
             // A reference or `boolean` target (JLS 5.2): an int boxes to
             // `Integer`, and a constant that fits narrows and boxes to `Byte`,
             // `Short` or `Character`; anything else is no assignment.
+            let mut boxed_narrowed = false;
             let mut fits_reference = |ctx: &mut InferenceContext<'db>| {
                 use crate::subtype_checker::primitives::boxed_type;
                 if checker.is_assignable(boxed_type(PrimitiveType::Int, ctx.db, ctx.view), target) {
@@ -2102,7 +2185,7 @@ pub(super) fn check_java_conversion<'db>(
                     TypeKind::Applied { base, .. } => Some(*base),
                     _ => None,
                 };
-                [
+                let ok = [
                     PrimitiveType::Byte,
                     PrimitiveType::Short,
                     PrimitiveType::Char,
@@ -2111,7 +2194,11 @@ pub(super) fn check_java_conversion<'db>(
                 .any(|p| {
                     base(boxed_type(p, ctx.db, ctx.view)).is_some_and(|b| base(target) == Some(b))
                         && narrowing_literal_fits(ctx, value, p)
-                })
+                });
+                if ok {
+                    boxed_narrowed = true;
+                }
+                ok
             };
             let mismatch = match target.kind(ctx.db) {
                 TypeKind::Primitive(PrimitiveType::Boolean) => true,
@@ -2124,6 +2211,14 @@ pub(super) fn check_java_conversion<'db>(
                 let range = ctx.expr_diagnostic_range(value);
                 let want = ctx.type_printer().display_type(target);
                 report_not_convertible(ctx, range, conversion, false, "int", &want);
+            } else if !narrow_failed && ctx.record_lowering_facts {
+                ctx.valid_conversions.insert(
+                    value,
+                    crate::context::ValidConversion {
+                        target,
+                        constant_narrowing: narrowed_ok || boxed_narrowed,
+                    },
+                );
             }
         }
         _ => {}
@@ -2266,10 +2361,15 @@ pub(super) fn let_binding_type<'db>(
             if !is_java(ctx)
                 && let Some(init) = initializer
                 && let InferTy::Resolved(expected) = &d
-                && super::unstable_smartcast::settle_for_target(ctx, init, *expected)
-                    == super::unstable_smartcast::Settled::Reported
             {
-                return d;
+                if ctx.record_lowering_facts {
+                    ctx.in_progress.assignment_targets.insert(init, *expected);
+                }
+                if super::unstable_smartcast::settle_for_target(ctx, init, *expected)
+                    == super::unstable_smartcast::Settled::Reported
+                {
+                    return d;
+                }
             }
             // K12002: a `null` **literal** assigned to a non-null declared type.
             // This must be checked independently of the `is_assignable` gate
@@ -2328,6 +2428,17 @@ pub(super) fn let_binding_type<'db>(
                             [smol_str::SmolStr::new(&label)],
                         ));
                 }
+                if ctx.record_lowering_facts
+                    && !crate::lowering_facts::is_coercion_error(ctx.db, *actual)
+                {
+                    ctx.valid_conversions.insert(
+                        init,
+                        crate::context::ValidConversion {
+                            target: *expected,
+                            constant_narrowing: false,
+                        },
+                    );
+                }
                 return d;
             }
             if is_java(ctx) {
@@ -2350,14 +2461,32 @@ pub(super) fn let_binding_type<'db>(
             // A lambda converts only to an interface Kotlin admits, a
             // `fun interface` or a Java one, so `val r: Plain = {}` against a
             // Kotlin interface declared without `fun` is a mismatch.
-            if !ctx.table.unify(i.clone(), d.clone())
-                && let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (&i, &d)
-                && !SubtypeChecker::new(ctx.db, ctx.view)
-                    .with_sam_rule(ctx.sam_rule())
-                    .is_assignable(*actual, *expected)
-                && !initializer
-                    .is_some_and(|init| super::branches::each_result_fits(ctx, init, *expected))
-            {
+            let kt_converted = ctx.table.unify(ctx.db, i.clone(), d.clone())
+                || matches!(
+                    (&i, &d),
+                    (InferTy::Resolved(actual), InferTy::Resolved(expected))
+                        if SubtypeChecker::new(ctx.db, ctx.view)
+                            .with_sam_rule(ctx.sam_rule())
+                            .is_assignable(*actual, *expected)
+                )
+                || matches!(
+                    (initializer, &d),
+                    (Some(init), InferTy::Resolved(expected))
+                        if super::branches::each_result_fits(ctx, init, *expected)
+                );
+            if kt_converted {
+                if ctx.record_lowering_facts
+                    && let (Some(init), InferTy::Resolved(expected)) = (initializer, &d)
+                {
+                    ctx.valid_conversions.insert(
+                        init,
+                        crate::context::ValidConversion {
+                            target: *expected,
+                            constant_narrowing: false,
+                        },
+                    );
+                }
+            } else if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (&i, &d) {
                 let (actual, expected) = (*actual, *expected);
                 // Kotlin: a mismatch attributable purely to nullability
                 // (`String?` → `String`) belongs to theme 12 (NullabilityMismatch),
@@ -2519,7 +2648,7 @@ pub(super) fn declared_local_type<'a, 'db>(
         if !is_java(ctx) {
             return true;
         }
-        let named = if ctx.java_sites().later_var_declarators.contains(&pat) {
+        let named = if ctx.java_sites().is_later_var_declarator(&pat) {
             tr.innermost_element()
         } else {
             *tr
@@ -3816,11 +3945,11 @@ pub(super) fn lub_infer<'db>(
         }
         // Unify variables.
         (InferTy::Var(_), _) => {
-            ctx.table.unify(a.clone(), b.clone());
+            ctx.table.unify(ctx.db, a.clone(), b.clone());
             return a;
         }
         (_, InferTy::Var(_)) => {
-            ctx.table.unify(a.clone(), b.clone());
+            ctx.table.unify(ctx.db, a.clone(), b.clone());
             return b;
         }
         _ => {}

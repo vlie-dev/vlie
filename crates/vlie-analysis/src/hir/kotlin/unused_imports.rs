@@ -17,10 +17,7 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Severity, SyntaxKind};
-use vlie_hir::{
-    ConventionSiteKind, DefId, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
-    file_annotation_bodies, file_field_initializers, file_functions, function_body,
-};
+use vlie_hir::{ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body};
 use vlie_infer::inference;
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{SyntaxNode, SyntaxToken, identifier_name, kotlin_string_ref_name};
@@ -40,7 +37,7 @@ impl HirFileCheck for UnusedImports {
         "KotlinUnusedImports"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::KUnusedImport]
     }
 
@@ -350,18 +347,15 @@ impl<'db> Bodies<'db> {
         let mut typed: FxHashMap<(TextRange, SyntaxKind), bool> = FxHashMap::default();
         // The places a convention call that no name spells is resolved at.
         let mut sites: Vec<TextRange> = Vec::new();
-        let bodies: Vec<FunctionLoc<'db>> = file_functions(db, file)
-            .into_iter()
-            .chain(file_field_initializers(db, file))
-            .chain(file_annotation_bodies(db, file))
-            .collect();
+        let bodies = crate::navigation::file_bodies(db, file);
         for func in bodies {
             let body = function_body(db, func);
+            let body_base = vlie_hir::body_base_offset(db, func);
             let infer = inference(db, func);
             uses.broken |= infer
                 .diagnostics
                 .iter()
-                .chain(body.source_map.diagnostics.iter())
+                .chain(body.source_map.diagnostics().iter())
                 .any(|d| d.kind.default_severity() == Severity::Error);
             uses.called
                 .extend(infer.operator_resolutions().iter().map(|(_, def)| *def));
@@ -371,18 +365,20 @@ impl<'db> Bodies<'db> {
                     .iter()
                     .filter_map(|(expr, _)| infer.call_resolutions.get(expr).copied()),
             );
-            for (ptr, &expr) in &body.source_map.expr_map {
-                *typed.entry((ptr.range, ptr.kind)).or_default() |= has_type(db, &infer, expr);
+            for (ptr, &expr) in body.source_map.expr_sources() {
+                *typed
+                    .entry((ptr.file_range(body_base), ptr.kind()))
+                    .or_default() |= has_type(db, &infer, expr);
                 uses.resolved
-                    .entry((ptr.range, ptr.kind))
+                    .entry((ptr.file_range(body_base), ptr.kind()))
                     .or_default()
                     .extend(resolutions(&infer, expr));
             }
-            for site in &body.source_map.convention_sites {
+            for site in body.source_map.convention_sites() {
                 let resolved = infer.call_resolutions.get(site.expr).is_some()
                     || infer.operator_resolutions_of(site.expr).next().is_some();
                 if resolved {
-                    sites.push(site.range);
+                    sites.push(site.file_range(body_base));
                     continue;
                 }
                 match (site.kind, &body.body.exprs[site.expr]) {
@@ -585,10 +581,10 @@ fn is_imported<'db>(
     } else {
         fqn.display()
     };
-    import
-        .path
-        .strip_suffix(name)
-        .is_some_and(|rest| rest.strip_suffix('.').unwrap_or(rest) == container.as_str())
+    import.path.strip_suffix(name).is_some_and(|rest| {
+        (container.is_empty() && rest.is_empty())
+            || rest.strip_suffix('.') == Some(container.as_str())
+    })
 }
 
 /// Whether the member `index` of `owner`, resolved where the name of `import`
@@ -637,4 +633,33 @@ fn has_type<'db>(
         .expr_types
         .get(expr)
         .is_some_and(|ty| !ty.has_error(db))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn is_imported_requires_dot_separator_before_member_name() {
+        let mut db = TestDb::new();
+        db.add_kotlin("package a.x\nfun foo() = 1\n");
+        let (file, _) = db.add_kotlin("package app\nimport a.xfoo\nfun use() = 1\n");
+        db.seal_workspace();
+        let cx = SemanticContext::new(db.db(), file);
+        let top = vlie_def::source_package_members(db.db(), file.file_id(db.db()), "a.x", "foo");
+        let first = top.first().expect("a.x.foo");
+        let fake_import = NamedImport {
+            path: SmolStr::new("a.xfoo"),
+            key: SmolStr::new("xfoo"),
+            range: TextRange::default(),
+        };
+        assert!(!is_imported(
+            &cx,
+            first.facade,
+            first.item_index,
+            &fake_import,
+            &[]
+        ));
+    }
 }

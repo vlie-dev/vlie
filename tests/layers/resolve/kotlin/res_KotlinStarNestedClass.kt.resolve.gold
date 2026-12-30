@@ -1,0 +1,78 @@
+## Source
+// ===== file: lib/Outer.kt =====
+package com.example.lib
+
+class Target
+
+class Outer {
+    class Nested {
+        companion object {
+            val v = 1
+        }
+    }
+
+    private typealias Secret = Target
+    typealias PublicAlias = Target
+}
+
+// ===== file: other/Target.kt =====
+package com.example.other
+
+class Target
+
+// ===== file: app/Main.kt =====
+package com.example.app
+
+import com.example.lib.Outer.*
+import com.example.other.Target
+
+class Main {
+    class Target
+
+    fun test() {
+        val a = Nested
+        val b = PublicAlias
+        val c = Secret
+        val d = Target
+        val e = com.example.lib.Outer.Nested
+    }
+}
+
+## FileImportMap
+language: Kotlin
+package: com.example.app
+
+explicit:
+  Target -> Type(<resolved>)
+
+on_demand:
+  Type(<resolved>)
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)
+
+## Resolution
+Nested -> Type
+PublicAlias -> Type
+Secret -> <unresolved>
+Target -> Type
+com -> <unresolved>
+com.example -> <unresolved>
+com.example.lib -> <unresolved>
+com.example.lib.Outer -> Type
+com.example.lib.Outer.Nested -> Type
+
+## VisibleNames (Value)
+  test (Member(#1))
+
+## VisibleNames (Type)
+  Target (Type)
+  Main (Type)
+  Nested (Type)

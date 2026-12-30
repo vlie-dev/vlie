@@ -536,6 +536,38 @@ fn sync_settings_distinguish_templates_from_overrides() {
     assert_eq!(repository.template_files().len(), 2);
 }
 
+/// A model taken from a template stands for a sync, so the failure recorded
+/// before it no longer describes this worktree.
+#[test]
+fn a_reused_template_ends_an_earlier_failure() {
+    let repository = Repository::new();
+    let linked = &repository.linked;
+    repository.write_both("pom.xml", "<project/>");
+    write_script(&linked.join("mvnw"), "#!/bin/sh\necho broken >&2\nexit 1\n");
+    assert!(matches!(
+        repository.check(linked),
+        ModelSyncOutcome::SyncFailed { .. }
+    ));
+    assert!(
+        vlie_project::sync::inspect_model(linked)
+            .last_sync_failure
+            .is_some()
+    );
+
+    maven_wrapper(&repository.main, &repository.runs(), "", &["."]);
+    repository.sync(&repository.main);
+    let runs = repository.run_count();
+    assert_eq!(
+        repository.check(linked),
+        ModelSyncOutcome::FirstSynced { modules: 1 }
+    );
+    assert_eq!(repository.run_count(), runs, "Maven ran again");
+    assert_eq!(
+        vlie_project::sync::inspect_model(linked).last_sync_failure,
+        None
+    );
+}
+
 #[test]
 fn an_untrusted_or_canceled_check_takes_no_template() {
     let repository = Repository::new();

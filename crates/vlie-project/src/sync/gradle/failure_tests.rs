@@ -27,7 +27,7 @@ fn model(paths: &[&str]) -> String {
         r#"{"version": 2, "build_system": "gradle",
             "modules": [{"id": ":app", "path": "app", "source_roots": []}]}"#,
     )
-    .unwrap();
+    .expect("the Gradle model fixture must decode");
     config.modules[0].source_roots = paths
         .iter()
         .map(|path| SourceRootConfig {
@@ -39,7 +39,7 @@ fn model(paths: &[&str]) -> String {
             excludes: Vec::new(),
         })
         .collect();
-    serde_json::to_string(&config).unwrap()
+    serde_json::to_string(&config).expect("the Gradle model fixture must serialize")
 }
 
 /// A build at a new temporary root whose `gradlew` logs each call to
@@ -47,8 +47,11 @@ fn model(paths: &[&str]) -> String {
 /// task succeeds. The root it returns is canonical.
 #[cfg(unix)]
 fn build(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let tmp = tempfile::TempDir::new().expect("create temporary Gradle fixture");
+    let root = tmp
+        .path()
+        .canonicalize()
+        .expect("resolve temporary Gradle fixture root");
     let wrapper = root.join("gradlew");
     vlie_test_support::write_executable(
         &wrapper,
@@ -57,7 +60,7 @@ fn build(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
              case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n{body}\n"
         ),
     )
-    .unwrap();
+    .expect("write the executable Gradle fixture wrapper");
     (tmp, root)
 }
 
@@ -292,6 +295,27 @@ fn a_truncated_interrupted_model_is_not_recovered() {
     assert!(synced.is_complete());
 }
 
+/// An interrupted model must pass the same checks as a fresh model
+/// before post-processing can remove any of its paths.
+#[cfg(unix)]
+#[test]
+fn an_invalid_interrupted_model_is_discarded_before_post_processing() {
+    let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/sync-output.json"),
+        model(&["../generated-sources/kotlin-dsl"]),
+    )
+    .unwrap();
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert_eq!(model_runs(&root), 1);
+    assert!(synced.is_complete());
+    assert_eq!(
+        synced.modules[0].source_roots[0].path,
+        "app/src/main/kotlin"
+    );
+}
+
 /// A Gradle that failed without writing a model doesn't pick up a stale
 /// output file an earlier run left that didn't parse.
 #[cfg(unix)]
@@ -447,14 +471,15 @@ fn a_rejected_model_is_not_recovered_by_the_next_sync() {
 /// A model whose module `:app` the init script reports unresolved
 /// dependencies for, as its `failed_builds` entry for the root says.
 fn model_with_unresolved() -> String {
-    let mut config: ProjectConfig = serde_json::from_str(&model(&[])).unwrap();
+    let mut config: ProjectConfig =
+        serde_json::from_str(&model(&[])).expect("the generated Gradle model fixture must decode");
     config.failed_builds.push(FailedBuild {
         path: ".".into(),
         error: "module :app: 1 unresolved or skipped dependency: org.missing:lib:1.0 (main)".into(),
         unresolved_only: true,
         downloads: Vec::new(),
     });
-    serde_json::to_string(&config).unwrap()
+    serde_json::to_string(&config).expect("the unresolved Gradle model fixture must serialize")
 }
 
 /// REQ-1140: the text of an exception the init script writes into its model
@@ -601,567 +626,72 @@ fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
     assert_eq!(conv.compilations[0].source_roots, ["libraries/src"]);
 }
 
-/// REQ-1113, REQ-8661, REQ-8698: a failed or unresolvable source generator
-/// during `vlieGenerate` marks only its owning compilation(s)
-/// `generated_sources_incomplete` (leaving complete siblings untouched,
-/// including a complete `main` beside a failed test-only generator), makes
-/// `ProjectConfig::is_complete()` false, and prevents `template::store` from
-/// caching the partial model as a complete template.
+#[path = "generation_failure_tests.rs"]
+mod generation_failure_tests;
+
+/// A failed buildSrc must mark the outer model incomplete whether the
+/// failed run wrote a valid model or no model.
 #[cfg(unix)]
 #[test]
-fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
-    let raw_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [
-            {
-                "id": ":app",
-                "path": "app",
-                "source_roots": [
-                    {"path": "app/src/main/kotlin", "kind": "source", "language": "kotlin"},
-                    {"path": "app/src/test/kotlin", "kind": "test", "language": "kotlin"}
-                ],
-                "compilations": [
-                    {"name": "main", "source_roots": ["app/src/main/kotlin"], "scopes": ["compile"]},
-                    {"name": "test", "source_roots": ["app/src/test/kotlin"], "scopes": ["test"]}
-                ]
-            },
-            {
-                "id": ":scoped",
-                "path": "scoped",
-                "source_roots": [
-                    {"path": "scoped/src/main/kotlin", "kind": "source", "language": "kotlin"},
-                    {"path": "scoped/src/test/kotlin", "kind": "test", "language": "kotlin"}
-                ],
-                "compilations": [
-                    {"name": "main", "source_roots": ["scoped/src/main/kotlin"], "scopes": ["compile"]},
-                    {"name": "test", "source_roots": ["scoped/src/test/kotlin"], "scopes": ["test"], "depends_on": ["main"]}
-                ]
-            },
-            {
-                "id": ":clean",
-                "path": "clean",
-                "source_roots": [{"path": "clean/src/main/kotlin", "kind": "source", "language": "kotlin"}],
-                "compilations": [{"name": "main", "source_roots": ["clean/src/main/kotlin"], "scopes": ["compile"]}]
-            }
-        ]
-    }"#;
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    std::fs::write(root.join("settings.gradle"), "rootProject.name = 'demo'\n").unwrap();
-    let wrapper = root.join("gradlew");
-    vlie_test_support::write_executable(
-        &wrapper,
-        format!(
-            "#!/bin/sh\n\
-             case \"$*\" in\n\
-               *vlieGenerate*)\n\
-                 echo 'vlie-generator-owner: :scoped:generateTestFixtures :scoped test' >&2\n\
-                 echo 'vlie-generator-warning: source generator of the main source set in :app cannot be resolved: boom' >&2\n\
-                 echo '> Task :scoped:generateTestFixtures FAILED'\n\
-                 exit 1\n\
-                 ;;\n\
-               *vlieProjectModel*)\n\
-                 {}\n\
-                 exit 0\n\
-                 ;;\n\
-             esac\n",
-            writes(raw_model)
-        ),
-    )
-    .unwrap();
-
-    let options = SyncOptions::new(root.clone());
-    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
-    assert!(
-        !synced.is_complete(),
-        "generator-only failure must make ProjectConfig::is_complete() false"
-    );
-    assert!(synced.incomplete_report().is_some());
-
-    let is_gen_incomplete = |module: &str, comp: &str| {
-        synced
-            .modules
-            .iter()
-            .find(|m| m.id == module)
-            .unwrap()
-            .compilations
-            .iter()
-            .find(|c| c.name == comp)
-            .unwrap()
-            .generated_sources_incomplete
-    };
-    assert!(is_gen_incomplete(":app", "main"));
-    assert!(!is_gen_incomplete(":app", "test"));
-    assert!(
-        !is_gen_incomplete(":scoped", "main"),
-        "a failed test-only generator must not mark the complete main compilation incomplete"
-    );
-    assert!(is_gen_incomplete(":scoped", "test"));
-    assert!(!is_gen_incomplete(":clean", "main"));
-
-    // REQ-8698: template::store must not store an incomplete generator model.
-    let cache = tempfile::TempDir::new().unwrap();
-    let cache_options = options.with_cache_root(cache.path().to_path_buf());
-    if let Some(inputs) =
-        crate::sync::template::inputs(&root, crate::wrapper::BuildSystem::Gradle, &cache_options)
-    {
-        crate::sync::template::store(&root, &cache_options, &inputs, &synced);
-        let lock = crate::sync::run::acquire_sync_lock(&root).unwrap();
-        assert!(
-            crate::sync::template::reuse(
-                &lock,
-                &root,
-                &cache_options,
-                crate::wrapper::BuildSystem::Gradle,
-            )
-            .unwrap()
-            .is_none(),
-            "partial model with failed source generators must never be cached as a complete template"
+fn a_failed_buildsrc_preserves_the_outer_model_and_records_failure() {
+    for produces_model in [false, true] {
+        let buildsrc_output = if produces_model {
+            writes(&model(&["src/main/kotlin"]))
+        } else {
+            String::new()
+        };
+        let body = format!(
+            "if [ \"$(basename \"$PWD\")\" = buildSrc ]; then\n{buildsrc_output}\n\
+             echo '* What went wrong:' >&2\necho 'buildSrc failed' >&2\nexit 1\nfi\n{}",
+            writes(&model(&["app/src/main/java"]))
         );
+        let (_tmp, root) = build(&body);
+        std::fs::create_dir(root.join("buildSrc")).unwrap();
+        std::fs::write(root.join("buildSrc/build.gradle"), "").unwrap();
+        let config = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        assert!(!config.is_complete());
+        assert_eq!(config.modules.len(), if produces_model { 2 } else { 1 });
+        assert!(config.modules.iter().any(|m| m.id == ":app"));
+        assert_eq!(config.failed_builds[0].path, "buildSrc");
+        assert!(config.failed_builds[0].error.contains("buildSrc failed"));
     }
 }
 
-/// REQ-1113, REQ-8698: skipping a missing native protoc plugin via
-/// `-PvlieSkipNativeCodegen=true` preserves the affected compilation's
-/// `generated_sources_incomplete` status even when the retry succeeds and
-/// across a subsequent model retry.
-#[cfg(unix)]
+/// Malformed generator attribution cannot be recovered as though no
+/// generator had failed.
 #[test]
-fn skipped_native_protoc_plugin_preserves_incomplete_mark_across_retries() {
-    let raw_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [
-            {
-                "id": ":proto",
-                "path": "proto",
-                "source_roots": [
-                    {"path": "proto/src/main/java", "kind": "source", "language": "java"},
-                    {"path": "proto/src/test/java", "kind": "test", "language": "java"}
-                ],
-                "compilations": [
-                    {"name": "main", "source_roots": ["proto/src/main/java"], "scopes": ["compile"]},
-                    {"name": "test", "source_roots": ["proto/src/test/java"], "scopes": ["test"], "depends_on": ["main"]}
-                ]
-            },
-            {
-                "id": ":clean",
-                "path": "clean",
-                "source_roots": [{"path": "clean/src/main/java", "kind": "source", "language": "java"}],
-                "compilations": [{"name": "main", "source_roots": ["clean/src/main/java"], "scopes": ["compile"]}]
-            }
-        ]
-    }"#;
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    let wrapper = root.join("gradlew");
-    vlie_test_support::write_executable(
-        &wrapper,
-        format!(
-            "#!/bin/sh\n\
-             case \"$*\" in\n\
-               *vlieGenerate*)\n\
-                 case \"$*\" in\n\
-                   *vlieSkipNativeCodegen*)\n\
-                     echo 'vlie-generator-skipped: :proto:generateProto main' >&2\n\
-                     exit 0\n\
-                     ;;\n\
-                   *)\n\
-                     echo 'vlie-generator-owner: :proto:generateProto :proto main' >&2\n\
-                     echo 'vlie-native-codegen: :proto:generateProto grpc' >&2\n\
-                     exit 1\n\
-                     ;;\n\
-                 esac\n\
-                 ;;\n\
-               *vlieProjectModel*)\n\
-                 case \"$*\" in\n\
-                   *vlieSubstituteDeadJcenterPlugins*)\n\
-                     {}\n\
-                     exit 0\n\
-                     ;;\n\
-                   *)\n\
-                     echo \"Could not resolve all files for configuration ':classpath'.\" >&2\n\
-                     echo 'Could not find org.jfrog.buildinfo:build-info-extractor:2.24.2.' >&2\n\
-                     exit 1\n\
-                     ;;\n\
-                 esac\n\
-                 ;;\n\
-             esac\n",
-            writes(raw_model)
-        ),
-    )
-    .unwrap();
-
+fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
+    let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/sync-output.json"), model(&["stale"])).unwrap();
+    std::fs::write(root.join(".vlie/sync-generation.json"), "{").unwrap();
     let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
-    assert!(!synced.is_complete());
-    let incomplete = synced.incomplete_compilations();
-    assert!(incomplete.contains(&(":proto".into(), "main".into())));
-    assert!(
-        incomplete.contains(&(":proto".into(), "test".into())),
-        "test compilation depending on proto:main must inherit missing generated sources"
-    );
-    assert!(!incomplete.contains(&(":clean".into(), "main".into())));
-}
-
-/// REQ-1113, REQ-8698: a global `:vlieGenerate` planning failure marks all
-/// compilations incomplete, and interrupted raw-model recovery restores the
-/// persisted generation-failure attribution from `sync-generation.json`.
-#[cfg(unix)]
-#[test]
-fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks() {
-    let raw_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [
-            {
-                "id": ":app",
-                "path": "app",
-                "source_roots": [
-                    {"path": "app/src/main/kotlin", "kind": "source", "language": "kotlin"},
-                    {"path": "app/src/test/kotlin", "kind": "test", "language": "kotlin"}
-                ],
-                "compilations": [
-                    {"name": "main", "source_roots": ["app/src/main/kotlin"], "scopes": ["compile"]},
-                    {"name": "test", "source_roots": ["app/src/test/kotlin"], "scopes": ["test"]}
-                ]
-            }
-        ]
-    }"#;
-
-    // Case 1: `:vlieGenerate` itself cannot be planned, while `vlieProjectModel` succeeds.
-    {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let wrapper = root.join("gradlew");
-        vlie_test_support::write_executable(
-            &wrapper,
-            format!(
-                "#!/bin/sh\n\
-                 case \"$*\" in\n\
-                   *vlieGenerate*)\n\
-                     echo \"Could not determine the dependencies of task ':vlieGenerate'.\" >&2\n\
-                     echo '> configuration broke' >&2\n\
-                     exit 1\n\
-                     ;;\n\
-                   *vlieProjectModel*)\n\
-                     {}\n\
-                     exit 0\n\
-                     ;;\n\
-                 esac\n",
-                writes(raw_model)
-            ),
-        )
-        .unwrap();
-
-        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
-        assert!(!synced.is_complete());
-        assert!(synced.modules[0].compilations[0].generated_sources_incomplete);
-        assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
-    }
-
-    // Case 2: interrupted sync left raw `sync-output.json` + `sync-generation.json`.
-    {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let wrapper = root.join("gradlew");
-        vlie_test_support::write_executable(&wrapper, "#!/bin/sh\nexit 99\n").unwrap();
-        let vlie_dir = root.join(".vlie");
-        std::fs::create_dir_all(&vlie_dir).unwrap();
-        std::fs::write(vlie_dir.join("sync-output.json"), raw_model).unwrap();
-        std::fs::write(
-            vlie_dir.join("sync-generation.json"),
-            r#"{"all_failed":false,"failed_modules":[],"failed_compilations":[[":app","test"]],"reasons":["source generator task :app:generateTestSources failed"]}"#,
-        )
-        .unwrap();
-
-        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
-        assert!(!synced.is_complete());
-        assert!(!synced.modules[0].compilations[0].generated_sources_incomplete);
-        assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
-        assert!(
-            !vlie_dir.join("sync-generation.json").exists(),
-            "sidecar generation state must be removed once the recovered model is published"
-        );
-    }
-}
-
-/// A compile task that fails on the user's own Java, Kotlin, or mixed sources
-/// during `vlieGenerate` must not mark the model or compilation incomplete,
-/// while a real generator task failing in the same run still marks its owning
-/// compilation incomplete.
-#[cfg(unix)]
-#[test]
-fn compile_task_failing_on_user_sources_does_not_mark_model_incomplete() {
-    let run_case = |label: &str, raw_model: &str, generate_body: &str| {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let wrapper = root.join("gradlew");
-        vlie_test_support::write_executable(
-            &wrapper,
-            format!(
-                "#!/bin/sh\n\
-                 case \"$*\" in\n\
-                   *vlieGenerate*)\n\
-                     {generate_body}\n\
-                     ;;\n\
-                   *vlieProjectModel*)\n\
-                     {}\n\
-                     exit 0\n\
-                     ;;\n\
-                 esac\n",
-                writes(raw_model)
-            ),
-        )
-        .unwrap();
-        sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms())
-            .unwrap_or_else(|e| panic!("{label}: sync failed: {e}"))
-    };
-
-    // Case 1: Java module whose :app:compileJava fails on a user type error.
-    let java_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [{
-            "id": ":app",
-            "path": "app",
-            "source_roots": [{"path": "app/src/main/java", "kind": "source", "language": "java"}],
-            "compilations": [{"name": "main", "source_roots": ["app/src/main/java"], "scopes": ["compile"]}]
-        }]
-    }"#;
-    let synced = run_case(
-        "java",
-        java_model,
-        "cat >&2 <<'EOF'\n\
-         FAILURE: Build failed with an exception.\n\
-         \n\
-         * What went wrong:\n\
-         Execution failed for task ':app:compileJava'.\n\
-         > Compilation failed; see the compiler output below.\n\
-           /p/app/src/main/java/example/App.java:6: error: incompatible types: String cannot be converted to int\n\
-               int broken = \"wrong\";\n\
-                            ^\n\
-           1 error\n\
-         EOF\n\
-         exit 1",
-    );
-    assert!(
-        synced.is_complete(),
-        "Java compile error on user sources must not make model incomplete: {:?}",
-        synced.failed_builds
-    );
-    assert!(synced.incomplete_compilations().is_empty());
-
-    // Case 2: Kotlin module whose :app:compileKotlin fails on a user type error.
-    let kotlin_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [{
-            "id": ":app",
-            "path": "app",
-            "source_roots": [{"path": "app/src/main/kotlin", "kind": "source", "language": "kotlin"}],
-            "compilations": [{"name": "main", "source_roots": ["app/src/main/kotlin"], "scopes": ["compile"]}]
-        }]
-    }"#;
-    let synced = run_case(
-        "kotlin",
-        kotlin_model,
-        "cat >&2 <<'EOF'\n\
-         e: file:///p/app/src/main/kotlin/App.kt:3:14 Initializer type mismatch: expected 'Int', actual 'String'.\n\
-         \n\
-         FAILURE: Build failed with an exception.\n\
-         \n\
-         * What went wrong:\n\
-         Execution failed for task ':app:compileKotlin'.\n\
-         > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction\n\
-            > Compilation error. See log for more details\n\
-         EOF\n\
-         exit 1",
-    );
-    assert!(
-        synced.is_complete(),
-        "Kotlin compile error on user sources must not make model incomplete: {:?}",
-        synced.failed_builds
-    );
-    assert!(synced.incomplete_compilations().is_empty());
-
-    // Case 3: Mixed Java + Kotlin root module (like tools/acceptance/gradle)
-    // where :compileJava fails on a user type error.
-    let mixed_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [{
-            "id": ":",
-            "path": ".",
-            "source_roots": [
-                {"path": "src/main/java", "kind": "source", "language": "java"},
-                {"path": "src/main/kotlin", "kind": "source", "language": "kotlin"}
-            ],
-            "compilations": [{
-                "name": "main",
-                "source_roots": ["src/main/java", "src/main/kotlin"],
-                "scopes": ["compile"]
-            }]
-        }]
-    }"#;
-    let synced = run_case(
-        "mixed",
-        mixed_model,
-        "cat >&2 <<'EOF'\n\
-         FAILURE: Build failed with an exception.\n\
-         \n\
-         * What went wrong:\n\
-         Execution failed for task ':compileJava'.\n\
-         > Compilation failed; see the compiler output below.\n\
-           /p/src/main/java/example/App.java:10: error: incompatible types: String cannot be converted to int\n\
-               int broken = \"wrong\";\n\
-                            ^\n\
-           1 error\n\
-         EOF\n\
-         exit 1",
-    );
-    assert!(
-        synced.is_complete(),
-        "mixed Java/Kotlin module with Java compile error must stay complete: {:?}",
-        synced.failed_builds
-    );
-    assert!(synced.incomplete_compilations().is_empty());
-
-    // Case 4: Combined run where :clean:compileJava fails on user sources and
-    // :gen:generateSources (a real generator) fails in the same build.
-    let combined_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [
-            {
-                "id": ":clean",
-                "path": "clean",
-                "source_roots": [{"path": "clean/src/main/java", "kind": "source", "language": "java"}],
-                "compilations": [{"name": "main", "source_roots": ["clean/src/main/java"], "scopes": ["compile"]}]
-            },
-            {
-                "id": ":gen",
-                "path": "gen",
-                "source_roots": [{"path": "gen/src/main/java", "kind": "source", "language": "java"}],
-                "compilations": [{"name": "main", "source_roots": ["gen/src/main/java"], "scopes": ["compile"]}]
-            }
-        ]
-    }"#;
-    let synced = run_case(
-        "combined",
-        combined_model,
-        "cat >&2 <<'EOF'\n\
-         vlie-generator-owner: :gen:generateSources :gen main\n\
-         FAILURE: Build completed with 2 failures.\n\
-         \n\
-         1: Task failed with an exception.\n\
-         -----------\n\
-         * What went wrong:\n\
-         Execution failed for task ':clean:compileJava'.\n\
-         > Compilation failed; see the compiler output below.\n\
-           /p/clean/src/main/java/App.java:3: error: incompatible types\n\
-         ==============================================================================\n\
-         \n\
-         2: Task failed with an exception.\n\
-         -----------\n\
-         * What went wrong:\n\
-         Execution failed for task ':gen:generateSources'.\n\
-         > generator failed\n\
-         ==============================================================================\n\
-         EOF\n\
-         exit 1",
-    );
-    assert!(!synced.is_complete());
-    let incomplete = synced.incomplete_compilations();
-    assert!(
-        incomplete.contains(&(":gen".into(), "main".into())),
-        "failed real generator task must mark its owning compilation incomplete: {incomplete:?}"
-    );
-    assert!(
-        !incomplete.contains(&(":clean".into(), "main".into())),
-        "user Java compile error must not mark :clean incomplete beside a real generator failure: {incomplete:?}"
+    assert_eq!(model_runs(&root), 1);
+    assert!(synced.is_complete());
+    assert_eq!(
+        synced.modules[0].source_roots[0].path,
+        "app/src/main/kotlin"
     );
 }
 
-/// When the `-PvlieSkipNativeCodegen=true` generation retry fails solely on a
-/// user compile error, the skip flag stays in the subsequent `vlieProjectModel`
-/// arguments and only the skipped proto compilation is marked incomplete.
-#[cfg(unix)]
+/// A new run's record must not vouch for a raw output that could not be
+/// removed before starting the run.
 #[test]
-fn native_codegen_retry_ignoring_user_compile_error_keeps_skip_flag() {
-    let raw_model = r#"{
-        "version": 2,
-        "build_system": "gradle",
-        "modules": [
-            {
-                "id": ":proto",
-                "path": "proto",
-                "source_roots": [{"path": "proto/src/main/java", "kind": "source", "language": "java"}],
-                "compilations": [{"name": "main", "source_roots": ["proto/src/main/java"], "scopes": ["compile"]}]
-            },
-            {
-                "id": ":app",
-                "path": "app",
-                "source_roots": [{"path": "app/src/main/java", "kind": "source", "language": "java"}],
-                "compilations": [{"name": "main", "source_roots": ["app/src/main/java"], "scopes": ["compile"]}]
-            }
-        ]
-    }"#;
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    let wrapper = root.join("gradlew");
-    vlie_test_support::write_executable(
-        &wrapper,
-        format!(
-            "#!/bin/sh\n\
-             echo \"$*\" >> \"$(dirname \"$0\")/calls.log\"\n\
-             case \"$*\" in\n\
-               *vlieGenerate*)\n\
-                 case \"$*\" in\n\
-                   *vlieSkipNativeCodegen*)\n\
-                     cat >&2 <<'EOF'\n\
-                     vlie-generator-skipped: :proto:generateProto main\n\
-                     FAILURE: Build failed with an exception.\n\
-                     \n\
-                     * What went wrong:\n\
-                     Execution failed for task ':app:compileJava'.\n\
-                     > Compilation failed; see the compiler output below.\n\
-                       /p/app/src/main/java/App.java:3: error: incompatible types\n\
-                     EOF\n\
-                     exit 1\n\
-                     ;;\n\
-                   *)\n\
-                     echo 'vlie-generator-owner: :proto:generateProto :proto main' >&2\n\
-                     echo 'vlie-native-codegen: :proto:generateProto grpc' >&2\n\
-                     exit 1\n\
-                     ;;\n\
-                 esac\n\
-                 ;;\n\
-               *vlieProjectModel*)\n\
-                 {}\n\
-                 exit 0\n\
-                 ;;\n\
-             esac\n",
-            writes(raw_model)
-        ),
-    )
-    .unwrap();
-
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
-    assert!(!synced.is_complete());
-    let incomplete = synced.incomplete_compilations();
-    assert!(incomplete.contains(&(":proto".into(), "main".into())));
-    assert!(
-        !incomplete.contains(&(":app".into(), "main".into())),
-        "user Java compile error during native-codegen retry must not mark :app incomplete: {incomplete:?}"
+fn a_new_run_is_not_recorded_until_stale_output_is_removed() {
+    let (_tmp, root) = build(&writes(&model(&[])));
+    std::fs::create_dir_all(root.join(".vlie/sync-output.json")).unwrap();
+    let options =
+        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    let mut flight = super::super::InFlight::starting();
+    let result = super::super::build_model(
+        &root,
+        &options,
+        crate::BuildSystem::Gradle,
+        None,
+        None,
+        &mut flight,
     );
-    let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
-    let model_call = calls
-        .lines()
-        .find(|l| l.contains("vlieProjectModel"))
-        .expect("vlieProjectModel call");
-    assert!(
-        model_call.contains("-PvlieSkipNativeCodegen=true"),
-        "skip flag must remain in model_args after compile-only retry failure: {model_call}"
-    );
+    assert!(matches!(result, Err(SyncError::IoError(_))));
+    assert!(super::super::run::load_run(&root).is_none());
+    assert_eq!(model_runs(&root), 0);
 }

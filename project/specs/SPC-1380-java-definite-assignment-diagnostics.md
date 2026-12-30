@@ -348,11 +348,12 @@ resource declarations from its single-assignment checks.
 
 ### J21010 TryResourceNotEffectivelyFinal
 
-A try-with-resources resource naming an existing local variable (Java
-9+) fires `J21010` at the resource when that variable is neither `final`
-nor effectively final (REQ-5396, JLS 14.20.3). Flow analysis locates
-such resources via the expression statement lowering preserves with a
-`NAME_EXPR` pointer.
+A try-with-resources resource naming an existing variable (Java 9+)
+fires `J21010` at the resource when that variable is a local that is
+neither `final` nor effectively final, or a field that is not `final`
+(REQ-5396, JLS 14.20.3). A field access is reported at its `.`. Flow
+analysis locates such resources via the expression statement lowering
+preserves with a pointer to the resource.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref:
@@ -392,6 +393,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21001` | `member-class-local-read-unassigned`                          | an inner class's method reads a local it never assigned                                                                                                                                                                                |
 | `J21001` | `member-class-field-unassigned-at-constructor-end`            | a static nested class's constructor assigns its blank `final` field on one branch only                                                                                                                                                 |
 | `J21001` | `field-named-before-switch-block-local`                       | near miss: a `case` group reads a field before a later statement, or a later group's statement, declares a local of its name, whose scope starts at its declaration                                                                    |
+| `J21001` | `declared-after-switch-block-local`                           | near miss: a local declared after a `switch` whose block declares one of the same name, and one assigned on both branches of an `if`                                                                                                   |
 | `J21001` | `declared-in-fallthrough-group`                               | near miss: a local declared in a `case` group an earlier group falls into is read in that group                                                                                                                                        |
 | `J21001` | `switch-local-read-under-constant-false`                      | inside `if (false)`, a `case` reads a local an earlier `case` declares and breaks out of, because every local of a switch block starts unassigned on each entry (JLS 16.2.9)                                                           |
 | `J21001` | `pattern-names-reused-in-else-if-chain`                       | near miss: every branch of an `else if` chain binds `ea` and `aa` and reads its own (JLS 6.3.2.2)                                                                                                                                      |
@@ -486,6 +488,12 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21009` | `resource-assigned-in-body`                                   | a try-with-resources body assigns its resource                                                                                                                                                                                         |
 | `J21010` | `reassigned-resource-variable`                                | `try (ac)` names a local the body reassigns                                                                                                                                                                                            |
 | `J21010` | `effectively-final-resource-variable`                         | near miss: `try (ac)` names a local nothing reassigns                                                                                                                                                                                  |
+| `J21010` | `field-resource`                                              | `try (field)`, `try (this.field)` and `try (other.field)` name a field that is not `final`                                                                                                                                             |
+| `J21010` | `final-field-resource`                                        | near miss: the field is `final`, an interface constant, or a record component                                                                                                                                                          |
+| `J21010` | `binary-field-resource`                                       | the field comes from a class file and is not `final` (`FilterOutputStream.out`)                                                                                                                                                        |
+| `J21010` | `binary-final-field-resource`                                 | near miss: the field comes from a class file and is `final` (`System.out`)                                                                                                                                                             |
+| `J21010` | `unresolved-resource`                                         | unknown: the resource names no known variable or field, so only the name is reported (`J06004`, `J06006`)                                                                                                                              |
+| `J21010` | `after-the-report`                                            | recovery: a type error in the body of the same `try` is still reported                                                                                                                                                                 |
 
 ## Failure paths
 

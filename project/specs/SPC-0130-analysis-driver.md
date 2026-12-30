@@ -58,7 +58,7 @@ pub fn diagnostics_for<D>(
  jobs: Jobs,
 ) -> BatchResult
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
 
 pub fn diagnostics_for_streaming<D>(
  db: &D,
@@ -68,7 +68,18 @@ pub fn diagnostics_for_streaming<D>(
  on_report: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
+
+pub fn diagnostics_for_streaming_at<D>(
+ db: &D,
+ units: &[SourceFile],
+ schedule: &Schedule,
+ jobs: Jobs,
+ level: AvailabilityLevel,
+ on_report: impl FnMut(usize, &UnitReport),
+) -> BatchResult
+where
+ D: Db + Clone + Send + 'static;
 
 pub fn diagnostics_for_costed<D>(
  db: &D,
@@ -77,9 +88,15 @@ pub fn diagnostics_for_costed<D>(
  ledger: &dyn CostLedger,
 ) -> BatchResult
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
 
 pub fn order_by_cost(db: &dyn Db, units: &[SourceFile], ledger: &dyn CostLedger) -> Vec<usize>;
+
+pub fn warm_shared_queries(db: &dyn Db);
+
+pub fn forcing_totals() -> ForcingTotals;
+
+pub fn resolve_jobs(flag: Option<usize>, config: Option<usize>) -> (Jobs, JobsSource);
 
 pub trait CostLedger: Sync {
  fn recall(&self, keys: &[CostKey]) -> Vec<Option<Duration>>;
@@ -95,7 +112,7 @@ pub fn diagnostics_resuming<D>(
  events: impl FnMut(&D, DriverEvent<'_>),
 ) -> Result<Resumed<D>, DriverError>
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
 
 pub enum DriverEvent<'a> {
  Finished(usize, &'a UnitReport),
@@ -119,18 +136,18 @@ pub struct Resumed<D> {
   snapshot that round ran on. `DriverEvent` names a unit by its index in
   the batch.
 - The batch, streaming, costed and resuming entry points are generic
-  over `D: Db + Clone + Send` — never `&dyn Db` (a trait object cannot
-  be cloned per worker) and never `+ Sync` (`REQ-1042`, `REQ-7391`) —
-  keeping the concrete `VlieDatabase` out of `vlie-analysis` and
-  honoring Salsa's thread-local `ZalsaLocal` model (`SPC-0110`).
-  Parameterizing over `<D>` monomorphizes the scheduling code once per
-  concrete database type, requires `vlie-analysis` to keep
-  `D: Db + Clone + Send` satisfiable by every caller's database, and
-  requires callers to hold a concrete clonable handle (preventing
-  invocation from inside a tracked query holding only `&dyn Db`); this
-  constraint would only reverse if Salsa made `dyn Db` clonable per
-  worker or made its storage `Sync` so workers could share one `&dyn Db`
-  safely.
+  over `D: Db + Clone + Send + 'static` — never `&dyn Db` (a trait
+  object cannot be cloned per worker) and never `+ Sync` (`REQ-1042`,
+  `REQ-7391`) — keeping the concrete `VlieDatabase` out of
+  `vlie-analysis` and honoring Salsa's thread-local `ZalsaLocal` model
+  (`SPC-0110`). Parameterizing over `<D>` monomorphizes the scheduling
+  code once per concrete database type, requires `vlie-analysis` to keep
+  `D: Db + Clone + Send + 'static` satisfiable by every caller's
+  database, and requires callers to hold a concrete clonable handle
+  (preventing invocation from inside a tracked query holding only
+  `&dyn Db`); this constraint would only reverse if Salsa made `dyn Db`
+  clonable per worker or made its storage `Sync` so workers could share
+  one `&dyn Db` safely.
 - `vlie check` calls `diagnostics_for_costed` when the workspace store
   is available and `diagnostics_for` otherwise; `Session::diagnostics`
   calls `diagnostics_for`. The script semantic gate calls
@@ -268,11 +285,14 @@ between forcing and collection:
   shared queries (`warm_shared_queries`: `module_graph`,
   `workspace_type_index`, `classpath_module_names`; a memo hit when
   already warm), so the three warmed queries are never charged to the
-  body that happened to force one first. A body whose inference an
-  earlier body already forced on demand (a Kotlin expression body with
-  no declared return type is inferred by its first caller) is recorded
-  at its memo-hit time, so a recorded cost can understate it; the next
-  run's order tolerates that because the cost only ranks bodies.
+  body that happened to force one first. A write during that warm-up
+  ends the batch as `DriverError::Cancelled`; a panic in it is logged,
+  and the unit that needs the query reports it. A body whose inference
+  an earlier body already forced on demand (a Kotlin expression body
+  with no declared return type is inferred by its first caller) is
+  recorded at its memo-hit time, so a recorded cost can understate it;
+  the next run's order tolerates that because the cost only ranks
+  bodies.
 - **Cost-ordered waves**: `vlie check` orders its files across waves
   with `order_by_cost` (recalled file cost, else byte length at the
   recalled rate, ties in caller order) and runs the waves in that order,
@@ -386,19 +406,18 @@ between forcing and collection:
   never add threads beyond the cap (`SPC-0740`).
 - **Worker stack size and depth budget**: `vlie_common::depth::enter`
   maintains one shared thread-local `DepthGuard` counter
-  (`MAX_DEPTH = 2_000`) across recursive walks on a thread, including
-  parsing and HIR lowering. The counter bounds the combined depth of
-  stages nested through Salsa queries; `DepthGuard::drop` restores depth
-  on both normal return and unwind so caught panics never shrink the
-  thread's budget. Every thread running analysis
+  (`MAX_DEPTH = 2_000`) for parser nesting on explicit heap-backed task
+  stacks (`SPC-0430`). HIR lowering and downstream semantic passes run
+  iteratively without a per-pass recursion cap; `DepthGuard::drop`
+  restores depth on both normal return and unwind so caught panics never
+  shrink the thread's budget. Every thread running analysis
   (`crates/vlied/src/main.rs`, `vlie-analysis/src/driver.rs`,
   `vlie-lsp/src/executor.rs::analysis_runtime`, `vlie-corpus`) reserves
   `vlie_common::depth::stack_size` (default `256 MiB` lazily committed
   virtual address space — for example, 4 GiB reserved across 16 workers
-  — configurable via `VLIE_STACK_SIZE` in `64..=4096 MiB`) because 2,000
-  nested frames in debug builds exceed a default 2 MiB thread stack,
-  ensuring a file that succeeds serially does not stack-overflow on a
-  worker (`REQ-7397`, `REQ-9889`).
+  — configurable via `VLIE_STACK_SIZE` in `64..=4096 MiB`) as generous
+  headroom for deeply nested Salsa query stacks, independent of parser
+  and lowering depth (`REQ-7397`, `REQ-9889`).
 
 ### Analysis tracing
 
@@ -449,7 +468,10 @@ The driver supports cancellation of in-flight batches in two modes
   round. `diagnostics_resuming` caches no unit results outside Salsa — a
   driver-side cache beside Salsa would go stale on input edits,
   violating `REQ-1039` — composing reports again from stage memos that
-  remain valid when the requeued round starts.
+  remain valid when the requeued round starts. A durability decrease
+  invalidates dependent memos even when the declaration values are equal
+  (SPC-0110). Reuse across body edits is verified when the editor text
+  is already at `LOW` durability.
 
 ### Determinism, invariance, and fuzz testing
 
@@ -458,12 +480,12 @@ The driver supports cancellation of in-flight batches in two modes
   which diagnostics exist. Determinism is preserved at three boundaries:
 
 1. `Workspace.files` preserves discovery order
-   (`crates/vlie-workspace/src/bootstrap.rs`) and `workspace_type_index`
-   resolves FQN collisions deterministically
-   (`crates/vlie-def/src/decl_queries.rs`).
+   (`crates/vlie-workspace/src/bootstrap/apply.rs`) and
+   `workspace_type_index` resolves FQN collisions deterministically
+   (`crates/vlie-def/src/decl_queries/source_index.rs`).
 2. `all_diagnostics` stably sorts per-file diagnostics by
    `(range.start, range.end)` after fixed-order stage concatenation
-   (`crates/vlie-analysis/src/lib.rs`).
+   (`crates/vlie-analysis/src/composition.rs`).
 3. CLI formatters sort by file and position
    (`crates/vlied/src/output.rs`).
 

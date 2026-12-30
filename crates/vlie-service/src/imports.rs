@@ -258,16 +258,9 @@ impl ImportBlock {
         fqn: &SmolStr,
         options: &FormatOptions,
     ) -> Option<(TextRange, String)> {
+        // The layout formats each statement and insertion places it in its
+        // section. The action validator parses the resulting edit once.
         self.edit(text, &[], std::slice::from_ref(fqn), options.imports)
-            .map(|(range, insert)| {
-                crate::formatting::normalize_generated_edit(
-                    text,
-                    range,
-                    insert,
-                    self.language,
-                    options,
-                )
-            })
     }
 
     /// The one edit that removes the imports at the indices `remove`, each

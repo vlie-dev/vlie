@@ -1,0 +1,129 @@
+## Source
+//! cst: both
+val version = "1"
+println(version)
+dependencies { api(version) }
+val other = 2
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "version"
+    WHITESPACE " "
+    EQ "="
+    KT_STRING_TEMPLATE_EXPR
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\""
+      STRING_TEMPLATE_PART "1"
+      STRING_TEMPLATE_END "\""
+  ERROR
+    NEWLINE "\n"
+    IDENT "println"
+  ERROR
+    L_PAREN "("
+  ERROR
+    IDENT "version"
+  ERROR
+    R_PAREN ")"
+  ERROR
+    NEWLINE "\n"
+    IDENT "dependencies"
+  KT_ANONYMOUS_FUN_EXPR
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "api"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          KT_VALUE_ARG
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "version"
+          R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "other"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "2"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 6)
+K01020 KUnexpectedInDeclaration 18..25
+K01020 KUnexpectedInDeclaration 25..26
+K01020 KUnexpectedInDeclaration 26..33
+K01020 KUnexpectedInDeclaration 33..34
+K01020 KUnexpectedInDeclaration 35..47
+K01020 KUnexpectedInDeclaration 48..49
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "version"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\""
+      STRING_TEMPLATE_PART "1"
+      STRING_TEMPLATE_END "\""
+  ERROR
+    NEWLINE "\n"
+    IDENT "println"
+  ERROR
+    L_PAREN "("
+  ERROR
+    IDENT "version"
+  ERROR
+    R_PAREN ")"
+  ERROR
+    NEWLINE "\n"
+    IDENT "dependencies"
+  KT_ANONYMOUS_FUN_EXPR
+    BLOCK_STUB
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      IDENT "api"
+      L_PAREN "("
+      IDENT "version"
+      R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "other"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "2"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 6)
+K01020 KUnexpectedInDeclaration 18..25
+K01020 KUnexpectedInDeclaration 25..26
+K01020 KUnexpectedInDeclaration 26..33
+K01020 KUnexpectedInDeclaration 33..34
+K01020 KUnexpectedInDeclaration 35..47
+K01020 KUnexpectedInDeclaration 48..49

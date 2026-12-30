@@ -70,6 +70,21 @@ pub(crate) fn infer_sam_constructor_call<'db>(
         SamTypeArgs::Explicit
     };
     check_sam_constructor_flexibility(ctx, tid, &sam_class, args, sam_type_args);
+    if ctx.record_lowering_facts
+        && let [arg] = args
+        && let InferTy::Resolved(sam_ty) = sam_class
+        && crate::lowering_facts::is_valid_sam_target(
+            ctx.db,
+            ctx.view,
+            sam_ty,
+            crate::subtype_checker::SamRule::Kotlin,
+        )
+    {
+        ctx.functional_targets.insert(*arg, sam_ty);
+        if let InferTy::Resolved(arg_ty) = ctx.expr_ty(*arg) {
+            ctx.sam_conversions.insert(*arg, (arg_ty, sam_ty));
+        }
+    }
     sam_class
 }
 
@@ -220,7 +235,7 @@ pub(super) fn collect_lambda_returned_exprs<'db>(
                 value: Some(v),
                 target,
             } => {
-                if target.is_some() || bwsm.source_map.unresolved_jump_labels.contains_key(&expr) {
+                if target.is_some() || bwsm.source_map.unresolved_jump_label(&expr).is_some() {
                     out.push(*v);
                 }
             }

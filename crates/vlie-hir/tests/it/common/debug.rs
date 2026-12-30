@@ -21,7 +21,7 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.bindings.is_empty() {
         writeln!(s, "  bindings: [").unwrap();
         for (id, binding) in body.bindings.iter() {
-            let ptr = source_map.binding_map_back.get(id);
+            let ptr = source_map.binding_source(id);
             let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
             writeln!(s, "    {:?} = {:?}{}", id, binding.name, ptr_str).unwrap();
         }
@@ -39,7 +39,7 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.pats.is_empty() {
         writeln!(s, "  pats: [").unwrap();
         for (id, pat) in body.pats.iter() {
-            let ptr = source_map.pat_map_back.get(id);
+            let ptr = source_map.pat_source(id);
             let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
             writeln!(s, "    {:?} = {:?}{}", id, PatDebug(pat), ptr_str).unwrap();
         }
@@ -49,7 +49,7 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.stmts.is_empty() {
         writeln!(s, "  stmts: [").unwrap();
         for (id, stmt) in body.stmts.iter() {
-            let ptr = source_map.stmt_map_back.get(id);
+            let ptr = source_map.stmt_source(id);
             let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
             writeln!(s, "    {:?} = {:?}{}", id, StmtDebug(stmt), ptr_str).unwrap();
         }
@@ -59,7 +59,7 @@ pub fn format_body<'db>(body: &Body<'db>, source_map: &BodySourceMap<'db>) -> St
     if !body.exprs.is_empty() {
         writeln!(s, "  exprs: [").unwrap();
         for (id, expr) in body.exprs.iter() {
-            let ptr = source_map.expr_map_back.get(id);
+            let ptr = source_map.expr_source(id);
             let ptr_str = ptr.map(|p| format!(" @{:?}", p)).unwrap_or_default();
             writeln!(s, "    {:?} = {:?}{}", id, ExprDebug(expr), ptr_str).unwrap();
         }

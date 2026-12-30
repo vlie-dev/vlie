@@ -13,7 +13,8 @@ revised: 2026-12-29
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_bounds_alone_differ.kt,
+  [crates/vlie-analysis/src/semantic/kotlin/redeclaration/package.rs,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_bounds_alone_differ.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_jdk_parameter_signature.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_cross_file_private_collides_with_public.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_cross_file_private_properties.kt,
@@ -53,7 +54,9 @@ name and MUST NOT collide.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_script_top_level_property.kt,
+  [crates/vlie-analysis/src/semantic/kotlin/redeclaration/package.rs,
+  crates/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_script_top_level_property.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_recovery_after_redeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_expect_actual_pair.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_distinct_packages.kt,
@@ -65,8 +68,7 @@ name and MUST NOT collide.
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_duplicate_class_and_typealias.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_cross_file_typealias_and_class.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_cross_file_class_and_typealias.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_cross_file_class.kt,
-  crates/vlie-workspace/src/bootstrap/model_tests.rs]
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_cross_file_class.kt]
 
 When two Kotlin classifiers among classes, objects, and typealiases
 share a name in one scope, the semantic analysis MUST report K05002

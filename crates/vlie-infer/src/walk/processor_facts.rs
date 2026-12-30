@@ -358,6 +358,7 @@ pub(super) fn helper_call<'db>(
     let mut best: Option<(u32, TypeId<'db>)> = None;
     let mut func = Some(ctx.func);
     while let Some(f) = func {
+        let call = call + vlie_hir::body_offset_in_ancestor(ctx.db, ctx.func, f)?;
         let (body, sites) = if f == ctx.func {
             (ctx.bwsm.clone(), std::sync::Arc::clone(ctx.sites()))
         } else {
@@ -373,11 +374,13 @@ pub(super) fn helper_call<'db>(
             {
                 continue;
             }
-            let Some(Some(site)) = sites.java.local_classes.get(index) else {
+            let Some(site) = sites.java().local_class(index) else {
                 continue;
             };
-            let declared = site.declared;
-            let in_block = site.block.is_some_and(|block| block.contains_range(call));
+            let declared = site.declared_in_body();
+            let in_block = site
+                .block_in_body()
+                .is_some_and(|block| block.contains_range(call));
             if declared.end() > call.start() || !in_block {
                 continue;
             }
@@ -394,6 +397,9 @@ pub(super) fn helper_call<'db>(
             if let Some(tid) = vlie_hir::local_class_type_id(ctx.db, &body.body, f, index as u32) {
                 best = Some((start, tid));
             }
+        }
+        if best.is_some() {
+            break;
         }
         func = f
             .inner_step(ctx.db)
