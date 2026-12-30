@@ -1,9 +1,9 @@
 # Vlie
 
-Vlie is a native Rust language server and command-line analyzer for Java
-and Kotlin®. It reads your Maven, Gradle, or Bazel project through a
-trusted sync of the build and shares one analysis engine across your
-editor, terminal, CI, and coding agents.
+Vlie is fast, memory-efficient code intelligence for Java® and Kotlin® —
+with no JVM at runtime. It reads your Maven, Gradle, or Bazel project
+through a trusted sync of the build and shares one analysis engine
+across your editor, terminal, CI, and coding agents.
 
 ## Start here
 
@@ -23,6 +23,7 @@ Use the sidebar for build tools, refactorings, language support, daemon
 management, and Starlark scripts. The source, releases, and issue
 tracker are on [GitHub](https://github.com/vlie-dev/vlie).
 
-Vlie is an independent project, not affiliated with, sponsored by, or
-endorsed by the owners of the Java and Kotlin trademarks, and the names
-only say which languages it supports.
+Java is a registered trademark of Oracle and/or its affiliates. Kotlin
+is a registered trademark of the Kotlin Foundation. Vlie is an
+independent project and is not affiliated with, sponsored by, or
+endorsed by either organization.
