@@ -8265,7 +8265,7 @@ fun check(s0: S0, s2: S2, sext: SExt) {
             return;
         };
         let (mut test_db, file) = TestDb::single_kotlin(include_str!(
-            "../../../tests/diagnostics/kotlin/12-nullability/NullableTypeParameterToStringInSafeLet.kt"
+            "../../../tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-type-parameter-to-string-safe-let.kt"
         ));
         if over_stdlib(&mut test_db, stdlib).is_none() {
             return;

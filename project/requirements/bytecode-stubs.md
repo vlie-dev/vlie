@@ -27,11 +27,11 @@ method's `LocalVariableTable` gives (`REQ-8705`).
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/class_parser.rs,
-  crates/vlie-stubs/src/nullability.rs,
-  tests/diagnostics/kotlin/12-nullability/JavaBytecodeModuleNullMarked.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaBytecodePackageNullMarked.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaModuleNullMarked.kt,
-  tests/diagnostics/kotlin/12-nullability/JavaPackageNullMarked.kt]
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-package-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
+  crates/vlie-stubs/src/nullability.rs]
 
 Stub parsing MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, Jakarta, JSpecify

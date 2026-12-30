@@ -241,6 +241,8 @@ The initializer rule has the following fixture coverage (`REQ-9433`).
 | `K08001` | `when-results-fit`                                  | near-miss | Every completing when entry fits its declared type.                                                   |
 | `K08001` | `supertype-delegate`                                | fires     | The object an interface is delegated to has another type.                                             |
 | `K08001` | `binary-enum-entries`                               | binary    | A binary enum entries index retains its enum element type and rejects an incompatible initializer.    |
+| `K08001` | `bound-singleton-reference-arity`                   | fires     | A bound object callable reference cannot supply an extra receiver parameter.                          |
+| `K08001` | `branch-common-supertype-commutative`               | fires     | Both branch orders produce the same common supertype and initializer mismatch.                        |
 
 `K08001` has no evident automatic repair because the intended type or
 conversion depends on the initializer's purpose.

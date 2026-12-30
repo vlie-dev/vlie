@@ -40,7 +40,7 @@ when a class extends a class or an interface extends an interface.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheNearestLayerTypesLambdas.kt,
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_nearest-invoked-value.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-near-miss.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_hidden-receiver-property-getter-sibling-near-miss.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_unknown_receiver.kt,

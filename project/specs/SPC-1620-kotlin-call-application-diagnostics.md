@@ -397,6 +397,7 @@ coverage (`REQ-9433`).
 | `K11001` | `non-inline-recursion`                                        | near-miss  | Non Inline Recursion.                                                                                                |
 | `K11001` | `recovery`                                                    | recovery   | A later independent initializer is checked after the reported error.                                                 |
 | `K11001` | `unknown-callee`                                              | unknown    | An unresolved callee cannot establish an inline recursion edge.                                                      |
+| `K11001` | `property-not-invoked`                                        | near-miss  | A property read adds no recursive call edge.                                                                         |
 | `K11002` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                |
 | `K11002` | `constructor-argument-mapping`                                | near-miss  | Constructor Argument Mapping.                                                                                        |
 | `K11002` | `constructor-beside-factory-function`                         | near-miss  | Constructor Beside Factory Function.                                                                                 |
@@ -562,6 +563,21 @@ coverage (`REQ-9433`).
 | `K11003` | `extension-getter-contract-else`                              | fires      | the contract of an extension property's getter narrows nothing in the other branch                                   |
 | `K11003` | `member-getter-contract`                                      | near-miss  | the contract of a member property getter narrows an argument                                                         |
 | `K11003` | `stable-capture-in-object-member`                             | near-miss  | a member of an object expression passes a captured stable value under the outer smart cast                           |
+| `K11003` | `bound-object-reference-predicate`                            | near-miss  | Bound object and companion callable references are applicable as predicates.                                         |
+| `K11003` | `implicit-receiver-function-property-bounds`                  | near-miss  | Receiver function property bounds determine applicable calls.                                                        |
+| `K11003` | `implicit-receiver-function-property-fallback`                | near-miss  | An inapplicable receiver function property leaves an applicable extension available.                                 |
+| `K11003` | `implicit-receiver-function-property-refused`                 | unknown    | A function property with no accessible matching receiver leaves resolution to report the failure.                    |
+| `K11003` | `implicit-receiver-function-property-tower`                   | near-miss  | An applicable receiver function property is selected at its tower level.                                             |
+| `K11003` | `implicit-receiver-function-value-errors`                     | fires      | Invocations of receiver function values report incompatible arguments.                                               |
+| `K11003` | `implicit-receiver-function-value-tower`                      | near-miss  | The tower selects the applicable receiver function value.                                                            |
+| `K11003` | `java-generic-member-platform-arguments`                      | near-miss  | Flexible Java generic member argument types accept compatible Kotlin values.                                         |
+| `K11003` | `java-generic-setter-flexible-listener`                       | near-miss  | A flexible Java generic listener accepts a compatible implementation.                                                |
+| `K11003` | `java-generic-setter-incompatible-listener`                   | fires      | A Java generic setter rejects an incompatible listener specialization.                                               |
+| `K11003` | `java-override-nullability-merge`                             | near-miss  | Merged Java override signatures accept compatible arguments.                                                         |
+| `K11003` | `java-override-specialized-nullability`                       | fires      | A specialized override rejects incompatible generic arguments.                                                       |
+| `K11003` | `local-receiver-function-values`                              | near-miss  | Local receiver function values accept applicable invocations.                                                        |
+| `K11003` | `member-receiver-function-property`                           | near-miss  | An applicable member function property wins over an unfit extension.                                                 |
+| `K11003` | `member-receiver-function-property-errors`                    | fires      | The selected member function property retains argument compatibility errors.                                         |
 | `K11004` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                |
 | `K11004` | `constructor-unknown-named-arg`                               | unknown    | a constructor call with a named argument matching no parameter                                                       |
 | `K11004` | `known-named-argument`                                        | near-miss  | Known Named Argument.                                                                                                |

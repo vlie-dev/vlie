@@ -286,7 +286,7 @@ analyzer MUST report `TypeMismatch`.
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
-  tests/diagnostics/kotlin/10-type-inference/JavaSamOnBoundedTypeParameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-bounded-type-parameter.kt,
   tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/kotlin/LambdaToLibraryKotlinInterface.kt,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
@@ -649,12 +649,12 @@ inference variable (JLS 5.1.10), as for
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/mod.rs,
-  tests/diagnostics/kotlin/11-call-application/JavaGenericMemberPlatformArguments.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaGenericSetterFlexibleListener.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaMappedMemberNullability.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaOverrideNullabilityMerge.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaOverrideSpecializedNullability.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaOverridesKotlinGenericNullability.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-nullability-merge.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt]
 
 The type model MUST represent a Java type seen from Kotlin as a platform
 type bounded below by its not-null form and above by its nullable form.
@@ -733,7 +733,7 @@ declaration-site variance.
 - tests:
   [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_members_of_mapped_types.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_builtins-are-java-serializable.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaMappedMemberNullability.kt]
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt]
 
 In a JVM or Android compilation, a mapped Kotlin type MUST show Kotlin
 the members of its Java class that kotlinc shows, such as

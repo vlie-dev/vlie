@@ -1072,13 +1072,13 @@ K10004), by where the contradiction arose.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-generic-nullable-result.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_nested-result-sequence-map-not-null.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-call-on-nullable-map-element.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt,
-  tests/diagnostics/kotlin/12-nullability/NestedResultInSequenceMapNotNull.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableCallbackOccurrenceBounds.kt,
   crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
@@ -2399,9 +2399,9 @@ cleanly with javac and kotlinc.
 - tests:
   [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_local-function-result.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_function-value-types-its-callbacks.kt,
-  tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheNearestLayerTypesLambdas.kt,
-  tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheReceiverThatSuppliesIt.kt,
-  tests/diagnostics/kotlin/10-type-inference/InvokedValueThatTakesNoArgumentLeavesTheFunction.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_nearest-invoked-value.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_receiver-invoked-value.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_zero-argument-invoked-value.kt,
   tests/layers/types/kotlin/ImplicitIt.kt]
 
 A call to a Kotlin local function, from its own body too, and a call
@@ -2463,9 +2463,9 @@ arguments.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/BranchPairsWithEmptyListIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/BranchesWithOpenTypeArgumentJoinKnownOnes.kt,
-  tests/diagnostics/kotlin/10-type-inference/ComplementaryBranchesCompleteEachOther.kt,
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-open-type-argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-pair-empty-list.kt,
+  tests/diagnostics/kotlin/10-type-inference/TypeMismatch_complementary-branches.kt,
   tests/layers/types/kotlin/BranchOfUnknownType.kt,
   tests/layers/types/kotlin/BranchOpenTypeArguments.kt]
 
