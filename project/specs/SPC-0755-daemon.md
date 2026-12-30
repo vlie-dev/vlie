@@ -1019,8 +1019,13 @@ lock before the batch permit. Eviction and GC acquire each root lock
 asynchronously before its background permit, with GC admitting one root
 at a time. Calls waiting for admission hold neither a worker nor a
 cloned database snapshot. Session tasks are canceled when their session
-ends, and queued or active work releases its resources on exit. Workers
-return free allocator pages when their work finishes.
+ends, and queued or active work releases its resources on exit. Batch
+and background workers deliver their results and then return free
+allocator pages when their work finishes; interactive workers skip
+per-call allocator purges so latency-sensitive requests do not wait on
+allocator sweeps, and deferred idle-tick purges after periodic edit
+sweeps, idle sweeps and flushes, and daemon reclamation purge worker
+heaps instead.
 
 ## Administration
 
