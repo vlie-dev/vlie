@@ -865,6 +865,10 @@ cascade it produces can't be told from its target.
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_outer-member-from-nested.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_shadowing-method-type-parameter.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-package-null-marked.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
   tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_binary_inline.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_binary_return.kt]

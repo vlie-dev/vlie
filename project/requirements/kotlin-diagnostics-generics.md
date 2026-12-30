@@ -247,18 +247,18 @@ TypeParameterInCatchClause.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionAnnotatedReceiverIsFlagged.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsOwnTypeParamIsClean.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_continues-after-companion-receiver.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_own-type-parameter.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-extension-property-receiver-is-outer-type-param.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-extension-receiver-is-outer-type-param.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_named-companion-extension-receiver-is-outer-type-param.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_recovery.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowedByCompanionClassIsClean.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowedByCompanionObjectIsClean.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowedByCompanionTypeAliasIsClean.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionWithOwnUnrelatedTypeParamIsFlagged.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionFactoryObjectExpressionExtensionReceiverIsClean.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionLocalExtensionReceiverIsClean.kt]
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-class-shadows-outer-type-param.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-object-shadows-outer-type-param.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-typealias-shadows-outer-type-param.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_unrelated-own-type-param.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_factory-object-expression-override.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_local-extension-in-companion-method.kt]
 
 When an extension function or property in a Kotlin companion object has
 the outer class's type parameter as its receiver type, the semantic

@@ -20,7 +20,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-member-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_java-not-null-type-variable.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaOverrideSpecializedNullability.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
 to the non-null declared type except for nullability, the type inference
@@ -68,9 +68,9 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   [tests/diagnostics/kotlin/06-resolution/NullableAliasLocalUseIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
-  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueTower.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableTypeParameterToStringInSafeLet.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableTypeParameterUnsafeMember.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-tower.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-type-parameter-to-string-safe-let.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_nullable-type-parameter-unsafe-member.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_binary-member.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_binary-record-accessor.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_enclosing-builtin-member-extension.kt,
@@ -96,8 +96,8 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_while_conjunction_reassignment.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
-  tests/diagnostics/kotlin/12-nullability/NestedResultInSequenceMapNotNull.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableCallbackOccurrenceBounds.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_nested-result-sequence-map-not-null.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-call-on-nullable-map-element.kt]
 
 When a Kotlin member call or property access without a safe call or
 non-null assertion has a local or parameter receiver whose flow-narrowed
@@ -137,7 +137,7 @@ K12005 UnsafeOperatorCall.
   [tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_unsafe-implicit-invoke-on-nullable.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_recovery.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
-  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt]
 
 When Kotlin code invokes a local whose flow-narrowed type is a nullable
 function type without an explicit invoke, the type inference MUST report
@@ -270,7 +270,7 @@ marker.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_warning_enhancement.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_when_platform_branches.kt,
   tests/diagnostics/kotlin/46-nullness/ToStringInheritedFromObjectIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/JavaOverrideSpecializedNullability.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_hidden-receiver-property-getter.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_sam-constructor-lambdas-take-the-interfaces-parameters.kt]

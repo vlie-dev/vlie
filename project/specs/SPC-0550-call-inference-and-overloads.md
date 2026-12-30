@@ -1374,11 +1374,12 @@ instance receivers (REQ-9716, REQ-9948).
 values, enum constants, and eligible extension-function values;
 `ExplicitReceiverIgnoresEnclosingBuiltin.kt` covers a nullable function
 receiver in a compilation without a standard library (REQ-9716).
-`tests/diagnostics/kotlin/11-call-application/LocalReceiverFunctionValues.kt`,
-`ImplicitReceiverFunctionValueTower.kt`, and
-`ImplicitReceiverFunctionValueErrors.kt` exercise implicit and named
-receiver-function values, callback attribution, scope priority and
-receiver and argument errors (REQ-7341, REQ-9716).
+`tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_local-receiver-function-values.kt`,
+`InapplicableCandidate_implicit-receiver-function-value-tower.kt`, and
+`InapplicableCandidate_implicit-receiver-function-value-errors.kt`
+exercise implicit and named receiver-function values, callback
+attribution, scope priority and receiver and argument errors (REQ-7341,
+REQ-9716).
 `OverloadResolutionAmbiguity_explicit_java_generic_callback.kt` and
 `OverloadResolutionAmbiguity_explicit_generic_callback_tower.kt`
 exercise callback attribution across Java overloads, receiver and

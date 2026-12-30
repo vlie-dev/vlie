@@ -88,9 +88,9 @@ ImplicitNothingType.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesBranchesTheirTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesConstructorArgumentItsTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/InvokedValueWithoutTheVariableFires.kt,
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter-branches.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-parameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_invoked-value-unconstrained.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-002.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-003.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-basic-basic.kt,
@@ -216,8 +216,8 @@ parameter.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-local-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-member-lambda.kt,
-  tests/diagnostics/kotlin/10-type-inference/KotlinCallbackCompetingAnyOverloads.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaSamCompetingObjectOverloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_kotlin-callback-competing-any.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-competing-object-overloads.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda

@@ -807,7 +807,7 @@ including those introduced by `with`, `apply`, `run`, `also`, and `let`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/IfCommonSupertypeCommutative.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_branch-common-supertype-commutative.kt,
   crates/vlie-infer/src/subtype_checker/tests.rs]
 
 When two types share no nearer common supertype, the least-upper-bound
@@ -1180,8 +1180,9 @@ report `Dog` as a subtype of `Animal`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Kotlin builder inference MUST infer the type parameters of a builder
 such as `buildList { add("x") }` or `buildMap { put(k, v) }` from the
@@ -1492,7 +1493,7 @@ annotation constructor.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt,
+  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Kotlin analyzer MUST report overload resolution ambiguity and an
