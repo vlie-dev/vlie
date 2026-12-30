@@ -472,7 +472,12 @@ compiled root:
 - **`DefaultBuild` interaction**: When a workspace has a synced project
   model, files not claimed by any synced module (including nested
   modules listed only in inactive Maven profiles and catch-all-only
-  files) are also placed in `DefaultBuild::unbuilt` (REQ-9760). In
+  files) are also placed in `DefaultBuild::unbuilt` (REQ-9760). A loaded
+  model remains authoritative when it names no compiled source roots,
+  such as a Maven reactor containing only an aggregator POM. Convention
+  and catch-all files in that workspace are outside the default build.
+  The scan and the stored source layout for subsequent file arrivals use
+  the same model-presence decision. In
   `vlie_analysis::process_diagnostics`, `ClasspathCompleteness` filters
   the unresolved-symbol and missing-import-target kinds first, and
   `DefaultBuild` then drops remaining default-`Error` diagnostics,

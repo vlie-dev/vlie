@@ -580,6 +580,7 @@ pub fn bootstrap_without_sources<D: Db>(
     // The last module is the walk of the root itself; without its root it
     // reads nothing, and no other module is kept.
     resolved.modules.drain(..resolved.modules.len() - 1);
+    resolved.synced = false;
     resolved.synced_root_count = 0;
     for module in &mut resolved.modules {
         module.roots.clear();
@@ -1038,6 +1039,7 @@ fn discover_modules(
         &layout::ScanContext {
             workspace_root,
             default_versions,
+            synced: resolved.synced,
             synced_root_count: resolved.synced_root_count,
         },
         order,
@@ -1086,7 +1088,7 @@ fn discover_modules(
                 .canonicalize()
                 .unwrap_or_else(|_| workspace_root.to_path_buf()),
             workspace_descriptor: resolved.workspace_descriptor,
-            synced: resolved.synced_root_count > 0,
+            synced: resolved.synced,
             modules: resolved.modules,
             source_roots,
             discovered: Vec::new(),
@@ -3715,6 +3717,8 @@ fn resolve_convention_modules(
 pub(crate) struct ResolvedModules {
     pub(crate) model_fingerprint: u64,
     pub(crate) modules: Vec<ModuleRoots>,
+    /// Whether a project model loaded, even if its build compiles no sources.
+    pub(crate) synced: bool,
     pub(crate) synced_root_count: usize,
     pub(crate) workspace_descriptor: Option<PathBuf>,
     /// What reading the synced model warned of.
@@ -3745,7 +3749,7 @@ fn resolve_modules_with_overlay(
         .as_ref()
         .map(WorkingSet::from_config)
         .unwrap_or_default();
-    let unsynced = config.is_none();
+    let synced = config.is_some();
     let workspace_descriptor = config.as_ref().map_or_else(
         || build_descriptor(workspace_root),
         |config| {
@@ -3773,7 +3777,7 @@ fn resolve_modules_with_overlay(
     let synced_root_count = modules.len();
     modules.extend(resolve_convention_modules(
         conventions.as_ref(),
-        unsynced,
+        !synced,
         overlay,
     ));
     modules.push(ModuleRoots {
@@ -3800,6 +3804,7 @@ fn resolve_modules_with_overlay(
     ResolvedModules {
         model_fingerprint,
         modules,
+        synced,
         synced_root_count,
         workspace_descriptor,
         model_warning: warning,
