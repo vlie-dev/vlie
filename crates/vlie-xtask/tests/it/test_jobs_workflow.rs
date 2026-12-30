@@ -33,6 +33,27 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
 
+/// The workflows of the repository that `name` calls, directly or through
+/// another one.
+fn called_workflows(name: &str) -> Result<BTreeSet<String>> {
+    let mut called = BTreeSet::new();
+    let mut pending = vec![name.to_owned()];
+    while let Some(name) = pending.pop() {
+        let workflow = jobs(&format!(".github/workflows/{name}.yml"))?;
+        for job in workflow.as_object().context("workflow jobs")?.values() {
+            let callee = text(job, "uses")
+                .strip_prefix("./.github/workflows/")
+                .and_then(|file| file.strip_suffix(".yml"));
+            if let Some(callee) = callee
+                && called.insert(callee.to_owned())
+            {
+                pending.push(callee.to_owned());
+            }
+        }
+    }
+    Ok(called)
+}
+
 /// The one step of `job` whose script contains `part`.
 fn running<'a>(job: &'a Value, part: &str) -> Result<&'a Value> {
     let mut found = steps(job)?
@@ -339,16 +360,13 @@ fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
 
 #[test]
 fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
-    for name in [
-        "corpus",
-        "oracle",
-        "lsp-budgets",
-        "first-use",
-        "fuzz",
-        "release-build",
-        "release-publish",
-        "release-verify",
-    ] {
+    let mut uncached = called_workflows("nightly")?;
+    for shared in called_workflows("ci")? {
+        uncached.remove(&shared);
+    }
+    assert!(uncached.contains("corpus"), "{uncached:?}");
+    uncached.extend(["release-build", "release-publish", "release-verify"].map(str::to_owned));
+    for name in uncached {
         let workflow = jobs(&format!(".github/workflows/{name}.yml"))?;
         for (job, value) in workflow.as_object().context("workflow jobs")? {
             for step in value["steps"].as_array().into_iter().flatten() {
